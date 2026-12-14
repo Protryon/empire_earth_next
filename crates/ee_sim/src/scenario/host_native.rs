@@ -24,10 +24,7 @@ use crate::scenario::object_reads::{EE_SCENARIO_WZ_PREVIOUS_X, EE_SCENARIO_WZ_PR
 use crate::scenario::task::*;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_compose::*;
-use crate::scenario::world_route::{
-    ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits, EE_SCENARIO_WORLD_RUN_CREATED,
-    EE_SCENARIO_WORLD_RUN_OBJECT, EE_SCENARIO_WORLD_RUN_SET_UNITS,
-};
+use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
 use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
@@ -446,11 +443,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ee_scenario_en_round::<G>(manager(), EE_SCENARIO_MN_SET_TIMED_HAS_RUN, ctx_host.effect, 0, 0);
                     0
                 }
-                EE_SCENARIO_WORLD_RUN_OBJECT => {
-                    let o = object_at(effect().mObject as i64);
-                    ctx_host.object = p(o);
-                    o as i64
-                }
                 // the run's group, found units and held unit (run_state.rs: the record's)
                 EE_SCENARIO_WX_GROUP_CREATE => {
                     ctx_run.as_deref_mut().expect("effect run").mGroup =
@@ -780,19 +772,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 EE_SCENARIO_WC_PUSH_CREATED => {
                     let id = read_unit(a[0] as u64, |u| u.rts.mUnitID);
                     ctx_run.as_deref_mut().expect("effect run").lists().created.push(id);
-                    0
-                }
-                EE_SCENARIO_WORLD_RUN_CREATED => {
-                    ctx_run.as_deref_mut().expect("effect run").lists().created.len() as i64
-                }
-                EE_SCENARIO_WORLD_RUN_SET_UNITS => {
-                    use crate::world::unit_arrays::VecMember;
-                    let created: Vec<u32> =
-                        std::mem::take(&mut ctx_run.as_deref_mut().expect("effect run").lists().created);
-                    if let Some(oid) = crate::ids::ScenarioElementId::from_raw(ctx_host.object as usize as u64) {
-                        crate::scenario::store::with_object_mut(oid, |o| o.mUnits.assign(&created));
-                    }
-                    ctx_run.as_deref_mut().expect("effect run").lists().created = created;
                     0
                 }
                 // the group's new goal

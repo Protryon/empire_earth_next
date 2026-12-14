@@ -80,7 +80,6 @@ pub const EE_SCENARIO_EN_MANAGER_MESSAGES: u32 = 16;
 pub const EE_SCENARIO_EN_MANAGER: u32 = 20;
 /// `manager->Reset()`.
 pub const EE_SCENARIO_EN_MANAGER_RESET: u32 = 21;
-// (22, `effect->ExecuteUncaptured(a)`, went: the Rust makes the run, world_route.rs EE_SCENARIO_WORLD_RUN_*)
 /// `unit->mUnitID`.
 pub const EE_SCENARIO_EN_UNIT_ID: u32 = 24;
 /// `gWorld.mScenarioManager->GetArea(a)`.
@@ -799,16 +798,6 @@ pub mod game {
     /// The host table over `ctx`.
     fn host<G: ScenarioGame>(ctx: &mut EeScenarioHostContext) -> EeScenarioHost<'_, G> {
         table::<G>(crate::scenario::host::ScenarioHostTarget::Host(ctx))
-    }
-
-    /// One effect run's call `op` (world_route.rs EE_SCENARIO_WORLD_RUN_*) on the host's run, argument `a`.
-    fn run_op<G: ScenarioGame>(h: &mut EeScenarioHost<'_, G>, op: u32, a: i64) -> i64 {
-        let args = [a, 0, 0, 0, 0, 0];
-        let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-        if let Some(value) = crate::scenario::host_native::world::<G>(&mut h.ctx, op, &args, &unit_by_id, &manager) {
-            return value;
-        }
-        0
     }
 
     /// `f` over a new effect run of effect `e` (the C++'s EESMEffectRun, the original's locals) and its host table;
@@ -1592,21 +1581,19 @@ pub mod game {
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
     pub fn ee_scenario_en_effect_create_units<G: ScenarioGame>(e: *mut c_void) {
-        use crate::scenario::world_route::{
-            EE_SCENARIO_WORLD_RUN_CREATED, EE_SCENARIO_WORLD_RUN_OBJECT, EE_SCENARIO_WORLD_RUN_SET_UNITS,
-        };
+        use crate::scenario::world_views::Lookups;
         with_run::<G>(e, |h| {
-            let object: *mut c_void =
-                core::ptr::with_exposed_provenance_mut(run_op::<G>(h, EE_SCENARIO_WORLD_RUN_OBJECT, 0) as usize);
-            if object.is_null() {
-                return;
-            }
             let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
-            let fields = with_object(object, |o| o.mFields);
-            if crate::scenario::create::create_units(h, index as i32, &fields)
-                && run_op::<G>(h, EE_SCENARIO_WORLD_RUN_CREATED, 0) > 0
-            {
-                run_op::<G>(h, EE_SCENARIO_WORLD_RUN_SET_UNITS, 0);
+            let Some(object) = Look::<G>(std::marker::PhantomData).object(index as i64) else {
+                return;
+            };
+            h.ctx.host_mut().object = core::ptr::with_exposed_provenance_mut(object.to_raw() as usize);
+            let fields = crate::scenario::store::with_object(object, |o| o.mFields).expect("live object");
+            if crate::scenario::create::create_units(h, index as i32, &fields) {
+                let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
+                if !created.is_empty() {
+                    crate::scenario::store::with_object_mut(object, |o| o.mUnits.assign(created));
+                }
             }
         });
     }

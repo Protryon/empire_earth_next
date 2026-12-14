@@ -13,18 +13,6 @@ use crate::scenario::read_compose::{EE_SCENARIO_RX_EFFECT_COPY, EE_SCENARIO_RX_T
 use crate::scenario::unit_change::{EE_SCENARIO_WORLD_CU_RANDOM, EE_SCENARIO_WORLD_CU_SET};
 use crate::scenario::world_compose::{EE_SCENARIO_WC_CLASS, EE_SCENARIO_WC_SOUND_PLAY, EE_SCENARIO_WX_DETACH};
 
-// ---- the effect run (answered by `ee_scenariocpp_host_world`)
-/// `new EESMEffectRun((EESMEffect*)a)` (the context is unused).
-pub const EE_SCENARIO_WORLD_RUN_NEW: u32 = 3000;
-/// `delete inRun`.
-pub const EE_SCENARIO_WORLD_RUN_FREE: u32 = 3001;
-/// `inRun->mObject = gWorld.mScenarioManager->GetScenarioObject(inRun->mEffect->mObject)` (Create Units' object).
-pub const EE_SCENARIO_WORLD_RUN_OBJECT: u32 = 3002;
-/// `inRun->mCreatedUnits.size()`.
-pub const EE_SCENARIO_WORLD_RUN_CREATED: u32 = 3003;
-/// `inRun->mObject->SetUnits(inRun->mCreatedUnits)`.
-pub const EE_SCENARIO_WORLD_RUN_SET_UNITS: u32 = 3004;
-
 /// The C++ host of a world operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EeScenarioWorldRoute {
@@ -61,7 +49,7 @@ pub(crate) fn route(op: u32) -> EeScenarioWorldRoute {
         R::Object
     } else if (EE_SCENARIO_WC_CLASS..=EE_SCENARIO_WC_SOUND_PLAY).contains(&op) {
         R::Create
-    } else if (EE_SCENARIO_WX_DETACH..EE_SCENARIO_WORLD_RUN_NEW).contains(&op) {
+    } else if op >= EE_SCENARIO_WX_DETACH {
         R::Atom
     } else {
         R::Run
@@ -110,8 +98,6 @@ mod tests {
         // the gaps between the named ranges above 400 were the atoms' in the C++ (`inOp >= WX_DETACH`)
         assert_eq!(route(EE_SCENARIO_WC_SOUND_PLAY + 1), R::Atom);
         assert_eq!(route(EE_SCENARIO_WZ_UNIT_SCALE + 1), R::Atom);
-        assert_eq!(route(EE_SCENARIO_WORLD_RUN_NEW), R::Run);
-        assert_eq!(route(EE_SCENARIO_WORLD_RUN_SET_UNITS), R::Run);
     }
 
     #[test]
