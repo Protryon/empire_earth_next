@@ -587,7 +587,7 @@ pub mod game {
         fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
             let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
             let adaptation = resistance == 1.
-                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) != 0
+                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
                 && !rec::with_unit_class(unit, |_, c| {
                     c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
                 })

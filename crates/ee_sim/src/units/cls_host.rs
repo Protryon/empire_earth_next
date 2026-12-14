@@ -401,7 +401,7 @@ impl BuildingHost for ClsGame {
         self.0.mesh_z(map, x, y)
     }
     fn is_space_map(&mut self) -> bool {
-        crate::units::host_fwd::is_space_map() != 0
+        crate::units::host_fwd::is_space_map()
     }
     fn map_size(&mut self) -> i32 {
         rec::MapSource::Active(0).read(|m| m.rts.mSize as i32).unwrap_or(0)

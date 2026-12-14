@@ -365,7 +365,7 @@ pub mod game {
             })
         }
         fn free_camera(&mut self) -> bool {
-            host_fwd::free_camera() != 0
+            host_fwd::free_camera()
         }
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
             rec::MapSource::Active(0)
@@ -406,7 +406,7 @@ pub mod game {
             host_fwd::destroy_effect(handle);
         }
         fn space_map(&mut self) -> bool {
-            host_fwd::is_space_map() != 0
+            host_fwd::is_space_map()
         }
         fn tile(&mut self, unit: u64) -> [i32; 2] {
             rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()

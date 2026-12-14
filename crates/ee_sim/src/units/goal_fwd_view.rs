@@ -109,7 +109,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::HighTechTools => {
                 let epoch = crate::units::host_fwd::player_epoch(rec::unit_player_handle(a));
-                crate::units::host_fwd::epoch_high_tech_tools(epoch)
+                i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
                 let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
@@ -433,11 +433,12 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::ContinentAt => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             GoalOp::TileVisible => i64::from(tile_visible_to(b, crate::units::rec::unit_player_handle(a))),
-            GoalOp::SpaceMap => crate::units::host_fwd::is_space_map(),
+            GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map()),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
                 let (tx, ty) = rec::with_unit(b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-                crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32)
+                crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32);
+                0
             }
             // the calamity manager's class of the enum i[0]
             GoalOp::CalamityClassOf => {
@@ -452,8 +453,8 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.i[5] = i64::from(class.unit_class);
                 class.handle as i64
             }
-            GoalOp::MapWidth => crate::units::host_fwd::map_size(0),
-            GoalOp::MapHeight => crate::units::host_fwd::map_size(1),
+            GoalOp::MapWidth => i64::from(crate::units::host_fwd::map_size(0)),
+            GoalOp::MapHeight => i64::from(crate::units::host_fwd::map_size(1)),
             GoalOp::FindLoadedGhost => crate::units::host_fwd::find_loaded_ghost(a as u32) as i64,
             GoalOp::FindLoadedGhostUnit => crate::units::world_save::loaded_ghost(a as u32) as i64,
             _ => return None,

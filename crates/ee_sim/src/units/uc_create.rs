@@ -113,7 +113,7 @@ impl CreationEvent {
                 cu_fwd_view::unit_reference(unit);
             }
             Self::ClassMedia { player, buttons } => {
-                if buttons && crate::units::host_fwd::free_camera() != 0 {
+                if buttons && crate::units::host_fwd::free_camera() {
                     return;
                 }
                 let Some(profile) = ClassProfile::read(class) else { return };

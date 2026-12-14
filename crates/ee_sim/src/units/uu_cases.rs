@@ -42,10 +42,10 @@ pub(super) fn gate_side_part(unit: u64) -> i64 {
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set(power: i32, missing: usize) -> i64 {
+pub(super) fn power_set(power: i32, missing: usize) -> u64 {
     read_records(|v| {
         let index = v.0.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(v.0, index) as i64
+        crate::app::unit_sets::set_handle_in(v.0, index)
     })
 }
 

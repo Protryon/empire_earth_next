@@ -44,7 +44,7 @@ pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: 
         return 0;
     }
     let g = super::obj_fields::new_ghost(class.kind as u32 as usize, player);
-    match Media::load(host_fwd::free_camera() != 0, no_media) {
+    match Media::load(host_fwd::free_camera(), no_media) {
         Media::Immediate => {
             player_rest::media_check(&mut player_rest::game::Game, player, class.kind as i32, false);
             if let Some(upgrade) = Placement::get(g).upgrade {

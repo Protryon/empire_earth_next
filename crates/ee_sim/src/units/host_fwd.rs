@@ -72,13 +72,13 @@ pub(crate) fn player_epoch(player: u64) -> i32 {
 }
 
 /// `EEGetRules().Epoch(epoch).mHighTechTools`
-pub(crate) fn epoch_high_tech_tools(epoch: i32) -> i64 {
+pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
     let rules = ee_data::ffi::game_rules();
     if rules.epochs.is_empty() {
-        return 0;
+        return false;
     }
     let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
-    i64::from(rules.epochs[idx].high_tech_tools)
+    rules.epochs[idx].high_tech_tools
 }
 
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
@@ -127,14 +127,13 @@ fn unit_class_media(unit: u64, media_op: crate::units::upgrade_media::Request) {
 }
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
-pub(crate) fn is_space_map() -> i64 {
-    i64::from(crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_map()).unwrap_or(false))
+pub(crate) fn is_space_map() -> bool {
+    crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_map()).unwrap_or(false)
 }
 
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
-pub(crate) fn add_event(player: u64, x: i32, y: i32, from: (i32, i32), kind: i32, text: i32) -> i64 {
+pub(crate) fn add_event(player: u64, x: i32, y: i32, from: (i32, i32), kind: i32, text: i32) {
     crate::units::player_events::player_add_from(player, (x, y), from, kind, text);
-    0
 }
 
 /// No source location (`AddEvent`'s -10000, -10000)
@@ -145,8 +144,8 @@ pub(crate) fn p(h: u64) -> *mut c_void {
 }
 
 /// The game's free camera switch.
-pub(crate) fn free_camera() -> i64 {
-    i64::from(crate::world::game_hooks::shared().camera.free())
+pub(crate) fn free_camera() -> bool {
+    crate::world::game_hooks::shared().camera.free()
 }
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
@@ -382,13 +381,13 @@ const POWER_CAMOUFLAGE: i32 = 49;
 const POWER_PARATROOPERS: i32 = 52;
 
 /// `gCivPowersManager.HasPower(unit's player, id)`
-pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
+pub(crate) fn has_power(unit: u64, id: i32) -> bool {
     let player = crate::units::rec::unit_player_handle(unit) as usize;
-    i64::from(crate::units::player_civ::has_power(player, id))
+    crate::units::player_civ::has_power(player, id)
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-fn camouflage_set(missing: usize) -> i64 {
+fn camouflage_set(missing: usize) -> u64 {
     crate::units::uu_cases::power_set(POWER_CAMOUFLAGE, missing)
 }
 
@@ -396,8 +395,8 @@ fn camouflage_set(missing: usize) -> i64 {
 /// restoring the class default, but the tile is resolved after the chain.
 fn restore_cloak(unit: u64) {
     use crate::units::unit_geom::with_unit;
-    if has_power(unit, POWER_CAMOUFLAGE) != 0 {
-        let set = camouflage_set(usize::MAX) as u64;
+    if has_power(unit, POWER_CAMOUFLAGE) {
+        let set = camouflage_set(usize::MAX);
         if set != 0 {
             let (ty, active) = with_unit(unit, |u| {
                 let cx = u.complex_fields();
@@ -424,11 +423,11 @@ fn restore_cloak(unit: u64) {
 }
 
 /// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
-pub(crate) fn world_long(row: u32) -> i64 {
-    ee_data::tables::ee_data_world_entry(row).mLongValue as u32 as i64
+pub(crate) fn world_long(row: u32) -> u32 {
+    ee_data::tables::ee_data_world_entry(row).mLongValue as u32
 }
-fn world_long2(row: u32) -> i64 {
-    ee_data::tables::ee_data_world_entry(row).mLongValue2 as u32 as i64
+fn world_long2(row: u32) -> u32 {
+    ee_data::tables::ee_data_world_entry(row).mLongValue2 as u32
 }
 pub(crate) fn world_float(row: u32) -> f32 {
     ee_data::tables::ee_data_world_entry(row).mFloatValue
@@ -462,18 +461,16 @@ pub(crate) fn preload_post(message: MediaPost, player: u64, value: i32) {
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-pub(super) fn post_424() -> i64 {
+pub(super) fn post_424() {
     if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
         ui.icon_bar_once();
     }
-    0
 }
 
 /// `gContinentManager.GetContinentByID(id)` (the continents' records, astar cm_io.rs)
 fn continent_by_id(id: u16) -> u64 {
     crate::astar::world_view::cm().map_or(0, |r| {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
-            as u64
     })
 }
 
@@ -484,12 +481,12 @@ pub(crate) fn resource_users(unit: u64) -> i32 {
 
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
-pub(super) fn node_kind(unit: u64) -> i64 {
+pub(super) fn node_kind(unit: u64) -> i32 {
     with_world_read(|t| {
         let u = crate::units::rec::unit_view(t, unit)?;
         let technology = u.class()?.technology() as i64;
         let node = u.player()?.tech_tree()?.node(technology)?;
-        Some(node.data()?.mKind as i64)
+        Some(node.data()?.mKind)
     })
     .unwrap_or(-1)
 }
@@ -512,8 +509,8 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
-pub(crate) fn map_size(b: i64) -> i64 {
-    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width as u32 as i64 } else { r.height as u32 as i64 })
+pub(crate) fn map_size(b: i64) -> u32 {
+    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width } else { r.height })
 }
 
 fn set_unit_pm_model(unit: u64, model: Option<crate::geom::model_handle::ModelHandle>) {
@@ -923,7 +920,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn start_fanaticism(&mut self, unit: u64) {
         let time = crate::units::cu_view::game_time() as u32;
-        let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as u32);
+        let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32));
         self.edit_unit(unit, UnitEdit::Cloaked(until));
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
@@ -951,10 +948,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
 
     fn has_camouflage(&mut self, unit: u64) -> bool {
-        has_power(unit, POWER_CAMOUFLAGE) != 0
+        has_power(unit, POWER_CAMOUFLAGE)
     }
     fn camouflage_set(&mut self, _unit: u64) -> u64 {
-        camouflage_set(0) as u64
+        camouflage_set(0)
     }
 
     fn insurance_sound(&mut self, _unit: u64) -> u64 {
@@ -989,15 +986,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         crate::app::active::swap_kind(unit)
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
-        has_power(unit, POWER_INSURANCE) != 0
+        has_power(unit, POWER_INSURANCE)
     }
     fn has_paratroopers(&mut self, unit: u64) -> bool {
-        has_power(unit, POWER_PARATROOPERS) != 0
+        has_power(unit, POWER_PARATROOPERS)
     }
-    fn camouflage_timing2(&mut self, _unit: u64) -> i64 {
+    fn camouflage_timing2(&mut self, _unit: u64) -> u32 {
         world_long2(W::kWorldCamouflageTiming as u32)
     }
-    fn camouflage_timing(&mut self, _unit: u64) -> i64 {
+    fn camouflage_timing(&mut self, _unit: u64) -> u32 {
         world_long(W::kWorldCamouflageTiming as u32)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
@@ -1049,10 +1046,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         cm().unit_continent_at(other)
     }
     fn map_size(&mut self, _unit: u64, axis: i64) -> u32 {
-        map_size(axis) as u32
+        map_size(axis)
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
-        is_space_map() != 0
+        is_space_map()
     }
     fn add_event(&mut self, unit: u64, event: i64) {
         let (pl, tx, ty) = with_unit(unit, |u| (u.rts.mPlayer, u.rts.mTileX, u.rts.mTileY)).unwrap_or((None, 0, 0));
@@ -1131,7 +1128,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         super::uu_cases::gate_side_part(unit) != 0
     }
     fn free_camera(&mut self, _unit: u64) -> bool {
-        free_camera() != 0
+        free_camera()
     }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         crate::ids::AreaEffectHandle::opt_raw(

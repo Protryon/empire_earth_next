@@ -116,7 +116,7 @@ impl CarrierHost for ClsGame {
         crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, p.x, p.y, p.z)
     }
     fn is_space_map(&mut self) -> bool {
-        crate::units::host_fwd::is_space_map() != 0
+        crate::units::host_fwd::is_space_map()
     }
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
         crate::units::uu_host::can_get_to(unit, x, y)

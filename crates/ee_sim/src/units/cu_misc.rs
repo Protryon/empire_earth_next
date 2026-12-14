@@ -174,10 +174,10 @@ pub fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) 
     } else if h.command_type(unit) == ACTION_IDLE && action != 5000 {
         h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
         let timing = h.camouflage_timing2(unit);
-        h.write_record(unit, Change::Field(Field::U32C(timing as u32)));
+        h.write_record(unit, Change::Field(Field::U32C(timing)));
     } else if h.command_type(unit) != ACTION_IDLE && action == 5000 {
         let timing = h.camouflage_timing(unit);
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing as u32)));
+        h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
         h.write_record(unit, Change::Field(Field::U32C(0)));
     }
 }

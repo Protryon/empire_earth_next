@@ -847,11 +847,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn has_paratroopers(&mut self, unit: u64) -> bool {
         self.record(Trace::HasParatroopers, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn camouflage_timing2(&mut self, unit: u64) -> i64 {
-        self.record(Trace::CamouflageTiming2, unit, 0, 0, 0, &mut [0.0; 4])
+    fn camouflage_timing2(&mut self, unit: u64) -> u32 {
+        self.record(Trace::CamouflageTiming2, unit, 0, 0, 0, &mut [0.0; 4]) as u32
     }
-    fn camouflage_timing(&mut self, unit: u64) -> i64 {
-        self.record(Trace::CamouflageTiming, unit, 0, 0, 0, &mut [0.0; 4])
+    fn camouflage_timing(&mut self, unit: u64) -> u32 {
+        self.record(Trace::CamouflageTiming, unit, 0, 0, 0, &mut [0.0; 4]) as u32
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         self.record(Trace::ResetStatistics, unit, 0, series, 0, &mut [0.0; 4]);

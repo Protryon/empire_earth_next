@@ -301,8 +301,8 @@ pub trait UnitActions {
     fn swap_kind(&mut self, unit: u64) -> i64;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn camouflage_timing2(&mut self, unit: u64) -> i64;
-    fn camouflage_timing(&mut self, unit: u64) -> i64;
+    fn camouflage_timing2(&mut self, unit: u64) -> u32;
+    fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i64);
     fn post_production_update(&mut self, unit: u64);
