@@ -87,24 +87,9 @@ mod live {
         op: WorldOp,
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
     ) -> i64 {
-        match op {
-            WorldOp::TextFlare(arg0, arg1, arg2) => {
-                let pl = arg0 as u64;
-                crate::units::player_events::player_add(pl, (arg1 as i32, arg2 as i32), 3, pl, -1, true);
-                return 0;
-            }
-            WorldOp::CuQueueGarrison => {
-                let cx = rec::complex_handle(ctx.host().unit as u64);
-                let goal = crate::units::goal_calls::new_load(
-                    crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
-                    false,
-                    cx,
-                    &[],
-                );
-                crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
-                return 0;
-            }
-            _ => {}
+        if let WorldOp::TextFlare(arg0, arg1, arg2) = op {
+            crate::units::player_events::player_add(arg0 as u64, (arg1 as i32, arg2 as i32), 3, arg0 as u64, -1, true);
+            return 0;
         }
         let Some(head) = ctx.run_mut() else { return 0 };
         let file_name =

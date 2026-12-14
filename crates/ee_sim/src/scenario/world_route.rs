@@ -268,12 +268,6 @@ pub enum WorldOp {
     UpdateActive,
     /// The placement's location = (a, b)'s f32s.
     AreaLocation(i64, i64),
-    /// `gPhysics->GetRandom(a, b)` (both inclusive; the physics stream).
-    CuRandom(i64, i64),
-    /// The context unit's value `a` (`EE_SCENARIO_CU_*`; floats as their bits).
-    CuValue(i64),
-    /// The context unit's value `a` set to `b` (`EE_SCENARIO_CU_*`, the writable ones; the C++ statement of each).
-    CuSet(i64, i64),
     /// Whether player a has an upgrade of unit type b (`GetUpgrade(b) != NULL`; 1/0).
     CaUpgrade(i64, i64),
     /// Player a's upgrade of type b: attribute c's current value (a `long`, a `float`'s bits, the animal AI flag).
@@ -786,17 +780,6 @@ pub enum WorldOp {
     KeyRate(i64, i64),
     KeyAdd(i64),
     KeyFree(i64),
-    /// Change Unit's, on the context's unit: the empty unit list (the C++'s local) cleared; `QueueGoal(EEUGRust::
-    /// NewLoad(kGoalLoadGarrison, it, the list, false), 0)`; `StartAction(a0)`; its class's `ActionChanged(it)`;
-    /// `Kill(0, 0, 0)`; `SetResourceAmount(0)`; its player's `UnitTaken(it, false)`, `KillUnit(it, false)`.
-    CuUnitsClear,
-    CuQueueGarrison,
-    CuStartAction(i64),
-    CuActionChanged,
-    CuKill,
-    CuResourceZero,
-    CuTaken,
-    CuKillUnit,
     /// `gWorld.GetUnit((uint32_t)a0)`; unit a0's `GetHitPoints()`, `mUnitClass->mIsTree`, `mComplexUnit != NULL`,
     /// `mComplexUnit->mPreviousPart != NULL`.
     ObjectUnit(i64),
@@ -835,7 +818,6 @@ pub enum WorldOp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EeScenarioWorldRoute {
-    ChangeUnit,
     Class,
     Read,
     Text,
@@ -985,7 +967,6 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | CaSet(..)
         | CaPending(..)
         | CaCapture(..) => R::Run,
-        CuRandom(..) | CuValue(..) | CuSet(..) => R::ChangeUnit,
         Detach(..)
         | GroupCreate(..)
         | GroupPend(..)
@@ -1298,8 +1279,7 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | MsgDuration(..) | MsgCinematic(..) | MsgUnitType(..) | MsgScroll(..) | MsgUnitId(..) | MsgSound(..)
         | MsgAdd(..) | MsgFree(..) | UnitId(..) | TextChatLog(..) | ChatText | TextChatBox | TextCalClass(..)
         | TextCalType(..) | TextCalTargetKind | KeyNew | KeyOffset(..) | KeyFocus(..) | KeyTurn(..) | KeyWait(..)
-        | KeyChanged(..) | KeyRate(..) | KeyAdd(..) | KeyFree(..) | CuUnitsClear | CuQueueGarrison
-        | CuStartAction(..) | CuActionChanged | CuKill | CuResourceZero | CuTaken | CuKillUnit => R::Text,
+        | KeyChanged(..) | KeyRate(..) | KeyAdd(..) | KeyFree(..) => R::Text,
         ObjectUnit(..)
         | UnitHitPoints(..)
         | UnitIsTree(..)
@@ -1350,14 +1330,11 @@ mod tests {
     fn routes_preserve_the_original_channel_boundaries() {
         assert_eq!(route(WorldOp::CreateUnits), R::Run);
         assert_eq!(route(WorldOp::CameraMove(0, 0, 0, 0, 0)), R::Run);
-        assert_eq!(route(WorldOp::CuRandom(0, 0)), R::ChangeUnit);
-        assert_eq!(route(WorldOp::CuSet(0, 0)), R::ChangeUnit);
         assert_eq!(route(WorldOp::Player(0)), R::Class);
         assert_eq!(route(WorldOp::AiNextAttackNow(0)), R::Class);
         assert_eq!(route(WorldOp::ReadTechNode(0, 0)), R::Read);
         assert_eq!(route(WorldOp::EffectCopy(0)), R::Read);
         assert_eq!(route(WorldOp::TextEffectFields), R::Text);
-        assert_eq!(route(WorldOp::CuKillUnit), R::Text);
         assert_eq!(route(WorldOp::ObjectUnit(0)), R::Object);
         assert_eq!(route(WorldOp::UnitScale), R::Object);
         assert_eq!(route(WorldOp::CreationClass(0)), R::Create);
@@ -1584,9 +1561,6 @@ mod trace {
         Unload(v0,v1,v2) = 182,
         UpdateActive = 183,
         AreaLocation(v0,v1) = 184,
-        CuRandom(v0,v1) = 190,
-        CuValue(v0) = 191,
-        CuSet(v0,v1) = 192,
         CaUpgrade(v0,v1) = 193,
         CaValue(v0,v1,v2) = 194,
         CaBase(v0,v1,v2) = 195,
@@ -1936,14 +1910,6 @@ mod trace {
         KeyRate(v0,v1) = 843,
         KeyAdd(v0) = 844,
         KeyFree(v0) = 845,
-        CuUnitsClear = 846,
-        CuQueueGarrison = 847,
-        CuStartAction(v0) = 848,
-        CuActionChanged = 849,
-        CuKill = 850,
-        CuResourceZero = 851,
-        CuTaken = 852,
-        CuKillUnit = 853,
         ObjectUnit(v0) = 900,
         UnitHitPoints(v0) = 901,
         UnitIsTree(v0) = 902,

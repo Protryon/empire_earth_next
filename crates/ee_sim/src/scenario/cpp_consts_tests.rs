@@ -6,10 +6,11 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use super::effect_text::{ACTION_WAIT_FOR_GARRISON_COST, SOUND_TRUMPETS};
+use super::effect_text::SOUND_TRUMPETS;
 use super::lists::EE_SCENARIO_STRING_IDS;
 use super::object_reads::{TERRAIN_DEEP_WATER, TERRAIN_SHALLOW_WATER};
 use super::text::ERROR_FORMATS;
+use super::unit_change::ACTION_WAIT_FOR_GARRISON_COST;
 
 /// The headers the C++ names come from.
 const EE_SCENARIO_CPPC_HEADERS: [&str; 3] =

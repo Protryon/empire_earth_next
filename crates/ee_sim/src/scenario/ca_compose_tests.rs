@@ -104,7 +104,7 @@ impl World {
 #[test]
 fn other_ops_are_the_cpps() {
     let mut cpp = |_: WorldOp| -> i64 { panic!("no statement") };
-    assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::CuSet(0, 0)), None);
+    assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::AreaCenter(0)), None);
     assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, WorldOp::Unit(0, 0)), None);
 }
 

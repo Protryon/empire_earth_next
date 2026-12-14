@@ -55,18 +55,6 @@ pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::unit::Unit
     read_world(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
 }
 
-/// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
-#[cfg(not(test))]
-pub(crate) fn mutate_unit(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    write_world(|w| {
-        if let Some(id) = unit_id_in(w, handle) {
-            if let Some(u) = w.units_mut().get_mut(id) {
-                f(u);
-            }
-        }
-    });
-}
-
 /// Reads plain fields of the complex unit of `handle` (passing `(&World, complex_handle, &Unit)`) under a single read lock.
 #[cfg(not(test))]
 pub(crate) fn read_complex<R>(
@@ -287,50 +275,43 @@ fn unit_value(world: &crate::World, handle: u64, field: i64) -> Option<UnitAnswe
     Some(UnitAnswer::Value(value))
 }
 
-/// EEChangeUnit's read of field `field` (`EE_SCENARIO_CU_*`, the three unit variables after them) of the context's
-/// unit `u` (`WorldOp::CuValue`).
-fn change_unit_value(world: &crate::World, handle: u64, field: i64) -> i64 {
-    let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
+/// Read one unit and its linked records under a single world borrow. The part
+/// owns resource amounts, while its complex owner owns the runtime counters.
+pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeState> {
+    let u = UnitView::from_world_handle(world, handle)?;
     let c = u.complex_unit_in(world);
-    let k = u.class_in(world);
-    let s = u.stats();
-    let v = || -> Option<i64> {
-        Some(match field {
-            EE_SCENARIO_CU_EXISTS => 1,
-            EE_SCENARIO_CU_COMPLEX => c.is_some() as i64,
-            EE_SCENARIO_CU_HIT_POINTS => u.hit_points(),
-            EE_SCENARIO_CU_MAX_HIT_POINTS => s?.max_hit_points(),
-            EE_SCENARIO_CU_CATEGORY => k?.category() as i64,
-            EE_SCENARIO_CU_CARRY => s?.upgrade().fields.mCarryAmount as i64,
-            EE_SCENARIO_CU_RESOURCE_AMOUNT => u.resource_amount(),
-            EE_SCENARIO_CU_GATHERING => (c?.command_type() == kActionGatherResource as u32) as i64,
-            EE_SCENARIO_CU_RESOURCE_TYPE => c?.resource_type() as i64,
-            EE_SCENARIO_CU_STATS_FLIGHT_TIME => s?.upgrade().fields.mFlightTime as i64,
-            EE_SCENARIO_CU_FLIGHT_TIME => c?.complex_fields().mFlightTime as i64,
-            EE_SCENARIO_CU_GARRISON_CAPACITY => k?.unit_class().fields.mGarrisonCapacity as i64,
-            EE_SCENARIO_CU_GARRISON => c?.complex_fields().mGarrisonCount as i64,
-            EE_SCENARIO_CU_CLASS_AMMUNITION => k?.unit_class().fields.mAmmunition as i64,
-            EE_SCENARIO_CU_AMMUNITION => c?.complex_fields().mAmmunition as u32 as i64,
-            EE_SCENARIO_CU_CLASS_SCALE => bits(k?.unit_class().fields.mScale),
-            EE_SCENARIO_CU_SCALE => bits(c?.model_scale()),
-            EE_SCENARIO_CU_STATS_RELOAD => s?.upgrade().fields.mReloadTime as i64,
-            EE_SCENARIO_CU_RELOAD_TIMER => c?.complex_fields().mReloadTimer as i64,
-            EE_SCENARIO_CU_STATS_POWER => s?.upgrade().fields.mPower as i64,
-            EE_SCENARIO_CU_POWER => c?.complex_fields().mPower as i64,
-            EE_SCENARIO_CU_CLASS_ROTTING => k?.unit_class().fields.mRottingTime as i64,
-            EE_SCENARIO_CU_ROTTING => c?.complex_fields().mRottingAwayTime as i64,
-            f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                i64::from(*c?.complex_fields().mUnitVariables.get((f - EE_SCENARIO_CU_VARIABLE) as usize)?)
-            }
-            _ => 0,
-        })
-    };
-    v().unwrap_or(0)
+    let k = u.class_in(world).map(|k| &k.unit_class().fields);
+    let s = u.stats().map(|s| &s.upgrade().fields);
+    Some(ChangeState {
+        complex: c.is_some(),
+        hp: u.hit_points() as i32,
+        max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
+        resource: u.class_in(world).is_some_and(|c| c.category() == 1),
+        carry: s.map_or(0, |v| v.mCarryAmount as i32),
+        amount: u.resource_amount() as i32,
+        gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource as u32),
+        resource_type: c.map_or(0, |u| u.resource_type() as u32),
+        max_flight: s.map_or(0, |v| v.mFlightTime as i32),
+        flight: c.map_or(0, |u| u.complex_fields().mFlightTime as i32),
+        capacity: k.map_or(0, |k| k.mGarrisonCapacity as i32),
+        garrison: c.map_or(0, |u| u.complex_fields().mGarrisonCount as i32),
+        max_ammo: k.map_or(0, |k| k.mAmmunition as u32),
+        ammo: c.map_or(0, |u| u.complex_fields().mAmmunition as u32),
+        class_scale: k.map_or(0., |k| k.mScale),
+        scale: c.map_or(0., |u| u.model_scale()),
+        reload: (s.map_or(0, |v| v.mReloadTime as i32), c.map_or(0, |u| u.complex_fields().mReloadTimer as i32)),
+        power: (s.map_or(0, |v| v.mPower as i32), c.map_or(0, |u| u.complex_fields().mPower as i32)),
+        rotting: (k.map_or(0, |k| k.mRottingTime as i32), c.map_or(0, |u| u.complex_fields().mRottingAwayTime as i32)),
+        variables: std::array::from_fn(|i| {
+            c.and_then(|u| u.complex_fields().mUnitVariables.get(i).copied()).unwrap_or_default()
+        }),
+    })
 }
 
 /// Only the direct assignments from EEChangeUnit. Virtual actions stay with
 /// the host, outside the mutable World borrow.
-enum UnitEdit {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnitEdit {
     ResourceAmount(i32),
     ResourceType(u32),
     FlightTime(i32),
@@ -342,23 +323,7 @@ enum UnitEdit {
 }
 
 impl UnitEdit {
-    fn from_field(field: i64, value: i64) -> Option<Self> {
-        Some(match field {
-            EE_SCENARIO_CU_RESOURCE_AMOUNT => Self::ResourceAmount(value as i32),
-            EE_SCENARIO_CU_RESOURCE_TYPE => Self::ResourceType(value as u32),
-            EE_SCENARIO_CU_FLIGHT_TIME => Self::FlightTime(value as i32),
-            f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                Self::Variable((f - EE_SCENARIO_CU_VARIABLE) as usize, value as i32)
-            }
-            EE_SCENARIO_CU_AMMUNITION => Self::Ammunition(value as u32),
-            EE_SCENARIO_CU_RELOAD_TIMER => Self::ReloadTimer(value as i32),
-            EE_SCENARIO_CU_POWER => Self::Power(value as i32),
-            EE_SCENARIO_CU_ROTTING => Self::Rotting(value as i32),
-            _ => return None,
-        })
-    }
-
-    fn apply(self, world: &mut crate::World, handle: u64) -> Option<i64> {
+    pub(super) fn apply(self, world: &mut crate::World, handle: u64) -> Option<i64> {
         let id = unit_id_in(world, handle);
         let units = world.units_mut();
         let complex = |id| units.get(id)?.unit.mComplexUnit;
@@ -424,15 +389,7 @@ fn answer_from(
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || look.effect(ctx_host.effect);
-            let ctx_unit = ctx_host.unit as u64;
             let b = |v: bool| Some(v as i64);
-            if let WorldOp::CuValue(arg0) = op {
-                return Some(read_world(|world| change_unit_value(world, ctx_unit, arg0)));
-            }
-            if let WorldOp::CuSet(arg0, arg1) = op {
-                let edit = UnitEdit::from_field(arg0, arg1)?;
-                return write_world(|world| edit.apply(world, ctx_unit));
-            }
             if let Some((c, x)) = effect_camera_op(op) {
                 // the camera's statements (gamecpp camera_io.rs)
                 camera(c, x)?;
