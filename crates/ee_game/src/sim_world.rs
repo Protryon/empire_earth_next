@@ -636,11 +636,11 @@ mod tests {
     #[test]
     fn has_teams_tracks_world_team_state() {
         let _w = ScopedWrite::new();
-        ee_sim::app::teams_ffi::ee_app_teams_clear();
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
         assert!(!has_teams());
-        ee_sim::app::teams_ffi::set_team(0, &[1]);
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Append(vec![vec![1]]));
         assert!(has_teams());
-        ee_sim::app::teams_ffi::ee_app_teams_clear();
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
         assert!(!has_teams());
     }
 }

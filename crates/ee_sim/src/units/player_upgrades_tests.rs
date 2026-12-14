@@ -187,3 +187,70 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     assert_eq!(production, Reply::Production { class, complex: handle, made });
     assert_eq!(node, Reply::Node { tree: None, technology: 1025 });
 }
+
+#[test]
+fn table_bounds_and_class_presence_are_distinct_during_load() {
+    let owner = with_world_mut(|w| {
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 42;
+        class.fields.mIsComplex = 1;
+        w.unit_classes_mut().insert(ClassId::new(3), class);
+        let mut pl = player(OLD_UPGRADE);
+        pl.objects.upgrades.extend([0, NEW_UPGRADE]);
+        w.register_unplaced_player(pl)
+    });
+    let hole = class_slot(2, owner);
+    assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
+    let present = class_slot(3, 0);
+    assert_ne!(present.handle, 0);
+    assert_eq!(present.details, Some((42, 1)));
+    assert_eq!(class_slot(4, owner).upgrade, 0);
+    assert_eq!(class_slot(usize::MAX, 0).details, None);
+    with_world_mut(|w| {
+        drop(w.take_player_by_addr(owner as usize));
+        w.clear_unit_classes();
+    });
+}
+
+#[test]
+fn unit_and_launcher_stats_require_a_live_upgrade() {
+    use crate::units::eu_more::EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS;
+    use crate::units::ucs_shots::EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED;
+    use crate::world::UnitClassUpgrade;
+    let (unit, weapon, base) = with_world_mut(|w| {
+        let owner = PlayerId::new(1).unwrap();
+        let [normal, launcher] = [1, 2].map(|ty| {
+            let mut class = UnitClass::new();
+            class.fields.mUnitType = ty;
+            let id = ClassId::new(ty as u16);
+            w.unit_classes_mut().insert(id, class);
+            id
+        });
+        let mut base = UnitClassUpgrade::new(Some(normal));
+        base.fields.mMaxHitPoints = 164;
+        let mut weapon = UnitClassUpgrade::new(Some(launcher));
+        weapon.fields.mLaunchSpeed = 25.5;
+        let weapon = w.register_upgrade(weapon);
+        let mut pl = player(weapon);
+        let base = w.register_upgrade(base);
+        pl.objects.upgrades[1] = base;
+        w.set_player(owner, pl);
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mPlayer = Some(owner);
+        u.unit.mUnitClass = Some(normal);
+        u.complex.mLauncherClass = Some(launcher);
+        (w.units_mut().insert(u, false).1, weapon, base)
+    });
+    assert_eq!(eum(EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS, 0, unit), Some(164));
+    let mut out = [1.0; 4];
+    assert_eq!(ucs(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, unit, &mut out), Some(0));
+    assert_eq!(out, [25.5, 1.0, 1.0, 1.0]);
+    with_world_mut(|w| drop(w.remove_upgrade(weapon)));
+    assert_eq!(ucs(EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED, unit, &mut out), None);
+    assert_eq!(out[0], 25.5);
+    with_world_mut(|w| {
+        w.clear();
+        drop(w.remove_upgrade(base));
+        w.clear_unit_classes();
+    });
+}

@@ -8,10 +8,6 @@ fn with_teams_read<R>(f: impl FnOnce(&crate::World) -> R) -> R {
     with_world(f)
 }
 
-fn with_teams_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    with_world_mut(f)
-}
-
 /// [`count`] operating directly on `world`.
 pub fn count_in(world: &crate::World) -> usize {
     world.teams.len()
@@ -122,39 +118,31 @@ pub enum TeamChange {
     Remove(u32),
     Rebuild(u32),
     Append(Teams),
+    Clear,
 }
 
 pub fn change(edit: TeamChange) {
-    with_teams_mut(|world| match edit {
+    with_world_mut(|world| match edit {
         TeamChange::Ally(a, b) => ally_in(world, (a, b)),
         TeamChange::Break(a, b) => break_alliance_in(world, (a, b)),
         TeamChange::Remove(p) => remove_player_in(world, p),
         TeamChange::Rebuild(n) => rebuild_in(world, n),
         TeamChange::Append(teams) => world.teams.extend(teams),
+        TeamChange::Clear => clear_in(world),
     });
 }
 
-/// [`ee_app_teams_clear`] operating directly on `world`.
+/// Clear the teams for a new game or world reset.
 pub fn clear_in(world: &mut crate::World) {
     world.teams.clear();
 }
 
-/// The teams emptied (a new game, a world cleared).
-pub fn ee_app_teams_clear() {
-    with_teams_mut(clear_in);
-}
-
-/// [`set_team`] operating directly on `world`.
+/// Replace a team in the supplied world, allowing empty slots before it.
 pub fn set_team_in(world: &mut crate::World, team: usize, players: &[u32]) {
     if team >= world.teams.len() {
         world.teams.resize(team + 1, Vec::new());
     }
     world.teams[team] = players.to_vec();
-}
-
-/// Team `team` (`team` = its count: a new team at the end) set to `players` (a load's teams, in order).
-pub fn set_team(team: usize, players: &[u32]) {
-    with_teams_mut(|w| set_team_in(w, team, players));
 }
 
 #[cfg(test)]
@@ -163,16 +151,23 @@ mod tests {
 
     #[test]
     fn the_store_answers_count_players_and_membership() {
-        ee_app_teams_clear();
-        set_team(0, &[1, 3]);
-        set_team(1, &[2]);
+        change(TeamChange::Clear);
+        change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
         assert_eq!(count(), 2);
         assert_eq!(players(0), vec![1, 3]);
         assert!(players(5).is_empty());
         assert!(ee_app_teams_contains(0, 3) && !ee_app_teams_contains(1, 3) && !ee_app_teams_contains(9, 1));
         assert_eq!(all(), vec![vec![1, 3], vec![2]]);
-        ee_app_teams_clear();
+        change(TeamChange::Clear);
         assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn setting_a_team_in_an_explicit_world_keeps_empty_slots() {
+        let mut world = crate::World::default();
+        set_team_in(&mut world, 2, &[3]);
+        set_team_in(&mut world, 0, &[1, 2]);
+        assert_eq!(all_in(&world), &[vec![1, 2], vec![], vec![3]]);
     }
 
     #[test]

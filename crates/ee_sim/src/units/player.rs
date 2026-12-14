@@ -927,21 +927,34 @@ pub(crate) struct FnHost {
     stats: *const EeUnitsPlayerStats,
 }
 
-impl PlayerHost for FnHost {
-    fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        if !crate::world::game_hooks::is_installed() {
-            return crate::units::player_units::EeUnitsPlayerUnit::default();
-        }
-        crate::world::game_hooks::with_world(|world| crate::units::player_views::unit_info(world, unit))
-    }
+/// A direct unit or the next link in this player's list. Resolve one
+/// bookkeeping record at a time so a callback can change the following link.
+enum UnitQuery {
+    Unit(u64),
+    Next(i64),
+}
 
-    fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
+impl FnHost {
+    fn bookkeeping(&self, query: UnitQuery) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
         if !crate::world::game_hooks::is_installed() {
             return None;
         }
-        crate::world::game_hooks::with_world(|world| {
-            crate::units::player_units::next_unit_info_in(world, self.player as u64, previous as u64)
+        crate::world::game_hooks::with_world(|world| match query {
+            UnitQuery::Unit(unit) => Some((unit as i64, crate::units::player_views::unit_info(world, unit))),
+            UnitQuery::Next(previous) => {
+                crate::units::player_units::next_unit_info_in(world, self.player as u64, previous as u64)
+            }
         })
+    }
+}
+
+impl PlayerHost for FnHost {
+    fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
+        self.bookkeeping(UnitQuery::Unit(unit)).map(|(_, info)| info).unwrap_or_default()
+    }
+
+    fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
+        self.bookkeeping(UnitQuery::Next(previous))
     }
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {

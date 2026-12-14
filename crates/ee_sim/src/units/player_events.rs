@@ -545,10 +545,7 @@ fn list_call_inner(player: u64, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> 
     // whether the list's player is the local one
     #[cfg(not(test))]
     if op == EE_UNITS_EVENTS_IS_LOCAL {
-        let local = crate::units::rec::with_read(|t| {
-            crate::world::WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |c| c.handle())
-        });
-        return Some(i32::from(local == player));
+        return Some(i32::from(visible_to_local(player, Audience::Owner)));
     }
     let _ = (player, op, e);
     None
@@ -571,7 +568,7 @@ impl EventHost for FnHost<'_> {
                 .unwrap_or_else(|| list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)))
         };
         // the compound operations as their one-statement ones (player_events_split.rs)
-        let mut shared = || shared_sight(player);
+        let mut shared = || visible_to_local(player, Audience::Shared);
         if let Some(r) = crate::units::player_events_split::split(op, event, &mut call, &mut shared) {
             return r;
         }
@@ -579,28 +576,37 @@ impl EventHost for FnHost<'_> {
     }
 }
 
-/// Whether the local player sees player `player`'s sight: it is the local player, or the two are allied
-/// (`IsAlliedWith`: neither at war with the other) and both share their line of sight (`mSharedLOS`).
-fn shared_sight(player: u64) -> bool {
-    let Some(local) = crate::units::rec::with_read(|t| {
+enum Audience {
+    #[cfg(not(test))]
+    Owner,
+    Shared,
+}
+
+/// Resolve the current viewer anew for each event. Sight and sound
+/// callbacks can re-enter the game, so never retain player references.
+fn visible_to_local(player: u64, audience: Audience) -> bool {
+    let local = crate::units::rec::with_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    }) else {
-        return false;
-    };
-    if local == player {
-        return true;
+    });
+    match audience {
+        #[cfg(not(test))]
+        Audience::Owner => local.unwrap_or(0) == player,
+        Audience::Shared => match local {
+            None => false,
+            Some(owner) if owner == player => true,
+            Some(owner) => crate::world::game_hooks::with_world(|world| allied_sight(world, owner, player)),
+        },
     }
-    crate::world::game_hooks::with_world(|w| {
-        let l = w.player_id_of_addr(local as usize).and_then(|id| w.player(id))?;
-        let p = w.player_id_of_addr(player as usize).and_then(|id| w.player(id))?;
-        Some(
-            l.saved.mEnemies[p.raw_id() as usize] == 0
-                && p.saved.mEnemies[l.raw_id() as usize] == 0
-                && l.saved.mSharedLOS
-                && p.saved.mSharedLOS,
-        )
-    })
-    .unwrap_or(false)
+}
+
+/// Both players must share sight and neither may be at war with the other.
+fn allied_sight(world: &crate::World, local: u64, player: u64) -> bool {
+    let placed = |handle| world.player_id_of_addr(handle as usize).and_then(|id| world.player(id));
+    let (Some(l), Some(p)) = (placed(local), placed(player)) else { return false };
+    l.saved.mEnemies[p.raw_id() as usize] == 0
+        && p.saved.mEnemies[l.raw_id() as usize] == 0
+        && l.saved.mSharedLOS
+        && p.saved.mSharedLOS
 }
 
 /// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and

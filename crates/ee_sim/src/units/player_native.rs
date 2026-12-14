@@ -468,7 +468,9 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_HERD_REPAIR => {
                 crate::cp::herd_game::repair_pointers(a, b as u32, c as u32);
             }
-            EE_UNITS_PLAYER_BODY_GAME_TIME
+            EE_UNITS_PLAYER_BODY_ADD_OFF_MAP if a == 0 => return Some(0),
+            EE_UNITS_PLAYER_BODY_ADD_OFF_MAP
+            | EE_UNITS_PLAYER_BODY_GAME_TIME
             | EE_UNITS_PLAYER_BODY_IS_LOCAL
             | EE_UNITS_PLAYER_BODY_MAP_SIZE
             | EE_UNITS_PLAYER_BODY_WATERLESS
@@ -478,6 +480,16 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let t = crate::world::WorldRead::begin();
                 let world = crate::world::WorldView::global(&t)?;
                 return Some(match op {
+                    EE_UNITS_PLAYER_BODY_ADD_OFF_MAP => {
+                        let (x, y) = crate::units::rec::unit_view(&t, a)?.tile_xy();
+                        let time = world.game_time() as u32;
+                        drop(t);
+                        crate::units::player_lists::player_off_map(
+                            p,
+                            crate::units::player_lists::OffMapOp::Add { unit: a, x: x as i32, y: y as i32, time },
+                        );
+                        0
+                    }
                     EE_UNITS_PLAYER_BODY_GAME_TIME => world.game_time(),
                     EE_UNITS_PLAYER_BODY_IS_LOCAL => i64::from(world.current_player().is_some_and(|c| c.handle() == p)),
                     EE_UNITS_PLAYER_BODY_MAP_SIZE => world.map()?.size(),
@@ -502,27 +514,10 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_UNLOAD_ALL_MEDIA => {
                 game::run_body(p, EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA, (0, 0, 0), 0.0);
             }
-            // were EEPlayer's RecountPopulation (`EEPlayerUnits(this, 4)`) and AddOffMapUnit(unit a)
+            // EEPlayer's RecountPopulation (`EEPlayerUnits(this, 4)`)
             EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION => {
                 let refs = crate::units::player::refs_of(p)?;
                 crate::units::player_units::ee_units_player_units(&refs, 4, std::ptr::null_mut(), false, false);
-            }
-            EE_UNITS_PLAYER_BODY_ADD_OFF_MAP => {
-                if a != 0 {
-                    let t = crate::world::WorldRead::begin();
-                    let (x, y) = crate::units::rec::unit_view(&t, a)?.tile_xy();
-                    let time = crate::world::WorldView::global(&t)?.game_time();
-                    drop(t);
-                    crate::units::player_lists::player_off_map(
-                        p,
-                        crate::units::player_lists::OffMapOp::Add {
-                            unit: a,
-                            x: x as i32,
-                            y: y as i32,
-                            time: time as u32,
-                        },
-                    );
-                }
             }
             _ => {
                 use crate::units::player_rest as pr;
@@ -556,8 +551,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     #[cfg(not(test))]
                     pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA | pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA => {
                         let (what, class) = if op == pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA {
-                            let t = crate::world::WorldRead::begin();
-                            let class = crate::world::ClassView::by_index(&t, b as usize).map_or(0, |k| k.handle());
+                            let class = crate::units::player_upgrades::class_slot(b as usize, 0).handle;
                             (crate::units::uc_media::EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, class)
                         } else {
                             let class = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
@@ -1520,26 +1514,23 @@ pub fn save(
 ) -> Option<i32> {
     use crate::units::player_save::{EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE, EE_UNITS_PLAYER_SAVE_TECH_PRESENT};
     use crate::units::player_save_split::*;
-    use crate::world::{ClassView, WorldRead};
+    use crate::units::player_upgrades::class_slot;
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    // a unit's save or load (LoadUnit, SaveUnit: no player): the class table's and the unit's reads
+    // Unit saves have no player. Resolve a slot without borrowing a player or retaining a class view.
+    if op == EE_UNITS_PLAYER_SAVE_X_UNIT_QUEUED_DELETE {
+        return crate::units::rec::with_unit(io.i as u64, |u| i32::from(u.rts.mIsQueuedForDelete));
+    }
     if matches!(
         op,
-        EE_UNITS_PLAYER_SAVE_X_CLASS_THERE
-            | EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE
-            | EE_UNITS_PLAYER_SAVE_X_CLASS_COMPLEX
-            | EE_UNITS_PLAYER_SAVE_X_UNIT_QUEUED_DELETE
+        EE_UNITS_PLAYER_SAVE_X_CLASS_THERE | EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE | EE_UNITS_PLAYER_SAVE_X_CLASS_COMPLEX
     ) {
-        return crate::units::rec::with_read(|t| {
-            let class = || ClassView::by_index(t, io.i as u64 as usize);
-            Some(match op {
-                EE_UNITS_PLAYER_SAVE_X_CLASS_THERE => i32::from(class().is_some()),
-                EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE => class()?.unit_type() as i32,
-                EE_UNITS_PLAYER_SAVE_X_CLASS_COMPLEX => class()?.unit_class().fields.mIsComplex,
-                _ => i32::from(crate::units::rec::unit_view(t, io.i as u64)?.queued_for_delete()),
-            })
+        let slot = class_slot(io.i as usize, 0);
+        return Some(match op {
+            EE_UNITS_PLAYER_SAVE_X_CLASS_THERE => i32::from(slot.handle != 0),
+            EE_UNITS_PLAYER_SAVE_X_CLASS_TYPE => slot.details?.0 as i32,
+            _ => slot.details?.1,
         });
     }
     if p == 0 {
@@ -1603,11 +1594,11 @@ pub fn save(
         EE_UNITS_PLAYER_SAVE_X_PATROL_NEW => io.i = crate::units::patrol_group::ee_units_pg_new() as i64,
         EE_UNITS_PLAYER_SAVE_X_PATROL_RELEASE => crate::units::patrol_group::game_dereference(io.i as u64),
         EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT | EE_UNITS_PLAYER_SAVE_X_CLASS_PRESENT => {
-            let t = WorldRead::begin();
+            let slot = class_slot(index as usize, 0);
             return Some(if op == EE_UNITS_PLAYER_SAVE_X_CLASS_COUNT {
-                ClassView::count(&t) as i32
+                slot.count as i32
             } else {
-                i32::from(ClassView::by_index(&t, index as usize).is_some())
+                i32::from(slot.handle != 0)
             });
         }
         _ => return None,

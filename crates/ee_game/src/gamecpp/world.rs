@@ -459,7 +459,7 @@ fn world_clear(w: P) {
     crate::gamecpp::sim_calls::ae_clear(true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
-    ee_sim::app::teams_ffi::ee_app_teams_clear();
+    ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
     if super::calamity_objects::calamity_manager() != 0 {
         super::calamity_objects::calamity_destroy_all(super::calamity_objects::calamity_manager());
     }
