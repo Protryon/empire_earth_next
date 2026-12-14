@@ -123,7 +123,7 @@ pub fn projectile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) 
 pub fn missile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     created(&mut s);
-    s.a(EE_UNITS_UC_STOP, unit);
+    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     if s.s(EE_UNITS_UCS_UNIT_TYPE) == UNIT_TYPE_CP_ICBM {
         return;
     }
@@ -135,10 +135,9 @@ fn launch<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw: f
     let unit = s.unit;
     let start = position(t);
     s.b(EE_UNITS_UCS_SET_FLIGHT_TIME, 0);
-    let mut f = [yaw, pitch, 0.0, 0.0];
-    s.f(EE_UNITS_UC_SET_ORIENTATION, unit, 0, 0, &mut f);
+    s.h.edit_unit(unit, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 }));
     s.h.edit_unit(unit, UnitEdit::ProjectileStart(start));
-    s.with_float(EE_UNITS_UC_SET_VELOCITY_OF, unit, velocity);
+    s.h.edit_unit(unit, UnitEdit::Velocity(velocity));
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
     s.update_tile(&t.m);
 }
@@ -196,7 +195,7 @@ pub fn missile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
     let t = here.compose(&rotation);
     s.update_tile(&t.m);
     s.h.edit_unit(unit, UnitEdit::LaunchTimers);
-    s.a(EE_UNITS_UC_STOP, unit);
+    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     true
 }
 

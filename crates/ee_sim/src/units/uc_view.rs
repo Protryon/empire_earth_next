@@ -203,14 +203,6 @@ pub(crate) fn uc_view(
         (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
         (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
         (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
-        (_, EE_UNITS_UC_STOP) => Some((a, UnitEdit::Velocity(0.0))),
-        (_, EE_UNITS_UC_SET_VELOCITY_OF) => Some((a, UnitEdit::Velocity(f[0]))),
-        (_, EE_UNITS_UC_SET_ORIENTATION) => Some((a, UnitEdit::Orientation(orientation(f)))),
-        (_, EE_UNITS_UC_SET_HEAL_HANDLE) => Some((unit, UnitEdit::HealEffect(b as u32))),
-        (_, EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER) => Some((unit, UnitEdit::CamouflageTimer(b as u32))),
-        (_, EE_UNITS_UC_CLEAR_SPECIAL) => Some((unit, UnitEdit::ClearSpecial)),
-        (_, EE_UNITS_UC_SET_WAKE_TIMER) => Some((unit, UnitEdit::WakeTimer(b as i32))),
-        (_, EE_UNITS_UC_SET_TURRET_ANGLE) => Some((unit, UnitEdit::TurretAngle(b as usize, f[0]))),
         _ => None,
     };
     if let Some((target, edit)) = edit {

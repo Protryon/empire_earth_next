@@ -75,12 +75,12 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x21);
     heal(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_HEAL_BETWEEN, 30, 7, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_HEAL_HANDLE, 0, 55, 0)));
+    assert!(h.edits.contains(&(1, UnitEdit::HealEffect(55))));
     assert!(h.log.contains(&(EE_UNITS_UC_SET_ANIMATION, 0, 3, 0)));
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x2c).answer(EE_UNITS_UC_HEAL_HANDLE, 0, 55);
     heal(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_HEAL_ON_TARGET), 1);
-    assert_eq!(h.count(EE_UNITS_UC_SET_HEAL_HANDLE), 0, "the same handle is not stored again");
+    assert!(h.edits.is_empty(), "the same handle is not stored again");
     // a failed creation keeps the old handle; an unlisted kind creates nothing
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x14).answer(EE_UNITS_UC_HEAL_BETWEEN, 30, 1);
     heal(&mut h, 100, 1);

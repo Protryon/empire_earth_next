@@ -38,6 +38,15 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn orientation(&self, unit: u64) -> ee_base::math::types::GeOrientation {
+        self.edits
+            .iter()
+            .find_map(|&(_, target, edit)| match edit {
+                UnitEdit::Orientation(value) if target == unit => Some(value),
+                _ => None,
+            })
+            .expect("orientation edit")
+    }
     pub fn complex(mut self, complex: i32) -> Self {
         self.creation.complex = complex;
         self

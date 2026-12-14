@@ -453,8 +453,7 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         m: &t.m,
         cargo_id: i64::from(cargo_id),
     }) as u64;
-    let mut f = [yaw, 0.0, 0.0, 0.0];
-    s.f(EE_UNITS_UC_SET_ORIENTATION, cargo, 0, 0, &mut f);
+    s.h.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0.0, roll: 0.0 }));
     s.a(EE_UNITS_UC_SET_PLANET, cargo);
     let category = s.s(EE_UNITS_UCB_CATEGORY_SELF);
     let carrier = (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING)

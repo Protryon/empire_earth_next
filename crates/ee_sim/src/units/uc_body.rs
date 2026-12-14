@@ -24,8 +24,6 @@ pub const EE_UNITS_UC_HEAL_BETWEEN: i32 = 7;
 pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
 /// `unit->mHealEffect.mValue`
 pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
-/// `unit->mHealEffect.mValue = b`
-pub const EE_UNITS_UC_SET_HEAL_HANDLE: i32 = 10;
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
 /// `unit->mHitPoints`
@@ -118,8 +116,6 @@ pub const EE_UNITS_UC_UNIT_TILE_Y: i32 = 61;
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
-/// complex unit `a`'s `SetVelocity(0.0f)`
-pub const EE_UNITS_UC_STOP: i32 = 64;
 /// complex unit `a`'s `SetOwner(unit)`
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
@@ -896,7 +892,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let handle = b.s(EE_UNITS_UC_HANDLE);
     if b.s(EE_UNITS_UC_HEAL_HANDLE) != handle {
-        b.sb(EE_UNITS_UC_SET_HEAL_HANDLE, handle);
+        b.h.edit_unit(unit, UnitEdit::HealEffect(handle as u32));
     }
 }
 
@@ -1040,7 +1036,7 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
-    b.sa(EE_UNITS_UC_STOP, created);
+    b.h.edit_unit(created, UnitEdit::Velocity(0.));
     b.h.edit_unit(created, UnitEdit::OwnLauncher);
     b.sa(EE_UNITS_UC_SET_OWNER, created);
     b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));

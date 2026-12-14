@@ -51,7 +51,7 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
     assert_eq!(made, 80);
     assert_eq!(h.floats_of(EE_UNITS_UC_GROUND_POINT)[0][..2], [3.5, 4.5]);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], YAW_PI);
+    assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert!(h.has(EE_UNITS_UC_SET_PLANET));
     assert_eq!(h.args(EE_UNITS_UC_CREATE_RUNWAYS), [(80, 0, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_ATTACHED_EFFECT_ON), [(80, 0, 0)]);
@@ -225,7 +225,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
         .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], 0.0);
+    assert_eq!(h.orientation(2).yaw, 0.0);
     assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
 }
 
@@ -233,13 +233,15 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(
-        h.ops(),
-        [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_STOP, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]
-    );
+    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
     assert_eq!(
         h.edits,
-        [(0, 2, UnitEdit::HealDelayFrom(1)), (1, 2, UnitEdit::RememberMaxHitPoints), (2, 2, UnitEdit::LoadoutFrom(1))]
+        [
+            (0, 2, UnitEdit::HealDelayFrom(1)),
+            (1, 2, UnitEdit::RememberMaxHitPoints),
+            (1, 2, UnitEdit::Velocity(0.)),
+            (1, 2, UnitEdit::LoadoutFrom(1))
+        ]
     );
 }
 

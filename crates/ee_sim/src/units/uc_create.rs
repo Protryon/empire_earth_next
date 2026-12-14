@@ -87,8 +87,6 @@ pub const EE_UNITS_UC_FREE_CAMERA: i32 = 319;
 pub const EE_UNITS_UC_CHECK_BUTTONS: i32 = 320;
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
-/// complex unit `a`'s `mOrientation = GEOrientation(f[0], f[1], f[2])`
-pub const EE_UNITS_UC_SET_ORIENTATION: i32 = 322;
 /// player `a`'s `LoadUnitClassMedia(class->mUnitType)`
 pub const EE_UNITS_UC_LOAD_CLASS_MEDIA_OF: i32 = 323;
 /// unit `a`'s `LoadMedia(b != 0)`
@@ -149,8 +147,6 @@ pub const EE_UNITS_UC_NEW_ATTACK_UNIT: i32 = 353;
 pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
 /// `f[0] = unit->GetVelocity()`
 pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
-/// complex unit `a`'s `SetVelocity(f[0])`
-pub const EE_UNITS_UC_SET_VELOCITY_OF: i32 = 356;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `unit->GetModel()->mTagPoints[unit->mAnimation]`
@@ -183,8 +179,6 @@ pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
 /// `unit->StartAction(b)`
 pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
-/// `unit->mIsSpecialAttack = false`
-pub const EE_UNITS_UC_CLEAR_SPECIAL: i32 = 377;
 /// complex unit `a`'s `GetUnitClass()`
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
@@ -589,8 +583,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         if s.h.creation_class(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
-        let mut f = [YAW_PI, pitch, roll, 0.0];
-        s.f(EE_UNITS_UC_SET_ORIENTATION, complex, 0, 0, &mut f);
+        s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 0);
     s.s(EE_UNITS_UC_NUM_UNITS_INC);
@@ -761,7 +754,7 @@ fn arm_shot<H: UcHost + ?Sized>(
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
     let velocity = s.float(velocity_op, 0, 0);
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
-    s.with_float(EE_UNITS_UC_SET_VELOCITY_OF, complex, velocity);
+    s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let mut here = [0.0f32; 3];
     let unit = s.unit;
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
@@ -853,7 +846,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
             s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
         }
-        s.s(EE_UNITS_UC_CLEAR_SPECIAL);
+        s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
     }
     if cargo != 0 {
         created = cargo;
@@ -990,8 +983,10 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, target);
         t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-        let mut f = [heading, 0.0, 0.0, 0.0];
-        s.f(EE_UNITS_UC_SET_ORIENTATION, unit, 0, 0, &mut f);
+        s.h.edit_unit(
+            unit,
+            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
+        );
         let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
@@ -1005,7 +1000,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(s.unit, UnitEdit::HealDelayFrom(s.class));
     s.s(EE_UNITS_UC_SET_FULL_HIT_POINTS);
     s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
-    s.a(EE_UNITS_UC_STOP, unit);
+    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
     s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);

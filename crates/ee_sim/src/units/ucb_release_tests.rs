@@ -93,7 +93,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
         .answer(EE_UNITS_UC_GOAL_SUITS, 1)
         .answer(EE_UNITS_UC_GOAL_CLONE, 88);
     release_unit(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], std::f32::consts::PI);
+    assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
     assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 88, 0), (70, 88, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_TAKEOFF, 0)]);
     assert!(h.at(EE_UNITS_UCB_SET_HOME_BASE) < h.at(EE_UNITS_UC_START_ACTION));
