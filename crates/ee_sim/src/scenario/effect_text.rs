@@ -118,7 +118,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::CameraKey(id, duration) => {
-            let unit = w(WorldOp::ReadUnit(id as u32)) as usize;
+            let unit = w(WorldOp::ReadUnit(id)) as usize;
             let key = w(WorldOp::KeyNew) as usize;
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));
