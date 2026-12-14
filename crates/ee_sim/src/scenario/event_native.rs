@@ -72,7 +72,11 @@ fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
 }
 
 /// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
-pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
+pub(super) fn event(
+    host: &mut EeScenarioEvGame<impl FnMut(crate::units::uu_body::UnitAction)>,
+    op: u32,
+    a: &[i64; 4],
+) -> Option<i64> {
     Some(match op {
         EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
             use crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS;
@@ -238,15 +242,9 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             0
         }
         EE_SCENARIO_EV_REPLACE_UNIT => {
-            // EEReplaceUnit(a0, a1, a2): the class host's statement
-            use crate::units::ucb_gate::EE_UNITS_UCB_REPLACE_UNIT;
-            let mut f = [0.0f32; 4];
-            crate::units::uc_body::game::uc_host(
-                EE_UNITS_UCB_REPLACE_UNIT,
-                [0, 0, a[0] as u64],
-                [a[1] as u32 as i64, a[2]],
-                &mut f,
-            )
+            use crate::units::uu_body::{game::replace_for_player, Replacement};
+            let request = Replacement { unit: a[0] as u64, player: i64::from(a[1] as u32), class: a[2] as u64 };
+            replace_for_player(request, &mut host.commands) as i64
         }
         EE_SCENARIO_EV_SET_BEHAVIOR => {
             crate::units::uc_body::apply_unit_edit(a[0] as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
@@ -265,7 +263,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
             let set = a[0] as u64;
             for unit_type in crate::app::unit_sets::members(set) {
-                if !pathfinding(&mut EeScenarioEvGame::default(), a[1], a[2] as i32, a[3] != 0, unit_type as i32) {
+                if !pathfinding(host, a[1], a[2] as i32, a[3] != 0, unit_type as i32) {
                     break;
                 }
             }

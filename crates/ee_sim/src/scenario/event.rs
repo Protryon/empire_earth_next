@@ -1269,9 +1269,15 @@ pub fn event_effect_index(id: i32, index: usize) -> Option<i32> {
 // ---- the game's host and the C ABI (EEEvent.cpp's members forward here)
 
 /// The game's host: the C++ statements, the capture writer, the unit utilities.
-#[derive(Default)]
-pub struct EeScenarioEvGame {
+pub struct EeScenarioEvGame<C> {
+    pub commands: C,
     unit_steps: crate::tech::capture_rec::UnitSteps,
+}
+
+impl<C> EeScenarioEvGame<C> {
+    fn new(commands: C) -> Self {
+        Self { commands, unit_steps: Default::default() }
+    }
 }
 
 /// `gResource->GetString(UMFloatToLong(f(a0)), sEvText)`.
@@ -1291,7 +1297,7 @@ pub(crate) fn ev_compose(op: u32, a: [i64; 4], call: &mut impl FnMut(u32, [i64; 
     }
 }
 
-impl EvHost for EeScenarioEvGame {
+impl<C: FnMut(crate::units::uu_body::UnitAction)> EvHost for EeScenarioEvGame<C> {
     fn op(&mut self, op: u32, a: [i64; 4]) -> i64 {
         #[cfg(not(test))]
         {
@@ -1317,7 +1323,7 @@ impl EvHost for EeScenarioEvGame {
                 // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
                 // neither names answers 0, as EEEvent.cpp's host did)
                 crate::scenario::world_views::event(op, &a)
-                    .or_else(|| crate::scenario::event_native::event(op, &a))
+                    .or_else(|| crate::scenario::event_native::event(self, op, &a))
                     .unwrap_or(0)
             })
         }
@@ -1385,13 +1391,18 @@ pub fn ee_scenario_ev_trigger(
     id: i32,
     player: *mut std::ffi::c_void,
     unit: *mut std::ffi::c_void,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
 ) -> i32 {
-    trigger(&mut EeScenarioEvGame::default(), event, index, id, player as usize as i64, unit as usize as i64)
+    trigger(&mut EeScenarioEvGame::new(commands), event, index, id, player as usize as i64, unit as usize as i64)
 }
 
 /// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
-pub fn ee_scenario_ev_load(events: *mut std::ffi::c_void, effects: *mut std::ffi::c_void) -> i32 {
-    load(&mut EeScenarioEvGame::default(), events as usize as i64, effects as usize as i64)
+pub fn ee_scenario_ev_load(
+    events: *mut std::ffi::c_void,
+    effects: *mut std::ffi::c_void,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
+) -> i32 {
+    load(&mut EeScenarioEvGame::new(commands), events as usize as i64, effects as usize as i64)
 }
 
 #[cfg(test)]
