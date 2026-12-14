@@ -14,8 +14,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ee_sim::tech::civ::EeTechCivEntry;
-
 use crate::gamecpp::tech_capture as tc;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
 
@@ -110,11 +108,8 @@ fn matches(file: &[u8], name: &[u8], characters: u32, upgrades: &[u32]) -> (bool
 
 /// CVMG.
 fn manager<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
-    let mut r = Record::default();
-    r.0.extend_from_slice(&ee_sim::tech::capture_rec::capture_civ_manager());
-    let civs: Vec<EeTechCivEntry> = (0..ee_sim::tech::civ::ee_tech_civ_civilization_count())
-        .filter_map(ee_sim::tech::civ::ee_tech_civ_civilization)
-        .collect();
+    let (head, civs) = ee_sim::tech::capture_rec::capture_civ_manager();
+    let mut r = Record(head);
     for civ in &civs {
         let file = ee_sim::tech::civ::c_bytes(&civ.mFileName);
         c.civc_name_clear();

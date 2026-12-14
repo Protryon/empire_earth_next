@@ -230,15 +230,12 @@ fn population_limit<H: CivHost>(h: &mut H, player: i32) -> i32 {
 /// `EECivilizationManager::ApplyUpgrade`: the upgrade's level for the player on every unit class of its category's
 /// unit set; false without a level value.
 pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i32) -> bool {
-    let Some((set, value)) = civ::with_tables(|t| {
-        // an unknown category: the original read past its table and found no level
-        let category = t.category(upgrade >> LEVEL_BITS)?;
-        let level = t.lookup_level(upgrade)?;
-        Some((category.mUnitSet, level.mValue))
-    }) else {
+    let index = upgrade & LEVEL_MASK;
+    let Some(info) = civ::upgrade_info(upgrade >> LEVEL_BITS, index) else {
         return false;
     };
-    let index = upgrade & LEVEL_MASK;
+    let set = info.unit_set;
+    let value = info.level.mValue;
     // EEUnitSetManager::ForEach: the set's EEUnitSet::ForEach when there is one (every unit type 1.. it holds)
     if ask(h, EE_TECH_CIV_OP_SET_EXISTS, player, set as i64, 0, 0.0).value != 0 {
         let count = ask(h, EE_TECH_CIV_OP_CLASS_COUNT, player, 0, 0, 0.0).value;
@@ -458,7 +455,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
 pub fn apply_power<H: CivHost>(h: &mut H, player: i32, id: i32) {
-    let Some(power) = civ::with_tables(|t| t.power(id).copied()) else {
+    let Some(power) = civ::ee_tech_civ_power_record(id).filter(|p| p.mID > 0 && p.mID == id) else {
         return;
     };
     ask(h, EE_TECH_CIV_OP_RESEARCH, player, power.mTechnology as i64, 0, 0.0);

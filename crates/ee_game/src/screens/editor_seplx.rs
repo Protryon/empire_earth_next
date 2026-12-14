@@ -7,8 +7,6 @@ use crate::screens::editor_players::civs::Catalog;
 use crate::screens::editor_players::*;
 use crate::screens::hud_direct::resource_string;
 
-/// Number of premade civilizations.
-pub const EE_SCREENS_SEPX_CIV_COUNT: u32 = 200;
 /// The custom civilization files (`gCivilizationDataPath->ListFiles("*" + gSECivilizationExtension)` into the host's
 /// set): cleared, listed, counted, file i0's name without its extension (`GetIndexedSubstring(0, length - 5)`, out).
 pub const EE_SCREENS_SEPX_FILES_CLEAR: u32 = 203;
@@ -40,15 +38,11 @@ fn get_string(id: i64, out: &mut Vec<u8>) {
 }
 
 /// Resolve each civilization's label and stable file name once per tab load.
-pub(crate) fn civ_catalog(
-    x: &mut impl CivHost,
-    premade: impl Fn(u32) -> Option<ee_sim::tech::civ::EeTechCivEntry>,
-) -> Catalog {
+pub(crate) fn civ_catalog(x: &mut impl CivHost, premade: &[ee_sim::tech::civ::EeTechCivEntry]) -> Catalog {
     let mut text = Vec::new();
     get_string(EE_SCREENS_SEPX_IDS_NONE, &mut text);
     let mut entries = vec![(String::from_utf8_lossy(&text).into_owned(), Vec::new())];
-    for i in 0..x.step(EE_SCREENS_SEPX_CIV_COUNT, 0) {
-        let civ = premade(i as u32).expect("a premade civilization");
+    for civ in premade {
         get_string(i64::from(civ.mNameID), &mut text);
         let file = civ.mFileName.into_iter().take_while(|&c| c != 0).map(|c| c as u8).collect();
         entries.push((String::from_utf8_lossy(&text).into_owned(), file));

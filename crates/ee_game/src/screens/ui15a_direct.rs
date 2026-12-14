@@ -1904,11 +1904,8 @@ pub(crate) fn pdcs_civs_clear() {
     PDCS_CIVS.lock().unwrap().clear();
 }
 pub(crate) fn pdcs_civs_get() {
-    let mut list = PDCS_CIVS.lock().unwrap();
-    list.clear();
-    for i in 0..ee_sim::tech::civ::ee_tech_civ_civilization_count() {
-        list.extend(ee_sim::tech::civ::ee_tech_civ_civilization(i));
-    }
+    let entries = ee_sim::tech::civ::premade_civilizations();
+    *PDCS_CIVS.lock().unwrap() = entries;
 }
 pub(crate) fn pdcs_civs_count() -> u32 {
     PDCS_CIVS.lock().unwrap().len() as u32

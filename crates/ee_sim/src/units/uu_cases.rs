@@ -20,6 +20,9 @@ enum Field {
     Class,
     ClassAt(i64),
     WeightAt(i64),
+    ModelAt(i64),
+    DamageEffect,
+    TileNeighbor { next: bool },
     HitPoints,
     Disabled,
     Launcher,
@@ -72,6 +75,8 @@ enum Field {
     CargoRoom,
     PlainWall,
     UnitCategory,
+    ComplexCommand,
+    ComplexAnimation,
     ComplexHp,
     ComplexMaxHp,
     Scale,
@@ -104,6 +109,14 @@ impl Field {
             Class => class().map_or(0, |c| c.as_handle() as usize as i64),
             ClassAt(i) => table(i).unwrap_or(0) as usize as i64,
             WeightAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.fields.mWeight as i64),
+            ModelAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.links.mModel.raw() as i64),
+            DamageEffect => i64::from(by_handle(a).is_some_and(|c| !c.links.mDamageEffect.is_null())),
+            TileNeighbor { next } => {
+                let links = unit()
+                    .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
+                    .and_then(|id| w.units().get(id)?.tile_node);
+                links.map_or(0, |links| if next { links.next as u64 as i64 } else { links.prev as u64 as i64 })
+            }
             HitPoints => unit().map_or(0, |u| u.unit.mHitPoints as i64),
             Disabled => i64::from(unit().is_some_and(|u| u.complex.mIsDisabled)),
             Launcher => i64::from(unit().is_some_and(|u| u.complex.mLauncherClass.is_some())),
@@ -179,6 +192,15 @@ impl Field {
             CargoRoom => unit().map_or(0, |u| u.complex.mCargoRoom as i64),
             PlainWall => i64::from(class().is_some_and(|c| c.fields.mIsWall && !c.fields.mIsTower)),
             UnitCategory => class().map_or(0, |c| c.fields.mCategory as i64),
+            ComplexCommand => unit_in(w, complex())
+                .and_then(|u| {
+                    crate::units::script::action_kind_in(
+                        &w.scripts,
+                        crate::ids::ActionHandle::opt_u64(u.complex.mCommand),
+                    )
+                })
+                .map_or(0, |kind| kind as i32 as i64),
+            ComplexAnimation => unit_in(w, complex()).map_or(0, |u| u.complex.mAnimation as i32 as i64),
             ComplexHp => unit_in(w, complex()).map_or(0, |u| u.unit.mHitPoints as i64),
             ComplexMaxHp => stats(complex()).map_or(0, |s| s.fields.mMaxHitPoints as i64),
             Scale => stats(a).map_or(0, |s| s.fields.mScale.to_bits() as i64),
@@ -194,6 +216,7 @@ enum Edit {
     Height(f32),
     MaxHp(i32),
     ClearResource,
+    ClearGarrison,
 }
 
 fn edit_field(edit: Edit, a: u64) -> i64 {
@@ -204,10 +227,12 @@ fn edit_field(edit: Edit, a: u64) -> i64 {
 impl Edit {
     fn body(op: i32, c: i64) -> Option<Self> {
         use crate::units::uu_body::{
-            EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_PRODUCTION_TIME,
-            EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS,
+            EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_GARRISON,
+            EE_UNITS_UB_CLEAR_PRODUCTION_TIME, EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR,
+            EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS,
         };
         Some(match op {
+            EE_UNITS_UB_CLEAR_GARRISON => Edit::ClearGarrison,
             EE_UNITS_UB_CLEAR_PRODUCTION_TIME => Edit::ClearProduction,
             EE_UNITS_UB_SET_PAID_FOR => Edit::Paid,
             EE_UNITS_UB_CLEAR_COLLISION_COUNT => Edit::ClearCount,
@@ -234,6 +259,7 @@ impl Edit {
             Self::ClearCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::ClearState => u.complex.mCollisionState = 0,
             Self::Height(value) => u.complex.mHeight = value,
+            Self::ClearGarrison => crate::units::u12a_small::clear_garrison(&mut u.complex),
             Self::ClearResource => u.unit.mResourceAmount = 0,
             Self::MaxHp(_) => unreachable!(),
         }
@@ -248,6 +274,8 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_SR_SAME_PLAYER, EE_UNITS_SR_SHOOTS_HIGH, EE_UNITS_SR_TILE_X, EE_UNITS_SR_TILE_Y, EE_UNITS_SR_UNIT_ID,
     };
     let field = match op {
+        crate::units::uu_search::EE_UNITS_SR_LIST_NEXT => Field::TileNeighbor { next: true },
+        crate::units::uu_search::EE_UNITS_SR_LIST_PREV => Field::TileNeighbor { next: false },
         EE_UNITS_SR_SAME_PLAYER => Field::SamePlayer(unit),
         EE_UNITS_SR_HIT_POINTS => Field::HitPoints,
         EE_UNITS_SR_DISABLED => Field::Disabled,
@@ -345,6 +373,8 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         return Some(edit_field(edit, a));
     }
     let field = match op {
+        crate::units::uu_body::EE_UNITS_UB_TABLE_MODEL => Field::ModelAt(c),
+        crate::units::uu_body::EE_UNITS_UB_HAS_DAMAGE_EFFECT => Field::DamageEffect,
         EE_UNITS_UB_PURCHASED_COUNT => Field::Purchased(None),
         EE_UNITS_UB_PURCHASED_AT => Field::Purchased(Some(c as usize)),
         EE_UNITS_UB_UNIT_CLASS => Field::Class,
@@ -382,6 +412,10 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
 
 /// `ee_units_uu_host_world`'s record cases (the C++ switch's numbers).
 pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
+    if matches!(which, 31 | 56) {
+        let edit = if which == 31 { Edit::ClearResource } else { Edit::Paid };
+        return Some(edit_field(edit, a) as u64);
+    }
     let field = match which {
         41 => Field::WeightAt(i64::from(x)),
         12 => Field::LastResource,
@@ -389,7 +423,6 @@ pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
         28 => Field::UnitType,
         29 => Field::Deletable,
         30 => Field::Resource,
-        31 => return Some(edit_field(Edit::ClearResource, a) as u64),
         37 => Field::Complex,
         38 => Field::Player,
         39 => Field::Capacity,
@@ -397,7 +430,6 @@ pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
         49 => Field::PlainWall,
         51 => Field::MaxHp,
         55 => Field::Paid,
-        56 => return Some(edit_field(Edit::Paid, a) as u64),
         57 => Field::UnitCategory,
         58 => Field::ComplexBuilt,
         _ => return None,
@@ -435,7 +467,6 @@ pub(crate) mod calls {
     use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body::game::ee_units_dm_body;
-    use crate::units::rec::with_unit_mut;
     use crate::units::uu_body::game::ee_units_ub_body;
     use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
@@ -470,14 +501,21 @@ pub(crate) mod calls {
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
-            EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_CLEAR_GARRISON, EE_UNITS_UB_DROP_PATH,
-            EE_UNITS_UB_DROP_UNSUITED_GOALS, EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_NUM_POWERS,
-            EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT, EE_UNITS_UB_REPLACE_RESEARCH,
-            EE_UNITS_UB_SEARCH_ALONG_LIST,
+            EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
+            EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_NUM_POWERS, EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT,
+            EE_UNITS_UB_REPLACE_RESEARCH, EE_UNITS_UB_SEARCH_ALONG_LIST, EE_UNITS_UB_SET_ANIMATION_OF,
+            EE_UNITS_UB_START_COMMAND_OF,
         };
         Some(match op {
-            EE_UNITS_UB_CLEAR_GARRISON => {
-                with_unit_mut(a, |u| crate::units::u12a_small::clear_garrison(&mut u.complex));
+            EE_UNITS_UB_START_COMMAND_OF | EE_UNITS_UB_SET_ANIMATION_OF => {
+                use crate::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_START_ACTION};
+                let (field, action, arg) = if op == EE_UNITS_UB_START_COMMAND_OF {
+                    (super::Field::ComplexCommand, EE_UNITS_CU_DO_START_ACTION, 0)
+                } else {
+                    (super::Field::ComplexAnimation, EE_UNITS_CU_DO_SET_ANIMATION, -1)
+                };
+                let value = super::read_field(field, b);
+                ee_units_cu_body(action, p(a), value, arg, 0);
                 0
             }
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
@@ -598,10 +636,18 @@ pub(crate) mod views {
         let a = a as usize;
         read(|t| {
             Some(match op {
-                EE_UNITS_UB_PLAYER_AT => WorldView::global(t)?.player(c as usize).map_or(0, |p| p.handle() as i64),
-                EE_UNITS_UB_CURRENT_PLAYER => WorldView::global(t)?.current_player().map_or(0, |p| p.handle() as i64),
-                EE_UNITS_UB_NUM_PLAYERS => WorldView::global(t)?.num_players() as i64,
-                EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(t)?.loading_saved_game()),
+                EE_UNITS_UB_PLAYER_AT
+                | EE_UNITS_UB_CURRENT_PLAYER
+                | EE_UNITS_UB_NUM_PLAYERS
+                | EE_UNITS_UB_LOADING_SAVED_GAME => {
+                    let world = WorldView::global(t)?;
+                    match op {
+                        EE_UNITS_UB_PLAYER_AT => world.player(c as usize).map_or(0, |p| p.handle() as i64),
+                        EE_UNITS_UB_CURRENT_PLAYER => world.current_player().map_or(0, |p| p.handle() as i64),
+                        EE_UNITS_UB_NUM_PLAYERS => world.num_players() as i64,
+                        _ => i64::from(world.loading_saved_game()),
+                    }
+                }
                 EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
                 EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit.raw() as i64))?,
                 EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| {
@@ -644,9 +690,16 @@ mod tests {
         v.unit.mStats = StatsHandle::from_u64(stats);
         v.complex.mPreviousPart = Some(first);
         v.complex.mIsBuilt = true;
+        v.complex.mAnimation = 7;
+        v.complex.mGarrisonCount = 2;
+        v.complex.mGarrisonPopulation = 5;
         Edit::body(EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, 60).unwrap().apply_in(&mut w, stats);
         Edit::body(EE_UNITS_UB_SET_HEIGHT, i64::from((-3.25_f32).to_bits())).unwrap().apply_in(&mut w, a);
         Edit::Paid.apply_in(&mut w, b);
+        Edit::body(crate::units::uu_body::EE_UNITS_UB_CLEAR_GARRISON, 0).unwrap().apply_in(&mut w, b);
+        let garrison = &w.units().get(second).unwrap().complex;
+        assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
+        assert_eq!(Field::ModelAt(-1).read_in(&w, a), 0);
         assert_eq!(Field::Height.read_in(&w, a), i64::from((-3.25_f32).to_bits()));
         assert_eq!(Field::Paid.read_in(&w, b), 1);
         assert_eq!(Field::ClassAt(4).read_in(&w, 0), Field::Class.read_in(&w, a));
@@ -659,6 +712,8 @@ mod tests {
         assert_eq!(Field::PreviousPart.read_in(&w, b), a as i64);
         assert_eq!(Field::ComplexBuilt.read_in(&w, a), 1);
         assert_eq!(Field::ComplexHp.read_in(&w, a), 15);
+        assert_eq!(Field::ComplexAnimation.read_in(&w, a), 7);
+        assert_eq!(Field::ComplexCommand.read_in(&w, a), 0);
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 60);
         assert_eq!(Field::HitFraction.read_in(&w, b), i64::from(0.25_f32.to_bits()));
         w.units_mut().remove(second);
@@ -666,8 +721,25 @@ mod tests {
         assert_eq!(Field::HasComplex.read_in(&w, a), 1);
         assert_eq!(Field::Complex.read_in(&w, a), 0);
         assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 0);
+        assert_eq!(Field::ComplexAnimation.read_in(&w, a), 0);
         assert_eq!(Field::Paid.read_in(&w, b), 0);
         assert_eq!(Field::ClassAt(-1).read_in(&w, 0), 0);
+    }
+
+    #[test]
+    fn search_follows_tile_node_links_in_both_directions() {
+        let mut w = World::new();
+        let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let next = Field::TileNeighbor { next: true };
+        let prev = Field::TileNeighbor { next: false };
+        assert_eq!(next.read_in(&w, unit), 0);
+        let u = w.units_mut().get_mut(id).unwrap();
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.tile_node = Some(crate::world::unit::RtsUnitLink { next: 0x100, prev: 0x200 });
+        assert_eq!(next.read_in(&w, unit), 0x100);
+        assert_eq!(prev.read_in(&w, unit), 0x200);
+        w.units_mut().remove(id);
+        assert_eq!(prev.read_in(&w, unit), 0);
     }
 
     #[test]

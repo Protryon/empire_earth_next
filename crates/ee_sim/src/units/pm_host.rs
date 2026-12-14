@@ -944,9 +944,7 @@ const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let ticks = crate::units::rec::with_read(|t| {
-        crate::world::view::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |p| p.get().mNumTicksDone)
-    });
+    let ticks = crate::units::uu_cases::views::ticks();
     let out = crate::world::game_hooks::with_world_mut(|w| {
         let u = crate::units::rec::unit_in(w, obj)?;
         let m = flat(&u.physical_model.location);
