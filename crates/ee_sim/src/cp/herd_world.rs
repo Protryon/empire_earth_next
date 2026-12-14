@@ -202,7 +202,8 @@ pub mod game {
             objects::with_area(self.herd, |a, _| crate::astar::area_ops::hull_contains(a, p)).unwrap_or(false)
         }
         fn base_point(&mut self) -> EeHerdPoint {
-            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd);
+            let p =
+                crate::astar::cm_world::ee_astar_area_random_point(self.herd, crate::astar::cm_world::AreaPick::Any);
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
