@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub limit: i32,
+    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -245,6 +247,12 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
+    }
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn cargo_room(&mut self, _: u64) -> i32 {
+        self.cargo_rooms.remove(0)
     }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0

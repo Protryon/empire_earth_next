@@ -733,6 +733,18 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected action change for unit {unit}");
     }
+    fn population_limit(&mut self, unit: u64) -> i32 {
+        #[cfg(test)]
+        panic!("unexpected population limit for {unit}");
+        #[cfg(not(test))]
+        {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
+        }
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
+    }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
     }

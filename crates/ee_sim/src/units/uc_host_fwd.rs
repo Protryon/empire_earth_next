@@ -232,10 +232,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
-        EE_UNITS_UC_POPULATION_LIMIT => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player::refs_of(player).map_or(0, |refs| i64::from(refs.population_limit(0)))
-        }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
                 as i64
@@ -560,7 +556,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
-        EE_UNITS_UC_EXTRA_POPULATION => 1,
         // more Rust bodies (round 21, fork D's second pass)
         EE_UNITS_UC_UPDATE_ROTTING => crate::units::ucp_people::game::rotting_time(unit) as i64,
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
@@ -635,10 +630,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_TOTAL_POPULATION => {
-            crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
-                as i64
-        }
         EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
         EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION => {
             let of = match op {
@@ -658,7 +649,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
             i64::from(crate::combat::cg_context::side_part(unit)?)
         }
-        EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
