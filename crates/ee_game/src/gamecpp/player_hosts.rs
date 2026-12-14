@@ -104,7 +104,7 @@ mod game {
 }
 
 /// The other hosts (player/tech round 13: were EEPlayer.cpp's): the player's (`ee_plcpp_host`), its bodies'
-/// (`ee_units_player_body_host`), the computer player's and the herds' (`ee_cp_player_host`, `ee_cp_animal_host`),
+/// (`ee_units_player_body_host`), the computer player's (`ee_cp_player_host`),
 /// the player's load and save with their units, and the share bonus. A C++ callee is one gamecpp op.
 #[cfg(not(test))]
 pub(crate) mod hosts {
@@ -455,36 +455,6 @@ pub(crate) mod hosts {
             _ => {}
         }
         0
-    }
-
-    /// cbindgen:ignore
-    /// The animal table's reads the herds ask (ee_sim cp herd_world.rs EE_CP_ANIMAL_*).
-    pub fn ee_cp_animal_host(op: i32, v: u64) -> u64 {
-        use ee_sim::cp::herd_world::*;
-        let a = v as P;
-        match op {
-            EE_CP_ANIMAL_GET => ee_data::db_tables::animals().at(v as i32 as usize) as u64,
-            // (EEAnimal derives from its record alone, at offset 0)
-            EE_CP_ANIMAL_FIELDS => v,
-            EE_CP_ANIMAL_MEDIA | EE_CP_ANIMAL_CLASS => {
-                if op == EE_CP_ANIMAL_MEDIA {
-                    records::at_head_mut::<crate::gamecpp::db_media::EeGameAnimal>(a, 0).members.mMedia as u64
-                } else {
-                    let kind = records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(a, 0).mUnitType;
-                    records::uc_at(kind as usize) as u64
-                }
-            }
-            EE_CP_ANIMAL_FIND => ee_data::ffi::ee_data_animal_find(v as i32) as u64,
-            _ => 0,
-        }
-    }
-
-    /// Reads the `EeDataAnimalFields` record of animal handle `v` by value.
-    pub fn cp_animal_fields(v: u64) -> ee_data::tables::EeDataAnimalFields {
-        if v == 0 {
-            return ee_data::tables::EeDataAnimalFields::default();
-        }
-        *records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(v as P, 0)
     }
 
     // ---- the player's load and save (ee_units player_save.rs) and its units'

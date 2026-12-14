@@ -5,7 +5,7 @@
 //! sounds). The records and their copies are ee_data's (tables.rs), the use count pattern is ee_data's media.rs.
 //!
 //! Game core round 27: the objects are Rust allocations ([`EeGameTerrain`], [`EeGameCliff`], [`EeGameButton`],
-//! [`EeGameAnimal`], [`EeGameTerrainColor`]); their C++ classes are views over them (never constructed in C++), and
+//! [`EeGameTerrainColor`]); their C++ classes are views over them (never constructed in C++), and
 //! the C++ calls the bodies made (textures, files, media) are ee_base's and ee_render's functions on the
 //! objects' Rust parts (EEDataTextFile.cpp, which held their cases, is gone). The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
@@ -17,13 +17,13 @@ use std::ffi::c_void;
 
 use ee_base::math::types::GeColor;
 use ee_base::ustring::EeUStringObj;
-use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
+use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaUse};
 use ee_data::tables::{
     ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_from_record, ee_data_button_record_size,
     ee_data_cliff_terrain_from_record, ee_data_cliff_terrain_record_size, ee_data_terrain_from_record,
-    ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalFields, EeDataAnimalMedia,
-    EeDataButtonFields, EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
+    ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
+    EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
 use ee_render::ge::cppobj::surface_logical_size;
 use ee_render::ge::texobj::EeGeTextureDescription;
@@ -113,31 +113,6 @@ pub struct EeGameButton {
     pub fields: EeDataButtonFields,
     pub usage: EeDataMediaUse,
     pub members: EeGameButtonMembers,
-}
-
-/// `EEAnimal`'s members after its record.
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeGameAnimalMembers {
-    /// Its media (an `EEMedia*`, loaded; NULL for none).
-    pub mMedia: *mut c_void,
-    /// Its sounds and list (Rust's).
-    pub mLists: *mut c_void,
-}
-
-/// An `EEAnimal` (db\dbanimals.dat's row).
-#[repr(C)]
-pub struct EeGameAnimal {
-    pub fields: EeDataAnimalFields,
-    pub members: EeGameAnimalMembers,
-}
-
-/// An animal's lists (were its `std::vector`s): the record's positive list values (`mL04`, which nothing reads) and
-/// its loaded sounds (`mSounds`, `EEMedia*`s).
-#[derive(Default)]
-struct AnimalLists {
-    list: Vec<i32>,
-    sounds: Vec<P>,
 }
 
 /// An `EETerrainColorTable` (one colour of the terrain palette).
@@ -933,71 +908,21 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 
 // ---- the animal types
 
-fn animal_obj<'a>(a: P) -> &'a mut EeGameAnimal {
-    super::records::at_head_mut(a, 0)
-}
-
-fn animal_lists<'a>(a: P) -> &'a mut AnimalLists {
-    super::records::at_head_mut(animal_obj(a).members.mLists as P, 0)
-}
-
-/// The animal type's destructor (`with_media`: its sounds and then its media released) and ClearSounds (its sounds
-/// released, last first, and the list emptied).
-pub fn ee_gamecpp_db_animal_free(animal: *mut c_void, with_media: bool) {
-    let a = animal as P;
-    let sounds = std::mem::take(&mut animal_lists(a).sounds);
-    for &sound in sounds.iter().rev() {
-        crate::preload_media::media_load(sound, false);
-    }
-    if with_media {
-        let media = animal_obj(a).members.mMedia as P;
-        if media != 0 {
-            crate::preload_media::media_load(media, false);
-        }
-    }
-}
-
-/// `delete animal`: its sounds and media released, its lists freed.
-fn animal_delete(a: P) {
-    if a == 0 {
-        return;
-    }
-    ee_gamecpp_db_animal_free(a as *mut c_void, true);
-    let o = super::take_boxed::<EeGameAnimal>(a);
-    drop(super::take_boxed::<AnimalLists>(o.members.mLists as P));
-}
-
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
 pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
-    if !animals().is_empty() {
-        ee_gamecpp_db_animal_unload();
-    }
+    ee_gamecpp_db_animal_unload();
     read_records(
         file as P,
         ee_data_animal_record_size(),
-        &mut |count| {
-            animals().resize(count as usize);
-            ee_data::db_tables::resize_animal_unit_types(count as usize);
-            true
-        },
+        &mut |_| true,
         &mut |_| {},
-        &mut |i, record| {
-            let a = Box::into_raw(Box::new(EeGameAnimal {
-                fields: EeDataAnimalFields::default(),
-                members: EeGameAnimalMembers {
-                    mMedia: std::ptr::null_mut(),
-                    mLists: Box::into_raw(Box::<AnimalLists>::default()) as *mut c_void,
-                },
-            })) as P;
+        &mut |_, record| {
+            let mut animal = Animal::default();
             let mut m = EeDataAnimalMedia::default();
-            // SAFETY: a whole record; the animal's record and the media are live
-            ee_data_animal_from_record(record, &mut animal_obj(a).fields, &mut m);
-            animals().set(i as usize, a as *mut c_void);
-            let fields = &animal_obj(a).fields;
-            ee_data::db_tables::set_animal_unit_type(i as usize, fields);
+            ee_data_animal_from_record(record, &mut animal.fields, &mut m);
             if m.media >= 0 {
                 let media = crate::preload_media::media_get(m.media as u32 as u64);
-                animal_obj(a).members.mMedia = media as *mut c_void;
+                animal.media = media;
                 if media != 0 {
                     crate::preload_media::media_load(media, true);
                 }
@@ -1007,14 +932,15 @@ pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
                     if m.sounds[k] >= 0 { crate::preload_media::media_get(m.sounds[k] as u32 as u64) } else { 0 };
                 if sound != 0 {
                     crate::preload_media::media_load(sound, true);
-                    animal_lists(a).sounds.push(sound);
+                    animal.sounds.push(sound);
                 }
             }
             for k in 0..4 {
                 if m.list[k] > 0 {
-                    animal_lists(a).list.push(m.list[k] as i32);
+                    animal.list.push(m.list[k] as i32);
                 }
             }
+            animals().push(animal);
         },
         false,
     ) as i32
@@ -1022,12 +948,14 @@ pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
 pub fn ee_gamecpp_db_animal_unload() {
-    let count = animals().len();
-    for i in (0..count).rev() {
-        animal_delete(animals().at(i) as P);
+    for animal in animals().take().into_iter().rev() {
+        for sound in animal.sounds.into_iter().rev() {
+            crate::preload_media::media_load(sound, false);
+        }
+        if animal.media != 0 {
+            crate::preload_media::media_load(animal.media, false);
+        }
     }
-    animals().resize(0);
-    ee_data::db_tables::resize_animal_unit_types(0);
 }
 
 // ---- the terrain colours

@@ -285,7 +285,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
 /// `herd->GetAnimal()`'s fields copied by value from the animal table.
 fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
     let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
-    (crate::host::game().ee_cp_animal_fields)(animal)
+    ee_data::db_tables::animals().fields(animal).unwrap_or_default()
 }
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
