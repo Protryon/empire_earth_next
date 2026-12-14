@@ -157,6 +157,7 @@ impl Calamities {
     }
 }
 
+#[cfg(not(test))]
 pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
     crate::world::game_hooks::environment()?.calamities.class(key)
 }

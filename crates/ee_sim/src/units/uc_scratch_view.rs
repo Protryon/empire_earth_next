@@ -200,7 +200,9 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             0
         }
         UcTypedOp::WorldLine { out, .. } => {
-            *out = (crate::host::game().world_line)();
+            *out = crate::units::rec::with_read(|token| {
+                crate::world::WorldView::global(token).expect("active world").rts().get().mLine
+            });
             0
         }
         UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
@@ -576,7 +578,9 @@ pub(crate) fn scratch_view(
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
-        EE_UNITS_UC_SAMPLE_ID => crate::world::game_hooks::sound_sample_id(x.a) as u64 as i64,
+        EE_UNITS_UC_SAMPLE_ID => {
+            crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
+        }
         // tile a's `GetHeight()`
         crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
             f[0] = x.ot()?.height();

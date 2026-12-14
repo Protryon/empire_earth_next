@@ -659,9 +659,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let refs = crate::units::player::refs_of(p)?;
                         return Some(i64::from(crate::units::player_areas::run_areas(&refs, 0, a as i64)));
                     }
-                    EE_UNITS_PLAYER_BODY_CIV_BLINK => {
-                        return Some((crate::host::game().ee_screens_cb_set_blinking)(true) as i64)
-                    }
                     EE_UNITS_PLAYER_BODY_REGISTER_HERDS => {
                         pr::game::run_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, (0, 1, 0));
                     }
@@ -765,7 +762,6 @@ fn null() -> *mut c_void {
     std::ptr::null_mut()
 }
 
-/// `gPhysics`.
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
@@ -777,6 +773,7 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    ShareBonus { remove: bool },
     Kill { player: u64, unit: u64, force: bool },
     Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
@@ -789,6 +786,25 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<i64> {
         match self {
+            Self::ShareBonus { remove } => {
+                let view = crate::world::WorldView::from_world(world)?;
+                let players = view.num_players() as usize;
+                if players == 0 {
+                    return Some(0);
+                }
+                let limit = view.player_population_limit() as i32;
+                let bonus = ee_data::tables::ee_data_world_entry(
+                    ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
+                );
+                crate::units::player_units::apply_share_bonus(
+                    world,
+                    players,
+                    remove,
+                    bonus.mFloatValue,
+                    bonus.mFloatValue2,
+                    limit,
+                );
+            }
             Self::Kill { player, unit, force } => {
                 return crate::units::player_units::queue_kill_in(world, player, unit, force)
             }

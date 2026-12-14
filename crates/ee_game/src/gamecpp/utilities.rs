@@ -328,13 +328,18 @@ pub fn by_depth(p: Ge3DPoint, depth: f32) -> Ge3DPoint {
     Ge3DPoint::new(p.x * scale, p.y * scale, p.z * scale)
 }
 
-/// `EEGetCameraPoint`: a world point in camera space, divided by its depth, and the depth.
-pub fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *mut f32) {
+/// Project the source with the frame viewport. The y clip comes from the game viewport.
+pub fn project_sound([x, y, z]: [f32; 3]) -> ee_sim::units::uu_world::SoundProjection {
     let vp = super::records::ref_of(super::rast::frame_viewport());
-    let camera = vp.camera_inverse.apply_point(*super::records::at_head_mut::<Ge3DPoint>(point as P, 0));
-    let (normalized, d) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
-    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = by_depth(normalized, d);
-    *super::records::ref_mut(depth) = d;
+    let camera = vp.camera_inverse.apply_point(Ge3DPoint::new(x, y, z));
+    let (normalized, depth) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
+    let p = by_depth(normalized, depth);
+    ee_sim::units::uu_world::SoundProjection {
+        screen: [p.x, p.y, p.z],
+        depth,
+        y_clip: super::records::ref_of(super::rast::game_viewport()).y_clipping_plane,
+        zoom: super::camera_io::zoom(),
+    }
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.

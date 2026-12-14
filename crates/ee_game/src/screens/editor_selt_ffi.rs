@@ -167,7 +167,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     }
     use ee_sim::units::player_rest::{
-        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL, EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE as RELOAD,
+        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL,
         EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA as UNLOAD_ALL,
     };
     let player = p[1] as *mut c_void;
@@ -204,7 +204,9 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_RELOAD_TECH => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_units_player_rest(player, RELOAD, 0, (a[0] != 0) as i64, 0);
+            let reload = ee_sim::units::player_rest::TechTreeReload::prepare(player as u64);
+            crate::civilization::refresh_purchased(player as u64);
+            reload.restore(a[0] != 0);
         }
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();

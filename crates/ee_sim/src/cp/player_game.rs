@@ -1135,7 +1135,12 @@ fn civ_name(cp: &Cp) -> Vec<u8> {
     cp.with_player(|p| p.names.mCivilizationFile.bytes_vec())
 }
 
-fn choose_civilization(cp: &Cp) {
+struct CivilizationChoice {
+    scope: Scope,
+    file: Option<&'static [u8]>,
+}
+
+fn choose_civilization(cp: &Cp) -> CivilizationChoice {
     let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
     let (waterless, space) = cp
@@ -1146,11 +1151,8 @@ fn choose_civilization(cp: &Cp) {
         })
         .flatten()
         .unwrap_or_default();
-    if let Some(name) = pg::choose_civilization(&cp.ctx, epoch, waterless, space) {
-        (crate::host::game().apply_computer_civilization)(cp.me(), name);
-        cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));
-    }
-    s.i(ops::civ_hash(&civ_name(cp)) as i32 as i64);
+    let file = pg::choose_civilization(&cp.ctx, epoch, waterless, space);
+    CivilizationChoice { scope: s, file }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1221,57 +1223,86 @@ fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'
     crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
-/// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
-/// centres, the civilization, the extra resources), the next engine's tick, then the stranded units killed.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub(crate) fn ee_cp_pl_update(player: u64, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    let cp = Cp::of(player);
-    let saved = trace_manager(&cp, "cp");
-    pc::ee_cp_capture_thread();
-    if !cp.ctx.read_fields(|f| f.mIsStarted) {
-        if !cp.observer() {
-            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
+/// The first update may need a game or user file. Keep the capture scope
+/// open across that load, without retaining any World references.
+pub(crate) struct Update {
+    cp: Cp,
+    saved: &'static str,
+    starting: bool,
+    choice: Option<CivilizationChoice>,
+}
+
+impl Update {
+    pub(crate) fn prepare(player: u64, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
+        let cp = Cp::of(player);
+        let saved = trace_manager(&cp, "cp");
+        pc::ee_cp_capture_thread();
+        let starting = !cp.ctx.read_fields(|f| f.mIsStarted);
+        let mut choice = None;
+        if starting {
+            if !cp.observer() {
+                crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
+            }
+            if cp.cheat_on(ops::CHEAT_REVEAL) {
+                crate::units::tile_sight_host::explore_unseen(player);
+            }
+            trace_start(&cp, scripts.catalog);
+            set_next_island_expansion_time(&cp);
+            if center_count(&cp) == 0 {
+                regroup(&cp);
+            }
+            if crate::world::view::world_options(true).mLoadType == 0 {
+                choice = Some(choose_civilization(&cp));
+            }
         }
-        if cp.cheat_on(ops::CHEAT_REVEAL) {
-            crate::units::tile_sight_host::explore_unseen(player);
+        Self { cp, saved, starting, choice }
+    }
+
+    pub(crate) fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
+        Some((self.cp.me(), self.choice.as_ref()?.file?))
+    }
+
+    pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
+        let Self { cp, saved, starting, choice } = self;
+        let player = cp.me();
+        if starting {
+            if let Some(CivilizationChoice { scope, file }) = choice {
+                if let Some(name) = file {
+                    // As before, remember the selection even if the file couldn't be loaded.
+                    cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));
+                }
+                scope.i(ops::civ_hash(&civ_name(&cp)) as i32 as i64);
+            }
+            let bonus =
+                if cp.cheat_on(ops::CHEAT_EXTRA) { cp.ctx.read_fields(|f| f.mExtraResources) as i32 } else { 0 };
+            cp.with_player_mut(|p| {
+                let caps = &mut p.saved.mResourceCaps;
+                caps[ops::RESOURCE_GOLD] = caps[ops::RESOURCE_GOLD].wrapping_add(bonus);
+                caps[ops::RESOURCE_IRON] = caps[ops::RESOURCE_IRON].wrapping_add(bonus);
+            });
+            cp.ctx.edit_fields(|f| f.mIsStarted = true);
         }
-        trace_start(&cp, scripts.catalog);
-        set_next_island_expansion_time(&cp);
-        if center_count(&cp) == 0 {
-            regroup(&cp);
-        }
-        if crate::world::view::world_options(true).mLoadType == 0 {
-            choose_civilization(&cp);
-        }
-        let bonus = if cp.cheat_on(ops::CHEAT_EXTRA) { cp.ctx.read_fields(|f| f.mExtraResources) as i32 } else { 0 };
-        cp.with_player_mut(|p| {
-            let caps = &mut p.saved.mResourceCaps;
-            caps[ops::RESOURCE_GOLD] = caps[ops::RESOURCE_GOLD].wrapping_add(bonus);
-            caps[ops::RESOURCE_IRON] = caps[ops::RESOURCE_IRON].wrapping_add(bonus);
+        let can_update = super::cp_world(|w| {
+            w.player_by_handle(player).is_some_and(|owner| {
+                !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some()
+            })
         });
-        cp.ctx.edit_fields(|f| f.mIsStarted = true);
+        if can_update {
+            let outer = trace_manager(&cp, "next");
+            next_update(&cp, time, scripts);
+            trace_manager(&cp, outer);
+        }
+        // the list read again at every step: the host's kill reaches the player
+        let kills = cp.ctx.read_fields(|f| f.lists().kill.len());
+        for i in (0..kills).rev() {
+            let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
+            cp.q(pg::EE_CP_PLAYER_KILL, unit, 0, &[]);
+            let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
+            cp.q(pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, 0, &[]);
+        }
+        cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
+        trace_manager(&cp, saved);
     }
-    let can_update = super::cp_world(|w| {
-        w.player_by_handle(player)
-            .is_some_and(|owner| !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some())
-    });
-    if can_update {
-        let outer = trace_manager(&cp, "next");
-        next_update(&cp, time, scripts);
-        trace_manager(&cp, outer);
-    }
-    // the list read again at every step: the host's kill reaches the player
-    let kills = cp.ctx.read_fields(|f| f.lists().kill.len());
-    for i in (0..kills).rev() {
-        let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
-        cp.q(pg::EE_CP_PLAYER_KILL, unit, 0, &[]);
-        let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
-        cp.q(pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, 0, &[]);
-    }
-    cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
-    trace_manager(&cp, saved);
 }
 
 /// `RTSResolveUnitID`: 0 for none (0xffffffff) or a freed unit.
@@ -1318,9 +1349,16 @@ impl DeferredManagers {
     }
 }
 
-pub(crate) fn repair_pointers(player: u64, (major, minor): (u32, u32), deferred: Option<&mut DeferredManagers>) -> i32 {
-    let cp = Cp::of(player);
-    let result = pk::own_repair_pointers(player, major, minor);
+/// Use the pre-repair placement context when restoring immediately. A deferred
+/// restore resolves the player again after every player's towns are available.
+pub fn repair_managers(
+    ctx: EeCpPlaceCtx,
+    (major, minor): (u32, u32),
+    result: i32,
+    deferred: Option<&mut DeferredManagers>,
+) -> i32 {
+    let player = ctx.player;
+    let cp = Cp { ctx };
     if let Some(queue) = deferred {
         queue.0.push((player, result));
         result

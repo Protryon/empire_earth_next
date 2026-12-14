@@ -57,8 +57,6 @@ pub const EE_UNITS_UC_AI_SCRIPT: i32 = 626;
 pub const EE_UNITS_UC_CLASS_FILL: i32 = 627;
 /// `class->mBehavior = EEUnitBehavior::sTable[record->mBehavior]`
 pub const EE_UNITS_UC_SET_CLASS_BEHAVIOR: i32 = 628;
-/// Load the compiled objects table. A nonzero result is the failing verification line.
-pub const EE_UNITS_UC_DB_LOAD: i32 = 643;
 /// `ESVERIFY_AT(b != 0, c)`
 pub const EE_UNITS_UC_VERIFY: i32 = 641;
 /// `gDatabaseObjects.GetCount()`
@@ -88,11 +86,8 @@ pub const EE_UNITS_UC_DB_CLEAR: i32 = 666;
 /// `std::sort(EEUnitClass::sUnitTypes, EEUnitClassNameLess())`
 pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 
-/// The services supplied by the game during class construction and gameplay.
-/// All simulation-owned operations run locally before or after these calls.
-pub enum UnitClassRequest<'a> {
-    LoadObjects,
-    Script(&'a [u8]),
+/// Presentation and area effect queries during gameplay.
+pub enum UnitClassRequest {
     EffectCovers { effect: usize, player: u32, unit: usize, point: [f32; 2] },
     InView(usize),
     ResetGroupPanel,
@@ -116,6 +111,12 @@ impl ClassRow {
     pub(super) fn script(&self) -> &[u8] {
         let start = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAIScriptName);
         &self.0[start..start + 52]
+    }
+
+    /// Match the class name copy's NUL termination and UTF-8 substitution.
+    fn script_name(&self) -> std::borrow::Cow<'_, str> {
+        let bytes = self.script().split(|&b| b == 0).next().unwrap_or_default();
+        String::from_utf8_lossy(bytes)
     }
 
     pub(super) fn technology(&self) -> i32 {
@@ -189,9 +190,6 @@ const EFFECTS: usize = crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS;
 /// The related classes (projectile, scaffolding, death, death spawn, packed, remains)
 const RELATED: i64 = 6;
 const CATEGORIES: u64 = 0x23;
-/// `keseOK`
-const OK: i64 = 0;
-
 /// Each category's physics model (an index into gPhysicsModels; -1: an ambient or resource class, which is not
 /// complex and has none): the EEUC* constructors' arguments (the land 0, airplane 1, helicopter 2, naval 4,
 /// submerged naval 5, projectile 6, missile 7, building 8, sea animal 9, air animal 10 and space 11 models).
@@ -345,11 +343,10 @@ pub fn construct<H: ClassHost + ?Sized>(h: &mut H, class: u64, record: u64, is_c
 
 /// `EEUnitClass::CreateUnitClasses()`: every unit class built from dbobjects by category (one class-table slot per
 /// unit type), the related classes linked, the unit-set flags set, the unit types sorted by name.
-pub fn create_unit_classes<H: ClassHost + ?Sized>(h: &mut H) {
+pub fn create_unit_classes<H: ClassHost + ?Sized>(h: &mut H, objects: Result<(), u32>) {
     let mut s = S { h, class: 0, unit: 0 };
-    let status = s.s(EE_UNITS_UC_DB_LOAD);
-    if status != OK {
-        s.bc(EE_UNITS_UC_VERIFY, 0, status);
+    if let Err(line) = objects {
+        s.bc(EE_UNITS_UC_VERIFY, 0, i64::from(line));
         return;
     }
     // one class slot per unit type: as many as dbobjects has records, or the highest unit type + 1
@@ -417,18 +414,19 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::uc_host;
 
-    #[derive(Default)]
-    struct GameK {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
-    }
+    use crate::units::script::{get_script, ScriptSource};
 
-    impl ClassHost for GameK {
+    struct GameK<'a, S> {
+        scripts: &'a mut S,
+        scratch: crate::units::uc_scratch_view::Scratch,
+    }
+    impl<S: ScriptSource> ClassHost for GameK<'_, S> {
         fn install_media(&mut self, class: u64, record: u64) -> [u32; EFFECTS] {
             use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
             let bytes = ee_data::tables::object_bytes_by_addr(record as usize).expect("live dbobjects class record");
             let media = ClassMedia::decode(&bytes);
-            let host = crate::host::game();
-            let sound = |id| SoundObjectHandle::from_ptr((host.ee_units_snd_get)(id).cast());
+            let shared = crate::world::game_hooks::shared();
+            let sound = |id| SoundObjectHandle::from_raw(shared.sounds.handle(id));
             // These are catalog lookups only. Complete them before borrowing the pending class.
             let button = ButtonHandle::from_index(media.button);
             let model = GraphicObjectHandle::from_media_index(media.graphic);
@@ -461,9 +459,25 @@ pub mod game {
         }
     }
 
-    impl UcHost for GameK {
+    impl<S: ScriptSource> UcHost for GameK<'_, S> {
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+            if op == EE_UNITS_UC_NEW_CLASS {
+                let complex = b >= 0;
+                let model = if complex { crate::units::pm::ee_units_pm_model(b as i32) as u64 } else { 0 };
+                let handle = ClassOp::Allocate.run(0).expect("new class");
+                // A constructor has its own scratch buffers but uses the same script source.
+                let mut child = GameK { scripts: &mut *self.scripts, scratch: Default::default() };
+                construct(&mut child, handle as u64, a, i32::from(complex), model);
+                return handle;
+            }
+            if op == EE_UNITS_UC_SET_AI_SCRIPT {
+                if let Some(row) = ClassRow::get(unit) {
+                    let script = get_script(row.script_name().as_bytes(), self.scripts);
+                    ClassOp::Script(script as usize).run(class);
+                }
+                return 0;
+            }
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
@@ -487,16 +501,8 @@ pub mod game {
         }
     }
 
-    pub fn load_classes() {
-        create_unit_classes(&mut GameK::default());
-    }
-
-    pub(in crate::units) fn new_class(record: u64, model_index: i64) -> i64 {
-        let complex = model_index >= 0;
-        let model = if complex { crate::units::pm::ee_units_pm_model(model_index as i32) as u64 } else { 0 };
-        let handle = ClassOp::Allocate.run(0).expect("new class");
-        construct(&mut GameK::default(), handle as u64, record, i32::from(complex), model);
-        handle
+    pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {
+        create_unit_classes(&mut GameK { scripts, scratch: Default::default() }, objects);
     }
 }
 

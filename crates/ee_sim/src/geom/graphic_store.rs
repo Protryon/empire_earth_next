@@ -9,43 +9,15 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const GRAPHIC_NAMES: usize = 32;
-/// Non-owning three-word view for renderer reads of turrets and orbitals.
-#[repr(C)]
 #[derive(Default)]
-pub struct EePtrVec3 {
-    pub first: usize,
-    pub last: usize,
-    pub end: usize,
-}
-
-impl EePtrVec3 {
-    // Each Box<T> is one pointer for sized T. The renderer requires an array of
-    // pointers and each part must stay put across reallocations of that array.
-    #[allow(clippy::vec_box)]
-    pub fn view<T>(parts: &mut Vec<Box<T>>) -> Self {
-        if parts.is_empty() {
-            return Self::default();
-        }
-        let first = parts.as_mut_ptr();
-        Self {
-            first: first.expose_provenance(),
-            last: first.wrapping_add(parts.len()).expose_provenance(),
-            end: first.wrapping_add(parts.capacity()).expose_provenance(),
-        }
-    }
-}
-
-#[derive(Default)]
-#[allow(clippy::vec_box)] // Turret and orbital views expose pointers to stable parts.
 pub struct GraphicParts {
-    pub turrets: Vec<Box<EeTurretPart>>,
-    pub orbitals: Vec<Box<EeOrbital>>,
+    pub turrets: Vec<EeTurretPart>,
+    pub orbitals: Vec<EeOrbital>,
     pub wheels: Vec<EeUnitsWheel>,
 }
 
-/// The renderer reads the first field using its registered offsets. The names
+/// Only the record address is published, never the enclosing allocation. The names
 /// and parts remain owned by this allocation throughout its lifetime.
-#[repr(C)]
 pub struct GraphicAllocation {
     pub record: EeGameGraphicObject,
     pub names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
@@ -53,7 +25,6 @@ pub struct GraphicAllocation {
 }
 
 /// `EETurretPart` (ee/EEGraphicObject.h).
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Clone, Copy)]
 pub struct EeTurretPart {
@@ -63,7 +34,6 @@ pub struct EeTurretPart {
 }
 
 /// `EEOrbital` (ee/EEGraphicObject.h).
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeOrbital {
     pub mModel: Option<ModelHandle>,
@@ -73,13 +43,9 @@ pub struct EeOrbital {
 
 /// Renderer view of an `EEGraphicObject`. The use counter is kept separately
 /// so waiting users never need a mutable borrow of a loading record.
-#[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameGraphicObject {
-    pub media_kind: usize,
     pub fields: ee_data::tables::EeDataGraphicObjectFields,
-    pub mTurretParts: EePtrVec3,
-    pub mOrbitals: EePtrVec3,
     pub mTags: Option<Box<crate::geom::tags::EeGfxGraphicTags>>,
     pub mDefaultPoint: ee_base::math::types::Ge3DPoint,
     pub mTopPoint: ee_base::math::types::Ge3DPoint,
@@ -94,6 +60,27 @@ pub struct EeGameGraphicObject {
     pub mShadowTexture: Option<AnimatedTextureId>,
     pub mSounds1: [usize; 14],
     pub mSounds2: [usize; 14],
+}
+
+impl Default for EeGameGraphicObject {
+    fn default() -> Self {
+        Self {
+            fields: ee_data::tables::graphic_object_default(),
+            mTags: None,
+            mDefaultPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+            mTopPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+            mBar: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+            file_name_hash: 0,
+            mTextures: [None; 14],
+            mModels: [None; 14],
+            mModel: None,
+            mTexture: None,
+            mShadowModel: None,
+            mShadowTexture: None,
+            mSounds1: [0; 14],
+            mSounds2: [0; 14],
+        }
+    }
 }
 
 pub struct GraphicRow {

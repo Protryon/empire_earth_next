@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::units::audio::{self, Command as SoundCommand, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -120,7 +121,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
         let e = &rules.epochs[idx];
         (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
     };
-    (crate::host::game().ee_units_snd_get)(id as u32) as u64
+    crate::world::game_hooks::shared().sounds.handle(id as u32) as u64
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
@@ -722,15 +723,23 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => {
-            (crate::host::game().ee_units_snd_node_op)(sound_raw(), 1, 0.0, 0.0, 0.0)
+            audio::submit(SoundCommand::Release(sound_raw()));
+            0
         }
-        EE_UNITS_CU_S_SOUND_REFERENCE => (crate::host::game().ee_units_snd_node_op)(sound_raw(), 0, 0.0, 0.0, 0.0),
-        EE_UNITS_CU_SOUND_STOP => (crate::host::game().ee_units_snd_node_op)(sound_raw(), 2, 0.0, 0.0, 0.0),
+        EE_UNITS_CU_S_SOUND_REFERENCE => {
+            audio::submit(SoundCommand::Retain(sound_raw()));
+            0
+        }
+        EE_UNITS_CU_SOUND_STOP => {
+            audio::submit(SoundCommand::Stop(sound_raw()));
+            0
+        }
         EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => {
-            (crate::host::game().ee_units_snd_node_op)(sound_raw(), 3, 0.0, 0.0, 0.0)
+            audio::submit(SoundCommand::StopUnlessLooping(sound_raw()));
+            0
         }
         EE_UNITS_CU_PLAY_FRAME_SOUND => {
-            let node = (crate::host::game().ee_units_snd_play_node)(a, f[0], f[1], f[2]);
+            let node = audio::referenced(a, [f[0], f[1], f[2]]);
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_SET_SOUND,
                 p(unit),
@@ -739,13 +748,13 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_INSURANCE_SOUND => {
-            (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32) as usize
-                as i64
-        }
+        EE_UNITS_CU_INSURANCE_SOUND => crate::world::game_hooks::shared()
+            .sounds
+            .handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
+            as i64,
         EE_UNITS_CU_PLAY_AT_VOLUME => {
-            let vol = (crate::host::game().ee_units_snd_volume)(a);
-            (crate::host::game().ee_units_snd_play)(a, vol, 0.0, 1.0);
+            let vol = audio::volume(a);
+            audio::submit(SoundCommand::OneShot(a as usize, [vol, 0.0, 1.0]));
             0
         }
         EE_UNITS_CU_MODEL => unit_model(unit) as i64,
@@ -1323,7 +1332,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             })
             .unwrap_or_default();
             let (vol, pan, pitch) = (f32::from_bits(a as u32), f32::from_bits(b as u32), f32::from_bits(c as u32));
-            (crate::host::game().ee_units_snd_play_sample)(snd.raw() as u64, vol, pan, pitch, false, true);
+            audio::play(snd.raw() as u64, Playback::Spatial([vol, pan, pitch]), None);
             0
         }
         EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
@@ -1531,7 +1540,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
         crate::units::sight_host::EE_UNITS_SIGHT_WONDER | crate::units::sight_host::EE_UNITS_SIGHT_WONDER_OFF => {
             let radius = f32::from_bits(world_float(W::kWorldWonderSightRadius as u32, false) as u32);
             let add = op == crate::units::sight_host::EE_UNITS_SIGHT_WONDER;
-            (crate::host::game().ee_gamecpp_mx_sight)(p(world_map()), p(a), f[0], f[1], radius, false, add);
+            crate::units::tile_sight_host::sight_near(a, [f[0], f[1]], radius, false, add);
             0
         }
         // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)
@@ -1859,7 +1868,7 @@ pub(crate) fn uh_map(
             crate::world::view::StatsView::of(&t, upg).map_or(0, |s| s.upgrade().links.mCreationSound.raw() as i64)
         }
         EE_UNITS_UH_PLAY_SOUND => {
-            (crate::host::game().ee_units_snd_play_sample)(b as u64, 0.0, 0.0, 1.0, true, false);
+            audio::play(b as u64, Playback::DefaultVolume, None);
             0
         }
         // player b's event at (c, d), text a

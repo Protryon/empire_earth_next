@@ -12,30 +12,27 @@ fn object_records(bytes: &[u8]) -> Option<std::slice::ChunksExact<'_, u8>> {
     Some(records.get(..len)?.chunks_exact(size))
 }
 
-#[cfg(not(test))]
-fn load_objects() -> i64 {
+pub(super) fn load_objects() -> Result<(), u32> {
     let Ok(bytes) = super::db_text::compile_table(br"db\dbobjects.dat") else {
-        return 5710;
+        return Err(5710);
     };
     let Some(records) = object_records(&bytes) else {
-        return 5713;
+        return Err(5713);
     };
     ee_data::tables::ee_data_objects_clear();
     ee_data::tables::ee_data_objects_begin(records.len());
     for (i, record) in records.enumerate() {
         ee_data::tables::ee_data_objects_load(i, record);
     }
-    0
+    Ok(())
 }
 
 #[cfg(test)]
 use ee_sim::units::improvement::change_level_with_classes;
 #[cfg(not(test))]
-pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest<'_>) -> i64 {
+pub(crate) fn uc_host(request: ee_sim::units::uc_class::UnitClassRequest) -> i64 {
     use ee_sim::units::uc_class::UnitClassRequest::*;
     match request {
-        LoadObjects => load_objects(),
-        Script(name) => ee_sim::units::script::get_script(name, &mut super::unit_ai_host::UnitScript::default()) as i64,
         EffectCovers { effect, player, unit, point: [x, y] } => {
             i64::from(crate::screens::area_effect_ffi::ee_screens_ae_covers(effect, u64::from(player), unit, x, y))
         }

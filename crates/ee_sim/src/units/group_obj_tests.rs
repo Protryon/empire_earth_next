@@ -840,9 +840,6 @@ impl crate::units::selection::UpgradesHost for World {
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
     }
-    fn add_civilization_upgrades(&mut self, _player: u64) {
-        self.log.push("civ".into());
-    }
 }
 
 #[test]
@@ -856,11 +853,11 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
     w.upgrade_values = (10, 10, 0, 7);
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10", "civ"]);
-    // unchanged: only the civilization's upgrades
+    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
+    // Unchanged class values need no rescaling.
     w.log.clear();
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["civ"]);
+    assert!(w.log.is_empty());
 }
 
 #[test]
@@ -983,7 +980,10 @@ fn a_selection_message_runs_on_the_network_selection() {
     let viewed = w.unit(0x10, 1, 7, 0);
     w.viewed = viewed;
     w.log.clear();
-    execute_selection_message(&mut w, PLAYER, 0x777);
+    execute_selection_message(&mut w, PLAYER, |w| {
+        assert_eq!(w.selections, [selected as u64; 2]);
+        w.log.push("body execute".into());
+    });
     assert_eq!(w.selections, [active as u64, selected as u64]);
     let (a, s) = (active as u64, selected as u64);
     assert_eq!(
@@ -992,7 +992,7 @@ fn a_selection_message_runs_on_the_network_selection() {
             format!("body {EE_UNITS_PLAYER_BODY_UNIT_REFERENCE} 0x10 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 1 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EXECUTE} 0x777 0 0"),
+            "body execute".into(),
             format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED} {s:#x} 0 0"),
             format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {a:#x} 0 0"),
@@ -1160,7 +1160,11 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_TOWN_PATROL, [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
-    assert_eq!(repair_pointers(&mut w, PLAYER, 0, 0x100), 7);
+    let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    assert!(!repair.needs_blink());
+    set_saved_group(active as u64, 2);
+    assert_eq!(repair.finish(&mut w, None), 7);
+    assert_eq!(saved_group_of(active as u64), 2, "last air traffic failure skips active selection repair");
     let b = bodies(&w.log);
     assert!(b.contains(&format!("list {EE_UNITS_LISTS_SITES} {:?}", ListOp::Add(0x40))));
     // the second town (0x60) is asked first and refreshed; the first answered patrolled
@@ -1173,9 +1177,28 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1028 0")));
     assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1025 0")));
     assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_HEROES} 0x0 0 0"));
-    // the air traffic's 3 kept the active selection's repair out: the hot-key groups' only
-    let blink = format!("body {EE_UNITS_PLAYER_BODY_CIV_BLINK} ");
-    assert!(!b.iter().any(|l| l.starts_with(&blink)));
+}
+
+#[test]
+fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
+    use crate::units::player_body::*;
+    let mut w = World::default();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ATC_REPAIR, [0, 0, 0, 3].into());
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CIV_POINTS, [1].into());
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
+    let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    assert!(repair.needs_blink());
+    let b = bodies(&w.log);
+    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_CIV_POINTS} 0x0 0 0"));
+    assert!(!b.contains(&format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION} 0x0 0 0")));
+    let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    w.selections = [active as u64, selected as u64];
+    w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, [9].into());
+    set_saved_group(active as u64, 2);
+    assert_eq!(repair.finish(&mut w, Some(0)), 9);
+    assert_eq!(saved_group_of(active as u64), w.hot_keys[2], "blink success overrides air traffic failure");
 }
 
 #[test]

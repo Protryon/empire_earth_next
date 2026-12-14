@@ -174,7 +174,6 @@ mod answers {
     use super::{lists, object, EePhysCpp, P};
     use crate::gamecpp as gc;
     use ee_base::ts;
-    use std::ffi::c_void;
 
     pub fn ee_physcpp(op: EePhysCpp, p: usize, a: &[i64; 6]) -> i64 {
         use EePhysCpp as O;
@@ -1333,11 +1332,16 @@ fn tick(p: P) {
             let physics = object(p);
             sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
         }
-        let scripts = ee_sim::ai::next_game::ScriptInputs {
-            game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-            catalog: crate::cp_engine::ais(),
-        };
-        tick.update(scripts);
+        let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+            crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+            crate::cp_engine::ais(),
+        );
+        if let Some(turn) = tick.prepare(scripts) {
+            if let Some((player, path)) = turn.civilization_file() {
+                crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
+            }
+            turn.finish();
+        }
     }
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
