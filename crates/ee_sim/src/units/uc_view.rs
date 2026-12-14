@@ -114,10 +114,6 @@ impl<'t> Ctx<'t> {
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.a)
     }
-    /// `a` as a class
-    pub(crate) fn oc(&self) -> Option<ClassView<'t>> {
-        self.class_of(self.a)
-    }
     /// `a` as a player
     pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
         crate::units::rec::player_view(self.t, self.a)
@@ -411,7 +407,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
+        EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
         EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),

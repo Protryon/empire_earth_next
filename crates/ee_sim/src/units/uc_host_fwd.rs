@@ -203,7 +203,7 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let state = || with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+    let state = || crate::units::cls_host::current_goal(unit);
     let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
@@ -514,7 +514,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_START_GOAL_ACTION => {
-            let goal = with_unit(other, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(other);
             let action = call(crate::units::rust_goal::GoalAction::StartAction, goal, 0, 0) as i32;
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::default(),
@@ -655,12 +655,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
-        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION => {
-            let of = match op {
-                EE_UNITS_UC_POSITION => a,
-                _ => unit,
-            };
-            f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));
+        EE_UNITS_UCS_POSITION => {
+            f[..3].copy_from_slice(&crate::units::unit_geom::position_of(unit));
             0
         }
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
@@ -773,9 +769,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
-            let goal =
-                crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(unit);
             let target = attack_of(goal).target;
             crate::units::rec::with_unit(target, |u| u.unit.mHitPoints as i32).unwrap_or(0)
         }
@@ -854,15 +848,10 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
             let cx_h = crate::units::rec::complex_handle(unit);
-            let goal =
-                crate::units::rec::with_unit(cx_h, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
+            let goal = crate::units::cls_host::current_goal(cx_h);
             attack_of(goal).target as i64
         }
-        EE_COMBAT_SHOT_X_ATTACK_GOAL => {
-            crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64)
-                .unwrap_or(0)
-        }
+        EE_COMBAT_SHOT_X_ATTACK_GOAL => crate::units::cls_host::current_goal(unit) as i64,
         EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::ee_unit_sets_contains(a as usize, b as u32)),
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
         EE_COMBAT_SHOT_X_COMPLEX_CAST => {

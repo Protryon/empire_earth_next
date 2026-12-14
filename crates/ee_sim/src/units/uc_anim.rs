@@ -1,13 +1,11 @@
-//! `EEUnitClass`'s per-tick unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClass.cpp):
-//! `Animate` (the clock's decisions animate.rs's, as before), `FireOnAttackFrame`, `TurnTurrets`/`TurnTurretsBack`
-//! (the turn turret.rs's), `UpdateTrail`, `UpdateRipples`, `CreateRipples`, `HealGarrison`, `Regenerate` (their
-//! CBTM/CBHL/CBRG formulas stay C++ statements, in place), `BaseAddToRegion`/`BaseRemoveFromRegion` (the regions
-//! ee_combat's Rust, through its FFI functions), `GetClassesInSet`. As uc_create.rs: each C++ statement one
-//! `EE_UNITS_UC_*` case of `ee_units_uc_host`, in the original's order.
+//! Per-tick unit behavior, including the animation clock, turret movement, terrain effects,
+//! garrison healing, regeneration and region membership. Combat captures are emitted in
+//! execution order, after releasing the borrow that provided each input.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretPart, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
@@ -116,34 +114,14 @@ pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
 pub const EE_UNITS_UC_CARGO_COUNT: i32 = 486;
 /// `gWorld.mInCinematic`
 pub const EE_UNITS_UC_WORLD_IN_CINEMATIC: i32 = 487;
-/// the timer scratch = `EECombatTimer({unit->mRegenerationTimer, gPhysics->mTickTimeMs, the rules'
-/// mRegenerationInterval})` (CBTM); its `due`
-pub const EE_UNITS_UC_COMBAT_TIMER: i32 = 488;
-/// the timer scratch's `timer`
-pub const EE_UNITS_UC_TIMER_VALUE: i32 = 489;
-/// `unit->GetHitPoints()`
-pub const EE_UNITS_UC_GET_HIT_POINTS: i32 = 490;
 /// `unit->GetCargo(b)`
 pub const EE_UNITS_UC_CARGO_AT: i32 = 491;
-/// the heal scratch = `EECombatHeal({complex unit a->GetHitPoints(), unit->mStats->mHealingPoints, complex unit
-/// a->GetStats()->mMaxHitPoints})` (CBHL); its `set`
-pub const EE_UNITS_UC_COMBAT_HEAL: i32 = 492;
-/// the heal scratch's `hit_points`
-pub const EE_UNITS_UC_HEAL_HIT_POINTS: i32 = 493;
 /// `unit->GetPlayer() == gWorld.GetCurrentPlayer()`
 pub const EE_UNITS_UC_IS_CURRENT_PLAYER: i32 = 494;
 /// `unit->GetPlayer()->mActiveGroup->Contains(unit)`
 pub const EE_UNITS_UC_GROUP_CONTAINS: i32 = 495;
 /// `gUIManager->GetMainGameForm()->mGroups[0]->Reset()`
 pub const EE_UNITS_UC_RESET_GROUP_PANEL: i32 = 496;
-/// the regeneration scratch = `EECombatRegenerate({unit->mRegenerationTimer, gPhysics->mTickTimeMs,
-/// unit->mHitPoints, unit->mStats->mRegeneration, unit->mStats->mMaxHitPoints, the rules' mRegenerationInterval})`
-/// (CBRG); its `set`
-pub const EE_UNITS_UC_COMBAT_REGENERATE: i32 = 498;
-/// the regeneration scratch's `hit_points`
-pub const EE_UNITS_UC_REGENERATE_HIT_POINTS: i32 = 499;
-/// the regeneration scratch's `timer`
-pub const EE_UNITS_UC_REGENERATE_TIMER: i32 = 500;
 /// `unit->SetHitPoints(b)`
 pub const EE_UNITS_UC_SET_HIT_POINTS_SELF: i32 = 501;
 /// `unit->mPlayer == gWorld.GetCurrentPlayer()`
@@ -565,26 +543,30 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     {
         return;
     }
-    let due = s.s(EE_UNITS_UC_COMBAT_TIMER) != 0;
-    let timer = s.s(EE_UNITS_UC_TIMER_VALUE);
-    let mut healed = false;
-    if due {
-        if s.s(EE_UNITS_UC_GET_HIT_POINTS) > 0 {
-            let count = s.s(EE_UNITS_UC_CARGO_COUNT) as u32;
-            for i in 0..count {
-                let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
-                if s.a(EE_UNITS_UC_COMBAT_HEAL, cargo) != 0 {
-                    let hit_points = s.s(EE_UNITS_UC_HEAL_HIT_POINTS);
-                    s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, cargo, hit_points);
-                    healed = true;
-                }
+    let state = s.h.regeneration_input(unit);
+    let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
+        timer: state.timer,
+        tick_ms: state.tick_ms,
+        interval: state.interval,
+    });
+    if timer.due != 0 && state.hit_points > 0 {
+        let mut healed = false;
+        let count = s.s(EE_UNITS_UC_CARGO_COUNT) as u32;
+        for i in 0..count {
+            let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
+            // The previous hit-point update can change the next cargo's state.
+            let Some(input) = s.h.healing_input(unit, cargo) else { continue };
+            let change = ee_combat_heal_captured(&input);
+            if change.set != 0 {
+                s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, cargo, i64::from(change.hit_points));
+                healed = true;
             }
         }
         if healed && s.s(EE_UNITS_UC_IS_CURRENT_PLAYER) != 0 && s.s(EE_UNITS_UC_GROUP_CONTAINS) != 0 {
             s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
         }
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer.timer));
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -593,16 +575,14 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 {
         return;
     }
-    let set = s.s(EE_UNITS_UC_COMBAT_REGENERATE) != 0;
-    let hit_points = s.s(EE_UNITS_UC_REGENERATE_HIT_POINTS);
-    let timer = s.s(EE_UNITS_UC_REGENERATE_TIMER);
-    if set {
-        s.b(EE_UNITS_UC_SET_HIT_POINTS_SELF, hit_points);
+    let change = ee_combat_regenerate_captured(&s.h.regeneration_input(unit));
+    if change.set != 0 {
+        s.b(EE_UNITS_UC_SET_HIT_POINTS_SELF, i64::from(change.hit_points));
         if s.s(EE_UNITS_UC_PLAYER_IS_CURRENT) != 0 && s.s(EE_UNITS_UC_PLAYER_GROUP_CONTAINS) != 0 {
             s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
         }
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(change.timer));
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
