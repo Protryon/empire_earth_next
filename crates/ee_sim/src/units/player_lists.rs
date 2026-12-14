@@ -16,7 +16,8 @@
 #![allow(non_snake_case)]
 
 use crate::units::player_objects::RtsUnitHandle;
-use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
+use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
+use crate::units::save_prim::SaveIo;
 use std::ffi::c_void;
 
 /// Allocates owned [`EeUnitsPlayerLists`] directly on `Player`, installing its transitional pointer.
@@ -308,7 +309,7 @@ fn release(h: &mut dyn ListsHost, r: &EeUnitsOffMapInfo) {
 
 /// `EEWUnitsOffMapInfo::Load`: the unit's id (stored whatever the read returned), the tile, the time, the reason;
 /// the first error.
-pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn PlayerSaveHost) -> i32 {
+pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
     let mut id: u32 = u32::MAX;
     let mut result = f.read_ulong(&mut id);
     r.mUnit = RtsUnitHandle::from_raw(id as usize);
@@ -330,7 +331,7 @@ pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn PlayerSaveHost) -> i3
 }
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
-pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn PlayerSaveHost) -> i32 {
+pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn SaveIo) -> i32 {
     let id =
         if r.mUnit.is_null() { u32::MAX } else { h.call(EE_UNITS_LISTS_HOST_UNIT_ID, r.mUnit.raw() as u64) as u32 };
     let mut result = f.write_ulong(id);
@@ -407,17 +408,6 @@ fn ffi_call(op: i32, value: u64) -> u64 {
 #[cfg(test)]
 fn ffi_call(_: i32, _: u64) -> u64 {
     0
-}
-
-struct FileHost {
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-}
-
-impl PlayerSaveHost for FileHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        (self.f)(crate::units::player_save::SaveCtx::from_ptr(self.ctx), op, index, io)
-    }
 }
 
 /// Player `p`'s lists (its `mLists`).
@@ -713,18 +703,9 @@ impl EeUnitsPlayerLists {
         }
     }
 
-    /// The records' save or load through the file's primitives (`f` with `ctx`): the file's result.
-    ///
-    /// # Safety
-    /// `f` is valid with `ctx` for the call; the primitives never reach the lists.
-    pub fn off_map_file(
-        &mut self,
-        op: OffMapFile,
-        ctx: *mut c_void,
-        f: EeUnitsPlayerSaveFn,
-        io: &mut EeUnitsPlayerSaveIo,
-    ) -> i32 {
-        let mut file = FileHost { ctx, f };
+    /// Read or write the selected off-map record using the active save file.
+    pub fn off_map_file(&mut self, op: OffMapFile, ctx: *mut c_void, io: &mut EeUnitsPlayerSaveIo) -> i32 {
+        let mut file = SaveCtx::from_ptr(ctx);
         match op {
             OffMapFile::Count => {
                 io.i = self.off_map.len() as i64;
@@ -744,8 +725,8 @@ impl EeUnitsPlayerLists {
 }
 
 /// Saves a single copied [`EeUnitsOffMapInfo`] record outside any `World` borrow.
-pub fn off_map_save_one(r: &EeUnitsOffMapInfo, ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
-    let mut file = FileHost { ctx, f };
+pub fn off_map_save_one(r: &EeUnitsOffMapInfo, ctx: *mut c_void) -> i32 {
+    let mut file = SaveCtx::from_ptr(ctx);
     off_map_save(r, &mut Ffi::immediate(), &mut file)
 }
 

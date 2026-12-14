@@ -384,9 +384,9 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
         }
-        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file, file_primitive) }) as i64,
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(file, file_primitive);
+            ee_units_groups_save_active(file);
             0
         }
         _ => return None,
@@ -432,9 +432,9 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
     }
 }
 
-impl ee_sim::units::player_save::PlayerSaveHost for PwCtx {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(self.file), op, io)
+impl ee_sim::units::save_prim::SaveIo for PwCtx {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
     }
 }
 impl WorldHost for PwCtx {

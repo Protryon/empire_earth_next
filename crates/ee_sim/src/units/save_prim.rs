@@ -11,6 +11,74 @@ use crate::units::player_save::{
     EE_UNITS_PLAYER_SAVE_WRITE_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_USHORT,
 };
 
+/// A single field of the original stream. Reads borrow their destination so a
+/// short read or failure preserves exactly the bytes left untouched by the file.
+#[derive(Debug)]
+pub enum Primitive<'a> {
+    ReadU32(&'a mut u32),
+    ReadI32(&'a mut i32),
+    ReadF32(&'a mut f32),
+    ReadBool(&'a mut bool),
+    ReadU16(&'a mut u16),
+    WriteU32(u32),
+    WriteI32(i32),
+    WriteF32(f32),
+    WriteBool(bool),
+    WriteU16(u16),
+}
+/// Save sections interleave these fields with their own domain-specific work.
+pub trait SaveIo {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32;
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        self.transfer(Primitive::ReadU32(v))
+    }
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        self.transfer(Primitive::ReadI32(v))
+    }
+    fn read_float(&mut self, v: &mut f32) -> i32 {
+        self.transfer(Primitive::ReadF32(v))
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        self.transfer(Primitive::ReadBool(v))
+    }
+    fn read_ushort(&mut self, v: &mut u16) -> i32 {
+        self.transfer(Primitive::ReadU16(v))
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        self.transfer(Primitive::WriteU32(v))
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        self.transfer(Primitive::WriteI32(v))
+    }
+    fn write_float(&mut self, v: f32) -> i32 {
+        self.transfer(Primitive::WriteF32(v))
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        self.transfer(Primitive::WriteBool(v))
+    }
+    fn write_ushort(&mut self, v: u16) -> i32 {
+        self.transfer(Primitive::WriteU16(v))
+    }
+}
+impl SaveIo for crate::units::player_save::SaveCtx {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        use ee_base::fs::{CppFile, FsFile, FsWrite};
+        let mut f = CppFile(self.as_ptr());
+        match field {
+            Primitive::ReadU32(v) => f.read_u32(v),
+            Primitive::ReadI32(v) => f.read_i32(v),
+            Primitive::ReadF32(v) => f.read_f32(v),
+            Primitive::ReadBool(v) => f.read_bool(v),
+            Primitive::ReadU16(v) => f.read_u16(v),
+            Primitive::WriteU32(v) => f.write_u32(v),
+            Primitive::WriteI32(v) => f.write_i32(v),
+            Primitive::WriteF32(v) => f.write_f32(v),
+            Primitive::WriteBool(v) => f.write_bool(v),
+            Primitive::WriteU16(v) => f.write_u16(v),
+        }
+    }
+}
+
 /// An `FSFile`'s primitive reads and writes (`Read(uint32_t&)` .. `Write(const char*, n, written)`).
 pub trait FilePrims {
     fn read_u32(&mut self, v: &mut u32) -> i32;

@@ -891,7 +891,6 @@ fn lists_answer(p: u64, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo, tree_
         player_op, unit_id, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES,
         EE_UNITS_LISTS_SITE_IDS, EE_UNITS_LISTS_WONDERS, EE_UNITS_LISTS_WONDER_IDS,
     };
-    use crate::units::player_save_members::file_primitive;
     use crate::units::player_save_split::{
         EE_UNITS_PLAYER_SAVE_X_HERD_LOAD, EE_UNITS_PLAYER_SAVE_X_HERD_NEW, EE_UNITS_PLAYER_SAVE_X_PATROL_ADD,
         EE_UNITS_PLAYER_SAVE_X_PATROL_AT, EE_UNITS_PLAYER_SAVE_X_WONDERS_CLEAR,
@@ -983,13 +982,9 @@ fn lists_answer(p: u64, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo, tree_
                     lists.off_map.get(idx as usize).map(|b| **b)
                 })
                 .flatten();
-                return Some(
-                    rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, stream, file_primitive)),
-                );
+                return Some(rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, stream)));
             }
-            return Some(crate::units::player_lists::with_lists_mut(p, |lists| {
-                lists.off_map_file(what, stream, file_primitive, io)
-            }));
+            return Some(crate::units::player_lists::with_lists_mut(p, |lists| lists.off_map_file(what, stream, io)));
         }
         // the member objects' loads and saves (player_save_members.rs)
         _ => return crate::units::player_save_members::answer(op, p, index, io, tree_file),
