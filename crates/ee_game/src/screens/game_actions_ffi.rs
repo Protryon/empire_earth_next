@@ -46,11 +46,12 @@ impl GaCpp for Cpp {
 fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have};
-    use crate::gamecpp::message::{group_contains, group_get, group_len, group_unit, group_with, unit_id};
+    use crate::gamecpp::message::{group, group_contains, group_len, group_unit, unit_id};
     use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;
+    use ee_sim::units::{group_host::GameGroups, group_obj};
     use ee_sim::world::view::{ClassView, TileView, WorldView};
 
     // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
@@ -167,14 +168,18 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             ee_sim::units::group_obj::kind_flags_of(selection() as u64) as u32 as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => {
-            group_get(selection(), 0, i[1] as i32 as i64) as i32 as i64
+            i64::from(group_obj::count_units_of_kind(&mut GameGroups, group(selection()), i[1] as i32 as i64))
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(selection(), i[1] as i32) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_TYPE_COUNT) => {
-            group_get(selection(), 2, i[1] as i32 as i64) as i32 as i64
+            group_obj::unit_type_count(group(selection()), i[1] as i32 as i64) as i32 as i64
         }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => group_get(selection(), 3, i[1] as i32 as i64),
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => group_get(selection(), 4, i[1] as u32 as i64),
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => {
+            group_obj::find_unit_of_category(&mut GameGroups, group(selection()), i[1] as i32 as i64) as i64
+        }
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => {
+            group_obj::find_unit_with_flags(&mut GameGroups, group(selection()), i[1] as u32) as i64
+        }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
             // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
@@ -248,7 +253,11 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         _ if key == EE_SCREENS_GAH_N_COPY_SELECTION => {
             let pl = current()?.handle() as usize;
-            group_with(crate::gamecpp::message::selected_group(pl), 2, active(pl));
+            group_obj::copy_selection(
+                &mut GameGroups,
+                group(crate::gamecpp::message::selected_group(pl)),
+                group(active(pl)),
+            );
             0
         }
         _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => i64::from(world.physics()?.get().mCurrentTick),

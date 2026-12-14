@@ -97,7 +97,7 @@ impl GroupCapture for Game {
 }
 impl ActiveGroups for Game {
     fn create_group(&mut self, player: u64) -> u64 {
-        go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player, 0) as u64
+        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add_member(&mut self, group: u64, unit: u64) {
         go::add_member(&mut GameGroups, group as go::G, unit, true);

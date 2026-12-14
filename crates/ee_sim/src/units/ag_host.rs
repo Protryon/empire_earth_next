@@ -61,7 +61,7 @@ impl AgHost for AgGame {
     }
     fn new_group(&mut self, g: u64) -> u64 {
         let player = go::player_of(g);
-        go::new(&mut GameGroups, go::EE_UNITS_GROUP_KIND_ACTIVE, player, 0) as u64
+        go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player, 0) as u64
     }
     fn add(&mut self, g: u64, u: u64) {
         go::add(&mut GameGroups, g as go::G, u)
@@ -456,15 +456,6 @@ pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8
 /// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
 pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
     ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
-}
-
-/// `EEActiveGroup::IsReserved(point)` (`which` 0) and `IsCellTaken(point)` (1).
-pub fn ee_units_ag_reserved(group: u64, point: &[f32; 3], which: u8) -> u8 {
-    (if which == 0 {
-        ag::is_reserved(&mut AgGame, group, *point)
-    } else {
-        ag::is_cell_taken(&mut AgGame, group, *point)
-    }) as u8
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)

@@ -464,13 +464,22 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the run's group, found units and held unit (run_state.rs: the record's)
                 WorldOp::GroupCreate(arg0) => {
-                    ctx_run.as_deref_mut().expect("effect run").mGroup =
-                        go::ee_units_group_new(2, p(player_at(arg0)), 0);
+                    ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
+                        &mut go::GameGroups,
+                        crate::world::group::GroupKind::Active,
+                        player_at(arg0),
+                        0,
+                    );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::UnitGroupCreate(arg0) => {
                     let pl = read_complex(unit(arg0), |w, _, u| crate::units::rec::player_handle_in(w, u.rts.mPlayer));
-                    ctx_run.as_deref_mut().expect("effect run").mGroup = go::ee_units_group_new(2, p(pl), 0);
+                    ctx_run.as_deref_mut().expect("effect run").mGroup = crate::units::group_obj::new(
+                        &mut go::GameGroups,
+                        crate::world::group::GroupKind::Active,
+                        pl,
+                        0,
+                    );
                     ctx_run.as_deref_mut().expect("effect run").mGroup as i64
                 }
                 WorldOp::GroupPend(arg0) => {
@@ -488,9 +497,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     } else {
                         (1, crate::unit_ids::EEUnitKindFlag::kUnitKindNavalCitizen as i64)
                     };
-                    ctx_run.as_deref_mut().expect("effect run").mFound[i] = core::ptr::with_exposed_provenance_mut(
-                        go::ee_units_group_get(ctx_run.as_deref_mut().expect("effect run").mGroup, 4, kind) as usize,
-                    );
+                    ctx_run.as_deref_mut().expect("effect run").mFound[i] =
+                        core::ptr::with_exposed_provenance_mut(crate::units::group_obj::find_unit_with_flags(
+                            &mut go::GameGroups,
+                            ctx_run.as_deref_mut().expect("effect run").mGroup,
+                            kind as u32,
+                        ) as usize);
                     ctx_run.as_deref_mut().expect("effect run").mFound[i] as i64
                 }
                 WorldOp::Found(arg0) => {

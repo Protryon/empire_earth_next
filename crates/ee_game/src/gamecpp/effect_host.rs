@@ -580,7 +580,7 @@ pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup.raw();
     let has = |kind: i64| {
         // SAFETY: a live group
-        ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0
+        ee_sim::units::group_obj::has_unit_type(group as *mut _, kind)
     };
     let mut selected = if group != 0 { has(kind as i64) } else { false };
     if group != 0 && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)) {

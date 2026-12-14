@@ -1381,7 +1381,11 @@ pub(super) fn copy_selection(index: u32) {
         })
     });
     if let Some((selected, active)) = groups {
-        crate::units::group_host::ee_units_group_with(selected.cast(), 2, active.cast());
+        crate::units::group_obj::copy_selection(
+            &mut crate::units::group_host::GameGroups,
+            selected.cast(),
+            active.cast(),
+        );
     }
 }
 #[cfg(test)]
