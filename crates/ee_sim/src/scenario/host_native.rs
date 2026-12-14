@@ -761,12 +761,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // `class->CreateUnit(NULL, (long)x, (long)y, player, false)` at the run's location
                 EE_SCENARIO_WC_CREATE => {
                     let l = ctx_run.as_deref_mut().expect("effect run").mCreateLocation;
-                    let xy = (l.x as i32 as u32) as i64 | (((l.y as i32 as u32) as u64) << 32) as i64;
-                    crate::units::uck_dispatch::game::run_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                        (a[0] as u64, 0),
-                        (0, xy, (a[1] as i32 as i64) * 2),
-                        None,
+                    crate::units::uck_dispatch::game::create_unit(
+                        a[0] as u64,
+                        0,
+                        [l.x as i32, l.y as i32],
+                        a[1] as i32,
+                        false,
                     )
                 }
                 EE_SCENARIO_WC_T_APPLY | EE_SCENARIO_WX_T_APPLY | EE_SCENARIO_WX_FACE_APPLY => {
