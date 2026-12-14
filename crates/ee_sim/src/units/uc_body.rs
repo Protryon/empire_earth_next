@@ -628,6 +628,11 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// The forced move used to redirect produced and released units.
+    fn new_location(&mut self, [x, y, z]: [f32; 3]) -> u64 {
+        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0., false, 0)
+    }
+
     /// Complex units use their model position, simple units the centre of the tile at its height.
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(unit)

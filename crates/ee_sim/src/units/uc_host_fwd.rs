@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_point};
+use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point};
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
@@ -478,10 +478,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        EE_UNITS_UC_GOAL_SET_LOCATION => {
-            ee_units_location_goal_set_point(a, f[0], f[1], f[2]);
-            0
-        }
         // `delete goal`: its destructor's DESTROY, then its storage
         EE_UNITS_UC_DELETE_GOAL => {
             if a != 0 {
