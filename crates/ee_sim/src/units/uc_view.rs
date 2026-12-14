@@ -1,19 +1,6 @@
-//! The class host's plain statements over the world views (the units' lane, round 13): each `EE_UNITS_UC_*`
-//! statement that reads or stores one member of a Rust record (the class's `EeUnitsUnitClassFields` and
-//! `EeUnitsUnitClassLinks`, the db row's `DbUnitClass`, the unit's records, its stats', its player's, its tile's,
-//! the world's and the physics'), or that calls a Rust function, answered here before the C++ host is asked. Their
-//! cases left EEUnitClass.cpp's `ee_units_uc_host`. Every `UcHost` of the game (the class host's and the kinds'
-//! hosts', whose own cases never take an `EE_UNITS_UC_*` value) asks [`uc_view`] first.
-//!
-//! The conversions are the C++ returns': a `long` sign-extends, an `unsigned long` zero-extends, a bool is 0 or 1,
-//! a pointer is its address, a float goes out in `f`.
-
+//! Shared physics, effect and air traffic queries.
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
-use crate::units::uc_anim::*;
-use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
+use crate::world::view::UnitView;
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
@@ -52,41 +39,6 @@ pub(crate) fn effect_detailed(effect: u64) -> bool {
     level as u32 <= crate::world::game_hooks::effect_detail()
 }
 
-pub(crate) fn long(v: i32) -> i64 {
-    v as i64
-}
-
-pub(crate) fn ulong(v: u32) -> i64 {
-    v as u64 as i64
-}
-
-/// A statement's objects over one world read: the class, its unit and the object `a`.
-pub(crate) struct Ctx<'t> {
-    pub(crate) t: &'t WorldRead,
-    pub(crate) class: u64,
-    pub(crate) unit: u64,
-    pub(crate) a: u64,
-}
-
-impl<'t> Ctx<'t> {
-    pub(crate) fn class_of(&self, h: u64) -> Option<ClassView<'t>> {
-        crate::units::rec::class_view(self.t, h)
-    }
-    pub(crate) fn cls(&self) -> Option<ClassView<'t>> {
-        self.class_of(self.class)
-    }
-    pub(crate) fn u(&self) -> Option<UnitView<'t>> {
-        crate::units::rec::unit_view(self.t, self.unit)
-    }
-    /// `a` as a tile
-    pub(crate) fn ot(&self) -> Option<TileView<'t>> {
-        crate::units::rec::tile_view(self.t, self.a)
-    }
-    pub(crate) fn world(&self) -> Option<WorldView<'t>> {
-        WorldView::global(self.t)
-    }
-}
-
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<crate::ids::AtcId> {
     let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
@@ -98,42 +50,4 @@ pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<crate::ids::AtcId> {
 pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     let atc = crate::units::uu_host::player_read(player, |p| p.player().objects.mAirTraffic);
     usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
-}
-
-/// The statement `op` of a body's host `kind` when it is a plain one (`class` the class, `unit` its unit, `a` an
-/// object, `b` and `c` values, `f` floats in and out); None for the C++ host's.
-pub(crate) fn uc_view(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    crate::units::uu_host::read(|t| {
-        let x = Ctx { t, class, unit, a };
-            return Some(v);
-        }
-        base(&x, op, b, c, f)
-    })
-}
-
-/// The class host's own statements.
-fn base(x: &Ctx<'_>, op: i32, _b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let (unit, a) = (x.unit, x.a);
-    let t = x.t;
-    let cls = || x.cls();
-    let u = || x.u();
-    Some(match op {
-        // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-                _ => a,
-            };
-            crate::units::host_fwd::with_world_unit(source, |w, u| {
-                let class = || w.class(u.unit.mUnitClass?);
-                Some(match op {
-                    _ => unreachable!(),
-                })
-            })??
-        }
-        // ProduceUnit's (a a class or a unit)
-        // round 9's bodies'
-        EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
-        // the per-tick bodies'
-            0
-        }
-        _ => return None,
-    })
 }

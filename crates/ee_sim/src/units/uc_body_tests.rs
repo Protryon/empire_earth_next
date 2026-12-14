@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
+/// Records the unit changes and ordered callbacks for one update.
 #[derive(Default)]
 struct Mock {
     attack_frame_reads: Vec<(u64, usize)>,
@@ -37,7 +37,6 @@ struct Mock {
     pub rot_time: i32,
     pub ticks: Vec<TickCall>,
     pub foundation_reads: Vec<u64>,
-    pub timers_at: usize,
     pub life: std::collections::VecDeque<bool>,
     pub life_reads: Vec<u64>,
     pub production: i32,
@@ -53,8 +52,6 @@ struct Mock {
     coords: [i32; 2],
     physics: bool,
     edits: Vec<(u64, UnitEdit)>,
-    log: Vec<(i32, u64, i64, i64)>,
-    answers: BTreeMap<(i32, u64), i64>,
 }
 
 impl Mock {
@@ -91,15 +88,15 @@ impl Mock {
         self.coords = [x, y];
         self
     }
-    fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|e| e.0).collect()
-    }
-    fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
-    }
 }
 
 impl UcHost for Mock {
+    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
+        None
+    }
+    fn animation_time(&mut self, _: u64) -> u32 {
+        0
+    }
     fn healing_points(&mut self, unit: u64) -> i32 {
         self.healing_reads.push(unit);
         0
@@ -269,7 +266,6 @@ impl UcHost for Mock {
     }
     fn advance_combat_timers(&mut self, unit: u64) {
         self.ticks.push(TickCall::CombatTimers(unit));
-        self.timers_at = self.log.len();
     }
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
@@ -322,12 +318,6 @@ impl UcHost for Mock {
     }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((unit, edit));
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, _: &mut [f32; 4]) -> i64 {
-        assert_eq!((class, unit), (100, 1));
-        self.log.push((op, a, b, c));
-        *self.answers.get(&(op, a)).unwrap_or(&0)
     }
 }
 
@@ -402,7 +392,7 @@ fn building_production_counts_down_and_produces() {
     update_building(&mut h, 100, 1);
     assert!(h.continued.is_empty());
     assert!(h.ticks.is_empty());
-    assert!(h.log.is_empty());
+    assert!(h.edits.is_empty() && h.healing_reads.is_empty());
     assert_eq!(h.life_reads, [1]);
 }
 

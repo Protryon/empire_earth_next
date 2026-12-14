@@ -14,13 +14,11 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::rec::with_unit;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::app::minimap::live::{move_unit, Movement};
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
@@ -124,7 +122,6 @@ pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
-
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
 pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassLinks> {
     read_class(class, |k| *k.links())
@@ -174,21 +171,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
         Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
     })??;
     Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
-}
-
-/// Resolve a class statement, delegating only requests for game resources and presentation.
-pub(crate) fn uc(op: i32, unit: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    Some(match op {
-        // These operations need the live RTS world's camera or player slots.
-        // Copy only the requested data before any callback can change them.
-        // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
-        // the weather's IsInStorm(the unit's tile, false, true)
-            0
-        }
-        // the world's
-        }
-        _ => return None,
-    })
 }
 
 /// The answer of the shot host's statement `op` (`ee_units_shot_op`'s: `unit` the shot, `class` its class, `arg`,

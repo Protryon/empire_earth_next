@@ -53,8 +53,7 @@ impl UnitTick {
     /// Animals and priests save health immediately after reading the frame.
     /// Hosts without a unit arena still get the two individual statements.
     pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (i64, Option<Self>) {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: true, out: &mut out });
+        let out = h.remember_tick(unit);
         let frame = out.map_or_else(
             || {
                 let frame = h.animation_frame(unit);
@@ -66,11 +65,6 @@ impl UnitTick {
         (frame, out)
     }
 
-    pub(super) fn snapshot(h: &mut (impl UcHost + ?Sized), unit: u64) -> Option<Self> {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: false, out: &mut out });
-        out
-    }
     pub(super) fn skip_armed(self) -> bool {
         self.alive && (self.disabled || self.standing_foundation)
     }
@@ -86,10 +80,6 @@ pub(crate) enum TickCall {
     Rot(u64),
     Resources(u64),
     CombatTimers(u64),
-}
-
-/// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
-pub enum UcTypedOp<'a> {
 }
 
 /// Inline unit changes. Each edit targets a single unit and finishes before
@@ -454,7 +444,8 @@ pub trait UcHost {
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         crate::units::rec::with_read(|t| {
             Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
-        }).unwrap_or_default()
+        })
+        .unwrap_or_default()
     }
     fn animation_speeds(&mut self, class: u64, unit: u64) -> (f32, f32, f32) {
         crate::world::game_hooks::with_world(|w| {
@@ -478,11 +469,15 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared().graphics.part(
-                model,
-                state as u8 as usize,
-                crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
-            ).tag_count.is_some()
+            crate::world::game_hooks::shared()
+                .graphics
+                .part(
+                    model,
+                    state as u8 as usize,
+                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
+                )
+                .tag_count
+                .is_some()
         }
         #[cfg(test)]
         panic!("unexpected breath tag read {unit} {state}")
@@ -514,11 +509,22 @@ pub trait UcHost {
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
         crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::default(), unit, i64::from(frame),
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            i64::from(frame),
         );
         #[cfg(test)]
         self.edit_unit(unit, UnitEdit::ModelFrame(frame));
     }
+    /// Arena-backed hosts return the initial fields under a single borrow.
+    fn tick_snapshot(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+    /// Also save the current health before releasing the same unit borrow.
+    fn remember_tick(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
@@ -1497,17 +1503,6 @@ pub trait UcHost {
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         record.commit();
     }
-
-    /// one statement (`EE_UNITS_UC_*`) of class `class`'s body on unit `unit`
-    #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
-
-    /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
-    fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-        match op {
-            // Hosts without arena access supply individual fields instead.
-        }
-    }
 }
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
@@ -1547,7 +1542,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = if let Some(start) = UnitTick::snapshot(h, unit) {
+    let production = if let Some(start) = h.tick_snapshot(unit) {
         if start.disabled && start.alive {
             return;
         }
@@ -1687,7 +1682,8 @@ pub(crate) mod game {
 
     #[derive(Default)]
     pub(crate) struct Game {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+        pub(crate) capture: crate::combat::cg_query::CaptureScope,
+        pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     impl UcHost for Game {
@@ -1701,27 +1697,23 @@ pub(crate) mod game {
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),
             );
-            self.scratch.tags = part.points;
-            part.tag_count.map_or(0, |_| self.scratch.tags.len())
+            self.tags = part.points;
+            part.tag_count.map_or(0, |_| self.tags.len())
         }
         fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
             crate::units::uc_create::UcCreateRust::tag_chain(self, unit, index)
                 .map(|point| point.offset())
                 .unwrap_or_default()
         }
+        fn tick_snapshot(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit(unit, UnitTick::read)
+        }
+        fn remember_tick(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
+        }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::uc_view::uc_view(op, class, unit, a, b, c, f) {
-                return v;
-            }
-            crate::units::uc_host_fwd::uc(op, unit, b, c, f).unwrap_or_default()
-        }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
         }
     }
 }

@@ -216,39 +216,11 @@ pub trait UcCreateRust: UcRust {
     fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
-/// One body's statements on its class and unit.
-pub(crate) struct S<'h, H: UcHost + ?Sized> {
+/// The unit and class passed to a group of related operations.
+pub(crate) struct UnitContext<'h, H: UcHost + ?Sized> {
     pub(crate) h: &'h mut H,
     pub(crate) class: u64,
     pub(crate) unit: u64,
-}
-
-impl<H: UcHost + ?Sized> S<'_, H> {
-    pub(crate) fn s(&mut self, op: i32) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn a(&mut self, op: i32, a: u64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn b(&mut self, op: i32, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn abc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, c, &mut [0.0; 4])
-    }
-    /// a statement answering one float (`f[0]`)
-    pub(crate) fn float(&mut self, op: i32, a: u64, b: i64) -> f32 {
-        let mut f = [0.0; 4];
-        self.h.uc(op, self.class, self.unit, a, b, 0, &mut f);
-        f[0]
-    }
-    /// a statement taking (or answering) a point (`f[0..3]`)
-    pub(crate) fn point(&mut self, op: i32, a: u64, b: i64, c: i64, p: &mut [f32; 3]) -> i64 {
-        let mut f = [p[0], p[1], p[2], 0.0];
-        let r = self.h.uc(op, self.class, self.unit, a, b, c, &mut f);
-        p.copy_from_slice(&f[..3]);
-        r
-    }
 }
 
 fn set_position(t: &mut GeTransformation, p: [f32; 3]) {
@@ -818,8 +790,8 @@ pub mod game {
                 model.animation,
                 crate::geom::graphic::Tags::Weapon,
             );
-            self.scratch.tags = part.points;
-            part.tag_count.map(|_| self.scratch.tags.len())
+            self.tags = part.points;
+            part.tag_count.map(|_| self.tags.len())
         }
         fn turret_part(&mut self, unit: u64) -> Option<u32> {
             let model = crate::units::host_fwd::unit_model_state(unit);
@@ -829,7 +801,7 @@ pub mod game {
                 crate::geom::graphic::Tags::WeaponWithTurrets,
             );
             let turret = part.turret_for(model.weapon_tag);
-            self.scratch.tags = part.points;
+            self.tags = part.points;
             turret
         }
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
@@ -842,7 +814,7 @@ pub mod game {
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
-            let tag = *self.scratch.tags.get(index)?;
+            let tag = *self.tags.get(index)?;
             let frame = crate::units::host_fwd::unit_frame(unit);
             Some(crate::world::game_hooks::shared().models.tag_chain(tag, frame))
         }

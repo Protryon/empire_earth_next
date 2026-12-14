@@ -24,7 +24,7 @@ pub(crate) trait ImpactReads: ShotHost {
     fn place(&mut self, unit: u64, point: [f32; 3]);
 }
 
-struct Lazy<'s, 'h, H: ImpactReads + ?Sized>(&'s mut S<'h, H>);
+struct Lazy<'s, 'h, H: ImpactReads + ?Sized>(&'s mut UnitContext<'h, H>);
 
 impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
@@ -58,14 +58,14 @@ impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
 }
 
 /// `EECombatImpact(class, unit, in)`: the test of `input.kind` over the shot's lazy reads, captured as CBGI or CBWI.
-fn test<H: ImpactReads + ?Sized>(s: &mut S<'_, H>, input: &mut EeCombatImpactIn) -> EeCombatImpactOut {
+fn test<H: ImpactReads + ?Sized>(s: &mut UnitContext<'_, H>, input: &mut EeCombatImpactIn) -> EeCombatImpactOut {
     let out = impact(input, &mut Lazy(s));
     let water = input.kind == EE_COMBAT_IMPACT_PROJECTILE_WATER || input.kind == EE_COMBAT_IMPACT_MISSILE_WATER;
     s.h.capture_formula(crate::combat::captured::UnitCapture::Impact { water, input, output: &out });
     out
 }
 
-fn goal_kind<H: ImpactReads + ?Sized>(s: &mut S<'_, H>, goal: u64) -> i32 {
+fn goal_kind<H: ImpactReads + ?Sized>(s: &mut UnitContext<'_, H>, goal: u64) -> i32 {
     if goal != 0 {
         i32::from(s.h.goal_type(goal))
     } else {
@@ -77,7 +77,7 @@ fn goal_kind<H: ImpactReads + ?Sized>(s: &mut S<'_, H>, goal: u64) -> i32 {
 /// flight): it attacks the ground there unless it came down on its target building or wall, and leaves a shell hole
 /// on land.
 pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let goal = s.h.current_goal(unit);
     let bomb = i32::from(s.h.bomb(class));
     let (flight_time, start_z) = s.h.flight(unit);
@@ -105,7 +105,7 @@ pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, 
 }
 
 /// A water test (`kind`) at `position`: an attack on the ground at its point when it says so.
-fn water<H: ImpactReads + ?Sized>(s: &mut S<'_, H>, mut input: EeCombatImpactIn) -> bool {
+fn water<H: ImpactReads + ?Sized>(s: &mut UnitContext<'_, H>, mut input: EeCombatImpactIn) -> bool {
     let out = test(s, &mut input);
     if out.goal == EE_COMBAT_IMPACT_GOAL_WATER {
         let p = out.goal_point;
@@ -117,7 +117,7 @@ fn water<H: ImpactReads + ?Sized>(s: &mut S<'_, H>, mut input: EeCombatImpactIn)
 /// `ProjectileCheckWaterImpact(unit)`: whether a bomb, or a projectile after 1 s of flight, hit water it cannot cross;
 /// if so, it attacks the ground.
 pub(crate) fn projectile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let mut input = EeCombatImpactIn {
         kind: EE_COMBAT_IMPACT_PROJECTILE_WATER,
         bomb: i32::from(s.h.bomb(class)),
@@ -132,14 +132,14 @@ pub(crate) fn projectile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, u
 /// `MissileCheckWaterImpact(unit)`: whether the missile hit water (z 0 or below on terrain it cannot cross); if so,
 /// it attacks the ground there.
 pub(crate) fn missile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let position = s.h.location(unit);
     water(&mut s, EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position, ..Default::default() })
 }
 
 /// `TorpedoCheckGroundImpact(unit)`: at ground at or above sea level, an attack on the ground there; true.
 pub(crate) fn torpedo_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let mut input = EeCombatImpactIn { kind: EE_COMBAT_IMPACT_TORPEDO_GROUND, ..Default::default() };
     let position = s.h.position(unit);
     input.position = position;
@@ -154,7 +154,7 @@ pub(crate) fn torpedo_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
 /// `MissileCheckGroundImpact(unit)`: whether the missile hit the ground after its flight time (0.3 higher over its
 /// target): set down there and, for an attack-ground goal, a shell hole (never for a missile base's missiles).
 pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let goal = s.h.current_goal(unit);
     let position = s.h.location(unit);
     let mut input = EeCombatImpactIn {

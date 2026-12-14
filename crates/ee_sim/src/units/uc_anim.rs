@@ -9,13 +9,9 @@ use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_capt
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
-
-/// `EEUnitClassCount()`
-pub const EE_UNITS_UC_CLASS_COUNT: i32 = 508;
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
@@ -25,6 +21,7 @@ const TERRAIN_SNOW: i64 = 5;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const TERRAIN_SHALLOW_WATER: i64 = 10;
 /// the horse breath's tag point kind and the ripples'
+#[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
 /// A placed unit's tile and complex handle are captured before editing the active map.
@@ -126,11 +123,8 @@ pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
-    let mut i = EeUnitsAnimateIn {
-        state: h.animation_state(unit),
-        paused: h.animation_paused(unit),
-        ..Default::default()
-    };
+    let mut i =
+        EeUnitsAnimateIn { state: h.animation_state(unit), paused: h.animation_paused(unit), ..Default::default() };
     h.animation_model(unit, &mut i);
     i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
@@ -174,10 +168,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
             let mut allowed = true;
             let tile = h.unit_tile(unit);
             let time_of_day = h.time_of_day();
-            if time_of_day < 0.45
-                && time_of_day > 0.075
-                && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW)
-            {
+            if time_of_day < 0.45 && time_of_day > 0.075 && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW) {
                 allowed = h.in_snow(unit);
             }
             if allowed && h.seen_by_current(unit) {

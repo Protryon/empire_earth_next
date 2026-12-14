@@ -383,7 +383,7 @@ pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
     r
 }
 
-/// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (uc_scratch_view.rs: the units in the way, out).
+/// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
 pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: &mut Vec<u64>) -> bool {
     let mut n = note(25);
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
@@ -441,8 +441,8 @@ pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
 
 /// FacesTarget owns the query record, including its nested FacesPoint.
 pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
-    let mut host = crate::units::uc_body::game::Game::default();
-    host.scratch.capture = CaptureScope::default().in_query();
+    let mut host =
+        crate::units::uc_body::game::Game { capture: CaptureScope::default().in_query(), ..Default::default() };
     let faces = crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance);
     crate::combat::cg_query::ee_combat_capture_read_of(
         0,

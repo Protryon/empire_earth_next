@@ -376,7 +376,7 @@ fn is_firing_command(command: i64, track: bool) -> bool {
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
 pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let start = UnitTick::snapshot(h, unit);
+    let start = h.tick_snapshot(unit);
     let frame = if let Some(t) = start {
         if t.skip_armed() {
             return;
@@ -727,7 +727,7 @@ pub(crate) mod game {
             cu_world::find_passenger(&mut cu_body::game::Game::default(), unit, i64::from(id))
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
-            let tag = *self.scratch.tags.first()?;
+            let tag = *self.tags.first()?;
             if let Some(scale) = rec::with_unit_stats(unit, |s| s.mScale) {
                 crate::geom::graphic::scale(matrix, scale);
             }

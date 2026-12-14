@@ -79,8 +79,7 @@ fn the_trail_timer_counts_down_then_fires() {
     update_trail(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::TrailTimer(0)));
     assert!(h.trail_emissions.is_empty());
-    let mut h = Mock::default();
-    h.trail_duration = 75;
+    let mut h = Mock { trail_duration: 75, ..Default::default() };
     update_trail(&mut h, 1, 2);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
     assert!(h.edited(2, UnitEdit::TrailTimer(75)));
@@ -113,8 +112,7 @@ fn ripples_appear_only_under_water() {
     create_ripples(&mut h, 1, 2);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
-    let mut h = Mock::default();
-    h.ripple_points = vec![[1., 2., -0.5]];
+    let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     create_ripples(&mut h, 1, 2);
     assert!(h.transform_reads.is_empty());
 }

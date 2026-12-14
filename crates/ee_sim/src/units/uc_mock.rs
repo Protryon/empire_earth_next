@@ -1,6 +1,4 @@
-//! TEST ONLY: a recording host for the `EEUnitClass` bodies (uc_create.rs, uc_anim.rs, uc_media.rs): each
-//! statement asked (op, a, b, c), its answer from `answers` keyed by op (or by (op, a)), sequences popped front first,
-//! the floats it writes from `floats`.
+//! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
@@ -162,13 +160,7 @@ pub struct Mock {
     pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
-    /// answers by op (any a)
-    pub by_op: BTreeMap<i32, i64>,
-    /// answers by (op, a)
-    pub by_op_a: BTreeMap<(i32, u64), i64>,
-    pub sequences: BTreeMap<i32, Vec<i64>>,
     pub floats: BTreeMap<i32, [f32; 4]>,
-    /// the floats each statement was handed
     pub placement: bool,
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
@@ -346,26 +338,12 @@ impl Mock {
         self
     }
 
-    pub fn answer(mut self, op: i32, value: i64) -> Self {
-        self.by_op.insert(op, value);
-        self
-    }
-    pub fn sequence(mut self, op: i32, values: &[i64]) -> Self {
-        self.sequences.insert(op, values.to_vec());
-        self
-    }
     pub fn float(mut self, op: i32, f: [f32; 4]) -> Self {
         self.floats.insert(op, f);
         self
     }
     pub fn ops(&self) -> Vec<i32> {
         self.log.iter().map(|e| e.0).collect()
-    }
-    pub fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
-    }
-    pub fn has(&self, op: i32) -> bool {
-        self.count(op) > 0
     }
     pub fn args(&self, op: i32) -> Vec<(u64, i64, i64)> {
         self.log.iter().filter(|e| e.0 == op).map(|e| (e.1, e.2, e.3)).collect()
@@ -437,13 +415,27 @@ impl UcHost for Mock {
         self.on_map
     }
 
-    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> { None }
-    fn animation_time(&mut self, _: u64) -> u32 { self.animation_time }
-    fn fires_over_walls(&mut self, _: u64) -> bool { self.fires_over_walls }
-    fn animation_speeds(&mut self, _: u64, _: u64) -> (f32, f32, f32) { self.animation_speeds }
-    fn animation_state(&mut self, _: u64) -> u32 { self.animation_state }
-    fn animation_paused(&mut self, _: u64) -> bool { self.animation_paused }
-    fn tile_terrain(&mut self, _: u64) -> i64 { self.terrain }
+    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
+        None
+    }
+    fn animation_time(&mut self, _: u64) -> u32 {
+        self.animation_time
+    }
+    fn fires_over_walls(&mut self, _: u64) -> bool {
+        self.fires_over_walls
+    }
+    fn animation_speeds(&mut self, _: u64, _: u64) -> (f32, f32, f32) {
+        self.animation_speeds
+    }
+    fn animation_state(&mut self, _: u64) -> u32 {
+        self.animation_state
+    }
+    fn animation_paused(&mut self, _: u64) -> bool {
+        self.animation_paused
+    }
+    fn tile_terrain(&mut self, _: u64) -> i64 {
+        self.terrain
+    }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }
@@ -835,22 +827,6 @@ impl UcHost for Mock {
             }
             UnitCapture::CanConvert { input, output } => self.conversion_records.push((*input, *output)),
         }
-    }
-
-    fn uc(&mut self, op: i32, _class: u64, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.log.push((op, a, b, c));
-        if let Some(out) = self.floats.get(&op) {
-            *f = *out;
-        }
-        if let Some(values) = self.sequences.get_mut(&op) {
-            if !values.is_empty() {
-                return values.remove(0);
-            }
-        }
-        if let Some(v) = self.by_op_a.get(&(op, a)) {
-            return *v;
-        }
-        *self.by_op.get(&op).unwrap_or(&0)
     }
 }
 
