@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
-use crate::netmsg::execute::ffi::*;
+use crate::netmsg::execute::{ffi::*, trade_price};
 use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
@@ -118,7 +118,7 @@ impl Decisions<'_> {
         for r in RATES {
             for t in TRADES {
                 for b in 0..2u8 {
-                    self.put(TRADE_PRICE, &[bits(r), t, b as i64, ee_netmsg_trade_price(r, t, b)]);
+                    self.put(TRADE_PRICE, &[bits(r), t, b as i64, i64::from(trade_price(r, t, b != 0))]);
                 }
             }
         }
@@ -176,7 +176,7 @@ impl Decisions<'_> {
     ) {
         for r in FOOD..=IRON {
             for b in 0..2u8 {
-                let price = ee_netmsg_trade_price(rates[r], trade[r - 2], b) as i32 as i64;
+                let price = i64::from(trade_price(rates[r], trade[r - 2], b != 0));
                 self.put(TRADE_PRICE, &[index as i64, r as i64, b as i64, trade[r - 2], price]);
                 let have = caps[if b != 0 { r } else { GOLD }];
                 self.exchange(b, price, have);
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(got.len(), 5 * 12 + 1);
         assert_eq!(got[0].0, TRADE_PRICE);
         assert_eq!(&got[0].1[..4], &[1, 2, 0, 0]);
-        assert_eq!(got[0].1[4], ee_netmsg_trade_price(0.5, 0, 0));
+        assert_eq!(got[0].1[4], i64::from(trade_price(0.5, 0, false)));
         // the sell's exchange is from the gold (caps[5])
         assert_eq!(got[1].1[2], 400);
         assert_eq!(got.last().unwrap().0, DISBAND_REFUND);

@@ -60,7 +60,7 @@ fn set_header_versions(header: P) {
 }
 
 /// Send a saved game or scenario to the client occupying this lobby slot.
-fn xfer_game_file(f: &session_objs::Frame, load_type: i64, slot: i64) {
+fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
     let mut file: P = 0;
     if sd::open_lobby_game_file(load_type == 2, &mut file) {
         let header = super::persist_parts::Header::new();
@@ -210,29 +210,29 @@ impl SessHost for session_objs::Frame {
     fn multiplayer_game(&self) -> bool {
         lobby_options().mIsMultiplayer
     }
-    fn load_type(&self) -> i64 {
-        lobby_options().mLoadType as i64
+    fn load_type(&self) -> u32 {
+        lobby_options().mLoadType
     }
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8
     }
-    fn default_color(&self, index: usize) -> i64 {
-        super::globals::get!(gDefaultPlayerColors)[index] as i64
+    fn default_color(&self, index: usize) -> i32 {
+        super::globals::get!(gDefaultPlayerColors)[index]
     }
-    fn citizens_default(&self) -> i64 {
+    fn citizens_default(&self) -> u32 {
         session_objs::citizens_default()
     }
     fn version_match(&self) -> bool {
         sd::mbs_equal(&self.version, &sd::game_version())
     }
-    fn binary_checksum(&self) -> i64 {
-        super::globals::get!(gBinaryChecksum) as i64
+    fn binary_checksum(&self) -> u32 {
+        super::globals::get!(gBinaryChecksum)
     }
-    fn current_ct(&self) -> i64 {
-        n(self).current_ct() as i64
+    fn current_ct(&self) -> u32 {
+        n(self).current_ct()
     }
-    fn cts_in_physics(&self) -> i64 {
-        net::global().get(EeNetCommsField::CtsProcessed) as i64
+    fn cts_in_physics(&self) -> u32 {
+        net::global().get(EeNetCommsField::CtsProcessed)
     }
     fn humans(&self) -> u8 {
         net::global().get(EeNetCommsField::NumHumanPlayers) as u8
@@ -240,29 +240,29 @@ impl SessHost for session_objs::Frame {
     fn mp_session(&self) -> bool {
         n(self).get(EeNetCommsField::IsMultiplayerSession) != 0
     }
-    fn player_number(&self) -> i64 {
-        n(self).get(EeNetCommsField::PlayerNumber) as i64
+    fn player_number(&self) -> u32 {
+        n(self).get(EeNetCommsField::PlayerNumber)
     }
-    fn current_pt(&self) -> i64 {
-        ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(self).client) as i64
+    fn current_pt(&self) -> u32 {
+        ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(self).client)
     }
-    fn my_send_to_slot(&self) -> i64 {
-        ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(self).client) as i64
+    fn my_send_to_slot(&self) -> u8 {
+        ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(self).client)
     }
     fn num_players(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
     }
-    fn world_players(&self) -> i64 {
-        super::message::num_players() as i64
+    fn world_players(&self) -> u32 {
+        super::message::num_players()
     }
-    fn time(&self) -> i64 {
-        i64::from(ee_base::time::ee_time_get())
+    fn time(&self) -> u32 {
+        ee_base::time::ee_time_get()
     }
     fn screen_active(&self) -> bool {
         crate::gamecpp::records::world(super::message::world()).mGameScreenActive
     }
-    fn engine_choices(&self) -> i64 {
-        crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64
+    fn engine_choices(&self) -> u32 {
+        crate::cp_engine::ee_cp_engine_choice_count() as u32
     }
     fn form_is_current(&self, form: i64) -> bool {
         sd::form_is_current(form)
@@ -365,14 +365,14 @@ impl SessHost for session_objs::Frame {
     fn message_type(&mut self, m: u64) -> u8 {
         crate::lle::nemsg::message_type(m as P)
     }
-    fn origin(&mut self, m: u64) -> i64 {
-        i64::from(crate::lle::nemsg::originating_slot(m as P))
+    fn origin(&mut self, m: u64) -> u8 {
+        crate::lle::nemsg::originating_slot(m as P)
     }
-    fn destination(&mut self, m: u64) -> i64 {
-        i64::from(crate::lle::nemsg::for_specific_slot(m as P))
+    fn destination(&mut self, m: u64) -> u8 {
+        crate::lle::nemsg::for_specific_slot(m as P)
     }
-    fn value(&mut self, m: u64, index: u32) -> i64 {
-        crate::lle::netrecord::value(m as usize, index) as i64
+    fn value(&mut self, m: u64, index: u32) -> usize {
+        crate::lle::netrecord::value(m as usize, index)
     }
     fn input_count(&mut self, m: u64) -> usize {
         crate::lle::netrecord::input_count(m as usize)
@@ -432,14 +432,14 @@ impl SessHost for session_objs::Frame {
         let _world = super::WorldReadGuard::acquire();
         crate::gamecpp::records::player_is_human(player as P)
     }
-    fn player_slot(&mut self, player: u64) -> i64 {
-        prts(player as P).mSlot as i64
+    fn player_slot(&mut self, player: u64) -> u8 {
+        prts(player as P).mSlot
     }
     fn has_human(&mut self, player: u64) -> bool {
         !pobj(player as P).mHumanPlayer.is_null()
     }
-    fn player_id(&mut self, player: u64) -> i64 {
-        prts(player as P).mPlayerID as i64
+    fn player_id(&mut self, player: u64) -> u32 {
+        prts(player as P).mPlayerID
     }
     fn set_slot(&mut self, player: u64, slot: u8) {
         let _world = super::WorldReadGuard::acquire();
@@ -513,7 +513,7 @@ impl SessHost for session_objs::Frame {
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
         sv::ee_net_sv_remove_player_from_game_in_progress(n(self).server, slot, booted, false, exiting);
     }
-    fn transfer_game_file(&mut self, load_type: i64, slot: i64) {
+    fn transfer_game_file(&mut self, load_type: u32, slot: i64) {
         xfer_game_file(self, load_type, slot);
     }
     fn start_game(&mut self) {

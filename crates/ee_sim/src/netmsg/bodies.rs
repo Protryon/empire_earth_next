@@ -286,8 +286,13 @@ pub enum Order {
     UnloadTransport { x: i64, y: i64 },
 }
 
-/// What a unit order answers: a path's point as the order moved it, a hacked unit's class (`.0` as its bits).
-pub type OrderResult = (f32, f32);
+/// Only pathing and unit creation write a result back into the message record.
+#[derive(Debug, PartialEq)]
+pub enum OrderResult {
+    Done,
+    Moved { x: f32, y: f32 },
+    Created(i32),
+}
 
 /// What the bodies ask of the world.
 pub trait MsgHost {
@@ -787,14 +792,14 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
             let (x, y) = m.point(2);
             let o = Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 };
             let p = b.sender();
-            let (made, _) = b.h.order(p, 0, o);
-            b.m.set_i32(1, made.to_bits() as i32);
+            if let OrderResult::Created(class) = b.h.order(p, 0, o) {
+                b.m.set_i32(1, class);
+            }
             return true;
         }
         _ => return false,
     };
-    let (x, y) = b.order(order);
-    if message_type == t::PATH_TO {
+    if let OrderResult::Moved { x, y } = b.order(order) {
         // the Rust may move the point: the record keeps it
         b.m.set_f32(2, x);
         b.m.set_f32(3, y);
@@ -1295,7 +1300,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                     b.chat_text(ChatText::SelectionExpired, false);
                     let (current, count) = b.h.inspect(|v| (v.current_index(), v.player_count() as i64));
                     for i in 1..count {
-                        if i != current {
+                        if i != i64::from(current) {
                             let pl = b.player(i);
                             b.h.player_command(pl, PlayerCommand::LockCiv);
                         }
@@ -1559,8 +1564,7 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
 }
 
 /// A game message's unit order dispatched directly to `crate::units::ffi`: the sender (or the message's player) and
-/// its selection (0 for the orders that take none); a path's point as the body moved it, a hacked unit's class (its
-/// bits in `.0`).
+/// its selection (0 for the orders that take none); a path's point as the body moved it, or a hacked unit's class.
 #[cfg(not(test))]
 pub fn unit_order(
     player: u64,
@@ -1586,14 +1590,14 @@ pub fn unit_order(
         Explore => ee_units_explore(p, g),
         Gather { target, queued } => ee_units_gather(p, g, target, queued),
         HackNewUnit { unit_type, x, y, player_id } => {
-            return (f32::from_bits(ee_units_hack_new_unit(p, unit_type, x, y, player_id, commands) as u32), 0.0)
+            return OrderResult::Created(ee_units_hack_new_unit(p, unit_type, x, y, player_id, commands))
         }
         HealUnit { target } => ee_units_heal_unit(p, g, target),
         LoadGarrison { target } => ee_units_load_garrison(p, g, target),
         LoadTransport { transport, passenger } => ee_units_load_transport(p, g, transport, passenger),
         PathTo { mut x, mut y, facing, forced, rotating, queued, group_movement } => {
             ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement);
-            return (x, y);
+            return OrderResult::Moved { x, y };
         }
         Patrol { target } => ee_units_patrol(p, g, target),
         Repair { target, queued } => ee_units_repair(p, g, target, queued),
@@ -1606,7 +1610,7 @@ pub fn unit_order(
         StopActiveGroup => ee_units_stop_active_group(g),
         UnloadTransport { x, y } => ee_units_unload_transport(p, g, x, y),
     }
-    (0.0, 0.0)
+    OrderResult::Done
 }
 
 /// A message may inspect several facts under one world borrow. Mutation and
@@ -1644,7 +1648,7 @@ pub trait Simulation {
     fn tile_size(&mut self, handle: u64) -> i32;
 
     fn player_count(&mut self) -> u64;
-    fn current_index(&mut self) -> i64;
+    fn current_index(&mut self) -> i32;
     fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32;
 }
 
@@ -1782,8 +1786,8 @@ impl Simulation for View<'_> {
     fn player_count(&mut self) -> u64 {
         crate::world::WorldView::from_world(self.0).map_or(0, |v| v.num_players())
     }
-    fn current_index(&mut self) -> i64 {
-        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.current_player_index())
+    fn current_index(&mut self) -> i32 {
+        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.fields().get().mCurrentPlayer)
     }
     fn price(&mut self, player: usize, resource: i32, buy: bool) -> i32 {
         decide::player_trade_price_in(self.0, player, resource, buy)
@@ -2010,7 +2014,7 @@ mod tests {
         fn player_count(&mut self) -> u64 {
             0
         }
-        fn current_index(&mut self) -> i64 {
+        fn current_index(&mut self) -> i32 {
             0
         }
         fn price(&mut self, _player: usize, _resource: i32, _buy: bool) -> i32 {
@@ -2162,9 +2166,9 @@ mod tests {
         fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
             self.orders.push((player, group, order));
             match order {
-                Order::PathTo { x, y, .. } => (x + 1.0, y - 1.0),
-                Order::HackNewUnit { .. } => (f32::from_bits(77), 0.0),
-                _ => (0.0, 0.0),
+                Order::PathTo { x, y, .. } => OrderResult::Moved { x: x + 1.0, y: y - 1.0 },
+                Order::HackNewUnit { .. } => OrderResult::Created(77),
+                _ => OrderResult::Done,
             }
         }
     }
