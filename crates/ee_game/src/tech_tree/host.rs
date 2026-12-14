@@ -176,6 +176,7 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
                 v[1] as i32,
                 player as *mut c_void,
                 unit as *mut c_void,
+                crate::gamecpp::unit_ai_host::apply_unit_action,
             );
         }
         EE_TECH_HOST_UPDATE_INTERFACE => ee_gamecpp_tech_update_interface(tree as *mut c_void, v[0] != 0),
