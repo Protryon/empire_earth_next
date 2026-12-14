@@ -1246,8 +1246,9 @@ fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i
 fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
     super::ghost_lock(true);
-    if super::globals::get!(gGhostUnitsChanged) {
-        for i in 0..ee_sim::app::ghosts::count() {
+    let (count, changed) = ee_sim::app::ghosts::status();
+    if changed {
+        for i in 0..count {
             let Some(ghost) = ee_sim::app::ghosts::at(i) else { continue };
             let Some(obj) = crate::gamecpp::records::ghost(ghost.to_raw()) else { continue };
             let g = &obj.fields;

@@ -203,7 +203,6 @@ ee_globals! {
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
     val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
-    val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";

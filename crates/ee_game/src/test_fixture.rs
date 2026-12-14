@@ -769,7 +769,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             })
         }
         O::GhostsChanged => {
-            gc::globals::set!(gGhostUnitsChanged, true);
+            let _guard = gc::WorldReadGuard::acquire();
+            ee_sim::app::ghosts::set_changed(true);
             0
         }
         O::GhostCreate => {

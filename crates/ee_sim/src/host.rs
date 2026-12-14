@@ -61,7 +61,6 @@ pub struct GameHost {
     pub ee_screens_ael_keep_strongest: fn(usize),
     /// `EEWorld::ResortUnit` (gamecpp)
     pub ee_gamecpp_world_resort: fn(*mut c_void),
-    pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
     /// `EEPhysics`' unit kind swap (physics.rs)
@@ -148,8 +147,6 @@ pub struct GameHost {
     pub g_free_camera: fn() -> bool,
     /// `gSightUpdatesEnabled`
     pub g_sight_updates_enabled: fn() -> bool,
-    /// `gGhostUnitsChanged = v`
-    pub g_set_ghost_units_changed: fn(bool),
     /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
     pub g_ghost_lock: fn(bool),
     /// `gCameraFollowing`
