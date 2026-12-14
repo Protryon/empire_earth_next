@@ -186,7 +186,6 @@ pub(crate) fn uc_view(
     use crate::units::uca_air::{
         EE_UNITS_UCA_SET_ANGULAR_VELOCITY, EE_UNITS_UCA_SET_OPACITY_OF, EE_UNITS_UCA_SET_ORIENTATION,
     };
-    use crate::units::ucb_release::EE_UNITS_UCB_CLEAR_CONVERSION_START;
     use crate::units::ucg_ground::EE_UNITS_UCG_SET_FLIGHT_TIME_OF;
     use crate::units::ucp_people::{EE_UNITS_UCP_CLEAR_CLOAKED, EE_UNITS_UCP_CLEAR_CONVERSION_START};
     use crate::units::ucs_shots::{
@@ -196,7 +195,6 @@ pub(crate) fn uc_view(
         (Kind::Air, EE_UNITS_UCA_SET_ANGULAR_VELOCITY) => Some((unit, UnitEdit::AngularVelocity(orientation(f)))),
         (Kind::Air, EE_UNITS_UCA_SET_ORIENTATION) => Some((unit, UnitEdit::Orientation(orientation(f)))),
         (Kind::Air, EE_UNITS_UCA_SET_OPACITY_OF) => Some((a, UnitEdit::Opacity(f[0]))),
-        (Kind::Buildings, EE_UNITS_UCB_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
         (Kind::Ground, EE_UNITS_UCG_SET_FLIGHT_TIME_OF) => Some((a, UnitEdit::FlightTime(b as i32))),
         (Kind::People, EE_UNITS_UCP_CLEAR_CONVERSION_START) => Some((unit, UnitEdit::ClearConversionStart)),
         (Kind::People, EE_UNITS_UCP_CLEAR_CLOAKED) => Some((unit, UnitEdit::Cloaked(0))),

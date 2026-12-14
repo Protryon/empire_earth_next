@@ -1,6 +1,79 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
+#[derive(Default)]
+pub(crate) struct Building {
+    built: Option<u64>,
+    quarter: i32,
+    disabled: bool,
+    turned: bool,
+    converting: bool,
+    ended: Option<(u64, u64)>,
+    mine: Option<(u64, u64)>,
+    runway: ([i32; 2], i32),
+    base: Option<((u64, u64), i64, bool)>,
+    rings: Vec<(i32, [i32; 4], bool)>,
+}
+impl UcbRust for Mock {
+    fn clear_built(&mut self, unit: u64) {
+        self.building.built = Some(unit);
+    }
+    fn airport_quarter(&mut self, _: u64) -> i32 {
+        self.building.quarter
+    }
+    fn navy_yard_facing(&mut self, _: u64) -> i32 {
+        unreachable!()
+    }
+    fn space_dock_yaw(&mut self, _: u64) -> f32 {
+        unreachable!()
+    }
+    fn quarter(&mut self, _: [i32; 2]) -> i32 {
+        self.building.quarter
+    }
+    fn runway(&mut self, _: u64) -> ([i32; 2], i32) {
+        self.building.runway
+    }
+    fn base_surrounding(&mut self, objects: (u64, u64), _: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
+        self.building.base = Some((objects, corners, append))
+    }
+    fn try_mine(&mut self, mine: u64, other: u64) -> bool {
+        self.building.mine = Some((mine, other));
+        true
+    }
+    fn disabled(&mut self, _: u64) -> bool {
+        self.building.disabled
+    }
+    fn moving(&mut self, _: u64) -> bool {
+        false
+    }
+    fn turn_turrets(&mut self, _: u64) {
+        self.building.turned = true;
+    }
+    fn is_medic(&mut self, _: u64) -> bool {
+        false
+    }
+    fn heal_search(&mut self, _: u64) {
+        unreachable!()
+    }
+    fn work(&mut self, _: u64, _: u64) {
+        unreachable!()
+    }
+    fn regenerates(&mut self, _: u64) -> bool {
+        false
+    }
+    fn regenerate_power(&mut self, _: u64, _: u64) {
+        unreachable!()
+    }
+    fn converting(&mut self, _: u64) -> bool {
+        self.building.converting
+    }
+    fn end_conversion(&mut self, class: u64, unit: u64) {
+        self.building.ended = Some((class, unit))
+    }
+    fn block_ring(&mut self, corners: i32, ring: [i32; 4], _: &mut Vec<[i32; 2]>, append: bool) {
+        self.building.rings.push((corners, ring, append));
+    }
+}
 #[test]
 fn a_healed_unit_with_a_goal_is_picked_to_leave() {
     let mut h = Mock::default()
@@ -122,9 +195,10 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
 
 #[test]
 fn an_airport_faces_its_quarter() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT).answer(EE_UNITS_UCB_FACING_QUARTER, 2);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    h.building.quarter = 2;
     unit_created(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UCB_SET_BUILT), [(0, 0, 3)]);
+    assert_eq!(h.building.built, Some(2));
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::Facing(2)));
     assert!(h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
@@ -134,7 +208,8 @@ fn an_airport_faces_its_quarter() {
 
 #[test]
 fn a_disabled_armed_building_skips_its_tick() {
-    let mut h = Mock::default().answer(EE_UNITS_UCB_DISABLED, 1).answer(EE_UNITS_UC_HIT_POINTS, 3);
+    let mut h = Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 3);
+    h.building.disabled = true;
     update_armed(&mut h, 1, 2);
     assert!(!h.has(EE_UNITS_UC_UPDATE_ORBITALS));
 }
@@ -144,7 +219,7 @@ fn an_armed_building_ticks_and_rots() {
     let mut h = Mock::default().physics().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_UNIT_ROTTING);
     update_armed(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
-    assert!(h.has(EE_UNITS_UCB_UPDATE_TURRETS));
+    assert!(h.building.turned);
     assert!(h.has(EE_UNITS_UC_UPDATE_ROTTING));
     assert_eq!(h.at(EE_UNITS_UC_UPDATE_RELOAD_TIMER) + 1, h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER));
     assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.at(EE_UNITS_UC_COMMAND_KIND));
@@ -154,11 +229,12 @@ fn an_armed_building_ticks_and_rots() {
 fn a_converting_temple_keeps_its_conversion_effects() {
     let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_CONVERT_ENEMY_UNIT);
     assert!(priest_update(&mut h, 1, 2));
-    assert!(!h.has(EE_UNITS_UCB_HIDE_CONVERSION));
-    let mut h = Mock::default().answer(EE_UNITS_UCB_CONVERSION_START, 5);
+    assert!(h.building.ended.is_none());
+    let mut h = Mock::default();
+    h.building.converting = true;
     assert!(!priest_update(&mut h, 1, 2));
-    assert!(h.has(EE_UNITS_UCB_CLEAR_CONVERSION_START));
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UCB_HIDE_CONVERSION);
+    assert!(h.edited(2, UnitEdit::ClearConversionStart));
+    assert_eq!(h.building.ended, Some((1, 2)));
 }
 
 #[test]
@@ -184,31 +260,26 @@ fn an_off_map_building_gets_the_sentinel() {
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_TILE_SIZE_FIELD, 2)
+        .tile_size(2)
         .answer(EE_UNITS_UC_SIMPLE_CREATE, 50)
         .answer(EE_UNITS_UC_GET_TILE, 9)
-        .units_at(9, &[77, 78])
-        .answer(EE_UNITS_UCB_CAN_GATHER, 1);
+        .units_at(9, &[77, 78]);
     let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
     assert_eq!(mine, 50);
-    assert_eq!(h.args(EE_UNITS_UCB_SET_MINE), [(50, 77, 0)]);
+    assert_eq!(h.building.mine, Some((50, 77)));
 }
 
 #[test]
 fn an_airport_ring_runs_along_its_runway() {
-    let mut h = Mock::default()
-        .unit_type(UNIT_TYPE_AIRPORT)
-        .answer(EE_UNITS_UCB_COMPLEX_FIELD_OF, 5)
-        .answer(EE_UNITS_UCB_TILE_SIZE_OF, 3)
-        .answer(EE_UNITS_UC_UNIT_TILE_X, 10)
-        .answer(EE_UNITS_UC_UNIT_TILE_Y, 20)
-        .answer(EE_UNITS_UCB_FACING_QUARTER_AT, 0);
-    surrounding_tiles(&mut h, 1, 2, 99, 1, false);
-    assert!(h.has(EE_UNITS_UCB_TILES_CLEAR));
-    assert_eq!(h.rings, [(1, [10, 20, 3, 12], 99, false)]);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    h.building.runway = ([10, 20], 3);
+    let mut tiles = vec![[1, 1]];
+    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, false);
+    assert!(tiles.is_empty());
+    assert_eq!(h.building.rings, [(1, [10, 20, 3, 12], false)]);
     let mut h = Mock::default();
-    surrounding_tiles(&mut h, 1, 2, 99, 1, true);
-    assert_eq!(h.args(EE_UNITS_UCB_BASE_SURROUNDING), [(99, 1, 1)]);
+    surrounding_tiles(&mut h, 1, 2, &mut tiles, 1, true);
+    assert_eq!(h.building.base, Some(((1, 2), 1, true)));
 }
 
 #[test]

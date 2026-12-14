@@ -65,8 +65,6 @@ pub const EE_UNITS_UCB_COMPUTER_PLAYER: i32 = 1021;
 pub const EE_UNITS_UCB_EXITING_ID: i32 = 1022;
 /// `unit->mUnitClass->mAirTrafficType`
 pub const EE_UNITS_UCB_AIR_TRAFFIC_SELF: i32 = 1023;
-/// `class->mTileSize`
-pub const EE_UNITS_UCB_TILE_SIZE_FIELD: i32 = 1024;
 /// `unit->mFacing`
 pub const EE_UNITS_UCB_FACING: i32 = 1025;
 /// `f[0] = ` the yaw of `unit->mPhysicalModel.GetLocation().ConvertToOrientation`
@@ -117,59 +115,6 @@ pub const EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT: i32 = 1046;
 pub const EE_UNITS_UCB_UNIT_TYPE_OF: i32 = 1047;
 /// complex unit `a`'s `SetHomeBase(unit)`
 pub const EE_UNITS_UCB_SET_HOME_BASE: i32 = 1048;
-/// `unit->SetBuilt(b, c & 1, c >> 1)`
-pub const EE_UNITS_UCB_SET_BUILT: i32 = 1049;
-/// `EEGetUnitFacingQuarter(unit)`
-pub const EE_UNITS_UCB_FACING_QUARTER: i32 = 1054;
-/// `GetNavyYardFacing(unit->GetTileX(), unit->GetTileY())`
-pub const EE_UNITS_UCB_NAVY_YARD_FACING: i32 = 1057;
-/// `f[0] = EEGetSpaceDockYaw(unit->GetTileX() + 1, unit->GetTileY() + 1, unit->mUnitClass->GetTileSize())`
-pub const EE_UNITS_UCB_SPACE_DOCK_YAW: i32 = 1058;
-/// `unit->mIsDisabled`
-pub const EE_UNITS_UCB_DISABLED: i32 = 1059;
-/// `unit->mCurrentPhysicsAction`
-pub const EE_UNITS_UCB_PHYSICS_ACTION: i32 = 1060;
-/// `unit->UpdateTurrets()`
-pub const EE_UNITS_UCB_UPDATE_TURRETS: i32 = 1061;
-/// `unit->mTileX`
-pub const EE_UNITS_UCB_TILE_X_FIELD: i32 = 1062;
-/// `unit->UpdateHealSearchTimer()`
-pub const EE_UNITS_UCB_UPDATE_HEAL_SEARCH: i32 = 1063;
-/// `class->mIsMedic`
-pub const EE_UNITS_UCB_IS_MEDIC: i32 = 1064;
-/// `unit->mGoalState->Work(unit)`
-pub const EE_UNITS_UCB_GOAL_WORK: i32 = 1065;
-/// `unit->mStats->mRegeneration`
-pub const EE_UNITS_UCB_REGENERATION: i32 = 1066;
-/// `class->RegeneratePower(unit)`
-pub const EE_UNITS_UCB_REGENERATE_POWER: i32 = 1068;
-/// `unit->mConversionStartTime`
-pub const EE_UNITS_UCB_CONVERSION_START: i32 = 1070;
-/// `unit->mConversionStartTime = 0`
-pub const EE_UNITS_UCB_CLEAR_CONVERSION_START: i32 = 1071;
-/// `unit->ReleaseConversionEffect()`
-pub const EE_UNITS_UCB_RELEASE_CONVERSION: i32 = 1072;
-/// `class->BasicPriestHideConversionEffects(unit)`
-pub const EE_UNITS_UCB_HIDE_CONVERSION: i32 = 1073;
-/// `class->mCruiseAltitude` (`f[0]`)
-pub const EE_UNITS_UCB_CRUISE_ALTITUDE: i32 = 1075;
-/// unit `a`'s `CanGather(unit b, b->GetTileX(), b->GetTileY(), 0, 0)`
-pub const EE_UNITS_UCB_CAN_GATHER: i32 = 1076;
-/// unit `a`'s `mComplexUnit->SetMine(unit b)`
-pub const EE_UNITS_UCB_SET_MINE: i32 = 1080;
-/// complex unit `a`'s `mPreviousPart`
-pub const EE_UNITS_UCB_PREVIOUS_PART_OF: i32 = 1081;
-/// complex unit `a`'s `mUnitClass->GetTileSize()`
-pub const EE_UNITS_UCB_TILE_SIZE_OF: i32 = 1082;
-/// `EEGetFacingQuarter(b, c)`
-pub const EE_UNITS_UCB_FACING_QUARTER_AT: i32 = 1083;
-/// the tiles list `a`'s `clear()`
-pub const EE_UNITS_UCB_TILES_CLEAR: i32 = 1085;
-/// `class->BaseGetSurroundingTiles(unit, the list a, b, c != 0)`
-pub const EE_UNITS_UCB_BASE_SURROUNDING: i32 = 1086;
-/// complex unit `a`'s `mComplexUnit`
-pub const EE_UNITS_UCB_COMPLEX_FIELD_OF: i32 = 1087;
-
 const FAMILY_AIRCRAFT: i64 = 5;
 const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
@@ -201,8 +146,27 @@ const HALF_PI: f32 = FRAC_PI_2;
 
 /// The unit utilities' Rust the buildings call (their FFI functions, as the C++ called them).
 pub trait UcbRust {
+    fn clear_built(&mut self, unit: u64);
+    fn airport_quarter(&mut self, unit: u64) -> i32;
+    fn navy_yard_facing(&mut self, unit: u64) -> i32;
+    fn space_dock_yaw(&mut self, unit: u64) -> f32;
+    fn quarter(&mut self, at: [i32; 2]) -> i32;
+    fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
+    fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
+    fn try_mine(&mut self, mine: u64, other: u64) -> bool;
+    fn disabled(&mut self, unit: u64) -> bool;
+    fn moving(&mut self, unit: u64) -> bool;
+    fn turn_turrets(&mut self, unit: u64);
+    fn is_medic(&mut self, class: u64) -> bool;
+    fn heal_search(&mut self, unit: u64);
+    fn work(&mut self, unit: u64, goal: u64);
+    fn regenerates(&mut self, unit: u64) -> bool;
+    fn regenerate_power(&mut self, class: u64, unit: u64);
+    fn converting(&mut self, unit: u64) -> bool;
+    fn end_conversion(&mut self, class: u64, unit: u64);
+
     /// `ee_units_uu_block_ring(corners, x, y, width, height, tiles, append, 0)`
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool);
+    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
 /// The building's statements on its class and unit.
@@ -384,7 +348,7 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     let water = s.s(EE_UNITS_UCB_AIR_TRAFFIC_SELF) == 3;
-    let size = s.s(EE_UNITS_UCB_TILE_SIZE_FIELD) as i32 as f32;
+    let size = s.h.class_profile(class).tile_size as f32;
     position[0] = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + size * 0.5;
     position[1] = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + size * 0.5;
     position[2] = if water { 0.0 } else { s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0) };
@@ -514,9 +478,9 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
 /// to its map quarter, a navy yard's facing, a space dock's yaw.
-pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = st(h, class, unit);
-    s.abc(EE_UNITS_UCB_SET_BUILT, 0, 0, 1 | (1 << 1));
+    s.h.clear_built(unit);
     crate::units::uc_create::base_unit_created(s.h, class, unit);
     s.h.edit_unit(unit, UnitEdit::ResourceFrom(class));
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
@@ -524,7 +488,7 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if unit_type == UNIT_TYPE_AIRPORT {
         let mut t = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
-        let quarter = s.s(EE_UNITS_UCB_FACING_QUARTER);
+        let quarter = s.h.airport_quarter(unit);
         s.h.edit_unit(s.unit, UnitEdit::Facing(quarter as u32));
         let yaw = FACING_YAWS[quarter as usize];
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -535,12 +499,12 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             matrix: &t.m,
         });
     } else if unit_type == UNIT_TYPE_NAVY_YARD {
-        let facing = s.s(EE_UNITS_UCB_NAVY_YARD_FACING);
+        let facing = s.h.navy_yard_facing(unit);
         s.h.edit_unit(s.unit, UnitEdit::Facing(facing as u32));
     } else if unit_type == UNIT_TYPE_SPACE_DOCK {
         let mut t = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
-        let yaw = s.float(EE_UNITS_UCB_SPACE_DOCK_YAW, 0, 0);
+        let yaw = s.h.space_dock_yaw(unit);
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
             class: s.class,
@@ -561,7 +525,7 @@ fn is_firing_command(command: i64, track: bool) -> bool {
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
-pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = st(h, class, unit);
     let start = UnitTick::snapshot(s.h, unit);
     let frame = if let Some(t) = start {
@@ -571,13 +535,10 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         t.frame
     } else {
         let frame = s.s(EE_UNITS_UC_FRAME);
-        if s.s(EE_UNITS_UCB_DISABLED) != 0 && s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+        if s.h.disabled(unit) && s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
             return;
         }
-        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0
-            && s.s(EE_UNITS_UC_HIT_POINTS) > 0
-            && s.s(EE_UNITS_UCB_PHYSICS_ACTION) != 2
-        {
+        if s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 && s.s(EE_UNITS_UC_HIT_POINTS) > 0 && !s.h.moving(unit) {
             return;
         }
         frame
@@ -586,7 +547,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         && start.map_or_else(|| s.s(EE_UNITS_UC_TILE_X) as i32 != -10000, |t| t.on_map)
     {
         s.s(EE_UNITS_UC_PHYSICS_STEP);
-        s.s(EE_UNITS_UCB_UPDATE_TURRETS);
+        s.h.turn_turrets(unit);
     }
     s.s(EE_UNITS_UC_UPDATE_ORBITALS);
     s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
@@ -604,14 +565,14 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `PriestVirtualB8(unit)`: the temple's tick (its physics, effects, timers, animation, healing, regeneration,
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
-pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = st(h, class, unit);
     let (frame, start) = UnitTick::remember(s.h, class, unit);
     if s.h.class_profile(s.class).physics
-        && start.map_or_else(|| s.s(EE_UNITS_UCB_TILE_X_FIELD) as i32 != -10000, |t| t.on_map)
+        && start.map_or_else(|| s.s(EE_UNITS_UC_TILE_X) as i32 != -10000, |t| t.on_map)
     {
         s.s(EE_UNITS_UC_PHYSICS_STEP);
-        s.s(EE_UNITS_UCB_UPDATE_TURRETS);
+        s.h.turn_turrets(unit);
         s.s(EE_UNITS_UC_UPDATE_ORBITALS);
     }
     s.s(EE_UNITS_UC_UPDATE_EFFECTS);
@@ -619,18 +580,18 @@ pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bo
     s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
-    if s.s(EE_UNITS_UCB_IS_MEDIC) != 0 {
-        s.s(EE_UNITS_UCB_UPDATE_HEAL_SEARCH);
+    if s.h.is_medic(class) {
+        s.h.heal_search(unit);
         let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
         if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_HEAL_UNIT {
-            s.s(EE_UNITS_UCB_GOAL_WORK);
+            s.h.work(unit, goal);
         }
     }
-    if s.s(EE_UNITS_UCB_REGENERATION) > 0 {
+    if s.h.regenerates(unit) {
         crate::units::uc_anim::regenerate(s.h, class, unit);
     }
     s.s(EE_UNITS_UC_UPDATE_DONE);
-    s.s(EE_UNITS_UCB_REGENERATE_POWER);
+    s.h.regenerate_power(class, unit);
     let command = s.s(EE_UNITS_UC_COMMAND_KIND);
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
@@ -641,11 +602,10 @@ pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bo
     } else if command == ACTION_UNIT_ROTTING {
         s.s(EE_UNITS_UC_UPDATE_ROTTING);
     }
-    if s.s(EE_UNITS_UCB_CONVERSION_START) != 0 {
-        s.s(EE_UNITS_UCB_CLEAR_CONVERSION_START);
+    if s.h.converting(unit) {
+        s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
     }
-    s.s(EE_UNITS_UCB_RELEASE_CONVERSION);
-    s.s(EE_UNITS_UCB_HIDE_CONVERSION);
+    s.h.end_conversion(class, unit);
     false
 }
 
@@ -718,7 +678,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
 
 /// `MiningBuildingCreateUnitAt(t, ...)`: a mine (a building) tied to the first resource under its footprint it can
 /// gather.
-pub fn mining_create_unit_at<H: UcHost + ?Sized>(
+pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
     class: u64,
     m: [[f32; 4]; 4],
@@ -728,7 +688,7 @@ pub fn mining_create_unit_at<H: UcHost + ?Sized>(
 ) -> u64 {
     let x = i64::from(floor(m[0][3]));
     let y = i64::from(floor(m[1][3]));
-    let size = h.uc(EE_UNITS_UCB_TILE_SIZE_FIELD, class, 0, 0, 0, 0, &mut [0.0; 4]);
+    let size = i64::from(h.class_profile(class).tile_size);
     let mine = create_unit_at(h, class, m, player, foundation, creator);
     let mut s = st(h, class, 0);
     let mut found = false;
@@ -742,8 +702,7 @@ pub fn mining_create_unit_at<H: UcHost + ?Sized>(
                 continue;
             }
             for other in s.h.snapshot_units(tile) {
-                if other != 0 && s.ab(EE_UNITS_UCB_CAN_GATHER, mine, other as i64) != 0 {
-                    s.ab(EE_UNITS_UCB_SET_MINE, mine, other as i64);
+                if other != 0 && s.h.try_mine(mine, other) {
                     found = true;
                     break;
                 }
@@ -755,7 +714,7 @@ pub fn mining_create_unit_at<H: UcHost + ?Sized>(
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
-pub fn mining_create_unit<H: UcHost + ?Sized>(
+pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -789,7 +748,7 @@ pub fn space_create_unit<H: UcHost + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut s = st(h, class, 0);
-    t.m[2][3] = s.float(EE_UNITS_UCB_CRUISE_ALTITUDE, 0, 0);
+    t.m[2][3] = s.h.class_profile(class).cruise;
     base_create_at(&mut s, t, player, foundation, creator)
 }
 
@@ -799,31 +758,20 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    tiles: u64,
+    tiles: &mut Vec<[i32; 2]>,
     corners: i64,
     append: bool,
 ) {
-    let mut s = st(h, class, unit);
     let (mut top, mut left, mut bottom, mut right) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     if !append {
-        s.a(EE_UNITS_UCB_TILES_CLEAR, tiles);
+        tiles.clear();
     }
-    if s.h.class_profile(s.class).unit_type != UNIT_TYPE_AIRPORT {
-        s.abc(EE_UNITS_UCB_BASE_SURROUNDING, tiles, corners, i64::from(append));
+    if h.class_profile(class).unit_type != UNIT_TYPE_AIRPORT {
+        h.base_surrounding((class, unit), tiles, corners, append);
         return;
     }
-    let mut first = s.a(EE_UNITS_UCB_COMPLEX_FIELD_OF, unit) as u64;
-    loop {
-        let previous = s.a(EE_UNITS_UCB_PREVIOUS_PART_OF, first) as u64;
-        if previous == 0 {
-            break;
-        }
-        first = previous;
-    }
-    let size = s.a(EE_UNITS_UCB_TILE_SIZE_OF, first) as i32;
-    let y = s.a(EE_UNITS_UC_UNIT_TILE_Y, first) as i32;
-    let x = s.a(EE_UNITS_UC_UNIT_TILE_X, first) as i32;
-    match s.abc(EE_UNITS_UCB_FACING_QUARTER_AT, 0, x as i64, y as i64) {
+    let ([x, y], size) = h.runway(unit);
+    match h.quarter([x, y]) {
         0 => {
             left = x as f32;
             right = x.wrapping_add(size) as f32;
@@ -851,7 +799,7 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
         _ => {}
     }
     let ring = [floor(left), floor(bottom), floor(right - left), floor(bottom - top).wrapping_neg()];
-    s.h.block_ring(corners as i32, ring, tiles, append);
+    h.block_ring(corners as i32, ring, tiles, append);
 }
 
 /// `EEGetWallPiecePart(index, flag)`: the model part of a wall piece kind (0..8) and whether it is a corner (0, 2,
@@ -879,27 +827,102 @@ pub(crate) mod game {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
+    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, unit_geom::with_unit, uu_cloak};
+    fn tile(unit: u64) -> [i32; 2] {
+        with_unit(unit, |u| {
+            let (x, y) = u.tile_xy();
+            [x as i32, y as i32]
+        })
+        .unwrap_or_default()
+    }
     impl UcbRust for GameB {
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], _tiles: u64, append: bool) {
-            crate::units::uu_ffi::block_ring(
-                corners,
-                ring[0],
-                ring[1],
-                ring[2],
-                ring[3],
-                &mut self.scratch.surrounding,
-                append,
-                false,
-            );
+        fn clear_built(&mut self, unit: u64) {
+            cu_body::game::clear_built(unit);
+        }
+        fn airport_quarter(&mut self, unit: u64) -> i32 {
+            let at = tile(unit);
+            self.quarter(at)
+        }
+        fn navy_yard_facing(&mut self, unit: u64) -> i32 {
+            let [x, y] = tile(unit);
+            ucn_noted::ee_units_ucn_facing(1, x, y)
+        }
+        fn space_dock_yaw(&mut self, unit: u64) -> f32 {
+            let [x, y] = tile(unit);
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game::default(), x.wrapping_add(1), y.wrapping_add(1))
+        }
+        fn quarter(&mut self, at: [i32; 2]) -> i32 {
+            ucn_noted::ee_units_ucn_facing(2, at[0], at[1])
+        }
+        fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
+            let mut first = rec::complex_handle(unit);
+            while let Some(previous) = with_unit(first, |u| u.previous_part_handle()).filter(|&p| p != 0) {
+                first = previous
+            }
+            with_unit(first, |u| {
+                let (x, y) = u.tile_xy();
+                ([x as i32, y as i32], u.class().map_or(0, |k| k.tile_size() as i32))
+            })
+            .unwrap_or_default()
+        }
+        fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
+            uc_rest::game::collect_surrounding(objects, corners, append, tiles);
+        }
+        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
+            let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
+            if !crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)) {
+                return false;
+            }
+            cu_world::set_mine(&mut cu_body::game::Game::default(), rec::complex_handle(mine), other);
+            true
+        }
+        fn disabled(&mut self, unit: u64) -> bool {
+            with_unit(unit, |u| u.complex_fields().mIsDisabled).unwrap_or(false)
+        }
+        fn moving(&mut self, unit: u64) -> bool {
+            with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
+        }
+        fn turn_turrets(&mut self, unit: u64) {
+            let model = crate::units::host_fwd::unit_model(unit);
+            if crate::world::game_hooks::shared().graphics.turret_count(model) != 0 {
+                crate::units::uc_anim::turn_turrets(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    rec::unit_class_handle(unit),
+                    unit,
+                )
+            }
+        }
+        fn is_medic(&mut self, class: u64) -> bool {
+            rec::with_class(class, |k| k.unit_class().fields.mIsMedic).unwrap_or(false)
+        }
+        fn heal_search(&mut self, unit: u64) {
+            ucp_people::game::heal_search(unit);
+        }
+        fn work(&mut self, unit: u64, goal: u64) {
+            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_WORK, (unit, 0));
+        }
+        fn regenerates(&mut self, unit: u64) -> bool {
+            rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)
+        }
+        fn regenerate_power(&mut self, class: u64, unit: u64) {
+            crate::units::cls_status_host::ee_units_st_power(class, unit);
+        }
+        fn converting(&mut self, unit: u64) -> bool {
+            with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
+        }
+        fn end_conversion(&mut self, class: u64, unit: u64) {
+            cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
+            ucp_people::game::hide_effects(class, unit);
+        }
+
+        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
+            crate::units::uu_ffi::block_ring(corners, ring[0], ring[1], ring[2], ring[3], tiles, append, false);
         }
     }
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let mut host = GameB::default();
-        host.scratch.surrounding = std::mem::take(tiles);
-        surrounding_tiles(&mut host, objects.0, objects.1, 1, corners, append);
-        *tiles = host.scratch.surrounding;
+        surrounding_tiles(&mut GameB::default(), objects.0, objects.1, tiles, corners, append);
     }
 
     impl UcHost for GameB {
@@ -943,4 +966,4 @@ pub(crate) mod game {
 
 #[cfg(test)]
 #[path = "ucb_release_tests.rs"]
-mod tests;
+pub(crate) mod tests;

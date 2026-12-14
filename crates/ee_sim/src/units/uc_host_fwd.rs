@@ -782,7 +782,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::goals::clear_queue(other, 0);
             0
         }
-        EE_UNITS_UCB_GOAL_WORK | EE_UNITS_UCP_GOAL_WORK => {
+        EE_UNITS_UCP_GOAL_WORK => {
             call(EE_UNITS_GOAL_WORK, state(), unit, 0);
             0
         }
@@ -995,10 +995,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let y = c as u32 as i64;
             i64::from(uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, other), (0, x, y)) != 0)
         }
-        EE_UNITS_UCB_FACING_QUARTER => {
-            let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32))?;
-            crate::units::ucn_noted::ee_units_ucn_facing(2, tx, ty) as i32 as i64
-        }
         EE_UNITS_UCP_CONVERSION_COST => conversion_cost(other),
         EE_UNITS_UCP_SPEND_FAITH => {
             let cost = conversion_cost(unit);
@@ -1082,9 +1078,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCA_CLASS_AT => class_at(b as usize) as i64,
-        EE_UNITS_UCB_FACING_QUARTER_AT => {
-            crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32) as i32 as i64
-        }
         // the empty UpdateDone, the queue's front, the target tests, the stats' scale
         EE_UNITS_UC_UPDATE_DONE => 0,
         EE_UNITS_UCB_QUEUE_FRONT_OF => {
@@ -1182,19 +1175,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let m = crate::units::host_fwd::unit_model(unit);
             let part = crate::world::game_hooks::shared().graphics.turret(m, b as usize);
             f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
-            0
-        }
-        EE_UNITS_UCB_UPDATE_TURRETS => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            if crate::world::game_hooks::shared().graphics.turret_count(m) != 0 {
-                crate::units::uc_create::game::call(
-                    crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
-                    [crate::units::rec::unit_class_handle(unit), unit, 0],
-                    [0, 0],
-                    None,
-                    None,
-                );
-            }
             0
         }
         _ => return None,

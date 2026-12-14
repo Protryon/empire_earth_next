@@ -40,7 +40,7 @@ pub(crate) fn kind_view(
     match kind {
         Kind::Class => None,
         Kind::Air => air(x, op, f).or_else(|| crate::units::uca_view::air_view(x, op, b, c, f)),
-        Kind::Buildings => buildings(x, op, b, f).or_else(|| crate::units::ucb_view::buildings_view(x, op, b, c)),
+        Kind::Buildings => buildings(x, op, b).or_else(|| crate::units::ucb_view::buildings_view(x, op, b, c)),
         Kind::Ground => ground(x, op, b, c, f),
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
         Kind::People => people(x, op, f).or_else(|| crate::units::ucp_view::people_view(scratch, x, op, b, c, f)),
@@ -167,12 +167,9 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     })
 }
 
-fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o, cls) = (|| x.u(), || x.o(), || x.cls());
+fn buildings(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
+    let (u, o) = (|| x.u(), || x.o());
     Some(match op {
-        EE_UNITS_UCB_COMPLEX_FIELD_OF => o()?.complex_unit_handle() as i64,
-        EE_UNITS_UCB_PREVIOUS_PART_OF => o()?.previous_part_handle() as i64,
-        EE_UNITS_UCB_TILE_X_FIELD => u()?.tile_xy().0,
         EE_UNITS_UCB_CARGO_SIZE => u()?.cargo_len() as i64,
         EE_UNITS_UCB_CARGO_INDEX => u()?.cargo_handle(b as usize) as i64,
         EE_UNITS_UCB_HIT_POINTS_OF | EE_UNITS_UCB_HIT_POINTS_FIELD_OF | EE_UNITS_UCB_UNIT_HIT_POINTS => {
@@ -185,7 +182,6 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_COMPUTER_PLAYER => computer_player(x)?,
         EE_UNITS_UCB_EXITING_ID => long(u()?.complex_fields().mExitingUnitID),
         EE_UNITS_UCB_AIR_TRAFFIC_SELF => long(u()?.class()?.unit_class().fields.mAirTrafficType),
-        EE_UNITS_UCB_TILE_SIZE_FIELD => cls()?.tile_size(),
         EE_UNITS_UCB_FACING => u()?.facing() as i64,
         EE_UNITS_UCB_CATEGORY_SELF => u()?.class()?.category() as i64,
         EE_UNITS_UCB_UNIT_TYPE_SELF => u()?.class()?.unit_type() as i64,
@@ -193,16 +189,6 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_FAMILY_OF => o()?.class()?.family() as i64,
         EE_UNITS_UCB_PARATROOPER_OF => i64::from(o()?.class()?.unit_class().fields.mIsParatrooperBomber),
         EE_UNITS_UCB_UNIT_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCB_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        EE_UNITS_UCB_PHYSICS_ACTION => ulong(u()?.complex_fields().mCurrentPhysicsAction),
-        EE_UNITS_UCB_IS_MEDIC => i64::from(cls()?.unit_class().fields.mIsMedic),
-        EE_UNITS_UCB_REGENERATION => long(u()?.stats()?.upgrade().fields.mRegeneration),
-        EE_UNITS_UCB_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
-        EE_UNITS_UCB_CRUISE_ALTITUDE => {
-            f[0] = cls()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UCB_TILE_SIZE_OF => o()?.class()?.tile_size(),
         _ => return None,
     })
 }

@@ -37,6 +37,7 @@ pub struct Mock {
     pub escape: Option<[f32; 2]>,
     pub regions: Vec<(bool, u32, u32, u64)>,
     pub region_size: i64,
+    pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], u64, bool)>,
 }
 
@@ -238,11 +239,5 @@ impl UcRegions for Mock {
     }
     fn regions_remove(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
         self.regions.push((false, x, y, unit));
-    }
-}
-
-impl crate::units::ucb_release::UcbRust for Mock {
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-        self.rings.push((corners, ring, tiles, append));
     }
 }

@@ -761,6 +761,15 @@ pub mod game {
         });
     }
 
+    pub(crate) fn heal_search(unit: u64) {
+        let tick = S { h: &mut GameP::default(), class: 0, unit }.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
+        TimerStep::HealSearch(tick).apply(unit);
+    }
+
+    pub(crate) fn hide_effects(class: u64, unit: u64) {
+        hide_conversion(&mut GameP::default(), class, unit);
+    }
+
     /// The clock is sampled before the mutable borrow. No host statement can
     /// intervene between a unit's reload and target-search countdowns.
     pub(crate) fn combat_timers(unit: u64) {
