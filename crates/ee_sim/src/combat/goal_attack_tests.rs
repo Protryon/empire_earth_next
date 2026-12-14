@@ -1,35 +1,36 @@
 use super::*;
 use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
+use crate::combat::goal_objects::Attacker;
 use crate::units::goal_obj::GoalFile;
 use std::collections::BTreeMap;
 
 /// A mock world of units by handle: tile, location tile, complex unit, parts, flags, family, category, hit points,
-/// id, player; the players' ids and enemies; a file; every operation logged.
+/// id, player; the players' ids and enemies; a file and the last group notification.
 #[derive(Default)]
 struct World {
     units: BTreeMap<u64, Unit>,
-    players: BTreeMap<u64, (i64, Vec<i64>)>,
+    players: BTreeMap<u64, (u32, Vec<u8>)>,
     file: File<3>,
-    log: Vec<(GoalOp, u64, i64)>,
-    attacks: BTreeMap<u64, (i64, i64)>,
+    told: Option<(u64, [u32; 3])>,
+    attacks: BTreeMap<u64, (u32, i32)>,
 }
 
 #[derive(Clone, Default)]
 struct Unit {
     on_tile: bool,
-    tile: [i64; 4],
+    tile: [i32; 2],
     complex: u64,
-    parts: i64,
-    flags: i64,
-    family: i64,
-    category: i64,
-    hp: i64,
-    id: i64,
-    attackers: i64,
-    refs: i64,
+    parts: u8,
+    flags: Attacker,
+    family: u32,
+    category: u32,
+    hp: i32,
+    id: u32,
+    attackers: u32,
+    refs: i32,
     player: u64,
-    ammo: i64,
+    ammo: i32,
     attackable: bool,
     velocity: f32,
 }
@@ -47,90 +48,99 @@ impl GoalHost for World {
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
-    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.log.push((code, unit, args[0]));
-        let a0 = args[0];
-        match code {
-            GoalOp::OnTile => i64::from(self.unit(unit).on_tile),
-            GoalOp::Complex => self.unit(unit).complex as i64,
-            GoalOp::AttackerFlags => self.unit(unit).flags,
-            GoalOp::NumAttackers => {
-                let u = self.unit(unit);
-                u.attackers += a0;
-                u.attackers
-            }
-            GoalOp::Parts => self.unit(unit).parts,
-            GoalOp::AttackPart => 0x900,
-            GoalOp::Reference => {
-                self.unit(unit).refs += 1;
-                0
-            }
-            GoalOp::Dereference => {
-                self.unit(unit).refs -= 1;
-                0
-            }
-            GoalOp::Tile => {
-                let t = self.unit(unit).tile;
-                args[..4].copy_from_slice(&t);
-                0
-            }
-            GoalOp::Family => self.unit(unit).family,
-            GoalOp::Category => self.unit(unit).category,
-            GoalOp::CombatHitPoints => self.unit(unit).hp,
-            GoalOp::Id => self.unit(unit).id,
-            GoalOp::PlayerAttack => {
-                let e = self.attacks.entry(unit).or_default();
-                match a0 {
-                    1 => {
-                        if e.0 == 0 {
-                            e.1 = 2;
-                        }
-                        e.0 += 1
-                    }
-                    -1 => {
-                        e.0 -= 1;
-                        if e.0 == 0 {
-                            e.1 = 1;
-                        }
-                    }
-                    _ => {
-                        if e.0 == 0 && args[1] == 0 {
-                            e.1 = 2;
-                        }
-                        e.0 += 1
-                    }
-                }
-                0
-            }
-            GoalOp::CombatFindUnit => self.units.iter().find(|(_, u)| u.id == a0).map_or(0, |(h, _)| *h as i64),
-            GoalOp::CombatFindGhost => 0,
-            GoalOp::Velocity => i64::from(self.unit(unit).velocity.to_bits()),
-            GoalOp::Position => {
-                // lead: (1, 1, 1); firing: the incoming point's x and y kept, z set to 7
-                if args[1] == 0 {
-                    args[0] = i64::from(1.0f32.to_bits());
-                    args[1] = i64::from(1.0f32.to_bits());
-                    args[2] = i64::from(1.0f32.to_bits());
-                } else {
-                    args[0] = args[2];
-                    args[1] = args[3];
-                    args[2] = i64::from(7.0f32.to_bits());
-                }
-                0
-            }
-            GoalOp::Player => self.unit(unit).player as i64,
-            GoalOp::PlayerRead => {
-                let (id, enemies) = self.players.get(&unit).cloned().unwrap_or_default();
-                if a0 == 1 {
-                    enemies.get(args[1] as usize).copied().unwrap_or(0)
-                } else {
-                    id
-                }
-            }
-            GoalOp::AmmoType => self.unit(unit).ammo,
-            GoalOp::CanBeAttacked => i64::from(self.unit(unit).attackable),
-            _ => 0,
+    fn on_tile(&mut self, u: u64) -> bool {
+        self.unit(u).on_tile
+    }
+    fn complex(&mut self, u: u64) -> u64 {
+        self.unit(u).complex
+    }
+    fn attacker(&mut self, u: u64) -> Attacker {
+        self.unit(u).flags
+    }
+    fn attackers(&mut self, u: u64) -> u32 {
+        self.unit(u).attackers
+    }
+    fn add_attacker(&mut self, u: u64) {
+        self.unit(u).attackers += 1;
+    }
+    fn remove_attacker(&mut self, u: u64) {
+        self.unit(u).attackers -= 1;
+    }
+    fn linked_parts(&mut self, u: u64) -> u8 {
+        self.unit(u).parts
+    }
+    fn attack_part(&mut self, _: u64, _: u64) -> u64 {
+        0x900
+    }
+    fn verify_target(&mut self, _: u64, _: u64) {}
+    fn reference(&mut self, u: u64) {
+        self.unit(u).refs += 1;
+    }
+    fn dereference(&mut self, u: u64) {
+        self.unit(u).refs -= 1;
+    }
+    fn tile(&mut self, u: u64) -> [i32; 2] {
+        self.unit(u).tile
+    }
+    fn family(&mut self, u: u64) -> u32 {
+        self.unit(u).family
+    }
+    fn category(&mut self, u: u64) -> u32 {
+        self.unit(u).category
+    }
+    fn hit_points(&mut self, u: u64) -> i32 {
+        self.unit(u).hp
+    }
+    fn unit_id(&mut self, u: u64) -> u32 {
+        self.unit(u).id
+    }
+    fn begin_attack(&mut self, u: u64, live: bool) {
+        let e = self.attacks.entry(u).or_default();
+        if e.0 == 0 && !live {
+            e.1 = 2;
         }
+        e.0 += 1;
+    }
+    fn end_attack(&mut self, u: u64) {
+        let e = self.attacks.entry(u).or_default();
+        e.0 -= 1;
+        if e.0 == 0 {
+            e.1 = 1;
+        }
+    }
+    fn find_unit(&mut self, id: u32, _: bool) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(handle, _)| *handle)
+    }
+    fn find_ghost(&mut self, _: u32) -> u64 {
+        0
+    }
+    fn velocity(&mut self, u: u64) -> f32 {
+        self.unit(u).velocity
+    }
+    fn attack_position(&mut self, _: u64, _: u64, firing: bool, point: &mut [f32; 3]) {
+        if firing {
+            point[2] = 7.0;
+        } else {
+            *point = [1.; 3];
+        }
+    }
+    fn tell_group(&mut self, u: u64, point: [u32; 3]) {
+        self.told = Some((u, point));
+    }
+    fn player(&mut self, u: u64) -> u64 {
+        self.unit(u).player
+    }
+    fn player_id(&mut self, p: u64) -> u32 {
+        self.players.get(&p).map_or(0, |entry| entry.0)
+    }
+    fn is_enemy(&mut self, p: u64, other: u32) -> bool {
+        self.players.get(&p).and_then(|e| e.1.get(other as usize)).is_some_and(|v| *v != 0)
+    }
+    fn ammo_type(&mut self, u: u64) -> i32 {
+        self.unit(u).ammo
+    }
+    fn can_be_attacked(&mut self, u: u64) -> bool {
+        self.unit(u).attackable
     }
 }
 
@@ -140,14 +150,14 @@ const COMPLEX: u64 = 0x300;
 
 fn world() -> World {
     let mut w = World::default();
-    *w.unit(ATTACKER) = Unit { id: 11, tile: [3, 4, 3, 4], player: 0x9000, ammo: -1, ..Default::default() };
+    *w.unit(ATTACKER) = Unit { id: 11, tile: [3, 4], player: 0x9000, ammo: -1, ..Default::default() };
     *w.unit(TARGET) = Unit {
         on_tile: true,
         complex: COMPLEX,
         id: 22,
         hp: 50,
         family: 1,
-        tile: [5, 6, 5, 6],
+        tile: [5, 6],
         player: 0x9100,
         ..Default::default()
     };
@@ -179,7 +189,7 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
 fn a_human_attacker_counts_no_attacker_and_an_animal_no_attack_and_a_carrier_gives_its_part() {
     let goal = 0x7002;
     let mut w = world();
-    w.unit(ATTACKER).flags = EE_COMBAT_G_HUMAN;
+    w.unit(ATTACKER).flags.human = true;
     // the attack part is the target the family is read of
     w.unit(0x900).family = FAMILY_ANIMAL;
     w.unit(COMPLEX).parts = 1;
@@ -193,7 +203,7 @@ fn a_human_attacker_counts_no_attacker_and_an_animal_no_attack_and_a_carrier_giv
     goal_drop(goal);
     // a priest takes the carrier itself
     let mut w = world();
-    w.unit(ATTACKER).flags = EE_COMBAT_G_PRIEST;
+    w.unit(ATTACKER).flags = Attacker { priest: true, ..Default::default() };
     w.unit(COMPLEX).parts = 1;
     create(&mut w, goal, ATTACKER, TARGET, false);
     assert_eq!(attack_of(goal).target, TARGET);
@@ -230,11 +240,11 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     assert_eq!(out, [2.0f32.to_bits(), 3.0f32.to_bits(), 7.0f32.to_bits()], "firing: the caller's x, y kept");
     assert_eq!(attack_of(goal).location, out);
     w.unit(COMPLEX).velocity = 0.5;
-    w.unit(TARGET).tile = [8, 9, 8, 9];
+    w.unit(TARGET).tile = [8, 9];
     let out = destination(&mut w, goal, ATTACKER, incoming);
     assert_eq!(out, [1.0f32.to_bits(); 3]);
     assert_eq!(attack_of(goal).tile, [8, 9], "the target's tile updated");
-    assert_eq!(w.log.last().unwrap().0, GoalOp::CombatTellGroup);
+    assert_eq!(w.told, Some((ATTACKER, out)));
     goal_drop(goal);
 }
 

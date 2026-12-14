@@ -4,22 +4,14 @@ use crate::combat::goal_attack::{self as attack, attack_of};
 use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
     goal_drop, ground_checksum, ground_create, ground_destination, ground_load, ground_save, ground_target_bits,
-    EeCombatGoalArgs, EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
-    ACTION_INITIAL_ATTACK_STATE,
+    EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::rust_goal::GoalAction;
-use crate::units::rust_goal::GoalOp;
 
 /// `kGoalAttackUnit`, `kGoalAttackGround`.
 pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
 use crate::combat::goals::CombatGoal;
-
-fn args(values: &[i64]) -> EeCombatGoalArgs {
-    let mut a = [0i64; 8];
-    a[..values.len()].copy_from_slice(values);
-    a
-}
 
 fn bits_of(p: [f32; 3]) -> [u32; 3] {
     [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
@@ -41,18 +33,16 @@ struct TextHost<'a, H: GoalHost + ?Sized> {
 
 impl<H: GoalHost + ?Sized> TextHost<'_, H> {
     fn id(&mut self, unit: u64) -> u32 {
-        self.host.op(GoalOp::UnitId, unit, &mut [0; 8]) as u32
+        self.host.text_id(unit)
     }
     fn name(&mut self, unit: u64) -> String {
         self.host.class_name(unit)
     }
     fn tile(&mut self, unit: u64) -> (i32, i32) {
-        let mut a = [0i64; 8];
-        self.host.op(GoalOp::UnitTile, unit, &mut a);
-        (a[0] as i32, a[1] as i32)
+        self.host.text_tile(unit)
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
-        self.host.op(GoalOp::HitPoints, unit, &mut [0; 8]) as i32
+        self.host.text_health(unit)
     }
 }
 
@@ -114,7 +104,7 @@ fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost
                 return;
             }
             let (name, tile, hp) = (h.name(a.target), h.tile(a.target), h.hit_points(a.target));
-            let max = h.host.op(GoalOp::MaxHitPoints, a.target, &mut [0; 8]) as i32;
+            let max = h.host.max_hit_points(a.target);
             append(
                 h,
                 &format!(
@@ -167,7 +157,7 @@ fn heal_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'
                 return;
             }
             let (name, tile, hp) = (h.name(x.target), h.tile(x.target), h.hit_points(x.target));
-            let max = h.host.op(GoalOp::MaxHitPoints, x.target, &mut [0; 8]) as i32;
+            let max = h.host.max_hit_points(x.target);
             append(
                 h,
                 &format!(
@@ -340,8 +330,8 @@ pub fn body<H: GoalHost>(
                 if ground { ground_destination(h, goal, a) } else { attack::destination(h, goal, a, bits_of(*point)) };
             *point = floats(out);
             let (target, tile) = if ground { (0, [0, 0]) } else { (attack_of(goal).target, attack_of(goal).tile) };
-            let group = h.op(GoalOp::HasGroup, a, &mut [0; 8]);
-            h.capture(a, target, GoalCapture::Destination { kind, grouped: group != 0, point: out, tile });
+            let grouped = h.has_group(a);
+            h.capture(a, target, GoalCapture::Destination { kind, grouped, point: out, tile });
             0
         }
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
@@ -366,8 +356,8 @@ pub fn body<H: GoalHost>(
             if ground {
                 i64::from(ground_load(h, goal))
             } else {
-                let flags = h.op(GoalOp::SaveFlags, 0, &mut args(&[a as i64, b as i64]));
-                i64::from(attack::load(h, goal, a as u32, b as u32, flags & 1 != 0))
+                let live = crate::units::build::save_has_live_state(a as u32, b as u32);
+                i64::from(attack::load(h, goal, a as u32, b as u32, live))
             }
         }
         GoalAction::Save => {
@@ -375,20 +365,20 @@ pub fn body<H: GoalHost>(
                 i64::from(ground_save(h, goal))
             } else {
                 // the version's flags (`a`, `b`: the major and minor version)
-                let flags = h.op(GoalOp::SaveFlags, 0, &mut args(&[a as i64, b as i64]));
-                i64::from(attack::save(h, goal, flags & 1 != 0, flags & 2 != 0))
+                let live = crate::units::build::save_has_live_state(a as u32, b as u32);
+                i64::from(attack::save(h, goal, live, a as u32 > 0 || b as u32 >= 275))
             }
         }
         GoalAction::Repair => {
             if ground {
                 0
             } else {
-                let flags = h.op(GoalOp::SaveFlags, 0, &mut args(&[a as i64, b as i64]));
-                i64::from(attack::repair(h, goal, flags & 1 != 0))
+                let live = crate::units::build::save_has_live_state(a as u32, b as u32);
+                i64::from(attack::repair(h, goal, live))
             }
         }
         GoalAction::Start => {
-            h.op(GoalOp::StartAction, a, &mut args(&[ACTION_INITIAL_ATTACK_STATE]));
+            h.start_attack(a);
             0
         }
         GoalAction::ReplaceUnit => {
@@ -401,12 +391,12 @@ pub fn body<H: GoalHost>(
             if ground {
                 3
             } else {
-                h.op(GoalOp::PathAttempts, goal, &mut [0; 8]) + 1
+                i64::from(h.path_attempts(goal)) + 1
             }
         }
         GoalAction::Suits => {
             let (result, target, point) = if ground {
-                let r = h.op(GoalOp::ProjectileClass, a, &mut [0; 8]) != 0;
+                let r = h.has_projectile(a);
                 (r, 0, ground_target_bits(goal))
             } else {
                 (attack::suits(h, goal, a), attack_of(goal).target, [0; 3])

@@ -421,7 +421,6 @@ impl GoalSplitHost for FfiSplit<'_> {
             GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
             GoalOp::RefreshGroup => GoalService::RefreshGroup,
             GoalOp::WonderChat => GoalService::WonderChat { unit: a, building: b },
-            GoalOp::VerifyTarget => GoalService::VerifyTarget { attacker: a, target: io.i[0] as u64 },
             _ => return 0,
         };
         (self.0.op)(request)

@@ -8,6 +8,17 @@ use crate::combat::goal_dispatch::body;
 use crate::units::rust_goal::GoalAction;
 use std::collections::BTreeMap;
 
+#[derive(Debug, PartialEq)]
+enum Event {
+    Read,
+    Reference,
+    Dereference,
+    Release,
+    Tell(u64, [u32; 3]),
+    Heal,
+    CanHeal,
+}
+
 /// A mock world: units by handle (location, id, references, complex unit, hit points), the file, every operation.
 #[derive(Default)]
 struct World {
@@ -18,21 +29,21 @@ struct World {
     allocated: Option<(u8, bool)>,
     records: Option<Box<crate::World>>,
     units: BTreeMap<u64, Unit>,
-    found: BTreeMap<i64, u64>,
+    found: BTreeMap<u32, u64>,
     file: File<7>,
-    log: Vec<(GoalOp, u64, [i64; 8])>,
+    log: Vec<Event>,
     can_heal: bool,
-    env: (i64, i64),
+    env: (bool, i32),
 }
 
 #[derive(Clone, Default)]
 struct Unit {
     location: [f32; 3],
-    id: i64,
-    refs: i64,
-    released: i64,
+    id: u32,
+    refs: i32,
+    released: i32,
     complex: u64,
-    hp: i64,
+    hp: i32,
 }
 
 impl World {
@@ -69,52 +80,63 @@ impl GoalHost for World {
         self.allocated = Some((kind, arg));
         0x5_0000 + u64::from(kind)
     }
-    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.log.push((code, unit, *args));
-        let a0 = args[0];
-        match code {
-            GoalOp::UnitLocation => {
-                let l = self.unit(unit).location;
-                for (slot, v) in args.iter_mut().zip(l) {
-                    *slot = i64::from(v.to_bits());
-                }
-                0
-            }
-            GoalOp::Reference => {
-                self.unit(unit).refs += 1;
-                0
-            }
-            GoalOp::Dereference => {
-                self.unit(unit).refs -= 1;
-                0
-            }
-            GoalOp::ReleaseHealEffect => {
-                self.unit(unit).released += 1;
-                0
-            }
-            GoalOp::Id | GoalOp::UnitId => self.unit(unit).id,
-            GoalOp::Complex => self.unit(unit).complex as i64,
-            GoalOp::CombatFindUnit => *self.found.get(&a0).unwrap_or(&0) as i64,
-            GoalOp::SetHitPoints => {
-                self.unit(unit).hp = a0;
-                0
-            }
-            GoalOp::CanHeal => i64::from(self.can_heal),
-            GoalOp::HealEnv => {
-                args[0] = self.env.0;
-                args[1] = self.env.1;
-                0
-            }
-            GoalOp::HitPoints => self.unit(unit).hp,
-            GoalOp::UnitTile => {
-                args[0] = 12;
-                args[1] = 34;
-                0
-            }
-            GoalOp::MaxHitPoints => 200,
-
-            _ => 0,
-        }
+    fn location(&mut self, u: u64) -> [u32; 3] {
+        self.log.push(Event::Read);
+        self.unit(u).location.map(f32::to_bits)
+    }
+    fn reference(&mut self, u: u64) {
+        self.log.push(Event::Reference);
+        self.unit(u).refs += 1;
+    }
+    fn dereference(&mut self, u: u64) {
+        self.log.push(Event::Dereference);
+        self.unit(u).refs -= 1;
+    }
+    fn release_heal_effect(&mut self, u: u64) {
+        self.log.push(Event::Release);
+        self.unit(u).released += 1;
+    }
+    fn unit_id(&mut self, u: u64) -> u32 {
+        self.log.push(Event::Read);
+        self.unit(u).id
+    }
+    fn text_id(&mut self, u: u64) -> u32 {
+        self.unit_id(u)
+    }
+    fn complex(&mut self, u: u64) -> u64 {
+        self.log.push(Event::Read);
+        self.unit(u).complex
+    }
+    fn find_unit(&mut self, id: u32, _: bool) -> u64 {
+        self.log.push(Event::Read);
+        self.found.get(&id).copied().unwrap_or(0)
+    }
+    fn set_hit_points(&mut self, u: u64, hp: i32) {
+        self.log.push(Event::Heal);
+        self.unit(u).hp = hp;
+    }
+    fn can_heal(&mut self, _: u64, _: u64) -> bool {
+        self.log.push(Event::CanHeal);
+        self.can_heal
+    }
+    fn heal_environment(&mut self) -> (bool, i32) {
+        self.log.push(Event::Read);
+        self.env
+    }
+    fn text_health(&mut self, u: u64) -> i32 {
+        self.log.push(Event::Read);
+        self.unit(u).hp
+    }
+    fn text_tile(&mut self, _: u64) -> (i32, i32) {
+        self.log.push(Event::Read);
+        (12, 34)
+    }
+    fn max_hit_points(&mut self, _: u64) -> i32 {
+        self.log.push(Event::Read);
+        200
+    }
+    fn tell_group(&mut self, u: u64, point: [u32; 3]) {
+        self.log.push(Event::Tell(u, point));
     }
     fn class_name(&mut self, _unit: u64) -> String {
         "Medic".to_owned()
@@ -155,7 +177,7 @@ fn the_goal_is_made_at_its_targets_position_and_holds_it() {
     destroy(&mut w, goal);
     assert_eq!((w.unit(0x200).refs, w.unit(0x200).released), (0, 1));
     destroy(&mut w, empty);
-    assert_eq!(w.log.iter().filter(|o| o.0 == GoalOp::ReleaseHealEffect).count(), 1);
+    assert_eq!(w.log.iter().filter(|o| **o == Event::Release).count(), 1);
     crate::combat::goal_objects::goal_drop(goal);
     crate::combat::goal_objects::goal_drop(empty);
 }
@@ -173,7 +195,7 @@ fn the_checksum_and_the_location() {
     assert_eq!(location(&mut w, goal, [1, 2, 3]), bits([9.0, 9.5, 1.0]));
     assert_eq!(destination(&mut w, goal, 0x300, [1, 2, 3]), bits([9.0, 9.5, 1.0]));
     let told = w.log.last().unwrap();
-    assert_eq!((told.0, told.1, told.2[0]), (GoalOp::CombatTellGroup, 0x300, i64::from(9.0f32.to_bits())));
+    assert_eq!(told, &Event::Tell(0x300, bits([9.0, 9.5, 1.0])));
     // without a target: 0, and the point as it was
     let empty = w.new_goal();
     create_empty(empty);
@@ -269,7 +291,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     });
     records.combat_records.put_stats(0x7_1300, EeCombatStoredStats { healing_points: 30, ..Default::default() });
     records.combat_records.put_stats(0x7_1400, EeCombatStoredStats { max_hit_points: 170, ..Default::default() });
-    let mut w = World { env: (0, 400), records: Some(records), ..Default::default() };
+    let mut w = World { env: (false, 400), records: Some(records), ..Default::default() };
     let goal = w.new_goal();
     put(goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() });
     work(&mut w, goal, healer);
@@ -282,7 +304,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     work(&mut w, goal, healer);
     assert_eq!((heal_of(goal).elapsed, w.unit(target).hp), (500, 0));
     // in a cinematic: nothing, the capture still made
-    w.env = (1, 400);
+    w.env = (true, 400);
     work(&mut w, goal, healer);
     assert_eq!(heal_of(goal).elapsed, 500);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));

@@ -43,7 +43,6 @@ pub(crate) fn read_class<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClass
 }
 
 /// Reads a player by its stable handle under a single [`crate::World`] read lock.
-#[cfg(not(test))]
 pub(crate) fn read_player<R>(handle: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
     if handle == 0 {
         return None;
