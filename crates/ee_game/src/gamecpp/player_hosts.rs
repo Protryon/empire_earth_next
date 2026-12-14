@@ -98,8 +98,7 @@ mod game {
 /// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
 pub(crate) mod hosts {
-    use crate::gamecpp::{pa, records, P};
-    use ee_base::math::types::GeTransformation;
+    use crate::gamecpp::{records, P};
     use ee_sim::units::player::with_player;
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_split::*;
@@ -191,17 +190,6 @@ pub(crate) mod hosts {
         } else {
             effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
         }
-    }
-
-    /// Preserve the orientation when a unit is moved out of a building footprint.
-    pub fn move_unit_to(unit: P, point: [f32; 3]) {
-        let mut t = GeTransformation::default();
-        crate::gamecpp::gameops_direct::cx_location(unit, &[pa(&mut t as *mut GeTransformation as P)], &[]);
-        for (row, value) in t.m.iter_mut().zip(point) {
-            row[3] = value;
-        }
-        let at = pa(&t as *const GeTransformation as P);
-        crate::gamecpp::gameops_direct::cx_set_transformation(unit, &[at, 1], &[]);
     }
 
     // ---- the computer player's and the herds' hosts (ee_sim cp)

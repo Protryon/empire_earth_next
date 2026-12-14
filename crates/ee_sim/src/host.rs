@@ -40,7 +40,6 @@ pub struct GameHost {
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
-    pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     /// A player's pending unit (rts units.rs), the physics' unit
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
@@ -48,7 +47,6 @@ pub struct GameHost {
     ) -> crate::geom::collision::CollisionModelId,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub player_effect_media: fn(u32) -> usize,
-    pub move_unit_to: fn(usize, [f32; 3]),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub editor_unit_under_mouse: fn() -> i32,

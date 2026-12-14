@@ -23,6 +23,7 @@ pub mod map;
 pub mod map_fields;
 pub mod player;
 pub mod player_fields;
+pub mod restore;
 pub mod state;
 pub mod stats_fields;
 pub mod tech_view;
