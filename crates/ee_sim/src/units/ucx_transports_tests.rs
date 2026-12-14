@@ -68,8 +68,8 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
 #[test]
 fn the_helicopter_paths_to_its_landing_point() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_STATE_SELF, 5)
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE)
+        .with_goal(5)
+        .with_goal_kind(GOAL_EXPLORE)
         .float(EE_UNITS_UCX_CRUISE_ALTITUDE, [3.0, 0.0, 0.0, 0.0]);
     helicopter_path(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UCX_CRUISE_ALTITUDE));

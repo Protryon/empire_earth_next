@@ -239,7 +239,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if timer == 0 || (timer > 0 && step <= 0) {
         let action = s.s(EE_UNITS_UC_COMMAND_KIND);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+            let goal = s.h.current_goal(s.unit);
             if goal != 0 {
                 s.h.work(goal, unit);
             }
@@ -294,7 +294,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         s.s(EE_UNITS_UCP_RELEASE_CONVERSION);
         s.s(EE_UNITS_UCP_CLEAR_GOALS);
         hide_conversion(s.h, class, unit);
-        if s.s(EE_UNITS_UC_GOAL_STATE_SELF) == 0 {
+        if s.h.current_goal(s.unit) == 0 {
             s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
         }
         s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
@@ -369,8 +369,8 @@ fn convert_target<H: ConversionHost + ?Sized>(
         let count = s.s(EE_UNITS_UCP_UNITS_LEN);
         let near: Vec<u64> = (0..count).map(|k| s.b(EE_UNITS_UCP_UNITS_AT, k) as u64).collect();
         for &other in near.iter().rev() {
-            if s.a(EE_UNITS_UC_COMPLEX_OF, other) != 0 && s.a(EE_UNITS_UCP_TILE_SEEN, other) != 0 {
-                let complex = s.a(EE_UNITS_UC_COMPLEX_OF, other) as u64;
+            if s.h.complex_handle(other) != 0 && s.a(EE_UNITS_UCP_TILE_SEEN, other) != 0 {
+                let complex = s.h.complex_handle(other);
                 if can_convert(s.h, unit, complex).0 {
                     convert(s.h, other);
                 }

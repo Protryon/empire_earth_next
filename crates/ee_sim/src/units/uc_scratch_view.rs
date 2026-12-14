@@ -50,7 +50,6 @@ type Tile = [i32; 2];
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
-
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
