@@ -981,14 +981,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             class_at(unit_type as i32 as usize) as i64
         }
         EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
-            use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_MEDIA_CHECK};
             let unit_type = CreationClass::read(class)?.unit_type;
-            ee_units_player_rest(
-                p(a),
-                EE_UNITS_PLAYER_REST_MEDIA_CHECK,
-                unit_type as u64,
-                i64::from(op == EE_UNITS_UC_CHECK_BUTTONS),
-                0,
+            crate::units::player_rest::media_check(
+                &mut crate::units::player_rest::game::Game,
+                a as u64,
+                unit_type as i32,
+                op == EE_UNITS_UC_CHECK_BUTTONS,
             );
             0
         }

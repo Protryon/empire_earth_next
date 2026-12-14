@@ -900,12 +900,10 @@ fn restore_players(st: P, helper: P) -> i64 {
                     super::state::loaded_push(pl);
                     for j in 0..super::state::players_len() {
                         // SAFETY: two live players (EEPlayer::RemoveAlly)
-                        ee_sim::units::player_rest::game::ee_units_player_rest(
-                            super::state::player(j) as *mut c_void,
-                            ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_ALLY,
+                        ee_sim::units::player_rest::remove_ally(
+                            &mut ee_sim::units::player_rest::game::Game,
+                            super::state::player(j) as u64,
                             pl as u64,
-                            0,
-                            0,
                         );
                     }
                     let options = crate::gamecpp::records::state_options_ptr(st);

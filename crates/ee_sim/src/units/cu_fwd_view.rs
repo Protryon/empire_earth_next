@@ -626,13 +626,10 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             EE_UNITS_CU_PLAYER_CLEAR_SELECTED_VIEWED => {
-                crate::units::player_body::game::ee_units_player_body(
-                    p(b as u64),
-                    crate::units::player_body::EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED,
+                crate::units::player_body::set_selected_viewed_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    b as u64,
                     0,
-                    0,
-                    0,
-                    0.0,
                 );
                 0
             }

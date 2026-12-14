@@ -526,12 +526,10 @@ pub(crate) fn command_icon(target: super::status_button::CommandTarget) -> Optio
 pub(crate) fn end_cinematic_event_new() -> usize {
     crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
-/// `ee_units_player_rest(gWorld.mPlayers[player], EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0)`.
+/// Register the player’s herds or towns with the continent manager.
 fn player_register(player: u32, herds: i64) {
-    use ee_sim::units::player_rest as pr;
-    let p = r::g_player(player as usize) as *mut c_void;
-    // SAFETY: the world's live player
-    pr::game::ee_units_player_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, 0, herds, 0);
+    let p = r::g_player(player as usize);
+    ee_sim::units::player_rest::register(&mut ee_sim::units::player_rest::game::Game, p as u64, herds);
 }
 /// `ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[player]), what, NULL)`.
 fn player_areas(player: u32, what: u32) {
