@@ -8,52 +8,34 @@
 
 #![allow(non_snake_case)]
 
-use crate::units::player_save::EeUnitsPlayerSaveIo;
 use crate::units::save_prim::SaveIo;
 
+/// A map transfer holds its own terrain selection. A mesh load or save
+/// reports file status, while loading an absent tile clears its grid slot.
 pub trait MapIo: SaveIo {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32;
-    fn op(&mut self, op: i32) -> i32 {
-        self.call(op, 0, &mut EeUnitsPlayerSaveIo::default())
-    }
+    fn create_map(&mut self);
+    fn load_tile(&mut self, x: i32, y: i32, present: bool);
+    fn save_tile(&mut self, x: i32, y: i32) -> i32;
+    fn load_mesh(&mut self) -> i32;
+    fn save_mesh(&mut self) -> i32;
+    fn choose_default(&mut self, base_loaded: bool);
+    fn valid_tile(&self, x: i32, y: i32) -> bool;
+    /// Select the tile's texture table for load_selected_terrain and return its type.
+    fn select_terrain(&mut self, x: i32, y: i32) -> Option<i32>;
+    fn space_tile(&self, x: i32, y: i32) -> bool;
+    fn set_terrain_type(&mut self, x: i32, y: i32, kind: i32);
+    fn load_selected_terrain(&mut self);
+    fn apply_default(&mut self, x: i32, y: i32);
+    fn valid_cliff(&self, id: u32) -> bool;
+    fn first_cliff(&self) -> u32;
+    fn finish_load(&mut self);
 }
 
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
-// ---- the operations (`index` a tile's y, the low 32 bits of `io.i` its x, where they take a tile)
-/// `Create(mL195614, mL195610, mU19561C, false)`
-pub const EE_UNITS_MAP_SAVE_CREATE: i32 = 111;
-/// the tile pointer at (x, y): `LoadTile(x, y)` when `io.b`, else NULL
-pub const EE_UNITS_MAP_SAVE_LOAD_TILE: i32 = 112;
-/// `mTerrainMesh.Load` / `Save`
-pub const EE_UNITS_MAP_SAVE_MESH_LOAD: i32 = 113;
-pub const EE_UNITS_MAP_SAVE_MESH_SAVE: i32 = 114;
-/// the tile at (x, y) saved when there is one (its result; 0 for none)
-pub const EE_UNITS_MAP_SAVE_TILE_SAVE: i32 = 115;
-/// the default terrain table, chosen once: `io.b` the base terrain was read (then an unknown one becomes
-/// `gDefaultTerrain` and the table is its), else `gDefaultTerrain`'s table (none for -1)
-pub const EE_UNITS_MAP_SAVE_PICK_DEFAULT: i32 = 116;
-/// queries of the tile at (x, y) into `io.i`: the mesh's valid flag; the terrain table's type of its texture set
-/// (`io.b`: there is a table); the mesh's space flag
-pub const EE_UNITS_MAP_SAVE_VALID: i32 = 117;
-pub const EE_UNITS_MAP_SAVE_TERRAIN_TYPE: i32 = 118;
-pub const EE_UNITS_MAP_SAVE_SPACE: i32 = 119;
-/// the tile's `SetTerrainType` (the type in the upper 32 bits of `io.i`)
-pub const EE_UNITS_MAP_SAVE_SET_TYPE: i32 = 120;
-/// the tile's terrain table's `Load(mTerrainMesh)`
-pub const EE_UNITS_MAP_SAVE_TERRAIN_LOAD: i32 = 121;
-/// the default terrain on the tile: `SetTileTerrain(default's texture set)`, then its type
-pub const EE_UNITS_MAP_SAVE_SET_DEFAULT: i32 = 122;
-/// `io.i` a usable cliff terrain id (below the count, in the table): `io.b` out
-pub const EE_UNITS_MAP_SAVE_CLIFF_VALID: i32 = 123;
-/// `gFirstCliffTerrain` into `io.i`
-pub const EE_UNITS_MAP_SAVE_FIRST_CLIFF: i32 = 124;
-/// the region tables made again for `mSize`, then `UpdateCliffs` over the map
-pub const EE_UNITS_MAP_SAVE_FINISH: i32 = 125;
-
 /// `kTerrainCliff`, `kTerrainSpace` (ee/EEMap.h)
-const TERRAIN_CLIFF: i64 = 9;
-const TERRAIN_SPACE: i64 = 12;
+const TERRAIN_CLIFF: i32 = 9;
+const TERRAIN_SPACE: i32 = 12;
 
 const OK: i32 = 0;
 
@@ -132,17 +114,6 @@ pub fn diamond_rows(size: i32, height: i32) -> Vec<(i32, i32)> {
     rows
 }
 
-/// A tile operation's call: `index` the tile's y, `io.i` its x (with a value in the upper 32 bits), `io.b` a flag in;
-/// the operation's `io` out (`io.i` the result for the load and save of a tile).
-fn tile(h: &mut impl MapIo, op: i32, x: i32, y: i32, value: i64, flag: bool) -> EeUnitsPlayerSaveIo {
-    let mut io = EeUnitsPlayerSaveIo { i: (value << 32) | i64::from(x as u32), f: 0.0, b: u8::from(flag) };
-    let r = h.call(op, y as u32, &mut io);
-    if op == EE_UNITS_MAP_SAVE_TILE_SAVE || op == EE_UNITS_MAP_SAVE_LOAD_TILE {
-        io.i = i64::from(r);
-    }
-    io
-}
-
 /// `RTSMap::Load`: the width, height and player count, the map made again, its diamond's tiles loaded row by row (the
 /// rest NULL), the terrain mesh; the first read error.
 fn rts_load(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
@@ -158,14 +129,14 @@ fn rts_load(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     if result != OK {
         return result;
     }
-    h.op(EE_UNITS_MAP_SAVE_CREATE);
+    h.create_map();
     let (size, height) = r.read(|rec, _| (rec.mSize, rec.mL195610));
     for (y, (left, right)) in diamond_rows(size, height).into_iter().enumerate() {
         for x in 0..size {
-            tile(h, EE_UNITS_MAP_SAVE_LOAD_TILE, x, y as i32, 0, x >= left && x < right.wrapping_add(1));
+            h.load_tile(x, y as i32, x >= left && x < right.wrapping_add(1));
         }
     }
-    h.op(EE_UNITS_MAP_SAVE_MESH_LOAD)
+    h.load_mesh()
 }
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
@@ -184,14 +155,14 @@ fn rts_save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let size = r.read(|rec, _| rec.mSize);
     'rows: for y in 0..size {
         for x in 0..size {
-            result = tile(h, EE_UNITS_MAP_SAVE_TILE_SAVE, x, y, 0, false).i as i32;
+            result = h.save_tile(x, y);
             if result != OK {
                 break 'rows;
             }
         }
     }
     if result == OK {
-        result = h.op(EE_UNITS_MAP_SAVE_MESH_SAVE);
+        result = h.save_mesh();
     }
     result
 }
@@ -204,44 +175,30 @@ fn rts_save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
 fn load(h: &mut impl MapIo, r: &impl MapRecords, major: u32, minor: u32) -> i32 {
     let old = major == 0 && minor <= 0xcb;
     let loaded = rts_load(h, r) == OK && read_map!(h, r, mU195650, read_ulong) == OK;
-    h.call(EE_UNITS_MAP_SAVE_PICK_DEFAULT, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(loaded), ..Default::default() });
+    h.choose_default(loaded);
     let size = r.read(|rec, _| rec.mSize);
     for x in 0..size {
         for y in 0..size {
-            if tile(h, EE_UNITS_MAP_SAVE_VALID, x, y, 0, false).i == 0 {
+            if !h.valid_tile(x, y) {
                 continue;
             }
-            let terrain = tile(h, EE_UNITS_MAP_SAVE_TERRAIN_TYPE, x, y, 0, false);
-            let kind = terrain.i;
-            if terrain.b != 0 && kind != TERRAIN_CLIFF {
-                let kind =
-                    if !old && tile(h, EE_UNITS_MAP_SAVE_SPACE, x, y, 0, false).i != 0 { TERRAIN_SPACE } else { kind };
-                tile(h, EE_UNITS_MAP_SAVE_SET_TYPE, x, y, kind, false);
-                tile(h, EE_UNITS_MAP_SAVE_TERRAIN_LOAD, x, y, 0, false);
-            } else {
-                tile(h, EE_UNITS_MAP_SAVE_SET_DEFAULT, x, y, 0, false);
+            match h.select_terrain(x, y) {
+                Some(kind) if kind != TERRAIN_CLIFF => {
+                    let kind = if !old && h.space_tile(x, y) { TERRAIN_SPACE } else { kind };
+                    h.set_terrain_type(x, y, kind);
+                    h.load_selected_terrain();
+                }
+                _ => h.apply_default(x, y),
             }
         }
     }
-    let first_cliff = || EeUnitsPlayerSaveIo::default();
-    let result;
-    if old {
-        result = read_map!(h, r, mMapCharacteristics, read_ulong);
-        let mut io = first_cliff();
-        h.call(EE_UNITS_MAP_SAVE_FIRST_CLIFF, 0, &mut io);
-        r.update(|_, rec| rec.mU19565C = io.i as u32);
-    } else {
-        read_map!(h, r, mMapCharacteristics, read_ulong);
-        result = read_map!(h, r, mU19565C, read_ulong);
-        let mut io = EeUnitsPlayerSaveIo { i: r.read(|_, rec| rec.mU19565C) as i64, ..Default::default() };
-        h.call(EE_UNITS_MAP_SAVE_CLIFF_VALID, 0, &mut io);
-        if io.b == 0 {
-            let mut io = first_cliff();
-            h.call(EE_UNITS_MAP_SAVE_FIRST_CLIFF, 0, &mut io);
-            r.update(|_, rec| rec.mU19565C = io.i as u32);
-        }
+    let characteristics = read_map!(h, r, mMapCharacteristics, read_ulong);
+    let result = if old { characteristics } else { read_map!(h, r, mU19565C, read_ulong) };
+    if old || !h.valid_cliff(r.read(|_, rec| rec.mU19565C)) {
+        let cliff = h.first_cliff();
+        r.update(|_, rec| rec.mU19565C = cliff);
     }
-    h.op(EE_UNITS_MAP_SAVE_FINISH);
+    h.finish_load();
     result
 }
 
@@ -297,17 +254,28 @@ mod tests {
         }
     }
 
-    /// A map host: a word file, the tiles present by (x, y), the terrain types by tile, and a log of the operations.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Event {
+        Created,
+        LoadMesh,
+        SaveMesh,
+        Choose(bool),
+        Assign(i32, i32, i32),
+        Media,
+        Default(i32, i32),
+        Finished,
+    }
     #[derive(Default)]
     struct Map {
         words: Vec<i64>,
         at: usize,
         fail_read: Option<usize>,
         reads: usize,
-        tiles: BTreeMap<(i64, u32), bool>,
-        terrain: BTreeMap<(i64, u32), i64>,
-        space: Vec<(i64, u32)>,
-        log: Vec<(i32, i64, u32)>,
+        tiles: BTreeMap<(i32, i32), bool>,
+        terrain: BTreeMap<(i32, i32), i32>,
+        space: Vec<(i32, i32)>,
+        fail_tile: Option<(i32, i32)>,
+        log: Vec<Event>,
         rts: Option<Rc<RefCell<EeUnitsRtsMapFields>>>,
         cliff_valid: bool,
     }
@@ -336,57 +304,71 @@ mod tests {
         }
     }
     impl MapIo for Map {
-        fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-            match op {
-                EE_UNITS_MAP_SAVE_CREATE => {
-                    // Create: the size is width + height
-                    let mut rts = self.rts.as_ref().unwrap().borrow_mut();
-                    rts.mSize = rts.mL195614 + rts.mL195610;
-                    self.log.push((op, 0, 0));
-                    0
-                }
-                _ if op >= EE_UNITS_MAP_SAVE_CREATE && op != EE_UNITS_MAP_SAVE_CLIFF_VALID && io.i >> 32 != 0 => {
-                    self.log.push((op, io.i >> 32, index));
-                    0
-                }
-                EE_UNITS_MAP_SAVE_LOAD_TILE => {
-                    self.tiles.insert((io.i, index), io.b != 0);
-                    0
-                }
-                EE_UNITS_MAP_SAVE_TILE_SAVE => {
-                    if self.tiles.get(&(io.i, index)) == Some(&true) {
-                        self.words.push(io.i * 100 + i64::from(index));
-                    }
-                    0
-                }
-                EE_UNITS_MAP_SAVE_VALID => {
-                    io.i = i64::from(self.tiles.get(&(io.i, index)) == Some(&true));
-                    0
-                }
-                EE_UNITS_MAP_SAVE_TERRAIN_TYPE => {
-                    let t = self.terrain.get(&(io.i, index)).copied();
-                    io.b = u8::from(t.is_some());
-                    io.i = t.unwrap_or(0);
-                    0
-                }
-                EE_UNITS_MAP_SAVE_SPACE => {
-                    io.i = i64::from(self.space.contains(&(io.i, index)));
-                    0
-                }
-                EE_UNITS_MAP_SAVE_CLIFF_VALID => {
-                    io.b = u8::from(self.cliff_valid);
-                    0
-                }
-                EE_UNITS_MAP_SAVE_FIRST_CLIFF => {
-                    io.i = 77;
-                    0
-                }
-                _ => {
-                    self.log.push((op, io.i, index));
-                    0
-                }
-            }
+        fn create_map(&mut self) {
+            let mut rts = self.rts.as_ref().unwrap().borrow_mut();
+            rts.mSize = rts.mL195614 + rts.mL195610;
+            self.log.push(Event::Created);
         }
+        fn load_tile(&mut self, x: i32, y: i32, present: bool) {
+            self.tiles.insert((x, y), present);
+        }
+        fn save_tile(&mut self, x: i32, y: i32) -> i32 {
+            if self.fail_tile == Some((x, y)) {
+                return 3;
+            }
+            if self.valid_tile(x, y) {
+                self.words.push(i64::from(x) * 100 + i64::from(y));
+            }
+            0
+        }
+        fn load_mesh(&mut self) -> i32 {
+            self.log.push(Event::LoadMesh);
+            0
+        }
+        fn save_mesh(&mut self) -> i32 {
+            self.log.push(Event::SaveMesh);
+            0
+        }
+        fn choose_default(&mut self, loaded: bool) {
+            self.log.push(Event::Choose(loaded));
+        }
+        fn valid_tile(&self, x: i32, y: i32) -> bool {
+            self.tiles.get(&(x, y)) == Some(&true)
+        }
+        fn select_terrain(&mut self, x: i32, y: i32) -> Option<i32> {
+            self.terrain.get(&(x, y)).copied()
+        }
+        fn space_tile(&self, x: i32, y: i32) -> bool {
+            self.space.contains(&(x, y))
+        }
+        fn set_terrain_type(&mut self, x: i32, y: i32, kind: i32) {
+            self.log.push(Event::Assign(x, y, kind));
+        }
+        fn load_selected_terrain(&mut self) {
+            self.log.push(Event::Media);
+        }
+        fn apply_default(&mut self, x: i32, y: i32) {
+            self.log.push(Event::Default(x, y));
+        }
+        fn valid_cliff(&self, _: u32) -> bool {
+            self.cliff_valid
+        }
+        fn first_cliff(&self) -> u32 {
+            77
+        }
+        fn finish_load(&mut self) {
+            self.log.push(Event::Finished);
+        }
+    }
+    #[test]
+    fn saving_stops_at_the_first_bad_tile_before_the_mesh() {
+        let recs = TestRecs::new(EeUnitsRtsMapFields { mSize: 2, ..Default::default() }, EeUnitsMapFields::default());
+        let mut h = Map { fail_tile: Some((1, 0)), ..Default::default() };
+        h.tiles.insert((0, 0), true);
+        h.tiles.insert((0, 1), true);
+        assert_eq!(save(&mut h, &recs), 3);
+        assert_eq!(h.words.len(), 4);
+        assert!(h.log.is_empty());
     }
 
     #[test]
@@ -405,14 +387,14 @@ mod tests {
         let mut h = Map::default();
         for (y, (l, r)) in diamond_rows(5, 2).into_iter().enumerate() {
             for x in 0..5 {
-                h.tiles.insert((x, y as u32), x >= i64::from(l) && x < i64::from(r) + 1);
+                h.tiles.insert((x, y as i32), x >= l && x <= r);
             }
         }
         assert_eq!(save(&mut h, &recs), 0);
         // width, height, players, 17 tiles row-major, (mesh), base terrain, characteristics, cliff
         assert_eq!(&h.words[..4], &[3, 2, 4, 100]);
         assert_eq!(h.words.len(), 3 + 17 + 3);
-        assert_eq!(h.log, vec![(EE_UNITS_MAP_SAVE_MESH_SAVE, 0, 0)]);
+        assert_eq!(h.log, vec![Event::SaveMesh]);
         let tiles = h.tiles.clone();
         let back = TestRecs::new(EeUnitsRtsMapFields::default(), EeUnitsMapFields::default());
         // the file without the tiles' own words (the tile loads read nothing here)
@@ -431,11 +413,11 @@ mod tests {
             EeUnitsMapFields { mU195650: 6, mMapCharacteristics: 0x11, mU19565C: 2, ..Default::default() }
         );
         // the valid tiles by column: (1, 0) space; (2, 1) a cliff: the default; the others no table: the default
-        let set: Vec<_> = l.log.iter().filter(|e| e.0 == EE_UNITS_MAP_SAVE_SET_TYPE).collect();
-        assert_eq!(set, vec![&(EE_UNITS_MAP_SAVE_SET_TYPE, TERRAIN_SPACE, 0)]);
-        assert_eq!(l.log.iter().filter(|e| e.0 == EE_UNITS_MAP_SAVE_SET_DEFAULT).count(), 16);
-        assert_eq!(l.log.first().unwrap().0, EE_UNITS_MAP_SAVE_CREATE);
-        assert_eq!(l.log.last().unwrap().0, EE_UNITS_MAP_SAVE_FINISH);
+        assert!(l.log.starts_with(&[Event::Created, Event::LoadMesh, Event::Choose(true)]));
+        assert!(l.log.windows(2).any(|w| w == [Event::Assign(1, 0, TERRAIN_SPACE), Event::Media]));
+        assert_eq!(l.log.iter().filter(|e| matches!(e, Event::Default(..))).count(), 16);
+        assert!(l.log.contains(&Event::Default(2, 1)));
+        assert_eq!(l.log.last(), Some(&Event::Finished));
     }
 
     #[test]
@@ -452,7 +434,7 @@ mod tests {
             (recs.map.borrow().mU195650, recs.map.borrow().mMapCharacteristics, recs.map.borrow().mU19565C),
             (9, 0x22, 77)
         );
-        assert!(h.log.contains(&(EE_UNITS_MAP_SAVE_SET_TYPE, 4, 0)));
+        assert!(h.log.contains(&Event::Assign(0, 0, 4)));
         // later: an unusable cliff terrain becomes the first; the cliff read's result is the load's
         let recs = TestRecs::new(EeUnitsRtsMapFields::default(), EeUnitsMapFields::default());
         let mut h = Map { words: vec![1, 1, 2, 9, 0x22, 40], rts: Some(Rc::clone(&recs.rts)), ..Default::default() };
@@ -468,7 +450,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(load(&mut h, &recs, 0, 0x110), 0);
-        assert!(h.log.contains(&(EE_UNITS_MAP_SAVE_PICK_DEFAULT, 0, 0)));
+        assert!(h.log.contains(&Event::Choose(false)));
         assert_eq!((recs.map.borrow().mMapCharacteristics, recs.map.borrow().mU19565C), (0x22, 3));
         // a failed width read: nothing made
         let mut h = Map { words: vec![], fail_read: Some(1), ..Default::default() };
