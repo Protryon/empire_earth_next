@@ -21,15 +21,12 @@ use crate::units::town_split::{
 use ee_base::sparse::EePoint;
 use std::ffi::c_void;
 
-/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`, `GetFloatValue`.
+/// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`.
 fn world_long(row: i64) -> i64 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue as u32 as i64
 }
 fn world_long2(row: i64) -> u32 {
     ee_data::tables::ee_data_world_entry(row as u32).mLongValue2 as u32
-}
-fn world_float(row: i64) -> f32 {
-    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
@@ -889,7 +886,7 @@ pub fn player(
     op: i32,
     p: u64,
     io: &mut crate::units::player::EeUnitsPlayerIo,
-    host: (crate::units::player::EeUnitsPlayerFn, usize),
+    host: (&'static dyn crate::units::player::PlayerServices, usize),
 ) -> Option<i64> {
     use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
     use crate::units::player_split::*;
@@ -1364,10 +1361,6 @@ pub fn player(
             EE_UNITS_PLAYER_X_TOWN_REFRESH_PATROL => {
                 let (t, ar, f) = town_parts(a0 as u64);
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, ar, f);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS => {
-                io.f[0] = world_float(W::kWorldWonderHitPointBonus as i64);
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1 | EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2 => {

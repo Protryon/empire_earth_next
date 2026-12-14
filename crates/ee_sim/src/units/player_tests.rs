@@ -42,6 +42,9 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn refresh_group(&mut self) {
+        self.log.push("jit".into());
+    }
     fn is_scenario_game(&self) -> bool {
         self.scenario
     }
@@ -127,10 +130,6 @@ impl PlayerHost for World {
                 }
             }
             EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
-            EE_UNITS_PLAYER_UPDATE_JIT => {
-                self.log.push("jit".into());
-                0
-            }
             EE_UNITS_PLAYER_PAY_IMPROVEMENT => {
                 self.log.push(format!("pay improvement {} {}", a[0], a[1]));
                 0
