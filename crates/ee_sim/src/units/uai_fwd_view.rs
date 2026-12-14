@@ -30,7 +30,6 @@ use crate::units::uai_cond::{
 };
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
-use crate::units::update::EE_UNITS_UPD_R_IS_PRIEST;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -298,24 +297,6 @@ pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
     })
     .unwrap_or_else(|| GoalCall::from_record(0, op, None));
     call.invoke((unit, 0))
-}
-
-/// The update host's read `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
-pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64> {
-    let class = ctx.mClass as usize as u64;
-    Some(match code {
-        EE_UNITS_UPD_R_IS_PRIEST => {
-            i64::from(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
-        }
-        // the calamity manager's `IsCalamityActive(0x17)`
-        crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
-            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17)))
-        }
-        crate::units::update::EE_UNITS_UPD_R_WORK_TIME_FACTOR => {
-            i64::from(crate::units::host_fwd::game_variant_fields().mWorkTimeFactor.to_bits())
-        }
-        _ => return None,
-    })
 }
 
 /// The update host's operation `code` of the context's class and unit when it is one Rust call (None: the C++
