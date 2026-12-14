@@ -67,14 +67,11 @@ mod live {
     use crate::scenario::world_views::{mutate_complex, player_handle};
     use crate::scenario::{run_state::EeScenarioRun, store};
     use crate::units::rec;
+    use crate::world::game_hooks::world_unit;
     use std::ffi::c_void;
 
     fn player(index: i64) -> u64 {
         player_handle(index).unwrap_or(0)
-    }
-
-    fn resolve_unit(id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as u32)
     }
 
     fn effect_id(head: &EeScenarioRun) -> Option<ScenarioElementId> {
@@ -148,7 +145,7 @@ mod live {
 
     pub(crate) fn apply<G: EffectBindings>(head: &mut EeScenarioRun, op: WorldOp) -> i64 {
         use crate::tech::{store as tech, tree_objects};
-        let cx_of = |id| rec::complex_handle(resolve_unit(id));
+        let cx_of = |id| rec::complex_handle(world_unit(id));
         let effect_tech = || effect_technology(effect_id(head)).expect("the running effect");
         match op {
             WorldOp::PlanWall(arg0, arg1) => {
@@ -184,20 +181,12 @@ mod live {
                 }
             }
             WorldOp::Convert(arg0, arg1) => {
-                crate::units::uu_body::game::convert(
-                    resolve_unit(i64::from(arg0)),
-                    i64::from(arg1),
-                    false,
-                    G::unit_action,
-                );
+                crate::units::uu_body::game::convert(world_unit(arg0), i64::from(arg1), false, G::unit_action);
             }
-            WorldOp::GfxBetween(arg0, arg1) => G::between(
-                [crate::world::game_hooks::world_unit(arg0), crate::world::game_hooks::world_unit(arg1)],
-                head.state.lists().graphic,
-            ),
-            WorldOp::GfxUnit(arg0) => {
-                G::on_unit(crate::world::game_hooks::world_unit(arg0), head.state.lists().graphic)
+            WorldOp::GfxBetween(arg0, arg1) => {
+                G::between([world_unit(arg0), world_unit(arg1)], head.state.lists().graphic)
             }
+            WorldOp::GfxUnit(arg0) => G::on_unit(world_unit(arg0), head.state.lists().graphic),
             WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
             WorldOp::RenameUnit(_) | WorldOp::RenameClass(..) => {
                 let Some(eid) = effect_id(head) else { return 0 };
@@ -205,7 +194,7 @@ mod live {
                     return 0;
                 };
                 let (target, class) = match op {
-                    WorldOp::RenameUnit(id) => (resolve_unit(i64::from(id)), None),
+                    WorldOp::RenameUnit(id) => (world_unit(id), None),
                     WorldOp::RenameClass(index, class) => (player(i64::from(index)), Some(class)),
                     _ => unreachable!(),
                 };
@@ -231,7 +220,7 @@ mod live {
             }
             WorldOp::DisplayEmpty => G::display(&[]),
             WorldOp::FoundCanGather(arg0, arg1) => {
-                let u = resolve_unit(arg1.into());
+                let u = world_unit(arg1);
                 let Some((x, y)) = rec::with_unit(u, |u| (u.rts.mTileX, u.rts.mTileY)) else { return 0 };
                 return i64::from(crate::units::eu_body::game::run_can_gather(
                     (head.state.mFound[arg0] as u64, u),
@@ -242,9 +231,9 @@ mod live {
             WorldOp::UgoalCast(caster, target, index) => {
                 use crate::scenario::world_route::TaskTarget;
                 let cal = head.state.lists().calamities[index];
-                let caster = cx_of(caster.into());
+                let caster = cx_of(caster);
                 let (unit, tile) = match target {
-                    TaskTarget::Unit(id) => (resolve_unit(id.into()), [-10000, -10000]),
+                    TaskTarget::Unit(id) => (world_unit(id), [-10000, -10000]),
                     TaskTarget::Tile(x, y) => (0, [x, y]),
                 };
                 let goal = crate::units::goal_calls::calamity(true, caster, unit, tile, cal as i32);
@@ -252,7 +241,7 @@ mod live {
                 return goal as i64;
             }
             WorldOp::UgoalFace(id, yaw) => {
-                let Some(loc) = rec::with_unit(cx_of(i64::from(id)), |u| u.physical_model.location) else { return 0 };
+                let Some(loc) = rec::with_unit(cx_of(id), |u| u.physical_model.location) else { return 0 };
                 let goal = crate::units::goal_calls::ee_units_goal_new_location(
                     true,
                     loc.m[0][3],
@@ -276,7 +265,7 @@ mod live {
                 G::acknowledge(player(arg0.into()), sound);
             }
             WorldOp::QueueAddTime(arg0, arg1, arg2) => {
-                let cx = cx_of(arg0.into());
+                let cx = cx_of(arg0);
                 let now = crate::units::goal_obj::game_time();
                 crate::units::goals::with_queue(cx, arg1, |queue| queue.add_time(arg2, now));
             }
@@ -313,7 +302,7 @@ mod live {
             WorldOp::CalContains(arg0, arg1, arg2) => {
                 let id = head.state.lists().calamities[arg2];
                 let n = node(arg1.into(), id);
-                let Some(ut) = rec::with_unit_class(cx_of(arg0.into()), |_, k| k.fields.mUnitType as i32) else {
+                let Some(ut) = rec::with_unit_class(cx_of(arg0), |_, k| k.fields.mUnitType as i32) else {
                     return 0;
                 };
                 return i64::from(
@@ -324,14 +313,14 @@ mod live {
                 let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, arg1);
                 if matches!(op, WorldOp::BehaviorIs(..)) {
                     return i64::from(
-                        rec::with_unit(cx_of(i64::from(arg0)), |u| {
+                        rec::with_unit(cx_of(arg0), |u| {
                             crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<c_void>()
                                 == b.cast_const()
                         })
                         .unwrap_or(false),
                     );
                 }
-                mutate_complex(resolve_unit(i64::from(arg0)), |u| {
+                mutate_complex(world_unit(arg0), |u| {
                     u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(arg1)
                 });
                 return b as usize as i64;
@@ -387,7 +376,7 @@ mod live {
             WorldOp::Set2DFromT(arg0) => {
                 let nx = head.state.mTransformation.m[0][3];
                 let ny = head.state.mTransformation.m[1][3];
-                mutate_complex(resolve_unit(i64::from(arg0)), |u| {
+                mutate_complex(world_unit(arg0), |u| {
                     let p = &mut u.complex.mU0DC;
                     if p.x != nx || p.y != ny {
                         p.x = nx;
@@ -396,7 +385,7 @@ mod live {
                 });
             }
             WorldOp::SelectedLocally(arg0) => {
-                let cx = cx_of(i64::from(arg0));
+                let cx = cx_of(arg0);
                 let pl = rec::unit_player_handle(cx);
                 if Some(pl) == crate::units::cu_view::current_player() {
                     let grp = crate::units::player_lists::active_group(pl);
@@ -404,7 +393,7 @@ mod live {
                 }
             }
             WorldOp::TOrientHeading(arg0) => {
-                let Some(loc) = rec::with_unit(cx_of(i64::from(arg0)), |u| u.physical_model.location) else { return 0 };
+                let Some(loc) = rec::with_unit(cx_of(arg0), |u| u.physical_model.location) else { return 0 };
                 let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
                 head.state.mTransformation.set_orientation(
                     ee_base::math::transform::RotationOrder::Ypr,
@@ -413,9 +402,9 @@ mod live {
                     head.state.mRoll,
                 );
             }
-            WorldOp::TSetLocation(arg0) => mutate_complex(resolve_unit(i64::from(arg0)), |u| {
-                u.physical_model.location = head.state.mTransformation
-            }),
+            WorldOp::TSetLocation(arg0) => {
+                mutate_complex(world_unit(arg0), |u| u.physical_model.location = head.state.mTransformation)
+            }
             _ => {}
         }
         0
