@@ -3,6 +3,130 @@ use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
+    fn keep_strongest(&mut self, unit: u64) {
+        self.record(Trace::KeepStrongest, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn release_container(&mut self, unit: u64) {
+        self.record(Trace::ReleaseContainer, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn held_clear_holder(&mut self, unit: u64, index: i64) {
+        self.record(Trace::HeldClearHolder, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn held_dereference(&mut self, unit: u64, index: i64) {
+        self.record(Trace::HeldDereference, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn build_target_dereference(&mut self, unit: u64, index: i64) {
+        self.record(Trace::BuildTargetDereference, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn citizen_front_dereference(&mut self, unit: u64) {
+        self.record(Trace::CitizenFrontDereference, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
+        self.record(Trace::CargoDereferenceAt, unit, 0, index, 0, &mut [0.0; 4]);
+    }
+    fn first_queue_len(&mut self, unit: u64) -> i64 {
+        self.record(Trace::FirstQueueLen, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn queue_front_goal(&mut self, unit: u64, queue: i64) -> u64 {
+        self.record(Trace::QueueFrontGoal, unit, 0, queue, 0, &mut [0.0; 4]) as u64
+    }
+    fn queue_goal_count(&mut self, unit: u64, queue: i64) -> i64 {
+        self.record(Trace::QueueGoalCount, unit, 0, queue, 0, &mut [0.0; 4])
+    }
+    fn unit_goal_count(&mut self, other: u64, queue: i64) -> i64 {
+        self.record(Trace::UnitGoalCount, 0, other, queue, 0, &mut [0.0; 4])
+    }
+    fn queue_goal_at(&mut self, unit: u64, slot: (i64, i64)) -> u64 {
+        let (queue, index) = slot;
+        self.record(Trace::QueueGoalAt, unit, 0, queue, index, &mut [0.0; 4]) as u64
+    }
+    fn unit_goal_at(&mut self, other: u64, slot: (i64, i64)) -> u64 {
+        let (queue, index) = slot;
+        self.record(Trace::UnitGoalAt, 0, other, queue, index, &mut [0.0; 4]) as u64
+    }
+    fn goal_changed(&mut self, unit: u64, goal: u64, slot: (i64, i64)) -> bool {
+        let (queue, index) = slot;
+        self.record(Trace::GoalChanged, unit, goal, queue, index, &mut [0.0; 4]) != 0
+    }
+    fn stats_area_template(&mut self, unit: u64, index: i64) -> i64 {
+        self.record(Trace::StatsAreaTemplate, unit, 0, index, 0, &mut [0.0; 4])
+    }
+    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::ModelStartFrame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::ModelLastFrame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::ModelSound1Frame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::ModelSound2Frame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::GraphicStartFrame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::GraphicFrameCount, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> i64 {
+        self.record(Trace::GraphicLastFrame, 0, graphic, part, 0, &mut [0.0; 4])
+    }
+    fn refund_total(&mut self, player: u64, index: i64) -> i64 {
+        self.record(Trace::RefundTotal, 0, player, index, 0, &mut [0.0; 4])
+    }
+    fn resource(&mut self, player: u64, index: i64) -> i64 {
+        self.record(Trace::Resource, 0, player, index, 0, &mut [0.0; 4])
+    }
+    fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
+        let (index, total) = refund;
+        self.record(Trace::SetRefundTotal, 0, player, index, total, &mut [0.0; 4]);
+    }
+    fn add_contact(&mut self, owner: u64, other: u64) {
+        self.record(Trace::AddContact, 0, owner, other as i64, 0, &mut [0.0; 4]);
+    }
+    fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
+        let (container, other) = replacement;
+        self.record(Trace::ReplaceCargoWithThis, unit, container, other as i64, 0, &mut [0.0; 4]);
+    }
+    fn unit_start_action(&mut self, other: u64, action: i64) {
+        self.record(Trace::UnitStartAction, 0, other, action, 0, &mut [0.0; 4]);
+    }
+    fn part_atc_add_airport(&mut self, part: u64, controller: (i64, i64)) {
+        let (player, traffic) = controller;
+        self.record(Trace::PartAtcAddAirport, 0, part, player, traffic, &mut [0.0; 4]);
+    }
+    fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
+        self.record(Trace::CargoAdded, unit, cargo, i64::from(flag), 0, &mut [0.0; 4]);
+    }
+    fn cargo_removed(&mut self, unit: u64, cargo: u64) {
+        self.record(Trace::CargoRemoved, unit, cargo, 0, 0, &mut [0.0; 4]);
+    }
+    fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
+        self.record(Trace::CargoUnloaded, unit, cargo, 0, 0, &mut [0.0; 4]);
+    }
+    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
+        self.record(Trace::MapTile, 0, 0, x, y, &mut [0.0; 4]) as u64
+    }
+    fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
+        let (x, y) = tile;
+        self.record(Trace::CanStandOn, unit, 0, x, y, &mut [0.0; 4]) != 0
+    }
+    fn move_to_tile(&mut self, unit: u64, tile: (i64, i64)) {
+        let (x, y) = tile;
+        self.record(Trace::MoveToTile, unit, 0, x, y, &mut [0.0; 4]);
+    }
+    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i64, i64)) {
+        let (x, y) = tile;
+        self.record(Trace::MoveToUpdate, unit, u64::from(update), x, y, &mut [0.0; 4]);
+    }
+    fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
+        self.record(Trace::TileDestination, 0, 0, x, y, dest);
+    }
+    fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
+        self.record(Trace::MoveToLocation, unit, 0, i64::from(update), 0, &mut [point[0], point[1], 0.0, 0.0]);
+    }
+
     fn command_type(&mut self, unit: u64) -> i64 {
         self.record(Trace::CommandType, unit, 0, 0, 0, &mut [0.0; 4])
     }
