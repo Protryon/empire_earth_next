@@ -201,7 +201,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
         EE_UNITS_CLS_ST_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 0, d != 0),
         EE_UNITS_CLS_ST_CLOAKED_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 1, d != 0),
         EE_UNITS_CLS_ST_OPACITY_CHAIN => {
-            crate::units::uca_air::opacity_chain(&mut crate::units::uca_air::game::GameA::default(), a, io.f);
+            crate::units::uca_air::opacity_chain(a, io.f);
         }
         EE_UNITS_CLS_ST_CLOAK_DETECTION => ee_units_st_cloak_detection(b, a),
         EE_UNITS_CLS_ST_HAS_AREA_CLOAK => {

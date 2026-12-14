@@ -282,9 +282,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 crate::units::ucg_ground::EE_UNITS_UCG_CREATE_PLANE => {
                     crate::units::uc_fwd_view::complex_of(create_unit_at(target_class, unit, Some(m), 0, 0))
                 }
-                crate::units::uca_air::EE_UNITS_UCA_CREATE_CARRIED => crate::units::uc_fwd_view::complex_of(
-                    create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
-                ),
                 _ => 0,
             }
         }

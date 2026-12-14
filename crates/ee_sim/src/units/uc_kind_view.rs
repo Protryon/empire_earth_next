@@ -134,11 +134,6 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCA_HOME_BASE => u()?.home_base_handle() as i64,
         EE_UNITS_UCA_CONTAINER => u()?.container_handle() as i64,
         EE_UNITS_UCA_PARATROOPER_BOMBER => i64::from(x.cls()?.unit_class().fields.mIsParatrooperBomber),
-        EE_UNITS_UCA_ANGULAR_VELOCITY => {
-            let v = with_unit(x.unit, |u| u.complex.mAngularVelocity)?;
-            f[..3].copy_from_slice(&[v.yaw, v.pitch, v.roll]);
-            0
-        }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
         EE_UNITS_UCA_VELOCITY_OF => {
             f[0] = o()?.complex_fields().mVelocity;
@@ -150,18 +145,10 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_AMMUNITION => ulong(u()?.complex_fields().mAmmunition),
-        EE_UNITS_UCA_PLAYER_ID => i64::from(u()?.player()?.id()),
-        EE_UNITS_UCA_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCA_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
         EE_UNITS_UCA_CRUISE_FIELD => {
             f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
             0
         }
-        EE_UNITS_UCA_OPACITY_OF => {
-            f[0] = o()?.complex_fields().mOpacity;
-            0
-        }
-        EE_UNITS_UCA_NEXT_PART_OF => o()?.next_part_handle() as i64,
         EE_UNITS_UCA_HOME_TILE_X => unit_view(x.t, u()?.home_base_handle())?.tile_xy().0,
         EE_UNITS_UCA_HOME_TILE_Y => unit_view(x.t, u()?.home_base_handle())?.tile_xy().1,
         _ => return None,

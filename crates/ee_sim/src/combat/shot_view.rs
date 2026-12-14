@@ -132,11 +132,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_SET_OPACITY => {
-            crate::units::uca_air::opacity_chain(
-                &mut crate::units::uca_air::game::GameA::default(),
-                unit,
-                f32::from_bits(arg as u32),
-            );
+            crate::units::uca_air::opacity_chain(unit, f32::from_bits(arg as u32));
             0
         }
         _ => return None,

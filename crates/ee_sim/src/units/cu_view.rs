@@ -1700,7 +1700,6 @@ pub(crate) fn upd_act_view(
             }
             EE_UNITS_UPD_OPACITY_CHAIN | EE_UNITS_ACT_OPAQUE_CHAIN => {
                 crate::units::uca_air::opacity_chain(
-                    &mut crate::units::uca_air::game::GameA::default(),
                     unit,
                     if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0 } else { float(a) },
                 );
