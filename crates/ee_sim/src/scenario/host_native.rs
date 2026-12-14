@@ -1066,19 +1066,13 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the object reads' (on handles)
                 WorldOp::GroupContains(arg0, arg1) => {
-                    let group = crate::units::player_lists::active_group(arg0 as u64);
-                    let complex = complex_of(arg1 as u64);
+                    let group = crate::units::player_lists::active_group(arg0);
+                    let complex = complex_of(arg1);
                     i64::from(go::ee_units_group_contains(group.cast(), p(complex)))
                 }
                 WorldOp::FootprintDistance(arg0, arg1, arg2) => {
                     let (mut x, mut y) = (0, 0);
-                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(
-                        arg0 as u64,
-                        arg1 as i32,
-                        arg2 as i32,
-                        &mut x,
-                        &mut y,
-                    ))
+                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(arg0, arg1, arg2, &mut x, &mut y))
                 }
                 WorldOp::Area(arg0) => crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                     .and_then(|mid| {
@@ -1091,17 +1085,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     })
                     .unwrap_or(0),
                 WorldOp::AreaContainsUnit(arg0, arg1) => {
-                    crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(arg0 as u64), p(arg1 as u64))
-                        as i64
+                    crate::scenario::entry::ee_scenario_en_area_contains_unit::<G>(p(arg0), p(arg1)) as i64
                 }
                 WorldOp::NearestTile(arg0, arg1) => {
                     let (mut tx, mut ty) = (0i32, 0i32);
-                    crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
-                        arg0 as u64,
-                        arg1 as u64,
-                        &mut tx,
-                        &mut ty,
-                    );
+                    crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(arg0, arg1, &mut tx, &mut ty);
                     crate::scenario::object_reads::pack(tx, ty)
                 }
                 // ---- the load goal's units and the units its transport refused (the run's lists)

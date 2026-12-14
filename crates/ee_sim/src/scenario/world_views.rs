@@ -472,16 +472,13 @@ fn answer_from(
                 Some(w) => w,
                 None => WorldView::global(t)?,
             };
-            let node_of = |handle: i64| NodeView::of(t, handle as u64);
-            let tile_of = |handle: i64| TileView::of(t, handle as u64);
+            let node_of = |handle| NodeView::of(t, handle);
+            let tile_of = |handle| TileView::of(t, handle);
             use crate::ids::{ScenarioElementId, ScenarioMessageId};
             use crate::scenario::store;
-            let trigger =
-                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_trigger(id, |r| r.mFields));
-            let condition =
-                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_condition(id, |r| r.mFields));
-            let object =
-                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_object(id, |r| r.mFields));
+            let trigger = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_trigger(id, |r| r.mFields));
+            let condition = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_condition(id, |r| r.mFields));
+            let object = |e| ScenarioElementId::from_raw(e).and_then(|id| store::with_object(id, |r| r.mFields));
             let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
@@ -537,14 +534,14 @@ fn answer_from(
                         .and_then(|p| p.tech_tree()?.node(class_of(arg1)?.technology())?.data())
                         .map_or(0, |d| d.mKind as i64),
                 ),
-                WorldOp::AttributeCheck => Some(object(ctx_host.object as i64)?.mHasAttributeCheck as i64),
+                WorldOp::AttributeCheck => Some(object(ctx_host.object as u64)?.mHasAttributeCheck as i64),
                 WorldOp::ChangeUnit(arg0, arg1, arg2, arg3, arg4) => {
                     let u = if arg0 < 0 { 0 } else { look.unit(arg0) };
                     look.change_unit(arg1 as u32, arg2 != 0, u, arg3 as i32, 0, false, arg4 as i32);
                     Some(0)
                 }
                 WorldOp::CreationChangeUnit(arg0) => {
-                    let o = object(ctx_host.object as i64)?;
+                    let o = object(ctx_host.object as u64)?;
                     let random = o.mHasAttributeCheck == 2;
                     let exactly = crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32;
                     look.change_unit(
@@ -558,7 +555,7 @@ fn answer_from(
                     );
                     Some(0)
                 }
-                WorldOp::AttributeEffectFields(arg0) => Some(arg0),
+                WorldOp::AttributeEffectFields(arg0) => Some(arg0 as i64),
                 WorldOp::TextEffectFields => Some(ctx_host.effect as usize as i64),
                 WorldOp::MsgDuration(arg0, arg1) => store::with_message_mut(msg_id(arg0)?, |m| {
                     m.mFields.mDuration = arg1 as u32;
@@ -809,52 +806,52 @@ fn answer_from(
                 }
                 WorldOp::ClassCategory(arg0) => Some(class_at(arg0).map_or(0, |k| k.category() as i64)),
                 // the host's reads' (read_compose.rs; on handles)
-                WorldOp::ReadTechNode(arg0, arg1) => {
-                    Some(h(player(arg0).and_then(|p| p.tech_tree()?.node(arg1 as i32 as i64)).map(|n| n.handle())))
-                }
+                WorldOp::ReadTechNode(arg0, arg1) => Some(h(player(i64::from(arg0))
+                    .and_then(|p| p.tech_tree()?.node(i64::from(arg1)))
+                    .map(|n| n.handle()))),
                 WorldOp::NodeMakesUnit(arg0) => b(node_of(arg0).and_then(|n| n.data()).is_some_and(|d| d.mMakesUnit)),
                 WorldOp::NodeResearched(arg0) => b(node_of(arg0).is_some_and(|n| n.researched())),
                 WorldOp::NodeSetResearched(arg0, arg1) => {
-                    let v = arg1 != 0;
+                    let v = arg1;
                     b(node_of(arg0)?.update(|f| {
                         f.mIsResearched = v;
                         v
                     }))
                 }
                 WorldOp::ObjectHasAttributeCheck(arg0) => Some(object(arg0).map_or(0, |o| o.mHasAttributeCheck as i64)),
-                WorldOp::ReadUnit(arg0) => Some(look.unit(arg0) as i64),
-                WorldOp::UnitType(arg0) => Some(by(arg0 as u64).and_then(|u| u.class()).map_or(0, unit_type)),
+                WorldOp::ReadUnit(arg0) => Some(look.unit(i64::from(arg0)) as i64),
+                WorldOp::UnitType(arg0) => Some(by(arg0).and_then(|u| u.class()).map_or(0, unit_type)),
                 WorldOp::ReadTriggerFired(arg0) => b(trigger(arg0).is_some_and(|r| r.mHasFired)),
                 WorldOp::ReadTriggerOn(arg0) => b(trigger(arg0).is_some_and(|r| r.mIsOn)),
                 WorldOp::ConditionType(arg0) => Some(condition(arg0).map_or(0, |r| r.mType as i64)),
                 WorldOp::ConditionPlayer(arg0) => Some(condition(arg0).map_or(0, |r| r.mPlayer as i64)),
                 WorldOp::ConditionAttribute(arg0) => Some(condition(arg0).map_or(0, |r| r.mAttribute as i64)),
                 // the object reads' (object_reads.rs; units by 32-bit id or handle)
-                WorldOp::ObjectUnit(arg0) => Some(look.unit(arg0 as i32 as u32 as i64) as i64),
-                WorldOp::UnitHitPoints(arg0) => Some(by(arg0 as u64).map_or(0, |u| u.hit_points())),
-                WorldOp::UnitIsTree(arg0) => b(by(arg0 as u64).and_then(|u| u.class()).is_some_and(|k| k.tree())),
-                WorldOp::ObjectUnitComplex(arg0) => b(by(arg0 as u64).is_some_and(|u| u.complex_unit_handle() != 0)),
+                WorldOp::ObjectUnit(arg0) => Some(look.unit(i64::from(arg0)) as i64),
+                WorldOp::UnitHitPoints(arg0) => Some(by(arg0).map_or(0, |u| u.hit_points())),
+                WorldOp::UnitIsTree(arg0) => b(by(arg0).and_then(|u| u.class()).is_some_and(|k| k.tree())),
+                WorldOp::ObjectUnitComplex(arg0) => b(by(arg0).is_some_and(|u| u.complex_unit_handle() != 0)),
                 WorldOp::UnitCarried(arg0) => {
-                    b(by(arg0 as u64).and_then(|u| u.complex_unit()).is_some_and(|c| c.previous_part_handle() != 0))
+                    b(by(arg0).and_then(|u| u.complex_unit()).is_some_and(|c| c.previous_part_handle() != 0))
                 }
-                WorldOp::PlayerSlot(arg0) => Some(h(player(arg0).map(|p| p.handle()))),
+                WorldOp::PlayerSlot(arg0) => Some(h(player(i64::from(arg0)).map(|p| p.handle()))),
                 WorldOp::ViewedUnit(arg0, arg1) => {
-                    b(player_of(arg0).is_some_and(|p| p.viewed_unit_handle() == arg1 as u64))
+                    b(PlayerView::of(t, arg0).is_some_and(|p| p.viewed_unit_handle() == arg1))
                 }
                 WorldOp::FirstPlayerUnit(arg0) => {
-                    Some(h(player_of(arg0).and_then(|p| p.first_unit()).map(|u| u.handle())))
+                    Some(h(PlayerView::of(t, arg0).and_then(|p| p.first_unit()).map(|u| u.handle())))
                 }
-                WorldOp::ObjectNextUnit(arg0) => Some(h(by(arg0 as u64).and_then(|u| u.next()).map(|u| u.handle()))),
+                WorldOp::ObjectNextUnit(arg0) => Some(h(by(arg0).and_then(|u| u.next()).map(|u| u.handle()))),
                 WorldOp::Cursor => Some(ctx_host.cursor as i64),
                 WorldOp::SetCursor(arg0) => {
                     ctx_host.cursor = core::ptr::with_exposed_provenance_mut(arg0 as usize);
                     Some(0)
                 }
                 WorldOp::ChainUnit(arg0) => Some(
-                    by(arg0 as u64)
+                    by(arg0)
                         .map_or(-1, |u| u.id() as i64 | ((u.class().map_or(0, |k| k.unit_type()) as u32 as i64) << 32)),
                 ),
-                WorldOp::Tile(arg0, arg1) => Some(h(tile(arg0, arg1).map(|k| k.handle()))),
+                WorldOp::Tile(arg0, arg1) => Some(h(tile(i64::from(arg0), i64::from(arg1)).map(|k| k.handle()))),
                 WorldOp::TileTerrain(arg0) => Some(tile_of(arg0).map_or(0, |k| k.terrain_type())),
                 WorldOp::UnitVariable(arg0) => {
                     Some(context_complex().and_then(|c| c.unit_variables().get(arg0 as usize).copied()).unwrap_or(0))
