@@ -598,7 +598,37 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         ),
         // The calamity manager's class media for player a.
         EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
-            (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
+            use crate::tech::calamity_class::{ClassAsset, ClassKey};
+            use crate::units::host_fwd::player_class_media;
+            use crate::units::upgrade_media::{
+                EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+            };
+            let load = op == EE_UNITS_UC_CALAMITY_LOAD;
+            if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
+                for asset in class.assets(load) {
+                    match asset {
+                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(effect, load),
+                        ClassAsset::Sound(sound) => {
+                            (crate::host::game().ee_units_media_load)(sound, load);
+                        }
+                        ClassAsset::Unit(index) => player_class_media(
+                            a,
+                            index,
+                            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
+                        ),
+                        ClassAsset::Buttons(index) => player_class_media(
+                            a,
+                            index,
+                            if load {
+                                EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS
+                            } else {
+                                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS
+                            },
+                        ),
+                    }
+                }
+            }
             0
         }
         EE_UNITS_UCS_DECAL => {

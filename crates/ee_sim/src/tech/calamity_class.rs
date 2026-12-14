@@ -235,7 +235,8 @@ pub enum ClassKey {
     Handle(u64),
 }
 
-/// Immutable simulation data, detached from the manager's media and functor pointers.
+/// Immutable simulation data and opaque resource handles. Only the game
+/// dereferences resource handles and owns their lifetime.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClassSnapshot {
     pub handle: u64,
@@ -246,6 +247,8 @@ pub struct ClassSnapshot {
     pub unit_set: u32,
     pub unit_class: i32,
     pub radii: [f32; 2],
+    pub effects: [u64; 4],
+    pub sounds: [u64; 2],
 }
 
 impl ClassSnapshot {
@@ -259,6 +262,9 @@ impl ClassSnapshot {
             unit_set: fields.mUnitSet,
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
+            effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
+                .map(|p| p as u64),
+            sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
         }
     }
 }
@@ -781,6 +787,53 @@ fn media_steps(class_enum: i32, list: u32) -> &'static [u32] {
         EE_CALAMITY_MEDIA_DESTROY => destroy,
         _ => &[],
     }
+}
+
+/// Non-owning preload actions. A live calamity's on-demand loads and
+/// final destruction include additional work performed by the game's owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClassAsset {
+    Effect(u64),
+    Sound(u64),
+    Unit(i32),
+    Buttons(i32),
+}
+
+impl ClassSnapshot {
+    pub(crate) fn assets(&self, load: bool) -> impl Iterator<Item = ClassAsset> + '_ {
+        let list = if load { EE_CALAMITY_MEDIA_LOAD } else { EE_CALAMITY_MEDIA_UNLOAD };
+        media_steps(self.kind, list).iter().filter_map(|&step| match step {
+            E1..=E4 => {
+                let effect = self.effects[(step - E1) as usize];
+                (effect != 0).then_some(ClassAsset::Effect(effect))
+            }
+            S1 | S2 => {
+                let sound = self.sounds[(step - S1) as usize];
+                (sound != 0).then_some(ClassAsset::Sound(sound))
+            }
+            UM => Some(ClassAsset::Unit(self.unit_class)),
+            UB => Some(ClassAsset::Buttons(self.unit_class)),
+            _ => None,
+        })
+    }
+}
+
+#[test]
+fn preload_preserves_class_order_and_skips_absent_media() {
+    use ClassAsset::*;
+    let mut row = ClassSnapshot {
+        kind: kind::HURRICANE,
+        effects: [11, 22, 33, 0],
+        sounds: [55, 66],
+        unit_class: 77,
+        ..Default::default()
+    };
+    for load in [true, false] {
+        assert_eq!(row.assets(load).collect::<Vec<_>>(), [Effect(22), Effect(33), Sound(55), Unit(77), Buttons(77)]);
+    }
+    row.kind = kind::TIME_WARP;
+    row.effects[1] = 0;
+    assert_eq!(row.assets(true).collect::<Vec<_>>(), [Effect(11), Effect(33), Sound(55), Sound(66)]);
 }
 
 /// Step `index` of the class's list `list` (`EE_CALAMITY_MEDIA_*`), in the class's own order;

@@ -680,18 +680,6 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     ee_sim::tech::calamity_record::checksum(cal(c), [at.x, at.y, at.z], tile)
 }
 
-/// `LoadMedia` (`load`) and `UnloadMedia` of the class of the enum for the player.
-pub fn calamity_class_media(m: P, pl: P, class_enum: u32, load: bool) {
-    let kl = ee_gamecpp_calamity_class_of(m as *mut c_void, class_enum) as P;
-    if kl != 0 {
-        if load {
-            media_steps(kl, cc::EE_CALAMITY_MEDIA_LOAD, pl, false);
-        } else {
-            media_steps(kl, cc::EE_CALAMITY_MEDIA_UNLOAD, pl, false);
-        }
-    }
-}
-
 /// `Restore`: the loaded calamities (`list`, the calamity chunk's; nulls skipped) replace the active ones; saves
 /// before 0.30 drop kinds 7, 8 and 10 (not deleted).
 pub fn calamity_restore(major: u32, minor: u32, list: &[P]) {

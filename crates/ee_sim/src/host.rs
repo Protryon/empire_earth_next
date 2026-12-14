@@ -82,8 +82,7 @@ pub struct GameHost {
     pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
-    /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
-    pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
+    /// Creation starts the game's effects and records the cast.
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
