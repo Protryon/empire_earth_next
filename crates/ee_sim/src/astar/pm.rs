@@ -24,6 +24,7 @@
 //! its queue's front (the original's hazard) sees what the C++ saw. `long` is the Windows build's `i32`, the game
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
+use crate::astar::request;
 use crate::astar::world_view::{read_world, write_world};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
@@ -47,12 +48,9 @@ pub(crate) enum PathPayload {
     #[default]
     None,
     Points(Vec<crate::astar::path_splice::EePathPoint>),
-    TilePair(Vec<crate::astar::continent_grid::EePoint>, Vec<crate::astar::continent_grid::EePoint>),
     Bytes(Vec<u8>),
     SavedMachine(Box<(EePathSavedMachine, EePathSavedLists)>),
     SavedGraph(Box<(EePathSavedGraph, Vec<u8>)>),
-    RequestFlags(crate::astar::request::EePathAsgFlags),
-    RequestRecord(Box<RequestRecord>),
 }
 
 /// One host call's values: handles in `h`, the arguments and answers in `i`.
@@ -72,10 +70,6 @@ pub const EE_PATH_UNIT_RESOLVE: i32 = 2;
 pub const EE_PATH_UNIT_REFERENCE: i32 = 3;
 /// `h0` unit `Dereference()`
 pub const EE_PATH_UNIT_DEREFERENCE: i32 = 4;
-/// `h0` request `Reference()`
-pub const EE_PATH_REQUEST_REFERENCE: i32 = 5;
-/// `h0` request `Dereference()`
-pub const EE_PATH_REQUEST_DEREFERENCE: i32 = 6;
 /// `gContinentManager.mPathSubSectors.size()`
 pub const EE_PATH_SUB_SECTORS: i32 = 8;
 /// `gWorld.mMap`
@@ -153,14 +147,6 @@ pub const EE_PATH_UNIT_COUNT_REQUEST: i32 = 44;
 pub const EE_PATH_PENDING_UNIT: i32 = 45;
 /// `gContinentManager.Rebuild()`
 pub const EE_PATH_REBUILD: i32 = 47;
-/// the bounded machine deleted (`Reset` and `Clear`)
-pub const EE_PATH_BOUNDED_FREE: i32 = 49;
-/// the storages' node pools freed (`Clear`)
-pub const EE_PATH_FREE_POOLS: i32 = 50;
-/// a new request (`i0` id, `i1` player, from (`i2`, `i3`), to (`i4`, `i5`), the flags `h1`) -> it
-pub const EE_PATH_REQUEST_NEW: i32 = 51;
-/// request `h0` into the request record `h1` (a `RequestRecord`)
-pub const EE_PATH_REQUEST_SAVE: i32 = 52;
 /// tile machine `h0` (in `mPaths`) as the saved game holds it into the record `h1` -> whether it can be saved
 pub const EE_PATH_PM_SAVE: i32 = 53;
 /// path machine `h0` from the record `h1`, for unit `h2` -> whether its storage loaded
@@ -172,18 +158,10 @@ pub const EE_PATH_GM_LOAD: i32 = 56;
 // (57, 58 were the C++ route planners' saved making and Dereference: modifier_obj.rs)
 /// sub sector `i0` exists
 pub const EE_PATH_SUB_SECTOR: i32 = 59;
-/// the owners waiting for their requests: 0 take them (the first tick), 1 whether one waits for request id `i0`,
-/// 2 give it request `h0`, 3 give the others none
-pub const EE_PATH_AWAIT: i32 = 60;
-/// the graph searches' resolve queued for the loaded game's first tick
-pub const EE_PATH_QUEUE_RESOLVE: i32 = 61;
 /// tile machine `h0` `mFound`
 pub const EE_PATH_TM_FOUND: i32 = 65;
 /// graph machine `h0` `mFound`
 pub const EE_PATH_GM_FOUND: i32 = 66;
-/// a loaded request from the request record `h0` (a `RequestRecord`) -> it (one reference, the caller's)
-pub const EE_PATH_REQUEST_LOAD: i32 = 67;
-
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -200,7 +178,7 @@ pub struct Endpoints {
     pub tiles: [(i32, i32); 2],
 }
 
-pub trait PathHost {
+pub trait PathHost: crate::astar::path_search::Bounded {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
@@ -352,19 +330,19 @@ impl PathManager {
         }
     }
 
-    fn release_request(&mut self, host: &mut dyn PathHost, n: u32) {
+    fn release_request(&mut self, n: u32) {
         let r = self.node(n).request;
         if r != 0 {
-            op(host, EE_PATH_REQUEST_DEREFERENCE, &[r], &[]);
+            request::dereference(r);
             self.node_mut(n).request = 0;
         }
     }
 
-    fn set_request(&mut self, host: &mut dyn PathHost, n: u32, request: u64) {
-        self.release_request(host, n);
+    fn set_request(&mut self, n: u32, request: u64) {
+        self.release_request(n);
         if request != 0 {
             self.node_mut(n).request = request;
-            op(host, EE_PATH_REQUEST_REFERENCE, &[request], &[]);
+            request::reference(request);
         }
     }
 
@@ -388,7 +366,7 @@ impl PathManager {
             }
         };
         self.release_unit(host, n);
-        self.release_request(host, n);
+        self.release_request(n);
         let node = self.node_mut(n);
         node.l20 = 0;
         node.l28 = 0;
@@ -411,7 +389,7 @@ impl PathManager {
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
         for n in (0..self.nodes.len() as u32).rev() {
             self.release_unit(host, n);
-            self.release_request(host, n);
+            self.release_request(n);
         }
         self.nodes.clear();
         self.free.clear();
@@ -690,11 +668,7 @@ impl PathManager {
         modifier: u64,
         unlimited: bool,
     ) -> u64 {
-        let id = self.next_request_id;
-        let mut io = EePathIo::default();
-        io.i[..6].copy_from_slice(&[id as i64, player, from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64]);
-        io.payload = PathPayload::RequestFlags(flags);
-        let request = host.call(EE_PATH_REQUEST_NEW, &mut io) as u64;
+        let request = request::new(self.next_request_id, player as i32, from.into(), to.into(), &flags.flags);
         self.next_request_id = self.next_request_id.wrapping_add(1);
         self.start_graph_path(host, 0, from, to, player, request, kind, revs, modifier, unlimited);
         request
@@ -736,7 +710,7 @@ impl PathManager {
         let started = self.during_callback(|| op(host, EE_PATH_GM_RUN, &[machine], &[])) != 0;
         if started {
             let n = self.new_node(host);
-            self.set_request(host, n, request);
+            self.set_request(n, request);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.graph_machine = machine;
@@ -1024,7 +998,7 @@ impl PathManager {
 
     /// `Reset`
     pub fn reset(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
+        self.during_callback(|| host.free_bounded());
         self.free_paths(host);
         self.free_machines(host);
         self.record = PathRecord::default();
@@ -1037,13 +1011,13 @@ impl PathManager {
 
     /// `Clear` (keeps the prune timers)
     pub fn clear(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
+        self.during_callback(|| host.free_bounded());
         self.free_paths(host);
         self.free_machines(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
         self.free_nodes(host);
-        op(host, EE_PATH_FREE_POOLS, &[], &[]);
+        // Each search releases its own node pool.
     }
 
     /// `DumpSim`'s lines but the bounded machine's (EE-SIM, TEST ONLY).
@@ -1739,12 +1713,7 @@ impl PathManager {
             let unit = self.unit_of(host, n);
             s.unit = if unit != 0 { node.unit as i32 } else { -1 };
             if node.request != 0 {
-                let (_, rio) = ask(host, EE_PATH_REQUEST_SAVE, &[node.request], &[]);
-                let r = match rio.payload {
-                    PathPayload::RequestRecord(rec) => *rec,
-                    _ => RequestRecord::default(),
-                };
-                s.request = Some(r);
+                s.request = Some(request::record(node.request));
             }
             s.node =
                 [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
@@ -1757,7 +1726,7 @@ impl PathManager {
     }
 
     /// `LoadGraphSearches`: read now (each request made), resolved at the first tick ([`Self::resolve_graphs`]).
-    pub fn load_graph_searches(&mut self, host: &mut dyn PathHost, r: &mut dyn FileIn) -> i32 {
+    pub fn load_graph_searches(&mut self, r: &mut dyn FileIn) -> i32 {
         let mut searches: Vec<SavedGraph> = Vec::new();
         let mut result = 0;
         match r.u32() {
@@ -1766,7 +1735,7 @@ impl PathManager {
                     match SavedGraph::read(r) {
                         Ok(mut s) => {
                             if let Some(rr) = &s.request {
-                                s.request_object = new_request(host, rr);
+                                s.request_object = request::from_record(rr);
                             }
                             searches.push(s);
                         }
@@ -1782,7 +1751,7 @@ impl PathManager {
         if result != 0 {
             for s in &searches {
                 if s.request_object != 0 {
-                    op(host, EE_PATH_REQUEST_DEREFERENCE, &[s.request_object], &[]);
+                    request::dereference(s.request_object);
                 }
             }
             return result;
@@ -1793,11 +1762,11 @@ impl PathManager {
         for s in &self.loaded_graphs {
             // (a load that never reached its first tick)
             if s.request_object != 0 {
-                op(host, EE_PATH_REQUEST_DEREFERENCE, &[s.request_object], &[]);
+                request::dereference(s.request_object);
             }
         }
         self.loaded_graphs = searches;
-        self.during_callback(|| op(host, EE_PATH_QUEUE_RESOLVE, &[], &[]));
+        self.during_callback(|| request::queue_resolve(None));
         0
     }
 
@@ -1806,14 +1775,13 @@ impl PathManager {
     /// again.
     pub fn resolve_graphs(&mut self, host: &mut dyn PathHost) {
         let searches = std::mem::take(&mut self.loaded_graphs);
-        self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[0]));
+        self.during_callback(request::begin_resolve);
         let mut restored = Vec::new();
         for s in &searches {
             let subsectors = op(host, EE_PATH_SUB_SECTORS, &[], &[]);
             let request = s.request_object;
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let owner =
-                request != 0 && self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[1, request_id as i64])) != 0;
+            let owner = request != 0 && self.during_callback(|| request::is_awaited(request_id));
             let resolve = |host: &mut dyn PathHost, id: i32| -> u64 {
                 if id == -1 {
                     0
@@ -1847,7 +1815,7 @@ impl PathManager {
             }
             if ok {
                 let n = self.new_node(host);
-                self.set_request(host, n, request);
+                self.set_request(n, request);
                 self.set_unit(host, n, unit);
                 let node = self.node_mut(n);
                 node.graph_machine = machine;
@@ -1873,23 +1841,17 @@ impl PathManager {
             if request != 0 {
                 if ok && owner {
                     // the owner takes the load's reference
-                    self.during_callback(|| op(host, EE_PATH_AWAIT, &[request], &[2, request_id as i64]));
+                    self.during_callback(|| request::attach_request(request_id, request));
                 } else {
-                    op(host, EE_PATH_REQUEST_DEREFERENCE, &[request], &[]);
+                    request::dereference(request);
                 }
             }
         }
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[3]));
+        self.during_callback(request::finish_resolve);
     }
-}
-
-/// A loaded request (`EELoadAutoPathRequest`'s object).
-fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
-    let mut io = EePathIo { payload: PathPayload::RequestRecord(Box::new(r.clone())), ..Default::default() };
-    host.call(EE_PATH_REQUEST_LOAD, &mut io) as u64
 }
 
 // ---- the game's manager
@@ -2209,10 +2171,10 @@ pub fn save_part(part: SavedPart, file: CppFile) {
 /// state and tile searches go back at the loaded game's first tick.
 pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
     let mut file = CFile(file);
-    let r = with_manager(|m, host| match part {
+    let r = with_manager(|m, _| match part {
         SavedPart::Running => m.load_running(&mut file),
         SavedPart::Searches => m.load_searches(&mut file),
-        SavedPart::GraphSearches => m.load_graph_searches(host, &mut file),
+        SavedPart::GraphSearches => m.load_graph_searches(&mut file),
     })
     .unwrap_or(-1);
     if r != 0 {
@@ -2243,7 +2205,7 @@ pub enum PathDump {
 
 #[cfg(test)]
 #[path = "pm_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// A dump's text (empty before the manager is made).
 #[cfg(not(test))]

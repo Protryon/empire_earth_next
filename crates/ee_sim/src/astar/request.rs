@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
+use crate::astar::pm::{EePathRequestRecord, RequestRecord};
 use crate::astar::world_view::write_world;
 use crate::ids::PathRequestId;
 
@@ -159,32 +159,36 @@ pub(super) fn queue_resolve(owner: Option<(i64, Attach)>) {
     }
 }
 
-/// `EE_PATH_AWAIT`'s operations: 0 the resolve takes the owners, 1 whether one waits for request id `i1`, 2 that
-/// one takes request `h0` (the load's reference), 3 the others get none.
-pub fn await_op(io: &EePathIo) -> i64 {
-    match io.i[0] {
-        0 => {
-            write_world(|world| {
-                let w = &mut world.path_waits;
-                w.resolving = std::mem::take(&mut w.awaited);
-            });
-            0
-        }
-        1 => i64::from(crate::astar::world_view::read_world(|w| w.path_waits.resolving.contains_key(&io.i[1]))),
-        2 => {
-            if let Some(attach) = write_world(|w| w.path_waits.resolving.remove(&io.i[1])) {
-                attach(io.h[0]);
-            }
-            0
-        }
-        _ => {
-            let rest = write_world(|w| std::mem::take(&mut w.path_waits.resolving));
-            for (_, attach) in rest {
-                attach(0);
-            }
-            0
-        }
+/// Transfer this load's waiting owners before invoking any callbacks. Owners
+/// registered during resolution wait for a subsequent pass.
+pub(super) fn begin_resolve() {
+    write_world(|world| {
+        let w = &mut world.path_waits;
+        w.resolving = std::mem::take(&mut w.awaited);
+    });
+}
+
+pub(super) fn is_awaited(id: i32) -> bool {
+    crate::astar::world_view::read_world(|w| w.path_waits.resolving.contains_key(&i64::from(id)))
+}
+
+/// Transfer the loaded request's reference after releasing the world.
+pub(super) fn attach_request(id: i32, request: u64) {
+    if let Some(attach) = write_world(|w| w.path_waits.resolving.remove(&i64::from(id))) {
+        attach(request);
     }
+}
+
+pub(super) fn finish_resolve() {
+    let rest = write_world(|w| std::mem::take(&mut w.path_waits.resolving));
+    for (_, attach) in rest {
+        attach(0);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn references(h: u64) -> Option<u32> {
+    with_request(h, |q| q.refs)
 }
 
 /// Attach graph searches after the owners have restored their saved requests.
@@ -358,19 +362,11 @@ mod tests {
         await_request(10, mk(2));
         await_request(30, mk(3));
         assert_eq!(*got.lock().unwrap(), vec![(1, 0)]);
-        let mut io = EePathIo::default();
-        await_op(&io);
-        io.i[0] = 1;
-        io.i[1] = 30;
-        assert_eq!(await_op(&io), 1);
-        io.i[1] = 20;
-        assert_eq!(await_op(&io), 0);
-        io.i[0] = 2;
-        io.i[1] = 30;
-        io.h[0] = 0x55;
-        await_op(&io);
-        io.i[0] = 3;
-        await_op(&io);
+        begin_resolve();
+        assert!(is_awaited(30));
+        assert!(!is_awaited(20));
+        attach_request(30, 0x55);
+        finish_resolve();
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
         // the queue was taken once; the resolve clears it
         write_world(|w| {
