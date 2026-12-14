@@ -30,7 +30,7 @@ pub enum LoadKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
-    Unit(i64, crate::scenario::effect::EffectUnitField),
+    Unit(u32, crate::scenario::effect::EffectUnitField),
     /// `gWorld.mCurrentPlayer`.
     CurrentPlayer,
     /// `gInCinematic` (the free camera's cinematic flag).
@@ -196,9 +196,9 @@ pub enum WorldOp {
     CameraPoint(bool, f32, f32, f32),
     /// `SetMode(3)`.
     CameraMode,
-    /// End and start unit ids (-1 for absent), tracking flags in the same
+    /// Optional end and start unit ids, tracking flags in the same
     /// order, duration and zoom level.
-    CameraMove(i64, i64, [bool; 2], i32, f32),
+    CameraMove(Option<u32>, Option<u32>, [bool; 2], i32, f32),
     /// Unit a: detached from its player's AI, enabled, commandable, deletable as its class.
     TaskPrepare(u32),
     /// A new active group of player a, in its pending groups: the run's group.
@@ -1338,7 +1338,7 @@ mod tests {
     #[test]
     fn routes_preserve_the_original_channel_boundaries() {
         assert_eq!(route(WorldOp::CreateUnits), R::Run);
-        assert_eq!(route(WorldOp::CameraMove(0, 0, [false; 2], 0, 0.0)), R::Run);
+        assert_eq!(route(WorldOp::CameraMove(None, None, [false; 2], 0, 0.0)), R::Run);
         assert_eq!(route(WorldOp::Player(0)), R::Class);
         assert_eq!(route(WorldOp::AiNextAttackNow(0)), R::Class);
         assert_eq!(route(WorldOp::ReadTechNode(0, 0)), R::Read);

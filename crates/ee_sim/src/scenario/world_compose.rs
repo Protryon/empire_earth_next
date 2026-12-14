@@ -71,7 +71,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         w(WorldOp::GroupAction(act as i32));
         w(WorldOp::GroupPlan);
     };
-    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id, field));
+    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id as u32, field));
     Some(match op {
         WorldOp::Action(arg0, arg1) => {
             action(w, arg0, arg1);
