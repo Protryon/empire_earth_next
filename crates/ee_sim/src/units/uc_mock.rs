@@ -281,9 +281,9 @@ impl UcHost for Mock {
         self.coord_reads.push(unit);
         self.coords
     }
-    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
         self.class_queries.push(unit_type);
-        0
+        (0, self.creation)
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         self.class_by_unit.get(&unit).copied().unwrap_or_default()

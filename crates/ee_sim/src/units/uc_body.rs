@@ -685,8 +685,13 @@ pub trait UcHost {
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    fn class_by_type(&mut self, unit_type: i64) -> u64 {
-        crate::world::unit_class::class_handle_at(unit_type as usize).unwrap_or_default()
+    /// Resolve the table row and its construction inputs in one read, before any creation callback.
+    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
+        crate::units::rec::with_read(|token| {
+            let row = crate::world::view::ClassView::by_index(token, unit_type as usize)?;
+            Some((row.handle(), crate::units::uc_create::ClassProfile::from_class(row.unit_class())))
+        })
+        .unwrap_or_default()
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_class_handle(unit)
