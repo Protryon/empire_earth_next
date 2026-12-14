@@ -92,10 +92,6 @@ impl<'t> Ctx<'t> {
     pub(crate) fn o(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.a)
     }
-    /// `a` as a player
-    pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
-        crate::units::rec::player_view(self.t, self.a)
-    }
     /// `a` as a tile
     pub(crate) fn ot(&self) -> Option<TileView<'t>> {
         crate::units::rec::tile_view(self.t, self.a)
@@ -142,7 +138,7 @@ pub(crate) fn uc_view(
                 return Some(v);
             }
         }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, f) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {

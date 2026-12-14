@@ -7,7 +7,6 @@
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use crate::units::uc_rest::{
     EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET,
     EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
@@ -19,7 +18,6 @@ use crate::world::unit_fields::EeUnitsEffectHandle;
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
     handle: EeUnitsEffectHandle,
-    tile: Tile,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -140,10 +138,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             i64::from(created.result != 0)
         }
         EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
-        // Save coordinates for the two following tile queries.
-        EE_UNITS_UC_EFFECT_COVERS => {
-            i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
-        }
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
