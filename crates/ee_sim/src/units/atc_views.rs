@@ -114,15 +114,7 @@ impl AtcHost for Live {
         super::cu_body::start_action(&mut super::cu_body::game::Game::default(), u, ACTION_REQUEST_LANDING);
         // The action change can enqueue the plane at its new airport.
         let class = rec::unit_class_handle(u);
-        super::uck_kinds::game::ee_units_uck_call(
-            super::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-            std::ptr::with_exposed_provenance_mut(class as usize),
-            plane,
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(class, u);
     }
     #[cfg(test)]
     fn release_exiting(&mut self, _: Unit, _: Unit) {

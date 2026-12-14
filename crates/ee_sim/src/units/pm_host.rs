@@ -15,8 +15,6 @@ use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmT
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::pm_note;
 use crate::units::rec::with_unit_class;
-use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
-use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 
@@ -567,7 +565,7 @@ impl PmHost for Game {
     fn action_changed(&mut self, obj: u64) {
         let class = class_of(obj);
         // SAFETY: the live unit and its class
-        uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, vp(class), vp(obj), 0, 0, 0, 0.0);
+        crate::units::uck_kinds::game::action_changed(class, obj);
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, obj) != 0

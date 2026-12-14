@@ -121,7 +121,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
 pub mod game {
     use super::*;
     use crate::units::{
-        cu_fwd_view::{self as fwd, p, LiveUnit},
+        cu_fwd_view::{self as fwd, LiveUnit},
         cu_view::UnitEdit,
         eu_more, host_fwd, rec,
     };
@@ -165,15 +165,7 @@ pub mod game {
             i64::from(UNDER_ATTACK),
         );
         let complex = rec::complex_handle(unit);
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(rec::unit_class_handle(complex)),
-            p(complex),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(complex), complex);
     }
 
     impl Combatant for LiveUnit {

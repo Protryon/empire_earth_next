@@ -163,8 +163,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
-        use crate::units::uck_kinds;
-        uck_kinds::game::ee_units_uck_call(uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED, p(class), p(unit), 0, 0, 0, 0.);
+        crate::units::uck_kinds::game::action_changed(class, unit);
     }
     fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64> {
         let id = control?;

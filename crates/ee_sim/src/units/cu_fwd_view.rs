@@ -15,7 +15,6 @@ use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::uc_body::UnitEdit;
-use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -474,26 +473,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         eu_more::reset(&mut Simple, unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(class(unit)),
-            p(unit),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(class(unit), unit);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::ee_units_uck_call(
-            EE_UNITS_UCK_DO_ACTION_CHANGED,
-            p(class(other)),
-            p(other),
-            0,
-            0,
-            0,
-            0.0,
-        );
+        crate::units::uck_kinds::game::action_changed(class(other), other);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple, unit, other);
