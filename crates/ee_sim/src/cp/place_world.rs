@@ -88,12 +88,7 @@ fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInf
         i.land_building = u8::from(fields.mIsLandBuildingClass);
         i.wall = u8::from(fields.mIsWall);
         i.drop_site = u8::from(uc_is::is(uc_is::EE_UNITS_UC_IS_DROP_SITE, fields, || {
-            matches!(
-                cls_dispatch::EE_UNIT_CLASS_BODIES[cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING]
-                    .get(fields.mCategory as usize)
-                    .copied(),
-                Some(1 | 3)
-            )
+            cls_dispatch::is_land_building(fields.mCategory as usize)
         }));
     }
     if let Some(c) = u.complex_unit_in(w) {

@@ -226,13 +226,6 @@ pub mod game {
         set_transformation(&mut Game::default(), unit, m, update_tiles);
     }
 
-    /// `EEComplexUnit::SetTransformation(*m, update_tiles)` from a live transformation matrix handle.
-    pub(crate) fn set_transformation_handle(unit: u64, m: u64, update_tiles: bool) {
-        // SAFETY: `m` is a live row-major 4x4 transformation matrix on the simulation thread.
-        let rows = *unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(m as usize, 0) }.get();
-        set_transformation_of(unit, &rows, update_tiles);
-    }
-
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
     pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {

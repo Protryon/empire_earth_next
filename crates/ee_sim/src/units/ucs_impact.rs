@@ -203,7 +203,7 @@ mod game {
         }
         fn building(&mut self, unit: u64) -> bool {
             let k = rec::unit_class_handle(unit);
-            crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k) != 0
+            crate::units::cls_dispatch::class_is_land_building(k)
                 || crate::units::host_fwd::with_class(k, |cf| cf.fields.mIsWall).unwrap_or(false)
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
@@ -245,7 +245,9 @@ mod game {
         fn location(&mut self, unit: u64) -> [f32; 3] {
             crate::units::host_fwd::unit_location(unit)
         }
-        fn tile_present(&mut self, xy:[i32;2])->bool{self.tile_at(xy)!=0}
+        fn tile_present(&mut self, xy: [i32; 2]) -> bool {
+            self.tile_at(xy) != 0
+        }
         fn shell_hole(&mut self, unit: u64) -> bool {
             rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)
         }

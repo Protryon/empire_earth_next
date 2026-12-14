@@ -567,9 +567,7 @@ mod imp {
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
-    use ee_sim::units::cls_dispatch::{
-        EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
-    };
+    use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION};
 
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
 
@@ -1423,7 +1421,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        (uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, p, 0, 0, 0, std::ptr::null_mut()) != 0) as i64
+        ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
     }
 
     /// `UcGroundLocation`.

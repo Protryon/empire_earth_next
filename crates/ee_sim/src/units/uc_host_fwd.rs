@@ -26,7 +26,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucx_transports::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -424,14 +423,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             );
             0
         }
-        EE_UNITS_UCX_UNLOAD_EVENT => crate::units::host_fwd::add_event(
-            crate::units::rec::unit_player_handle(unit),
-            b as i32,
-            c as i32,
-            crate::units::host_fwd::NO_SOURCE,
-            2,
-            0x274e,
-        ),
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
@@ -447,9 +438,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UC_R_GOAL_DESTINATION | EE_UNITS_UCX_DESTINATION => {
-            point(crate::units::rust_goal::GoalAction::Destination, a, unit, f)
-        }
+        EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
         EE_UNITS_UC_GOAL_SUITS => i64::from(call(crate::units::rust_goal::GoalAction::Suits, a, b as u64, 0) != 0),
         EE_UNITS_UC_GOAL_CLONE => {
@@ -641,10 +630,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
         EE_UNITS_UC_TOTAL_POPULATION => {
             crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
-                as i64
-        }
-        EE_UNITS_UCX_TOTAL_POPULATION => {
-            crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), false, false) as i32
                 as i64
         }
         EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),

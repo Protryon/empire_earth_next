@@ -20,7 +20,6 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -34,7 +33,6 @@ pub(crate) struct Scratch {
     handle: EeUnitsEffectHandle,
     tile: Tile,
     line: Vec<Tile>,
-    pub(super) boarding: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -310,7 +308,6 @@ pub(crate) fn scratch_view(
             crate::units::cu_fwd_view::unit_dereference(x.a);
             0
         }
-        EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;

@@ -88,7 +88,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 pub(crate) enum Kind {
     Class,
     Kinds,
-    Transports,
 }
 
 /// A statement's objects over one world read: the class, its unit and the object `a`.
