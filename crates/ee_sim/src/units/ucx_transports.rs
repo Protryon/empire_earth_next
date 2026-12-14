@@ -152,7 +152,7 @@ pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bo
     let mut s = S { h, class, unit: 0 };
     let complex = s.h.complex_handle(unit);
     let ([x, y], _) = s.h.tile_status(unit);
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+    let tile = s.h.tile_at([x, y]);
     if tile != 0 {
         s.h.tile_membership(tile, complex, add);
     }

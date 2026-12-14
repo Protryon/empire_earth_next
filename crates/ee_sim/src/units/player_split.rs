@@ -7,7 +7,7 @@
 use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_REASON};
 use crate::units::player_units::{
     EE_UNITS_PLAYER_CAMOUFLAGE, EE_UNITS_PLAYER_REMOVE_FOREST, EE_UNITS_PLAYER_SET_VALUE, EE_UNITS_PLAYER_STATS_RESET,
-    EE_UNITS_PLAYER_TECH_ALLOW, EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
+    EE_UNITS_PLAYER_WONDER_LIST, EE_UNITS_PLAYER_WONDER_STARTED,
 };
 
 // ---- the one-statement operations (EEPlayerHost's cases)
@@ -45,10 +45,6 @@ pub const EE_UNITS_PLAYER_X_RESOURCE: i32 = 332;
 pub const EE_UNITS_PLAYER_X_RESOURCE_CLEAR: i32 = 333;
 /// `gContinentManager.RemoveForestTile(unit i[0])`
 pub const EE_UNITS_PLAYER_X_FOREST_REMOVE: i32 = 334;
-/// node `i[0]`'s `mIsAllowed = i[1] != 0`
-pub const EE_UNITS_PLAYER_X_NODE_ALLOW: i32 = 335;
-/// `mTechnologies->Get(i[0])` (0 none)
-pub const EE_UNITS_PLAYER_X_NODE: i32 = 339;
 
 /// `gResource->GetString(i[0], *(UWideString*)i[1])`
 pub const EE_UNITS_PLAYER_X_STRING: i32 = 340;
@@ -106,12 +102,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
             }
             ask(f, EE_UNITS_PLAYER_X_FOREST_REMOVE, &[a[0]]);
         }
-        EE_UNITS_PLAYER_TECH_ALLOW => {
-            let node = ask(f, EE_UNITS_PLAYER_X_NODE, &[a[0]]);
-            if node != 0 {
-                ask(f, EE_UNITS_PLAYER_X_NODE_ALLOW, &[node, a[1]]);
-            }
-        }
         EE_UNITS_PLAYER_REASON => {
             ask(f, EE_UNITS_PLAYER_X_STRING, &[REASONS[a[1] as usize], a[0]]);
         }
@@ -167,7 +157,5 @@ mod tests {
         );
         // a wonder started by the player itself tells no one
         assert_eq!(run(EE_UNITS_PLAYER_WONDER_STARTED, &[2, 0x40], &[(EE_UNITS_PLAYER_X_IS_SELF, 1)]).1.len(), 1);
-        // a missing node is not allowed
-        assert_eq!(run(EE_UNITS_PLAYER_TECH_ALLOW, &[1025, 1], &[]).1.len(), 1);
     }
 }

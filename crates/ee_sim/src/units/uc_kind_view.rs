@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit};
-use crate::units::uc_view::{effect_detailed, long, physics_generate, ulong, Ctx, Kind};
+use crate::units::uc_view::{effect_detailed, long, Ctx, Kind};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;
@@ -16,7 +16,6 @@ use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_dispatch::*;
 use crate::units::uck_kinds::*;
-use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
 use crate::units::ucs_shots::*;
 use crate::units::ucx_transports::*;
@@ -34,7 +33,6 @@ pub(crate) fn kind_view(
     match kind {
         Kind::Class => None,
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
-        Kind::People => people(x, op, f).or_else(|| crate::units::ucp_view::people_view(scratch, x, op, b, c, f)),
         Kind::Shots => shots(x, op, b, c, f),
     }
 }
@@ -133,46 +131,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
     })
 }
 
-fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
-    Some(match op {
-        EE_UNITS_UCP_POWER => u()?.power(),
-        EE_UNITS_UCP_ENEMY_STATE => {
-            let other = o()?.player()?.id() as usize;
-            u()?.player()?.enemy(other) as i64
-        }
-        EE_UNITS_UCP_RESISTANCE => {
-            f[0] = o()?.stats()?.upgrade().fields.mConversionResistance;
-            0
-        }
-        EE_UNITS_UCP_UNIT_CATEGORY => u()?.class()?.category() as i64,
-        EE_UNITS_UCP_TYPE_OF => o()?.class()?.unit_type() as i64,
-        EE_UNITS_UCP_CONVERSION_RATE => {
-            f[0] = u()?.stats()?.upgrade().fields.mConversionRate;
-            0
-        }
-        EE_UNITS_UCP_CONVERSION_FACTOR => {
-            f[0] = o()?.player()?.player().fields.mConversionFactor;
-            0
-        }
-        EE_UNITS_UCP_DISABLED_OF => i64::from(o()?.complex_unit()?.complex_fields().mIsDisabled),
-        EE_UNITS_UCP_PLAYER_OF => o()?.player().map_or(0, |p| p.handle() as i64),
-        EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
-        EE_UNITS_UCP_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
-        EE_UNITS_UCP_STATS_CREATION_SOUND => {
-            let s = crate::units::rec::stats_view(x.t, x.a)?;
-            s.links().mCreationSound.raw() as i64
-        }
-        EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
-        EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
-        EE_UNITS_UCP_RANDOM => {
-            f[0] = physics_generate();
-            0
-        }
-        _ => return None,
-    })
-}
-
 fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
@@ -262,8 +220,7 @@ fn kinds_call(
         ee_units_cls_condition, ee_units_cls_landing_has_arrived, ee_units_tr_naval_has_arrived,
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
-    use crate::units::ucs_impact::game::ee_units_ucs_impact;
-    use crate::units::ucs_shots::game::ee_units_ucs_call;
+    use crate::units::ucs_shots::game::GameS;
     use std::os::raw::c_void;
     use std::ptr::with_exposed_provenance_mut;
     let (class, unit, a) = (x.class, x.unit, x.a);
@@ -278,7 +235,7 @@ fn kinds_call(
     {
         match op {
             EE_UNITS_UCK_BOMB_UPDATE => {
-                ee_units_ucs_call(EE_UNITS_UCS_DO_BOMB_UPDATE, (k as usize as u64, u as usize as u64), 0, None);
+                bomb_update(&mut GameS::default(), class, unit);
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
                 return Some(i64::from(super::ucb_release::priest_update(&mut Game::default(), class, unit)));
@@ -293,7 +250,7 @@ fn kinds_call(
                 update_trail(&mut crate::units::uc_body::game::Game::default(), class, unit);
             }
             EE_UNITS_UCK_PROJECTILE_EFFECTS => {
-                ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_EFFECTS, (k as usize as u64, u as usize as u64), 0, None);
+                projectile_effects(&mut GameS::default(), class, unit);
             }
             EE_UNITS_UCK_CONDITION => return Some(i64::from(ee_units_cls_condition(class, unit, b as u32))),
             EE_UNITS_UCK_LANDING_ARRIVED => {
@@ -364,19 +321,19 @@ fn kinds_call(
                 crate::units::eu_body::game::set_hit_points(a, max);
             }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
-                return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_TORPEDO_GROUND, k, u)))
+                return Some(i64::from(torpedo_ground(&mut GameS::default(), class, unit)))
             }
             EE_UNITS_UCK_D_MISSILE_GROUND_IMPACT => {
-                return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_MISSILE_GROUND, k, u)))
+                return Some(i64::from(missile_ground(&mut GameS::default(), class, unit)))
             }
             EE_UNITS_UCK_D_PROJECTILE_GROUND_IMPACT => {
-                return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_PROJECTILE_GROUND, k, u)))
+                return Some(i64::from(projectile_ground(&mut GameS::default(), class, unit)))
             }
             EE_UNITS_UCK_D_MISSILE_WATER_IMPACT => {
-                return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_MISSILE_WATER, k, u)))
+                return Some(i64::from(missile_water(&mut GameS::default(), class, unit)))
             }
             EE_UNITS_UCK_D_PROJECTILE_WATER_IMPACT => {
-                return Some(i64::from(ee_units_ucs_impact(EE_UNITS_UCS_DO_PROJECTILE_WATER, k, u)))
+                return Some(i64::from(projectile_water(&mut GameS::default(), class, unit)))
             }
             // the creations (b the tile, x | y << 32; c the player * 2 + the foundation flag): the unit made
             EE_UNITS_UCK_D_MINING_CREATE_UNIT => {
@@ -462,29 +419,17 @@ fn kinds_call(
                 submerged_ground_location(&mut Game::default(), &mut pt);
                 f[..3].copy_from_slice(&pt);
             }
-            EE_UNITS_UCK_D_BOMB_LAUNCH => {
-                return Some(flag(ee_units_ucs_call(
-                    EE_UNITS_UCS_DO_BOMB_LAUNCH,
-                    (k as usize as u64, u as usize as u64),
-                    0,
-                    None,
-                )))
-            }
+            EE_UNITS_UCK_D_BOMB_LAUNCH => return Some(i64::from(bomb_launch(&mut GameS::default(), class, unit))),
             EE_UNITS_UCK_D_MISSILE_LAUNCH => {
-                return Some(flag(ee_units_ucs_call(
-                    EE_UNITS_UCS_DO_MISSILE_LAUNCH,
-                    (k as usize as u64, u as usize as u64),
-                    0,
-                    None,
-                )))
+                return Some(i64::from(missile_launch(&mut GameS::default(), class, unit)))
             }
             EE_UNITS_UCK_D_PROJECTILE_LAUNCH => {
                 let pt = [f[0], f[1], f[2]];
-                return Some(flag(ee_units_ucs_call(
-                    EE_UNITS_UCS_DO_PROJECTILE_LAUNCH,
-                    (k as usize as u64, u as usize as u64),
-                    0,
-                    (a != 0).then_some(&pt),
+                return Some(i64::from(projectile_launch(
+                    &mut GameS::default(),
+                    class,
+                    unit,
+                    if a != 0 { pt } else { [0.; 3] },
                 )));
             }
             EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
@@ -531,13 +476,13 @@ fn kinds_call(
                 crate::units::uca_air::landable_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_MISSILE_CREATED => {
-                ee_units_ucs_call(EE_UNITS_UCS_DO_MISSILE_CREATED, (k as usize as u64, u as usize as u64), 0, None);
+                missile_created(&mut GameS::default(), class, unit);
             }
             EE_UNITS_UCK_D_NAVAL_CREATED => {
                 naval_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_PROJECTILE_CREATED => {
-                ee_units_ucs_call(EE_UNITS_UCS_DO_PROJECTILE_CREATED, (k as usize as u64, u as usize as u64), 0, None);
+                projectile_created(&mut GameS::default(), class, unit);
             }
             EE_UNITS_UCK_D_TRANSPORT_CREATED => {
                 transport_created(&mut Game::default(), class, unit);

@@ -318,15 +318,15 @@ pub trait GroupHost {
     /// the player's `mGroups[index]` (0 past them)
     fn player_group(&mut self, player: u64, index: i64) -> u64;
     fn player_id(&mut self, player: u64) -> i64;
-    /// the player's `mRunningGroups` (0), `mPendingGroups` (1) or `mFinishedGroups` (2)
-    fn player_groups(&mut self, player: u64, list: u32) -> Vec<u64>;
+    /// Ordered snapshot. Callers may re-enter the group store while iterating.
+    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64>;
     /// the list emptied; its first entry `group` erased
-    fn player_groups_clear(&mut self, player: u64, list: u32);
-    fn player_groups_erase(&mut self, player: u64, list: u32, group: u64);
+    fn player_groups_clear(&mut self, player: u64, list: GroupList);
+    fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64);
     /// the player's `mActiveGroup` (0) or `mSelectedGroup` (1)
     fn player_selection(&mut self, player: u64, which: u32) -> u64;
-    /// `push_back` onto the player's running (0), pending (1) or finished (2) groups
-    fn player_groups_push(&mut self, player: u64, list: u32, group: u64);
+    /// Append to the end of the specified list.
+    fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
     /// `EEActiveGroup::ComputeValues`
     fn compute_values(&mut self, group: u64);
     /// the goal's `GetGoalLocation`
@@ -1425,7 +1425,7 @@ pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
 pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
-    for list in 0..2 {
+    for list in SAVED_LISTS {
         for g in h.player_groups(player, list).into_iter().rev() {
             if g != 0 && contains(g as G, unit) {
                 return g;
@@ -1476,7 +1476,7 @@ pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
     clear_goal(h, g);
     let player = with_group(g, |gr| gr.player);
-    h.player_groups_push(player, 2, g as u64);
+    h.player_groups_push(player, GroupList::Finished, g as u64);
     with_group(g, |gr| {
         gr.references = gr.references.wrapping_add(1);
         gr.fields.mIsFinished = true;
@@ -1968,7 +1968,7 @@ pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: 
     let players = h.world_players();
     file.write_ulong(players.len() as u32);
     for &player in &players {
-        for list in 0..2 {
+        for list in SAVED_LISTS {
             let groups: Vec<u64> = if player != 0 {
                 h.player_groups(player, list)
                     .into_iter()
@@ -2021,14 +2021,14 @@ pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
 pub fn restore_all<H: GroupHost + PathWaits>(h: &mut H, lists: &mut [Vec<SavedGroup>]) {
     let players = h.world_players();
     for (l, saved) in lists.iter_mut().enumerate() {
-        let player = players.get(l / 2).copied().unwrap_or(0);
+        let player = players.get(l / SAVED_LISTS.len()).copied().unwrap_or(0);
         if player == 0 {
             release_saved(h, saved);
             continue;
         }
         for s in saved.iter_mut() {
             let g = restore_active(h, player, s);
-            h.player_groups_push(player, (l % 2) as u32, g as u64);
+            h.player_groups_push(player, SAVED_LISTS[l % SAVED_LISTS.len()], g as u64);
         }
     }
 }
@@ -2037,16 +2037,16 @@ pub fn restore_all<H: GroupHost + PathWaits>(h: &mut H, lists: &mut [Vec<SavedGr
 
 /// The player's running groups emptied and released, the list cleared (`~EEPlayer`, `Reset`, `Clear`).
 pub fn release_running<H: GroupHost>(h: &mut H, player: u64) {
-    for g in h.player_groups(player, 0) {
+    for g in h.player_groups(player, GroupList::Running) {
         clear(h, g as G);
         dereference(h, g as G);
     }
-    h.player_groups_clear(player, 0);
+    h.player_groups_clear(player, GroupList::Running);
 }
 
 /// `~EEPlayer`'s other groups: the finished ones, the two selections and the 20 hot-key groups emptied and released.
 pub fn release_others<H: GroupHost>(h: &mut H, player: u64) {
-    let groups = h.player_groups(player, 2);
+    let groups = h.player_groups(player, GroupList::Finished);
     let slots = h.player_group_slots(player);
     for g in groups.into_iter().chain(slots.in_order()) {
         clear(h, g as G);
@@ -2067,27 +2067,27 @@ pub fn clear_selections<H: GroupHost>(h: &mut H, player: u64) {
 /// `EEPlayer::RemovalsDone`: running groups left without units (not finished yet) finish; every finished group is
 /// emptied, released, and released again out of the running groups it is in; the finished list cleared.
 pub fn removals_done<H: GroupHost>(h: &mut H, player: u64) {
-    for g in h.player_groups(player, 0) {
-        if len(g as G) == 0 && !h.player_groups(player, 2).contains(&g) {
+    for g in h.player_groups(player, GroupList::Running) {
+        if len(g as G) == 0 && !h.player_groups(player, GroupList::Finished).contains(&g) {
             finish(h, g as G);
         }
     }
-    for g in h.player_groups(player, 2) {
+    for g in h.player_groups(player, GroupList::Finished) {
         clear(h, g as G);
         dereference(h, g as G);
-        if h.player_groups(player, 0).contains(&g) {
+        if h.player_groups(player, GroupList::Running).contains(&g) {
             dereference(h, g as G);
-            h.player_groups_erase(player, 0, g);
+            h.player_groups_erase(player, GroupList::Running, g);
         }
     }
-    h.player_groups_clear(player, 2);
+    h.player_groups_clear(player, GroupList::Finished);
 }
 
 /// The player tick's validation of its groups: the active selection, the selection, the 20 hot-key groups, the
 /// running groups (those there when it starts).
 pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
     let slots = h.player_group_slots(player);
-    let running = h.player_groups(player, 0);
+    let running = h.player_groups(player, GroupList::Running);
     let mut fixed = [0; 2 + crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS];
     fixed[..2].copy_from_slice(&[slots.active, slots.selected]);
     fixed[2..].copy_from_slice(&slots.hot_keys);
@@ -2098,95 +2098,60 @@ pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
 // ---- the player's group lists (the groups lane, round 2: were EEPlayer's mRunningGroups, mPendingGroups and
 // mFinishedGroups, `std::vector<EEGroup*>`)
 
-/// The running list (the groups the tick moves)
-pub const EE_UNITS_PLAYER_GROUPS_RUNNING: u32 = 0;
-/// The pending list (the commands' new groups, started by `AddPendingUnits`)
-pub const EE_UNITS_PLAYER_GROUPS_PENDING: u32 = 1;
-
-/// Allocates owned [`EeUnitsPlayerGroups`] directly on `Player`, installing its transitional pointer.
-#[cfg(not(test))]
-pub(crate) fn alloc_player_groups_for_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerGroups>> {
-    let mut boxed = Box::new(EeUnitsPlayerGroups::default());
-    let ptr = std::ptr::from_mut(&mut *boxed);
-    pl.objects.mGroupLists = crate::units::player_objects::PlayerGroupsHandle::from_ptr(ptr);
-    pl.group_lists.replace(boxed)
+/// Running and pending groups participate in the save stream. A finished
+/// group remains alive until the removal pass at the end of the tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GroupList {
+    Running,
+    Pending,
+    Finished,
 }
 
-/// Frees the owned [`EeUnitsPlayerGroups`] on `Player` and clears its transitional pointer.
-#[cfg(not(test))]
-pub(crate) fn free_player_groups_for_in(pl: &mut crate::world::Player) -> Option<Box<EeUnitsPlayerGroups>> {
-    pl.objects.mGroupLists = crate::units::player_objects::PlayerGroupsHandle::NONE;
-    pl.group_lists.take()
-}
+const SAVED_LISTS: [GroupList; 2] = [GroupList::Running, GroupList::Pending];
 
 /// Runs `f` on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::units::player::with_player(p, |player| player.group_lists.as_deref().map(f)).flatten()
+    crate::units::player::with_player(p, |player| player.group_lists.as_ref().map(f)).flatten()
 }
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::units::player::with_player_mut(p, |player| player.group_lists.as_deref_mut().map(f)).flatten()
+    crate::units::player::with_player_mut(p, |player| player.group_lists.as_mut().map(f)).flatten()
 }
 
-/// A player's three group lists (EEPlayer's `mGroupLists`): the groups by address, in the vectors' order; the lists
-/// hold no reference of their own (the bodies count them, as the original's did).
+/// Lists keep the command order. The group bodies own the references.
 #[derive(Debug, Default)]
 pub struct EeUnitsPlayerGroups {
-    lists: [Vec<u64>; 3],
+    pub running: Vec<u64>,
+    pub pending: Vec<u64>,
+    pub finished: Vec<u64>,
 }
-
 impl EeUnitsPlayerGroups {
-    /// List `list`'s groups (an unknown list: none).
-    pub fn get(&self, list: u32) -> &[u64] {
-        self.lists.get(list as usize).map_or(&[], |l| l.as_slice())
-    }
-    /// `push_back`
-    pub fn push(&mut self, list: u32, group: u64) {
-        if let Some(l) = self.lists.get_mut(list as usize) {
-            l.push(group);
+    pub fn get(&self, list: GroupList) -> &[u64] {
+        match list {
+            GroupList::Running => &self.running,
+            GroupList::Pending => &self.pending,
+            GroupList::Finished => &self.finished,
         }
     }
-    /// `clear()`
-    pub fn clear(&mut self, list: u32) {
-        if let Some(l) = self.lists.get_mut(list as usize) {
-            l.clear();
+    pub(super) fn get_mut(&mut self, list: GroupList) -> &mut Vec<u64> {
+        match list {
+            GroupList::Running => &mut self.running,
+            GroupList::Pending => &mut self.pending,
+            GroupList::Finished => &mut self.finished,
         }
     }
-    /// `erase(std::find(...))`: the first entry `group`, if any
-    pub fn erase_first(&mut self, list: u32, group: u64) {
-        if let Some(l) = self.lists.get_mut(list as usize) {
-            if let Some(i) = l.iter().position(|&g| g == group) {
-                l.remove(i);
-            }
+    /// Erase the first occurrence without disturbing the order of the rest.
+    pub(super) fn erase_first(&mut self, list: GroupList, group: u64) {
+        let entries = self.get_mut(list);
+        if let Some(index) = entries.iter().position(|&g| g == group) {
+            entries.remove(index);
         }
     }
-    /// `AddPendingUnits`' first part: every pending group appended to the running ones (the pending list kept: the
-    /// original cleared it only in `ReleasePendingUnits`)
+    /// Pending references are still needed until `ReleasePendingUnits`.
     pub fn start_pending(&mut self) {
-        let pending = self.lists[1].clone();
-        self.lists[0].extend(pending);
+        self.running.extend_from_slice(&self.pending);
     }
-}
-
-/// A player's new lists (its constructors).
-pub fn ee_units_player_groups_new() -> *mut EeUnitsPlayerGroups {
-    Box::into_raw(Box::default())
-}
-
-/// List `list`'s length.
-pub fn ee_units_player_groups_len(p: &EeUnitsPlayerGroups, list: u32) -> u32 {
-    p.get(list).len() as u32
-}
-
-/// List `list`'s group `i` (null past the end).
-pub fn ee_units_player_groups_at(p: &EeUnitsPlayerGroups, list: u32, i: u32) -> *mut EeUnitsGroup {
-    p.get(list).get(i as usize).map_or(std::ptr::null_mut(), |&g| g as usize as *mut EeUnitsGroup)
-}
-
-/// `push_back(group)` onto list `list`.
-pub fn ee_units_player_groups_push(p: &mut EeUnitsPlayerGroups, list: u32, group: *mut EeUnitsGroup) {
-    p.push(list, group as usize as u64);
 }
 
 fn alloc_group(group: Group) -> G {

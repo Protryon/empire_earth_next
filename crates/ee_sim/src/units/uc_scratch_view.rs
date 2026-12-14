@@ -12,7 +12,6 @@ use crate::combat::{
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
@@ -35,8 +34,6 @@ pub(crate) struct Scratch {
     handle: EeUnitsEffectHandle,
     tile: Tile,
     line: Vec<Tile>,
-    pub(super) conversion: EeUnitsEffectHandle,
-    pub(super) nearby: Vec<u64>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
@@ -111,10 +108,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             );
             0
         }
-        UcTypedOp::AnimalId { record, out, .. } => {
-            *out = crate::units::uc_host_fwd::animal_id(record);
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
@@ -139,17 +132,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
-            0
-        }
-        UcTypedOp::ClassFill { class, record, input } => {
-            if let Some(bytes) = ee_data::tables::object_bytes_by_addr(record as usize) {
-                let filled = crate::units::unit_class_fields::fill_from_bytes(&bytes, input);
-                crate::world::game_hooks::with_world_mut(|w| {
-                    if let Some(uc) = w.unit_classes_mut().by_handle_mut(class) {
-                        uc.fields = filled;
-                    }
-                });
-            }
             0
         }
         UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
@@ -330,10 +312,6 @@ pub(crate) fn scratch_view(
             crate::units::cu_fwd_view::unit_dereference(x.a);
             0
         }
-        EE_UNITS_UC_EFFECT_REFERENCE => {
-            crate::world::effects::retain_media(x.a as usize);
-            0
-        }
         EE_UNITS_UCS_GROUND_POINT => {
             let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
@@ -380,12 +358,6 @@ pub(crate) fn scratch_view(
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
         }
-        // the registered unit types (uc_rest.rs): `sUnitTypes.push_back(b)`; sorted by their classes' names (the
-        // language strings of `mNameStringID`, missing ones empty)
-        EE_UNITS_UC_SORT_TYPES => {
-            crate::units::uc_rest::unit_types_sort_by_resource_name();
-            0
-        }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
         EE_UNITS_UC_SAMPLE_ID => {
@@ -402,22 +374,6 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
-        EE_UNITS_UC_LINE_RESET => {
-            scratch.line.clear();
-            0
-        }
-        EE_UNITS_UC_TILE_LINE => {
-            let (tx, ty) = x.o()?.tile_xy();
-            let mut h = crate::units::uu_line::game_host();
-            let line =
-                crate::units::uu_line::tile_line_recorded(&mut h, tx as i32, ty as i32, b as i32, c as i32, true, true);
-            scratch.line = line.iter().map(|&(x, y)| [x, y]).collect();
-            0
-        }
-        EE_UNITS_UC_LINE_LEN => scratch.line.len() as i64,
-        EE_UNITS_UC_LINE_X => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[0])),
-        EE_UNITS_UC_LINE_Y => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[1])),
         EE_UNITS_UC_R_VEC_TILES_CLEAR => {
             scratch.surrounding.clear();
             0

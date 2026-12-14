@@ -132,7 +132,7 @@ fn the_helicopter_paths_to_its_landing_point() {
 
 #[test]
 fn a_space_transport_sits_on_its_own_tile() {
-    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_GET_TILE, 4);
+    let mut h = Mock::default().with_complex(8).with_tile(4);
     space_tile(&mut h, 1, 2, true);
     space_tile(&mut h, 1, 2, false);
     assert_eq!(h.ground.tiles, [(4, 8, true), (4, 8, false)]);

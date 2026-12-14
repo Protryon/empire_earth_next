@@ -234,10 +234,10 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
 pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit: 0 };
+    let s = S { h, class, unit: 0 };
     let complex = s.h.complex_handle(unit);
     let ([x, y], _) = s.h.tile_status(unit);
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+    let tile = s.h.tile_at([x as i32, y as i32]);
     if tile != 0 {
         s.h.tile_membership(tile, complex, true);
     }
@@ -254,8 +254,7 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
         return true;
     }
     let (count, position) = s.h.waypoints(unit);
-    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
-        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
+    if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
                 let goal = s.h.current_goal(s.unit);

@@ -1223,16 +1223,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
     })
 }
 
-/// `ee_units_player_groups_push(player->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, group)`.
-///
+/// Queue a group to start with the next pending units.
 fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
-    crate::units::group_host::with_lists(player, |lists| {
-        crate::units::group_obj::ee_units_player_groups_push(
-            lists,
-            crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING,
-            group,
-        );
-    });
+    crate::units::group_host::with_lists(player, |lists| lists.pending.push(group as u64));
 }
 
 /// Remaining reads after scenario composition and world queries.
@@ -1483,9 +1476,6 @@ pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
 /// C++ host's. TEST ONLY.
 pub fn capture(op: u32, object: u64) -> Option<i64> {
     use crate::scenario::sm_capture::*;
-    use crate::units::group_obj::{
-        ee_units_player_groups_len, EE_UNITS_PLAYER_GROUPS_PENDING, EE_UNITS_PLAYER_GROUPS_RUNNING,
-    };
     with_read(|t| {
         let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
         let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
@@ -1496,12 +1486,13 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
             EE_SCENARIO_CAP_TIMED => object as i64,
             EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
             EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {
-                let list = if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
-                    EE_UNITS_PLAYER_GROUPS_PENDING
-                } else {
-                    EE_UNITS_PLAYER_GROUPS_RUNNING
-                };
-                crate::units::group_host::with_lists(object, |gl| ee_units_player_groups_len(gl, list) as i64)
+                crate::units::group_host::with_lists(object, |gl| {
+                    if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
+                        gl.pending.len() as i64
+                    } else {
+                        gl.running.len() as i64
+                    }
+                })
             }
             EE_SCENARIO_CAP_UNIT_CHECKSUM => crate::units::unit_calls::game::checksum(object, 3) as i32 as i64,
             EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,

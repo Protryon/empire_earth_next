@@ -39,7 +39,7 @@ struct World {
     selected: u64,
     hot_keys: Vec<u64>,
     slot_reads: usize,
-    lists: BTreeMap<(u64, u32), Vec<u64>>,
+    lists: BTreeMap<(u64, GroupList), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
     selections: [u64; 2],
@@ -47,7 +47,7 @@ struct World {
     acks: (i32, i32),
     upgrade_values: (i32, i32, i32, i64),
     // the player's bodies (player_body.rs)
-    body_answers: BTreeMap<i32, VecDeque<i64>>,
+    body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     selected_viewed: u64,
     complex_order: Vec<u64>,
     body_lists: BTreeMap<u32, Vec<u64>>,
@@ -242,13 +242,13 @@ impl GroupHost for World {
     fn player_id(&mut self, player: u64) -> i64 {
         (player >> 8) as i64
     }
-    fn player_groups(&mut self, player: u64, list: u32) -> Vec<u64> {
+    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
         self.lists.get(&(player, list)).cloned().unwrap_or_default()
     }
-    fn player_groups_clear(&mut self, player: u64, list: u32) {
+    fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
     }
-    fn player_groups_erase(&mut self, player: u64, list: u32, group: u64) {
+    fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64) {
         let l = self.lists.entry((player, list)).or_default();
         if let Some(i) = l.iter().position(|&g| g == group) {
             l.remove(i);
@@ -257,7 +257,7 @@ impl GroupHost for World {
     fn player_selection(&mut self, _player: u64, which: u32) -> u64 {
         self.selections[which as usize]
     }
-    fn player_groups_push(&mut self, player: u64, list: u32, group: u64) {
+    fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
     fn compute_values(&mut self, _group: u64) {
@@ -507,7 +507,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(references(g), 3, "its own and its two units'");
         // a second group taking the unit takes it out of the first
         let g2 = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
-        w.lists.insert((PLAYER, 0), vec![g as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         add_member(&mut w, g2, a, true);
         assert_eq!(units(g), vec![c]);
         assert_eq!(w.u(a).active_group, g2 as u64);
@@ -526,7 +526,7 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert!(destinations(g).is_empty());
         assert!(active_group_fields(g as usize as u64).mIsFinished);
         assert!(w.log.contains(&"delete goal 0xaa".to_string()));
-        assert_eq!(w.lists[&(PLAYER, 2)], vec![g as u64]);
+        assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![g as u64]);
         assert_eq!(references(g), 2, "its own and the finished list's");
         dereference(&mut w, g);
         dereference(&mut w, g);
@@ -627,7 +627,7 @@ fn active_groups_save_load_and_restore() {
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
-        w.lists.insert((PLAYER, 0), vec![g as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         let mut f = File::default();
         save_all(&mut w, &mut f);
         let path = requests(g)[0].1.path;
@@ -650,7 +650,7 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(s.formation.heading, 1.5);
         w.lists.clear();
         restore_all(&mut w, &mut lists);
-        let r = w.lists[&(PLAYER, 0)][0] as G;
+        let r = w.lists[&(PLAYER, GroupList::Running)][0] as G;
         assert_eq!(units(r), vec![a, b]);
         assert_eq!(w.u(a).active_group, r as u64);
         assert_eq!(type_counts(r), vec![(7, 1), (9, 1)]);
@@ -678,11 +678,11 @@ fn the_players_groups_finish_release_and_validate() {
     let busy = new(&mut w, EE_UNITS_GROUP_KIND_ACTIVE, PLAYER, 0);
     {
         add_member(&mut w, busy, a, false);
-        w.lists.insert((PLAYER, 0), vec![empty as u64, busy as u64]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![empty as u64, busy as u64]);
         // the empty running group finishes (referenced by the finished list), then is released twice and dropped
         removals_done(&mut w, PLAYER);
-        assert_eq!(w.lists[&(PLAYER, 0)], vec![busy as u64]);
-        assert!(!w.lists.contains_key(&(PLAYER, 2)));
+        assert_eq!(w.lists[&(PLAYER, GroupList::Running)], vec![busy as u64]);
+        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
         assert_eq!(references(busy), 2);
         // validation: a dead unit leaves the running group, which finishes
         w.selections = [
@@ -694,10 +694,10 @@ fn the_players_groups_finish_release_and_validate() {
         validate_player(&mut w, PLAYER);
         assert_eq!(w.slot_reads, 1);
         assert_eq!(len(busy), 0);
-        assert_eq!(w.lists[&(PLAYER, 2)], vec![busy as u64]);
+        assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
-        assert!(!w.lists.contains_key(&(PLAYER, 0)));
+        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
         release_others(&mut w, PLAYER);
         assert_eq!(w.slot_reads, 2);
     }
@@ -852,41 +852,31 @@ fn refreshed_upgrades_rescale_the_classes_units() {
 fn the_player_group_lists_keep_the_vectors_order() {
     use crate::units::group_obj::EeUnitsPlayerGroups;
     let mut l = EeUnitsPlayerGroups::default();
-    l.push(1, 0x10);
-    l.push(1, 0x20);
-    l.push(0, 0x30);
+    l.pending.extend([0x10, 0x20]);
+    l.running.push(0x30);
     l.start_pending();
-    assert_eq!(l.get(0), &[0x30, 0x10, 0x20]);
-    // the pending groups stay until ReleasePendingUnits
-    assert_eq!(l.get(1), &[0x10, 0x20]);
-    l.push(0, 0x10);
-    l.erase_first(0, 0x10);
-    assert_eq!(l.get(0), &[0x30, 0x20, 0x10]);
-    l.erase_first(0, 0x99);
-    assert_eq!(l.get(0).len(), 3);
-    l.clear(1);
-    assert!(l.get(1).is_empty());
-    // an unknown list is empty and takes nothing
-    l.push(7, 1);
-    assert!(l.get(7).is_empty());
-    // the C ABI over a box
-    let p = crate::units::group_obj::ee_units_player_groups_new();
-    unsafe {
-        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 2, 0x40 as *mut _);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 2), 1);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 0) as usize, 0x40);
-        assert!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 1).is_null());
-        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 1, 0x50 as *mut _);
-        (*p).start_pending();
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 0), 1);
-        (*p).clear(crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 1), 0);
-        drop(Box::from_raw(p));
-    }
+    assert_eq!(l.running, [0x30, 0x10, 0x20]);
+    assert_eq!(l.pending, [0x10, 0x20]);
+    l.running.push(0x10);
+    l.erase_first(GroupList::Running, 0x10);
+    assert_eq!(l.running, [0x30, 0x20, 0x10]);
+    l.erase_first(GroupList::Running, 0x99);
+    assert_eq!(l.running.len(), 3);
+    l.get_mut(GroupList::Finished).push(0x40);
+    assert_eq!(l.finished.first(), Some(&0x40));
+    assert_eq!(l.finished.get(1), None);
+    l.pending.clear();
+    assert!(l.pending.is_empty());
+    assert_eq!(l.running, [0x30, 0x20, 0x10]);
 }
 
 // ---- the player's bodies (player_body.rs) over the same world
 
+impl World {
+    fn answer(&mut self, name: &str) -> i64 {
+        self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
+    }
+}
 impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_town(&mut self, town: u64) {
         self.log.push(format!("delete town {town:#x}"));
@@ -894,34 +884,362 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_herd(&mut self, herd: u64) {
         self.log.push(format!("delete herd {herd:#x}"));
     }
-    fn body(&mut self, op: i32, _player: u64, a: u64, b: i64, c: i64) -> i64 {
-        use crate::units::player_body::*;
-        self.log.push(format!("body {op} {a:#x} {b} {c}"));
-        match op {
-            EE_UNITS_PLAYER_BODY_UNIT_REFERENCE => *self.refs.entry(a).or_insert(0) += 1,
-            EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE => *self.refs.entry(a).or_insert(0) -= 1,
-            EE_UNITS_PLAYER_BODY_SET_ACTIVE => self.selections[0] = a,
-            EE_UNITS_PLAYER_BODY_SET_SELECTED => self.selections[1] = a,
-            EE_UNITS_PLAYER_BODY_SET_HOT_KEY => {
-                if self.hot_keys.len() <= b as usize {
-                    self.hot_keys.resize(b as usize + 1, 0);
-                }
-                self.hot_keys[b as usize] = a;
-            }
-            EE_UNITS_PLAYER_BODY_SET_VIEWED => self.viewed = a,
-            EE_UNITS_PLAYER_BODY_SELECTED_VIEWED => return self.selected_viewed as i64,
-            EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED => self.selected_viewed = a,
-            EE_UNITS_PLAYER_BODY_NEXT_COMPLEX => {
-                let i = if a == 0 {
-                    0
-                } else {
-                    self.complex_order.iter().position(|&u| u == a).map_or(usize::MAX, |i| i + 1)
-                };
-                return self.complex_order.get(i).map_or(0, |&u| u as i64);
-            }
-            _ => {}
+    fn retain_view(&mut self, unit: u64) {
+        self.log.push(format!("body unit_reference {:#x} 0 0", unit));
+        self.reference_unit(unit);
+    }
+    fn release_held_unit(&mut self, unit: u64) {
+        self.log.push(format!("body unit_dereference {:#x} 0 0", unit));
+        self.dereference_unit(unit);
+    }
+    fn set_viewed(&mut self, _player: u64, unit: u64) {
+        self.log.push(format!("body set_viewed {:#x} 0 0", unit));
+        self.viewed = unit;
+    }
+    fn set_active(&mut self, _player: u64, group: u64) {
+        self.log.push(format!("body set_active {:#x} 0 0", group));
+        self.selections[0] = group;
+    }
+    fn set_selected(&mut self, _player: u64, group: u64) {
+        self.log.push(format!("body set_selected {:#x} 0 0", group));
+        self.selections[1] = group;
+    }
+    fn set_hot_key(&mut self, _player: u64, group: u64, slot: usize) {
+        self.log.push(format!("body set_hot_key {:#x} {} 0", group, slot));
+        if self.hot_keys.len() <= slot {
+            self.hot_keys.resize(slot + 1, 0);
         }
-        self.body_answers.get_mut(&op).and_then(|q| q.pop_front()).unwrap_or(0)
+        self.hot_keys[slot] = group;
+    }
+    fn set_executing_local(&mut self, local: bool) {
+        self.log.push(format!("body executing_local 0x0 {} 0", i64::from(local)));
+    }
+    fn selected_viewed(&mut self, _player: u64) -> u64 {
+        self.log.push("body selected_viewed 0x0 0 0".to_owned());
+        self.selected_viewed
+    }
+    fn set_selected_viewed(&mut self, _player: u64, unit: u64) {
+        self.log.push(format!("body set_selected_viewed {:#x} 0 0", unit));
+        self.selected_viewed = unit;
+    }
+    fn next_complex(&mut self, _player: u64, previous: u64) -> u64 {
+        self.log.push(format!("body next_complex {:#x} 0 0", previous));
+        let i = if previous == 0 {
+            0
+        } else {
+            self.complex_order.iter().position(|&u| u == previous).map_or(usize::MAX, |i| i + 1)
+        };
+        self.complex_order.get(i).copied().unwrap_or_default()
+    }
+    fn unbuilt_wall(&mut self, unit: u64) -> bool {
+        self.log.push(format!("body unbuilt_wall {:#x} 0 0", unit));
+        self.answer("unbuilt_wall") != 0
+    }
+    fn unregister_doppelgangers(&mut self, _player: u64) {
+        self.log.push("body doppelgangers 0x0 0 0".to_owned());
+    }
+    fn clear_events(&mut self, _player: u64, owned: bool) {
+        self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
+    }
+    fn clear_statistics(&mut self, _player: u64) {
+        self.log.push("body stats_clear 0x0 0 0".to_owned());
+    }
+    fn copy_statistics_name(&mut self, _player: u64) {
+        self.log.push("body stats_name 0x0 0 0".to_owned());
+    }
+    fn store_player_table(&mut self, _player: u64) {
+        self.log.push("body store_table 0x0 0 0".to_owned());
+    }
+    fn unit_class_count(&mut self) -> usize {
+        self.log.push("body class_count 0x0 0 0".to_owned());
+        self.answer("class_count") as usize
+    }
+    fn upgrades_resize(&mut self, _player: u64, size: usize) {
+        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
+    }
+    fn create_upgrade(&mut self, _player: u64, index: usize) {
+        self.log.push(format!("body upgrade_new 0x0 {} 0", index));
+    }
+    fn destroy_upgrade(&mut self, _player: u64, index: usize) {
+        self.log.push(format!("body upgrade_delete 0x0 {} 0", index));
+    }
+    fn upgrades_clear(&mut self, _player: u64) {
+        self.log.push("body upgrades_clear 0x0 0 0".to_owned());
+    }
+    fn create_tech_tree(&mut self, _player: u64) {
+        self.log.push("body tech_new 0x0 0 0".to_owned());
+    }
+    fn tech_copy(&mut self, _player: u64) {
+        self.log.push("body tech_copy 0x0 0 0".to_owned());
+    }
+    fn tech_delete(&mut self, _player: u64) {
+        self.log.push("body tech_delete 0x0 0 0".to_owned());
+    }
+    fn tech_null(&mut self, _player: u64) {
+        self.log.push("body tech_null 0x0 0 0".to_owned());
+    }
+    fn atc_new(&mut self) -> u64 {
+        self.log.push("body atc_new 0x0 0 0".to_owned());
+        self.answer("atc_new") as u64
+    }
+    fn atc_set(&mut self, _player: u64, control: u64, index: usize) {
+        self.log.push(format!("body atc_set {:#x} {} 0", control, index));
+    }
+    fn atc_delete(&mut self, _player: u64, index: usize) {
+        self.log.push(format!("body atc_delete 0x0 {} 0", index));
+    }
+    fn atc_repair(&mut self, _player: u64, index: usize) -> i32 {
+        self.log.push(format!("body atc_repair 0x0 {} 0", index));
+        self.answer("atc_repair") as i32
+    }
+    fn world_long(&mut self, row: i64) -> i64 {
+        self.log.push(format!("body world_long 0x0 {} 0", row));
+        self.answer("world_long")
+    }
+    fn healed_clear(&mut self, _player: u64) {
+        self.log.push("body healed_clear 0x0 0 0".to_owned());
+    }
+    fn graphic_effect(&mut self, id: i64) -> u64 {
+        self.log.push(format!("body effect 0x0 {} 0", id));
+        self.answer("effect") as u64
+    }
+    fn media_load(&mut self, media: u64) {
+        self.log.push(format!("body media_load {:#x} 0 0", media));
+    }
+    fn media_unload(&mut self, media: u64) {
+        self.log.push(format!("body media_unload {:#x} 0 0", media));
+    }
+    fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
+        self.log.push(format!("body rts_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
+    }
+    fn make_saved_towns(&mut self, _player: u64) -> bool {
+        self.log.push("body make_saved_towns 0x0 0 0".to_owned());
+        self.answer("make_saved_towns") != 0
+    }
+    fn apply_saved_towns(&mut self, _player: u64) {
+        self.log.push("body apply_saved_towns 0x0 0 0".to_owned());
+    }
+    fn next_player_unit(&mut self, _player: u64, previous: u64) -> u64 {
+        self.log.push(format!("body next_unit {:#x} 0 0", previous));
+        self.answer("next_unit") as u64
+    }
+    fn has_live_state(&mut self, version: (u32, u32)) -> bool {
+        self.log.push(format!("body live_state 0x0 {} {}", version.0 as i32, version.1 as i32));
+        self.answer("live_state") != 0
+    }
+    fn add_to_town(&mut self, _player: u64, unit: u64) {
+        self.log.push(format!("body add_to_town {:#x} 0 0", unit));
+    }
+    fn has_civ_points(&mut self, _player: u64) -> bool {
+        self.log.push("body civ_points 0x0 0 0".to_owned());
+        self.answer("civ_points") != 0
+    }
+    fn recount_population(&mut self, _player: u64) {
+        self.log.push("body recount_population 0x0 0 0".to_owned());
+    }
+    fn recount_heroes(&mut self, _player: u64) {
+        self.log.push("body recount_heroes 0x0 0 0".to_owned());
+    }
+    fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
+        self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
+    }
+    fn register_herds(&mut self, _player: u64) {
+        self.log.push("body register_herds 0x0 0 0".to_owned());
+    }
+    fn events_repair(&mut self, _player: u64, version: (u32, u32)) -> i32 {
+        self.log.push(format!("body events_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
+        self.answer("events_repair") as i32
+    }
+    fn requeue(&mut self, _player: u64) {
+        self.log.push("body requeue 0x0 0 0".to_owned());
+    }
+    fn capitols(&mut self, _player: u64) -> i64 {
+        self.log.push("body capitols 0x0 0 0".to_owned());
+        self.answer("capitols")
+    }
+    fn tech_obsolete(&mut self, _player: u64, tech: i64) -> bool {
+        self.log.push(format!("body tech_obsolete 0x0 {} 0", tech));
+        self.answer("tech_obsolete") != 0
+    }
+    fn allow_tech(&mut self, _player: u64, tech: i64, allowed: bool) {
+        self.log.push(format!("body tech_allow 0x0 {} {}", tech, i64::from(allowed)));
+    }
+    fn town_refresh(&mut self, town: u64) {
+        self.log.push(format!("body town_refresh {:#x} 0 0", town));
+    }
+    fn release_player_media(&mut self, _player: u64) {
+        self.log.push("body unload_all_media 0x0 0 0".to_owned());
+    }
+    fn disabled(&mut self, unit: u64) -> bool {
+        self.log.push(format!("body disabled {:#x} 0 0", unit));
+        self.answer("disabled") != 0
+    }
+    fn nearest_town(&mut self, unit: u64) -> u64 {
+        self.log.push(format!("body nearest_town {:#x} 0 0", unit));
+        self.answer("nearest_town") as u64
+    }
+    fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64 {
+        self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.0, tile.1));
+        self.answer("patrol_nearest") as u64
+    }
+    fn patrol_of(&mut self, unit: u64) -> u64 {
+        self.log.push(format!("body patrol_of {:#x} 0 0", unit));
+        self.answer("patrol_of") as u64
+    }
+    fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
+        self.log.push(format!("body new_patrol_goal {:#x} {} 0", point, patrol));
+        self.answer("new_patrol_goal") as u64
+    }
+    fn keep_mobile(&mut self, group: u64) {
+        self.log.push(format!("body keep_mobile {:#x} 0 0", group));
+    }
+    fn plan_patrol(&mut self, group: u64) {
+        self.log.push(format!("body plan {:#x} 0 0", group));
+    }
+    fn kill_stranded(&mut self, unit: u64) {
+        self.log.push(format!("body kill {:#x} 0 0", unit));
+    }
+    fn kill_unit(&mut self, _player: u64, unit: u64) {
+        self.log.push(format!("body kill_unit {:#x} 0 0", unit));
+    }
+    fn town_patrol(&mut self, town: u64) -> u64 {
+        self.log.push(format!("body town_patrol {:#x} 0 0", town));
+        self.answer("town_patrol") as u64
+    }
+    fn restore_off_map(&mut self, _player: u64, unit: u64) {
+        if self.unit_tile(unit).0 != -10000 {
+            return;
+        }
+        self.log.push(format!("body add_off_map {:#x} 0 0", unit));
+    }
+    fn line_of_sight(&mut self, unit: u64) -> f32 {
+        self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
+        f32::from_bits(self.answer("line_of_sight") as u32)
+    }
+    fn complex_sight_off(&mut self, unit: u64) {
+        self.log.push(format!("body complex_sight_off {:#x} 0 0", unit));
+    }
+    fn set_sight(&mut self, unit: u64, value: f32) {
+        self.log.push(format!("body set_sight {:#x} {} 0", unit, value.to_bits()));
+    }
+    fn sight_zero(&mut self, unit: u64) {
+        self.log.push(format!("body sight_zero {:#x} 0 0", unit));
+    }
+    fn sight_on(&mut self, unit: u64) {
+        self.log.push(format!("body sight_on {:#x} 0 0", unit));
+    }
+    fn is_local(&mut self, _player: u64) -> bool {
+        self.log.push("body is_local 0x0 0 0".to_owned());
+        self.answer("is_local") != 0
+    }
+    fn waterless(&mut self, _player: u64) -> bool {
+        self.log.push("body waterless 0x0 0 0".to_owned());
+        self.answer("waterless") != 0
+    }
+    fn excludes_space_docks(&mut self, _player: u64) -> bool {
+        self.log.push("body not_space 0x0 0 0".to_owned());
+        self.answer("not_space") != 0
+    }
+    fn has_camouflage(&mut self, _player: u64) -> bool {
+        self.log.push("body has_camouflage 0x0 0 0".to_owned());
+        self.answer("has_camouflage") != 0
+    }
+    fn camouflage_set(&mut self, _player: u64) -> u64 {
+        self.log.push("body camouflage_set 0x0 0 0".to_owned());
+        self.answer("camouflage_set") as u64
+    }
+    fn camouflage_target(&mut self, _: u64, _: u64, unit: u64, on: bool) -> Option<u64> {
+        let complex = self.complex_of(unit);
+        if complex == 0 || self.answer("set_has") == 0 || (on && self.answer("command_type") != 5000) {
+            return None;
+        }
+        Some(complex)
+    }
+    fn set_camouflage_timer(&mut self, unit: u64, timer: i64) {
+        self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
+    }
+    fn cloakable_off(&mut self, unit: u64) {
+        self.log.push(format!("body cloakable_off {:#x} 0 0", unit));
+    }
+    fn cloaked_off(&mut self, unit: u64) {
+        self.log.push(format!("body cloaked_off {:#x} 0 0", unit));
+    }
+    fn clear_u32c(&mut self, unit: u64) {
+        self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
+    }
+    fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
+        self.log.push(format!("body tile_x {:#x} 0 0", unit));
+        (self.answer("tile_x") as i32, self.answer("tile_y") as i32)
+    }
+    fn class_stats(&mut self, _player: u64, class: i64) -> u64 {
+        self.log.push(format!("body class_stats 0x0 {} 0", class));
+        self.answer("class_stats") as u64
+    }
+    fn terrain_mask(&mut self, stats: u64) -> i64 {
+        self.log.push(format!("body terrain_mask {:#x} 0 0", stats));
+        self.answer("terrain_mask")
+    }
+    fn team_of(&mut self, _player: u64, id: i64) -> i64 {
+        self.log.push(format!("body team_count 0x0 {} 0", id));
+        for i in 0..self.answer("team_count") {
+            if self.answer("team_has") != 0 {
+                return i;
+            }
+        }
+        0
+    }
+    fn button_loads(&mut self, stats: u64) -> i32 {
+        self.log.push(format!("body button_loads {:#x} 0 0", stats));
+        self.answer("button_loads") as i32
+    }
+    fn is_human(&mut self, _player: u64) -> bool {
+        self.log.push("body is_human 0x0 0 0".to_owned());
+        self.answer("is_human") != 0
+    }
+    fn button_release(&mut self, button: u64) {
+        self.log.push(format!("body button_release {:#x} 0 0", button));
+    }
+    fn button_acquire(&mut self, button: u64) {
+        self.log.push(format!("body button_acquire {:#x} 0 0", button));
+    }
+    fn refresh_visibility(&mut self, _player: u64) {
+        self.log.push("body map_size 0x0 0 0".to_owned());
+    }
+    fn record_damage(&mut self, _player: u64, (attacker, amount): (usize, i32)) {
+        self.log.push(format!("body damage_add 0x0 {} {}", attacker, amount));
+    }
+    fn is_enemy_attacker(&mut self, _player: u64, from: usize) -> bool {
+        self.log.push(format!("body is_self 0x0 {} 0", from));
+        self.answer("is_self") == 0 && self.answer("enemy_of") != 0
+    }
+    fn set_combat(&mut self, _player: u64, state: i64) {
+        self.log.push(format!("body set_combat 0x0 {} 0", state));
+    }
+    fn tech_set_index(&mut self, _player: u64, id: i64) {
+        self.log.push(format!("body tech_set_index 0x0 {} 0", id));
+    }
+    fn tech_set_player(&mut self, _player: u64) {
+        self.log.push("body tech_set_player 0x0 0 0".to_owned());
+    }
+    fn reset_economy(&mut self, _player: u64) {
+        self.log.push("body bb44_clear 0x0 0 0".to_owned());
+    }
+    fn last_unit(&mut self, _player: u64) -> u64 {
+        self.log.push("body last_unit 0x0 0 0".to_owned());
+        self.answer("last_unit") as u64
+    }
+    fn complex_of(&mut self, unit: u64) -> u64 {
+        self.log.push(format!("body complex_of {:#x} 0 0", unit));
+        self.answer("complex_of") as u64
+    }
+    fn initialize_lists(&mut self, _player: u64) {
+        self.log.push("body queued_new 0x0 0 0".to_owned());
+    }
+    fn destroy_lists(&mut self, _player: u64) {
+        self.log.push("body queued_free 0x0 0 0".to_owned());
+    }
+    fn clear_controllers(&mut self, _player: u64) {
+        self.log.push("body computer_clear 0x0 0 0".to_owned());
     }
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
@@ -929,8 +1247,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
     }
-    fn reset_record(&mut self, _player: u64, part: u32) {
-        self.log.push(format!("record {part}"));
+    fn reset_record(&mut self, _: u64) {
+        self.log.push("record".to_string());
+    }
+    fn reset_trade_and_buildings(&mut self, _: u64) {
+        self.log.push("record trade and buildings".to_string());
     }
     fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
         self.log.push(format!("fields {starting_citizens} {mining_limit}"));
@@ -947,8 +1268,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn patrol_id(&mut self, group: u64) -> u64 {
         group >> 4
     }
-    fn off_map(&mut self, _player: u64, what: u32) {
-        self.log.push(format!("off map {what}"));
+    fn clear_off_map(&mut self, _: u64) {
+        self.log.push("clear off map".to_string());
+    }
+    fn repair_off_map(&mut self, _: u64) {
+        self.log.push("repair off map".to_string());
     }
     fn patrol_repair(&mut self, group: u64) {
         self.log.push(format!("patrol repair {group:#x}"));
@@ -983,17 +1307,17 @@ fn a_selection_message_runs_on_the_network_selection() {
     assert_eq!(
         bodies(&w.log),
         vec![
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_REFERENCE} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {s:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 1 0"),
+            "body unit_reference 0x10 0 0".to_owned(),
+            format!("body set_active {s:#x} 0 0"),
+            "body executing_local 0x0 1 0".to_owned(),
             "body execute".into(),
-            format!("body {EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED} {s:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {a:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SELECTED_VIEWED} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_REFERENCE} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE} 0x10 0 0"),
+            "body executing_local 0x0 0 0".to_owned(),
+            format!("body set_selected {s:#x} 0 0"),
+            format!("body set_active {a:#x} 0 0"),
+            "body selected_viewed 0x0 0 0".to_owned(),
+            "body set_selected_viewed 0x10 0 0".to_owned(),
+            "body unit_reference 0x10 0 0".to_owned(),
+            "body unit_dereference 0x10 0 0".to_owned(),
         ]
     );
     // the viewed unit kept; the selection's viewed unit holds the one reference left
@@ -1039,17 +1363,17 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     assert_eq!(
         b[..6],
         [
-            format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x0 0 0"),
+            "body next_complex 0x0 0 0".to_owned(),
             "swaps complex 0x10 [(0, 20), (10, 20)]".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x10 0 0"),
+            "body next_complex 0x10 0 0".to_owned(),
             "swaps complex 0x20 [(0, 20), (10, 20)]".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x20 0 0"),
+            "body next_complex 0x20 0 0".to_owned(),
             format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
         ]
     );
     // the pair without an old unit skipped (the groups' own posts: the selection's removal and add, the two hot-key
     // groups'); the local player's post; the wall test answered 0: no site
-    let tail: Vec<String> = b.iter().filter(|l| !l.starts_with("swaps") && !l.contains(" 11 ")).cloned().collect();
+    let tail = b[6..].to_vec();
     assert_eq!(
         tail,
         vec![
@@ -1060,12 +1384,12 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
             "post saved 6".to_string(),
             "post saved 6".to_string(),
             "post selection".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_UNBUILT_WALL} 0x20 0 0"),
+            "body unbuilt_wall 0x20 0 0".to_owned(),
             format!("list {EE_UNITS_LISTS_WONDERS} {:?}", ListOp::Replace(0x10, 0x20)),
         ]
     );
     // a foreign new unit leaves the groups without joining them; an unbuilt wall becomes a site
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_UNBUILT_WALL, [1].into());
+    w.body_answers.insert("unbuilt_wall", [1].into());
     w.log.clear();
     units_swapped(&mut w, PLAYER, &[(new_unit, foreign)]);
     {
@@ -1079,10 +1403,10 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
 fn reset_makes_the_groups_and_runs_the_record_in_order() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CLASS_COUNT, [2, 2].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ATC_NEW, [0xa1, 0xa2, 0xa3, 0xa4].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_WORLD_LONG, [5, 3].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_EFFECT, [0xe1, 0, 0xe3].into());
+    w.body_answers.insert("class_count", [2, 2].into());
+    w.body_answers.insert("atc_new", [0xa1, 0xa2, 0xa3, 0xa4].into());
+    w.body_answers.insert("world_long", [5, 3].into());
+    w.body_answers.insert("effect", [0xe1, 0, 0xe3].into());
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
     reset(&mut w, PLAYER);
@@ -1090,47 +1414,47 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);
     assert_eq!(w.refs[&0x10], 0);
-    let hot = format!("body {EE_UNITS_PLAYER_BODY_SET_HOT_KEY} ");
+    let hot = "body set_hot_key ".to_owned();
     let ops: Vec<String> = bodies(&w.log).into_iter().filter(|l| !l.starts_with(&hot)).collect();
     let (a, s) = (w.selections[0], w.selections[1]);
     assert_eq!(
         ops,
         vec![
-            format!("body {EE_UNITS_PLAYER_BODY_SET_ACTIVE} {a:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_SELECTED} {s:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_VIEWED} 0x0 0 0"),
-            "record 0".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_STATS_CLEAR} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_STATS_NAME} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_STORE_TABLE} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_CLASS_COUNT} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE} 0x0 2 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_CLASS_COUNT} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UPGRADE_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UPGRADE_NEW} 0x0 1 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_TECH_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_TECH_COPY} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_SET} 0xa1 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_SET} 0xa2 1 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_SET} 0xa3 2 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_NEW} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_ATC_SET} 0xa4 3 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_WORLD_LONG} 0x0 48 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_WORLD_LONG} 0x0 22 0"),
+            format!("body set_active {a:#x} 0 0"),
+            format!("body set_selected {s:#x} 0 0"),
+            "body unit_dereference 0x10 0 0".to_owned(),
+            "body set_viewed 0x0 0 0".to_owned(),
+            "record".to_string(),
+            "body stats_clear 0x0 0 0".to_owned(),
+            "body stats_name 0x0 0 0".to_owned(),
+            "body store_table 0x0 0 0".to_owned(),
+            "body class_count 0x0 0 0".to_owned(),
+            "body upgrades_resize 0x0 2 0".to_owned(),
+            "body class_count 0x0 0 0".to_owned(),
+            "body upgrade_new 0x0 0 0".to_owned(),
+            "body upgrade_new 0x0 1 0".to_owned(),
+            "body tech_new 0x0 0 0".to_owned(),
+            "body tech_copy 0x0 0 0".to_owned(),
+            "body atc_new 0x0 0 0".to_owned(),
+            "body atc_set 0xa1 0 0".to_owned(),
+            "body atc_new 0x0 0 0".to_owned(),
+            "body atc_set 0xa2 1 0".to_owned(),
+            "body atc_new 0x0 0 0".to_owned(),
+            "body atc_set 0xa3 2 0".to_owned(),
+            "body atc_new 0x0 0 0".to_owned(),
+            "body atc_set 0xa4 3 0".to_owned(),
+            "body world_long 0x0 48 0".to_owned(),
+            "body world_long 0x0 22 0".to_owned(),
             "fields 5 3".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_HEALED_CLEAR} 0x0 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EVENTS_CLEAR} 0x0 1 0"),
-            "record 1".to_string(),
-            format!("body {EE_UNITS_PLAYER_BODY_EFFECT} 0x0 271 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_MEDIA_LOAD} 0xe1 0 0"),
+            "body healed_clear 0x0 0 0".to_owned(),
+            "body events_clear 0x0 1 0".to_owned(),
+            "record trade and buildings".to_string(),
+            "body effect 0x0 271 0".to_owned(),
+            "body media_load 0xe1 0 0".to_owned(),
             format!("list {EE_UNITS_LISTS_MEDIA} {:?}", ListOp::Add(0xe1)),
-            format!("body {EE_UNITS_PLAYER_BODY_EFFECT} 0x0 274 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_EFFECT} 0x0 275 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_MEDIA_LOAD} 0xe3 0 0"),
+            "body effect 0x0 274 0".to_owned(),
+            "body effect 0x0 275 0".to_owned(),
+            "body media_load 0xe3 0 0".to_owned(),
             format!("list {EE_UNITS_LISTS_MEDIA} {:?}", ListOp::Add(0xe3)),
         ]
     );
@@ -1148,12 +1472,12 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.u(site).has_tile_node = true;
     w.u(site).complex = 0x40;
     w.body_lists.insert(crate::units::player_lists::EE_UNITS_LISTS_SITE_IDS, vec![9, 77]);
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ATC_REPAIR, [0, 0, 0, 3].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, [7].into());
+    w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
+    w.body_answers.insert("events_repair", [7].into());
     w.body_lists.insert(EE_UNITS_LISTS_TOWNS, vec![0x50, 0x60]);
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TOWN_PATROL, [0, 1].into());
+    w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
+    w.body_answers.insert("make_saved_towns", [1].into());
     let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
     assert!(!repair.needs_blink());
     set_saved_group(active as u64, 2);
@@ -1162,34 +1486,34 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let b = bodies(&w.log);
     assert!(b.contains(&format!("list {EE_UNITS_LISTS_SITES} {:?}", ListOp::Add(0x40))));
     // the second town (0x60) is asked first and refreshed; the first answered patrolled
-    assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TOWN_REFRESH} 0x60 0 0")));
-    assert!(!b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TOWN_REFRESH} 0x50 0 0")));
+    assert!(b.contains(&"body town_refresh 0x60 0 0".to_owned()));
+    assert!(!b.contains(&"body town_refresh 0x50 0 0".to_owned()));
     // a newer save repairs the off-map records instead of rescanning the units
-    assert!(w.log.contains(&"off map 3".to_string()));
+    assert!(w.log.contains(&"repair off map".to_string()));
     // no capitol: the capitol allowed; the settlement not obsolete: settlement and town center off
-    assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1053 1")));
-    assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1028 0")));
-    assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 1025 0")));
-    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_HEROES} 0x0 0 0"));
+    assert!(b.contains(&"body tech_allow 0x0 1053 1".to_owned()));
+    assert!(b.contains(&"body tech_allow 0x0 1028 0".to_owned()));
+    assert!(b.contains(&"body tech_allow 0x0 1025 0".to_owned()));
+    assert_eq!(b.last().unwrap(), &"body recount_heroes 0x0 0 0".to_owned());
 }
 
 #[test]
 fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ATC_REPAIR, [0, 0, 0, 3].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CIV_POINTS, [1].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS, [1].into());
+    w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
+    w.body_answers.insert("civ_points", [1].into());
+    w.body_answers.insert("make_saved_towns", [1].into());
     let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
     assert!(repair.needs_blink());
     let b = bodies(&w.log);
-    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_CIV_POINTS} 0x0 0 0"));
-    assert!(!b.contains(&format!("body {EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION} 0x0 0 0")));
+    assert_eq!(b.last().unwrap(), &"body civ_points 0x0 0 0".to_owned());
+    assert!(!b.contains(&"body recount_population 0x0 0 0".to_owned()));
     let active = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
     let selected = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
     w.selections = [active as u64, selected as u64];
     w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_EVENTS_REPAIR, [9].into());
+    w.body_answers.insert("events_repair", [9].into());
     set_saved_group(active as u64, 2);
     assert_eq!(repair.finish(&mut w, Some(0)), 9);
     assert_eq!(saved_group_of(active as u64), w.hot_keys[2], "blink success overrides air traffic failure");
@@ -1205,12 +1529,12 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
     assert_eq!(
         bodies(&w.log),
         vec![
-            format!("body {EE_UNITS_PLAYER_BODY_KILL} 0x20 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_KILL_UNIT} 0x20 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE} 0x20 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_KILL} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_KILL_UNIT} 0x10 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE} 0x10 0 0"),
+            "body kill 0x20 0 0".to_owned(),
+            "body kill_unit 0x20 0 0".to_owned(),
+            "body unit_dereference 0x20 0 0".to_owned(),
+            "body kill 0x10 0 0".to_owned(),
+            "body kill_unit 0x10 0 0".to_owned(),
+            "body unit_dereference 0x10 0 0".to_owned(),
             format!("list clear {EE_UNITS_LISTS_STRANDED} false"),
         ]
     );
@@ -1220,8 +1544,8 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
     assert_eq!(
         bodies(&w.log),
         vec![
-            format!("body {EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD} 0xb 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD} 0xa 0 0"),
+            "body media_unload 0xb 0 0".to_owned(),
+            "body media_unload 0xa 0 0".to_owned(),
             format!("list clear {EE_UNITS_LISTS_MEDIA} false"),
         ]
     );
@@ -1232,19 +1556,19 @@ fn the_sight_pulse_raises_then_drops_each_units_sight() {
     use crate::units::player_body::*;
     let mut w = World::default();
     let u = w.unit(0x10, 7, 9, 0);
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_LINE_OF_SIGHT, [2.5f32.to_bits() as i64].into());
+    w.body_answers.insert("line_of_sight", [2.5f32.to_bits() as i64].into());
     pulse_sight(&mut w, PLAYER, true, 10.0, 7);
     let s = 7.5f32.to_bits();
     assert_eq!(
         bodies(&w.log),
         vec![
-            format!("body {EE_UNITS_PLAYER_BODY_LINE_OF_SIGHT} {u:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF} {u:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_SIGHT} {u:#x} {s} 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SIGHT_ON} {u:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF} {u:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SIGHT_ZERO} {u:#x} 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SIGHT_ON} {u:#x} 0 0"),
+            format!("body line_of_sight {u:#x} 0 0"),
+            format!("body complex_sight_off {u:#x} 0 0"),
+            format!("body set_sight {u:#x} {s} 0"),
+            format!("body sight_on {u:#x} 0 0"),
+            format!("body complex_sight_off {u:#x} 0 0"),
+            format!("body sight_zero {u:#x} 0 0"),
+            format!("body sight_on {u:#x} 0 0"),
         ]
     );
     // no unit of the id: nothing
@@ -1257,30 +1581,30 @@ fn the_sight_pulse_raises_then_drops_each_units_sight() {
 fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_WATERLESS, [1].into());
+    w.body_answers.insert("is_local", [1, 1].into());
+    w.body_answers.insert("waterless", [1].into());
     assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(728)]);
     let b = bodies(&w.log);
-    assert_eq!(b[1], format!("body {EE_UNITS_PLAYER_BODY_WATERLESS} 0x0 0 0"));
+    assert_eq!(b[1], "body waterless 0x0 0 0".to_owned());
     for t in [2023, 10007, 3047, 1022] {
-        assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
+        assert!(b.contains(&format!("body tech_allow 0x0 {t} 0")));
     }
     // a space map (NOT_SPACE answered 0): the local player's Ctrl+D selects the space docks
-    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_IS_LOCAL} 0x0 0 0"));
+    assert_eq!(b.last().unwrap(), &"body is_local 0x0 0 0".to_owned());
 }
 
 #[test]
 fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1, 1].into());
+    w.body_answers.insert("is_local", [1, 1, 1].into());
     assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(36), Some(728)]);
     w.log.clear();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_NOT_SPACE, [1].into());
+    w.body_answers.insert("not_space", [1].into());
     assert_eq!(apply_map_restrictions(&mut w, PLAYER).count(), 0);
     let b = bodies(&w.log);
     for t in [15000, 15009, 1089, 15029] {
-        assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
+        assert!(b.contains(&format!("body tech_allow 0x0 {t} 0")));
     }
 }
 
@@ -1288,27 +1612,27 @@ fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
 fn the_camouflage_power_times_the_idle_units_of_its_set() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE, [1, 1].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET, [0x77, 0x77, 0x77, 0x77].into());
+    w.body_answers.insert("has_camouflage", [1, 1].into());
+    w.body_answers.insert("camouflage_set", [0x77, 0x77].into());
     // two units: 0x10 (complex 0x11, in the set, idle), 0x20 (no complex unit)
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_NEXT_UNIT, [0x10, 0x20, 0, 0x10, 0x20, 0].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_COMPLEX_OF, [0x11, 0, 0x11, 0].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_SET_HAS, [1, 1].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_COMMAND_TYPE, [5000].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_WORLD_LONG, [12].into());
+    w.body_answers.insert("next_unit", [0x10, 0x20, 0, 0x10, 0x20, 0].into());
+    w.body_answers.insert("complex_of", [0x11, 0, 0x11, 0].into());
+    w.body_answers.insert("set_has", [1, 1].into());
+    w.body_answers.insert("command_type", [5000].into());
+    w.body_answers.insert("world_long", [12].into());
     camouflage(&mut w, PLAYER, true);
-    assert!(w.log.contains(&format!("body {EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER} 0x11 12 0")));
+    assert!(w.log.contains(&"body set_camouflage_timer 0x11 12 0".to_owned()));
     w.log.clear();
     camouflage(&mut w, PLAYER, false);
     let b = bodies(&w.log);
-    let n = b.iter().position(|l| l.starts_with(&format!("body {EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF} "))).unwrap();
+    let n = b.iter().position(|l| l.starts_with("body cloakable_off ")).unwrap();
     assert_eq!(
         b[n..n + 4],
         [
-            format!("body {EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF} 0x11 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_CLOAKED_OFF} 0x11 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER} 0x11 0 0"),
-            format!("body {EE_UNITS_PLAYER_BODY_CLEAR_U32C} 0x11 0 0"),
+            "body cloakable_off 0x11 0 0".to_owned(),
+            "body cloaked_off 0x11 0 0".to_owned(),
+            "body set_camouflage_timer 0x11 0 0".to_owned(),
+            "body clear_u32c 0x11 0 0".to_owned(),
         ]
     );
     // without the power nothing is asked past it
@@ -1322,22 +1646,22 @@ fn the_nearest_site_the_passability_and_the_team() {
     use crate::units::player_body::*;
     let mut w = World::default();
     // the unit at (10, 10); sites at (19, 10) (81), (13, 14) (25), (15, 13) (34)
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TILE_X, [10, 19, 13, 15].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TILE_Y, [10, 10, 14, 13].into());
+    w.body_answers.insert("tile_x", [10, 19, 13, 15].into());
+    w.body_answers.insert("tile_y", [10, 10, 14, 13].into());
     w.body_lists.insert(EE_UNITS_LISTS_SITES, vec![0xa, 0xb, 0xc]);
     assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0xb);
     // a site 10 tiles off (100) is not near
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TILE_X, [0, 10].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TILE_Y, [0, 0].into());
+    w.body_answers.insert("tile_x", [0, 10].into());
+    w.body_answers.insert("tile_y", [0, 0].into());
     w.body_lists.insert(EE_UNITS_LISTS_SITES, vec![0xa]);
     assert_eq!(nearest_construction_site(&mut w, PLAYER, 0x10), 0);
     // land and deep water and space: 4 | 2 | 8
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_CLASS_STATS, [0x99].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TERRAIN_MASK, [1 | 2 | 0x1000].into());
+    w.body_answers.insert("class_stats", [0x99].into());
+    w.body_answers.insert("terrain_mask", [1 | 2 | 0x1000].into());
     assert_eq!(citizen_passability(&mut w, PLAYER), 14);
     assert_eq!(citizen_passability(&mut w, PLAYER), 0);
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TEAM_COUNT, [3].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_TEAM_HAS, [0, 1].into());
+    w.body_answers.insert("team_count", [3].into());
+    w.body_answers.insert("team_has", [0, 1].into());
     assert_eq!(team_index(&mut w, PLAYER), 1);
     // the patrol of id 3 (the mock's id: the address >> 4)
     w.body_lists.insert(EE_UNITS_LISTS_PATROLS, vec![0x20, 0x30]);
@@ -1348,22 +1672,22 @@ fn the_nearest_site_the_passability_and_the_team() {
 fn the_complex_unit_walk_skips_the_plain_units() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_LAST_UNIT, [1].into());
+    w.body_answers.insert("last_unit", [1].into());
     // the first unit 0x10 is plain; its next 0x20 has the complex unit 0x20
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_NEXT_UNIT, [0x10, 0x20].into());
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_COMPLEX_OF, [0, 0x20].into());
+    w.body_answers.insert("next_unit", [0x10, 0x20].into());
+    w.body_answers.insert("complex_of", [0, 0x20].into());
     assert_eq!(next_complex_unit(&mut w, PLAYER, 0), 0x20);
     // no last unit: none
     assert_eq!(next_complex_unit(&mut w, PLAYER, 0), 0);
     // the damage of an enemy: combat
     w.log.clear();
-    w.body_answers.insert(EE_UNITS_PLAYER_BODY_ENEMY_OF, [1].into());
+    w.body_answers.insert("enemy_of", [1].into());
     damage_taken(&mut w, PLAYER, 2, 30);
-    assert_eq!(bodies(&w.log).last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_SET_COMBAT} 0x0 2 0"));
+    assert_eq!(bodies(&w.log).last().unwrap(), &"body set_combat 0x0 2 0".to_owned());
     // gaia's damage counts only
     w.log.clear();
     damage_taken(&mut w, PLAYER, 0, 30);
-    assert_eq!(bodies(&w.log), vec![format!("body {EE_UNITS_PLAYER_BODY_DAMAGE_ADD} 0x0 0 30")]);
+    assert_eq!(bodies(&w.log), vec!["body damage_add 0x0 0 30".to_owned()]);
 }
 
 #[test]

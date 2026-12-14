@@ -320,9 +320,6 @@ fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObj
     crate::gamecpp::pobj(player)
 }
 
-/// The player's running groups (`EE_UNITS_PLAYER_GROUPS_RUNNING`)
-const RUNNING_GROUPS: u32 = ee_sim::units::group_obj::EE_UNITS_PLAYER_GROUPS_RUNNING;
-
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
@@ -979,7 +976,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
         }
         put(file, "\n");
         let running_groups: Vec<P> = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
-            groups.get(RUNNING_GROUPS).iter().map(|&g| g as usize).collect()
+            groups.running.iter().map(|&g| g as usize).collect()
         })
         .unwrap_or_default();
         let running = running_groups.len() as u32;

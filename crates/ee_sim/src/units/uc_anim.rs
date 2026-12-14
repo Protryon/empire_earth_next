@@ -460,8 +460,9 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if complex != 0 {
             s.point(EE_UNITS_UC_LOCATION, complex, 0, 0, &mut target);
         } else {
-            target[0] = s.a(EE_UNITS_UC_UNIT_TILE_X, attacked) as i32 as f32;
-            target[1] = s.a(EE_UNITS_UC_UNIT_TILE_Y, attacked) as i32 as f32;
+            let [x, y] = s.h.tile_coords(attacked);
+            target[0] = x as f32;
+            target[1] = y as f32;
         }
     } else {
         s.h.read_goal_location(goal, &mut target);
@@ -542,7 +543,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         });
         let y = floor(location[1]);
         let x = floor(location[0]);
-        let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+        let tile = s.h.tile_at([x as i32, y as i32]);
         i += 1;
         if tile == 0 || !(s.float(EE_UNITS_UC_TILE_HEIGHT_OF, tile, 0) < 0.0) || !(location[2] < 0.0) {
             continue;
@@ -616,11 +617,11 @@ pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64
             return;
         }
         table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;
-        tile = (s.a(EE_UNITS_UC_UNIT_TILE_X, simple) as i32, s.a(EE_UNITS_UC_UNIT_TILE_Y, simple) as i32);
+        tile = s.h.tile_coords(simple);
         complex = s.h.complex_handle(simple);
     }
     let size = h.regions_size(table) as i32;
-    let (x, y) = (tile.0.wrapping_div(size) as u32, tile.1.wrapping_div(size) as u32);
+    let [x, y] = tile.map(|axis| axis.wrapping_div(size) as u32);
     if add {
         h.regions_add(table, x, y, complex);
     } else {

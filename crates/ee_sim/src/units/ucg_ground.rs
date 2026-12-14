@@ -50,7 +50,7 @@ pub trait PathToward {
 /// Walk the footprint from its own tile, even for a size-zero class.
 fn footprint<H: UcHost + UcgRust + ?Sized>(s: &mut S<'_, H>, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+    let tile = s.h.tile_at([x, y]);
     if tile != 0 {
         s.h.tile_membership(tile, unit, add);
     }
@@ -59,7 +59,7 @@ fn footprint<H: UcHost + UcgRust + ?Sized>(s: &mut S<'_, H>, unit: u64, add: boo
             if i == x && j == y {
                 continue;
             }
-            let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(i), i64::from(j)) as u64;
+            let tile = s.h.tile_at([i, j]);
             if tile != 0 {
                 s.h.tile_membership(tile, unit, add);
             }
@@ -168,8 +168,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
         return true;
     }
     let (count, position) = s.h.waypoints(unit);
-    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 == floor(position[0]) as i32
-        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 == floor(position[1]) as i32
+    if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {

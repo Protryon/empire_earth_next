@@ -7,7 +7,7 @@
 use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 #[cfg(not(test))]
 use crate::units::patrol_group::{game_dereference, game_last, game_remove, reference};
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_NODE_INFO};
+use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_areas::{EE_UNITS_PLAYER_AREA_AT, EE_UNITS_PLAYER_AREA_COUNT};
 use crate::units::player_split_more::EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT;
 #[cfg(not(test))]
@@ -112,25 +112,6 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 }
             }
             EE_UNITS_PLAYER_AREA_COUNT => (if a0 == 0 { me.towns_len() } else { me.herds_len() }) as i64,
-            EE_UNITS_PLAYER_NODE_INFO => {
-                // the node's data (EEPlayerHost read mData without a test: none answers zeros)
-                // SAFETY: the operation's live node
-                let node = crate::units::rec::node_view(t, a0 as u64);
-                *a = [0; 8];
-                if let Some((n, d)) = node.and_then(|n| n.data().map(|d| (n, d))) {
-                    *a = [
-                        i64::from(d.mMakesUnit),
-                        d.mUnitClass as i64,
-                        d.mCostResource as i64,
-                        d.mRequiredStatistic as i64,
-                        d.mRequiredStatisticValue as i64,
-                        d.mKind as i64,
-                        n.unit_classes_len() as i64,
-                        i64::from(n.researched()),
-                    ];
-                }
-                0
-            }
             EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT => {
                 io.f[0] = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount));
                 0
