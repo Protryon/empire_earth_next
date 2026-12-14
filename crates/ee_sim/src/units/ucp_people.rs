@@ -116,8 +116,6 @@ pub const EE_UNITS_UCP_DISABLED_OF: i32 = 1446;
 pub const EE_UNITS_UCP_PROTECTED_OF: i32 = 1447;
 /// complex unit `a`'s `mPlayer`
 pub const EE_UNITS_UCP_PLAYER_OF: i32 = 1448;
-/// `EEConvertUnit(complex unit a, unit->mPlayer->GetPlayerID(), 1)`
-pub const EE_UNITS_UCP_CONVERT_UNIT: i32 = 1449;
 /// complex unit `a`'s `mStats`
 pub const EE_UNITS_UCP_STATS_OF: i32 = 1450;
 /// `unit->mPlayer->mAreaConversion == true`
@@ -209,8 +207,6 @@ pub const EE_UNITS_UCP_CC_SHIELDED: i64 = 24;
 // ---- the bodies (`ee_units_ucp_call`'s `what`)
 pub const EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT: i32 = 1;
 pub const EE_UNITS_UCP_DO_UPDATE_CITIZEN: i32 = 2;
-pub const EE_UNITS_UCP_DO_UPDATE_CONVERSION: i32 = 3;
-pub const EE_UNITS_UCP_DO_CONVERT_TARGET: i32 = 4;
 pub const EE_UNITS_UCP_DO_CAN_CONVERT: i32 = 5;
 pub const EE_UNITS_UCP_DO_SHOW_CONVERSION: i32 = 6;
 pub const EE_UNITS_UCP_DO_HIDE_CONVERSION: i32 = 7;
@@ -369,7 +365,7 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BasicPriestUpdateConversion(unit)`: a conversion worked with enough faith (stopped at an ally or own unit; the
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
-pub fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, convert: impl FnMut(&mut H, u64) -> u64) {
     let mut s = S { h: &mut *h, class, unit };
     if s.s(EE_UNITS_UCP_POWER) < s.a(EE_UNITS_UCP_CONVERSION_COST, unit) {
         return;
@@ -422,7 +418,7 @@ pub fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 || s.a(EE_UNITS_UCP_DISABLED_OF, target) == 0
                 || s.a(EE_UNITS_UCP_PROTECTED_OF, target) != 0)
         {
-            convert_target(s.h, class, unit, target);
+            convert_target(s.h, class, unit, target, convert);
         } else {
             s.b(EE_UNITS_UCP_SET_WORK_TIMER, i64::from(o.miss_timer));
         }
@@ -433,12 +429,18 @@ pub fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BasicPriestConvertTarget(unit, target)`: the target converted to the priest's player (with area conversion,
 /// every convertible seen unit nearby too), the faith spent, the creation sound for the two players involved.
-pub fn convert_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) {
+fn convert_target<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    target: u64,
+    mut convert: impl FnMut(&mut H, u64) -> u64,
+) {
     let mut s = S { h: &mut *h, class, unit };
     let old_player = s.a(EE_UNITS_UCP_PLAYER_OF, target) as u64;
     s.s(EE_UNITS_UCP_RELEASE_CONVERSION);
     hide_conversion(s.h, class, unit);
-    let converted = s.a(EE_UNITS_UCP_CONVERT_UNIT, target) as u64;
+    let converted = convert(s.h, target);
     let stats = s.a(EE_UNITS_UCP_STATS_OF, converted) as u64;
     if s.s(EE_UNITS_UCP_AREA_CONVERSION) != 0 {
         let mut location = [0.0f32; 3];
@@ -451,7 +453,7 @@ pub fn convert_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, targ
             if s.a(EE_UNITS_UC_COMPLEX_OF, other) != 0 && s.a(EE_UNITS_UCP_TILE_SEEN, other) != 0 {
                 let complex = s.a(EE_UNITS_UC_COMPLEX_OF, other) as u64;
                 if can_convert(s.h, unit, complex).0 {
-                    s.a(EE_UNITS_UCP_CONVERT_UNIT, other);
+                    convert(s.h, other);
                 }
             }
         }
@@ -678,8 +680,6 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
     match what {
         EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT => play_unit_effect(h, class, unit, b),
         EE_UNITS_UCP_DO_UPDATE_CITIZEN => update_citizen(h, class, unit),
-        EE_UNITS_UCP_DO_UPDATE_CONVERSION => update_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_CONVERT_TARGET => convert_target(h, class, unit, a),
         EE_UNITS_UCP_DO_CAN_CONVERT => {
             let (result, flag) = can_convert(h, unit, a);
             // the answer: bit 0 the result, bit 1 a written flag, bit 2 its value
@@ -748,6 +748,18 @@ pub mod game {
     /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
     pub fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
         run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
+    }
+
+    /// Both temple and basic priest updates end with this action. Each target
+    /// observes the current owner after any effects from earlier conversions.
+    pub(crate) fn convert_due(class: u64, unit: u64, mut commands: impl FnMut(crate::units::uu_body::UnitAction)) {
+        update_conversion(&mut GameP::default(), class, unit, |_, target| {
+            let player = crate::units::rec::with_world_unit(unit, |world, priest| {
+                Some(world.player(priest.rts.mPlayer?)?.raw_id())
+            })
+            .flatten();
+            player.map_or(0, |id| crate::units::uu_body::game::convert(target, i64::from(id), true, &mut commands))
+        });
     }
 
     /// The clock is sampled before the mutable borrow. No host statement can

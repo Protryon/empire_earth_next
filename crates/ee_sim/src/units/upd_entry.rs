@@ -19,6 +19,7 @@ pub struct EeUnitsUpdateContext {
     pub mAirport: *mut EeCxxComplexUnit,
     pub sound_params: [f32; 3],
     pub waypoint_point: Option<[f32; 3]>,
+    pub(crate) conversion_due: bool,
 }
 
 impl EeUnitsUpdateContext {
@@ -31,6 +32,7 @@ impl EeUnitsUpdateContext {
             mAirport: std::ptr::null_mut(),
             sound_params: [0.0; 3],
             waypoint_point: None,
+            conversion_due: false,
         }
     }
 }
@@ -79,11 +81,12 @@ pub fn class_update<E: UpdEntry + ?Sized>(
     class: u64,
     target: UpdateTarget,
     host: for<'a> fn(&'a std::cell::Cell<EeUnitsUpdateContext>) -> EeUnitsUpdateHost<'a>,
-) {
+) -> bool {
     let unit = target.unit;
     let context = std::cell::Cell::new(EeUnitsUpdateContext::new(class, unit));
     let h = host(&context);
     e.update(kind, target, &h);
+    context.get().conversion_due
 }
 
 /// `EEUnitClassActionChanged(kind, class, unit)`: its USST notes around the sequence.
@@ -141,8 +144,8 @@ mod game {
 
 /// `EEUnitClassUpdate(kind, class, unit)` (handles: the `EEUnitClass*`, the `EEComplexUnit*`).
 #[cfg(not(test))]
-pub fn ee_units_class_update(kind: i32, class: u64, target: UpdateTarget) {
-    class_update(&mut game::Game, kind, class, target, game::host);
+pub fn ee_units_class_update(kind: i32, class: u64, target: UpdateTarget) -> bool {
+    class_update(&mut game::Game, kind, class, target, game::host)
 }
 
 /// `EEUnitClassActionChanged(kind, class, unit)`.

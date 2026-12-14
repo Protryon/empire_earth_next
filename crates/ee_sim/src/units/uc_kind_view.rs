@@ -511,7 +511,7 @@ fn kinds_call(
                 ee_units_ucs_call(EE_UNITS_UCS_DO_BOMB_UPDATE, (k as usize as u64, u as usize as u64), 0, None);
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None);
+                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None));
             }
             EE_UNITS_UCK_CITIZEN_UPDATE => {
                 ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
