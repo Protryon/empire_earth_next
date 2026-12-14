@@ -1233,28 +1233,31 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 m.animation
             };
-            (crate::host::game().graphic_part)(m.handle, index, crate::geom::graphic::Tags::Count).sounds
+            crate::world::game_hooks::shared().graphics.part(m.handle, index, crate::geom::graphic::Tags::Count).sounds
                 [usize::from(second)] as i64
         }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            let tags =
-                (crate::host::game().graphic_part)(m, b as u8 as usize, crate::geom::graphic::Tags::Kind(c as i32));
+            let tags = crate::world::game_hooks::shared().graphics.part(
+                m,
+                b as u8 as usize,
+                crate::geom::graphic::Tags::Kind(c as i32),
+            );
             i64::from(tags.tag_count.is_some())
         }
         EE_UNITS_UC_TURRET_PART_COUNT => {
             let m = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets as i64
+            crate::world::game_hooks::shared().graphics.turret_count(m) as i64
         }
         EE_UNITS_UC_TURRET_PART_POSITION => {
             let m = crate::units::host_fwd::unit_model(unit);
-            let part = (crate::host::game().graphic_turret)(m, b as usize);
+            let part = crate::world::game_hooks::shared().graphics.turret(m, b as usize);
             f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
             0
         }
         EE_UNITS_UCB_UPDATE_TURRETS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            if (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets != 0 {
+            if crate::world::game_hooks::shared().graphics.turret_count(m) != 0 {
                 crate::units::uc_create::game::call(
                     crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
                     [crate::units::rec::unit_class_handle(unit), unit, 0],

@@ -82,12 +82,12 @@ fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) 
         EE_COMBAT_Q_TAG_COUNT => {
             let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
             let model = crate::units::host_fwd::unit_model(object);
-            let part = (crate::host::game().graphic_part)(model, anim, crate::geom::graphic::Tags::Count);
+            let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
             Some(part.tag_count.unwrap_or(0) as u32)
         }
         EE_COMBAT_Q_TURRET_PARTS => {
             let model = crate::units::host_fwd::unit_model(object);
-            Some((crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).turrets as u32)
+            Some(crate::world::game_hooks::shared().graphics.turret_count(model) as u32)
         }
         _ => None,
     };
@@ -261,7 +261,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_DM_DEFAULT_POINT => {
             let model = crate::units::host_fwd::unit_model(object);
-            let part = (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count);
+            let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
             if part.main.is_none() {
                 return 0;
             }

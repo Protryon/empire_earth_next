@@ -27,7 +27,7 @@ pub struct ModelLibrary {
     slots: OnceLock<Arc<RwLock<Slots>>>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct ModelReader(Arc<RwLock<Slots>>);
 
 impl ModelLibrary {
@@ -63,6 +63,12 @@ impl ModelLibrary {
         if slot.generation == handle.generation() && slot.info.take().is_some() {
             slots.free.push(handle.index());
         }
+    }
+}
+
+impl std::fmt::Debug for ModelReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModelReader").finish_non_exhaustive()
     }
 }
 

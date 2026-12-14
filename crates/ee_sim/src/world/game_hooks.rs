@@ -14,6 +14,8 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default, Debug)]
 pub struct SharedWorld {
     pub log: Arc<super::game_log::GameLog>,
+    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: super::camera_targets::CameraTargets,

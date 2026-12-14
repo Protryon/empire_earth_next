@@ -560,7 +560,7 @@ pub trait CuHost {
 
     #[cfg(not(test))]
     fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
-        (crate::host::game().graphic_components)(graphic)
+        crate::world::game_hooks::shared().graphics.components(graphic)
     }
 
     #[cfg(test)]
