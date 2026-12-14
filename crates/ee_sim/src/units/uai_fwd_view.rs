@@ -1,15 +1,9 @@
-//! EEUnitAI.cpp's hosts' statements that were one call of a unit, class or goal member whose inline body is one call
-//! of a Rust entry point (the units' lane, round 17, fork B): the trigger host's (`ee_units_cls_cond_host`: the
-//! conditions, the unit AI's statements, AIStep's calls) and the update and `ActionChanged` host's
-//! (`ee_units_upd_read`, `ee_units_upd_act`) answered here with the entry point the member called, before the C++
-//! host is asked; their cases left the switches. As the members: a `long` truncated, an `unsigned long`
-//! zero-extended, a bool 0 or 1; the inline setters (`SetOpenFraction`, `SetHeight`) store when the value differs.
+//! Native unit AI operations shared with typed action and update handlers.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 
@@ -20,15 +14,13 @@ use crate::units::cls_condition::{
 };
 use crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
 use crate::units::cu_world::EE_UNITS_CU_DO_FIND_PASSENGER;
-use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::rec::with_unit;
 use crate::units::uai_cond::{
     EE_UNITS_UAI_ATTACK_GOAL, EE_UNITS_UAI_ATTACK_TARGET, EE_UNITS_UAI_CITIZEN_QUEUE_SIZE, EE_UNITS_UAI_CONVERT_ATTACK,
     EE_UNITS_UAI_FIND_NEARBY_TARGET, EE_UNITS_UAI_FIND_PASSENGER, EE_UNITS_UAI_FIND_TARGET_NEAR,
     EE_UNITS_UAI_GOAL_FORCED_MOVE, EE_UNITS_UAI_IS_LAND_BUILDING, EE_UNITS_UAI_NEW_ATTACK,
     EE_UNITS_UAI_NEW_BUILD_REPAIR, EE_UNITS_UAI_NOTICE_FOREIGN, EE_UNITS_UAI_SET_GOAL, EE_UNITS_UAI_WORLD_UNIT,
 };
-use crate::units::upd_entry::EeUnitsUpdateContext;
-use crate::units::upd_split::*;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -296,121 +288,4 @@ pub(crate) fn goal_state_call(unit: u64, op: i32) -> i64 {
     })
     .unwrap_or_else(|| GoalCall::from_record(0, op, None));
     call.invoke((unit, 0))
-}
-
-/// The update host's operation `code` of the context's class and unit when it is one Rust call (None: the C++
-/// host's).
-///
-/// # Safety
-/// `ctx` is a sequence's live `EEUpdateContext`; `a` the case's object or value.
-pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
-    let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
-    Some(match code {
-        EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
-            let airport = a as u64;
-            let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
-                let owner = world.player_handle(u.rts.mPlayer?);
-                let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
-                world.player_by_handle(owner)?.objects.mAirTraffic[idx]
-            })
-            .flatten();
-            if let Some(atc) = controller {
-                crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
-            }
-            0
-        }
-        EE_UNITS_UPD_X_PLAY_SAMPLE => {
-            let fp = ctx.sound_params;
-            audio::play(a as u64, Playback::Spatial([fp[0], fp[1], fp[2]]));
-            0
-        }
-        EE_UNITS_UPD_X_GATE_SOUND => {
-            crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as i64
-        }
-        EE_UNITS_UPD_X_PLAY_SOUND => {
-            let fp = ctx.sound_params;
-            audio::one_shot(a as usize, [fp[0], fp[1], fp[2]]);
-            0
-        }
-        EE_UNITS_UPD_X_KILL_UNIT => {
-            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
-            0
-        }
-        EE_UNITS_UPD_X_ACTION_CHANGED_OF => action_changed(class_of(a as u64), a as u64),
-        EE_UNITS_UPD_X_FIND_STORAGE => crate::units::ucn_noted::ee_units_ucn_find_storage(class, unit, a != 0) as i64,
-        EE_UNITS_UPD_X_EXITING_PASSENGER => {
-            let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
-            find_passenger(unit, exiting)
-        }
-        EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => {
-            let mut pt = [0.0f32; 3];
-            let r = next_waypoint_point(unit, &mut pt);
-            ctx.waypoint_point = (r == 0).then_some(pt);
-            r
-        }
-        // `unit->SetHeight(class->GetHeightAt(unit, q))`
-        EE_UNITS_UPD_X_SET_HEIGHT_AT => {
-            let q = ctx.waypoint_point.take().unwrap_or_else(|| {
-                let xy = a as u64;
-                [f32::from_bits(xy as u32), f32::from_bits((xy >> 32) as u32), f32::from_bits(b as u32)]
-            });
-            let h = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, q[0], q[1], q[2]);
-            with_unit_mut(unit, |u| {
-                if u.complex.mHeight != h {
-                    u.complex.mHeight = h;
-                }
-            });
-            0
-        }
-        // `class->FindTargetNear(unit, mStats->GetLineOfSight(), &healee)`
-        EE_UNITS_UPD_X_FIND_HEALEE => {
-            let sight = crate::units::rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.0).to_bits() as i64;
-            let mut healee = ctx.mHealee as usize as u64;
-            let r = crate::units::uc_rest::game::find_target_near((class, unit), sight, &mut healee);
-            ctx.mHealee = std::ptr::with_exposed_provenance_mut(healee as usize);
-            i64::from(r)
-        }
-        EE_UNITS_UPD_X_SET_HEAL_GOAL => {
-            let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL;
-            let healee = ctx.mHealee as usize as u64;
-            let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, None);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal, a != 0, 0);
-            0
-        }
-        // `NewLocation(&mInitialContactLocation, false, false, true, mInitialContactHeading, false, 0)`
-        EE_UNITS_UPD_X_RETURN_TO_CONTACT => {
-            let (at, heading) =
-                with_unit(unit, |u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading))?;
-            let goal = crate::units::goal_calls::ee_units_goal_new_location(
-                false, at.x, at.y, at.z, false, true, heading, false, 0,
-            );
-            crate::units::goals::ee_units_unit_set_goal(unit, goal, a != 0, 0);
-            0
-        }
-        // `NewGather(NULL, a, false)`
-        EE_UNITS_UPD_X_GATHER_AT => {
-            let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_GATHER;
-            let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, a as u64, None);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
-            0
-        }
-        EE_UNITS_UPD_X_ATTACK_GOAL => {
-            let goal =
-                with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize).unwrap_or(0);
-            goal_of_kind(goal, 2) as i64
-        }
-        EE_UNITS_UPD_X_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(a as u64).target as i64,
-        EE_UNITS_UPD_X_SET_ATTACK_TARGET => {
-            let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_SET_TARGET;
-            crate::units::goal_obj::invoke(a as u64, op, (b as u64, 0));
-            0
-        }
-        // `ee_units_uck_sound(class, unit, sound a, &sound_params[0..3])`
-        EE_UNITS_UPD_X_SOUND_PARAMETERS => {
-            let [f0, f1, f2] = &mut ctx.sound_params;
-            crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a as u64), f0, f1, f2);
-            0
-        }
-        _ => return None,
-    })
 }
