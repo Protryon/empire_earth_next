@@ -30,7 +30,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_fx_media: crate::gamecpp::unit_media::ee_units_fx_media,
     ee_units_media_load: crate::gamecpp::unit_media::ee_units_media_load,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
-    execute_player_message: crate::lle::nemsg::execute,
     player_effect_media: crate::gamecpp::player_hosts::hosts::effect_media,
     move_unit_to: crate::gamecpp::player_hosts::hosts::move_unit_to,
     remove_share_bonus: || crate::gamecpp::player_hosts::share_bonus(true),

@@ -25,8 +25,6 @@ pub const EE_UNITS_PLAYER_BODY_SET_SELECTED: i32 = 4;
 pub const EE_UNITS_PLAYER_BODY_SET_HOT_KEY: i32 = 5;
 /// `gWorld.mExecutingLocalSelection = b != 0`
 pub const EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL: i32 = 6;
-/// `reinterpret_cast<NEMessage*>(a)->Execute()`
-pub const EE_UNITS_PLAYER_BODY_EXECUTE: i32 = 7;
 /// `mSelectedViewedUnit` (no reference counted)
 pub const EE_UNITS_PLAYER_BODY_SELECTED_VIEWED: i32 = 8;
 /// `mSelectedViewedUnit = a`
@@ -324,7 +322,7 @@ pub fn set_selected_viewed_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64)
 
 /// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
 /// the local selection flag up); the viewed unit is kept across it.
-pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: u64) {
+pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
     let unit = h.viewed_unit(p);
     let group = h.player_selection(p, 0);
     if unit != 0 {
@@ -333,7 +331,7 @@ pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, message: 
     let selected = h.player_selection(p, 1);
     op(h, EE_UNITS_PLAYER_BODY_SET_ACTIVE, p, selected, 0, 0);
     op(h, EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL, p, 0, 1, 0);
-    op(h, EE_UNITS_PLAYER_BODY_EXECUTE, p, message, 0, 0);
+    execute(h);
     op(h, EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL, p, 0, 0, 0);
     let active = h.player_selection(p, 0);
     op(h, EE_UNITS_PLAYER_BODY_SET_SELECTED, p, active, 0, 0);
@@ -1014,8 +1012,6 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: i64) {
 pub const EE_UNITS_PLAYER_DO_DESTROY: u32 = 0;
 pub const EE_UNITS_PLAYER_DO_RESET: u32 = 1;
 pub const EE_UNITS_PLAYER_DO_CLEAR: u32 = 2;
-/// `ExecuteSelectionMessage(message a)`
-pub const EE_UNITS_PLAYER_DO_EXECUTE_SELECTION: u32 = 4;
 /// `SetSelectedViewedUnit(unit a)`
 pub const EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED: u32 = 5;
 pub const EE_UNITS_PLAYER_DO_UNSELECT_ALL: u32 = 6;
@@ -1054,7 +1050,6 @@ pub fn run<H: PlayerBodyHost>(h: &mut H, player: u64, what: u32, a: u64, b: i64,
         EE_UNITS_PLAYER_DO_DESTROY => destroy(h, player),
         EE_UNITS_PLAYER_DO_RESET => reset(h, player),
         EE_UNITS_PLAYER_DO_CLEAR => clear(h, player),
-        EE_UNITS_PLAYER_DO_EXECUTE_SELECTION => execute_selection_message(h, player, a),
         EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED => set_selected_viewed_unit(h, player, a),
         EE_UNITS_PLAYER_DO_UNSELECT_ALL => unselect_all_units(h, player),
         EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP => clear_saved_group(h, player, a as i32),
@@ -1114,7 +1109,6 @@ pub(crate) fn body_host(op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
         rest::EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
             crate::units::host_fwd::player_class_media(player, b as i32, upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD)
         }
-        EE_UNITS_PLAYER_BODY_EXECUTE => (crate::host::game().execute_player_message)(a as usize),
         EE_UNITS_PLAYER_BODY_EFFECT => return (crate::host::game().player_effect_media)(b as u32) as i64,
         EE_UNITS_PLAYER_BODY_MEDIA_LOAD | EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
             (crate::host::game().ee_units_media_load)(

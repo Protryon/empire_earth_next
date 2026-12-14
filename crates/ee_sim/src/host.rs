@@ -54,7 +54,6 @@ pub struct GameHost {
     pub ee_units_snd_play_node: fn(u64, f32, f32, f32) -> u64,
     pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
     pub player_chat_result: fn(&[u8], &[u8]),
-    pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
