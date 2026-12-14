@@ -11,7 +11,21 @@ use crate::combat::walks::EeCombatHandle;
 pub trait SearchCallbacks {
     fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle;
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool;
+    fn candidate(&mut self, unit: EeCombatHandle) -> bool;
+    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
+    fn seen(&mut self, unit: EeCombatHandle) -> bool;
+    fn other_continent(&mut self, unit: EeCombatHandle) -> bool;
+    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    fn priest(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_priest_convert(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn ignored(&mut self, unit: EeCombatHandle) -> bool;
+    fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
+    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
+    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    fn pursues(&mut self, unit: EeCombatHandle) -> bool;
     fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: EeCombatHandle) -> f32;
     fn line_blocked(&mut self, unit: EeCombatHandle) -> bool;
@@ -69,18 +83,62 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         self.calls.dummy_head(unit)
     }
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool {
-        // the plain reads, through the views; the others the C++'s
-        match test {
-            EE_COMBAT_SEARCH_TEST_NATURE => with_unit(unit, |w, u| u.player_in(w).expect("an owner").id() == 0),
-            EE_COMBAT_SEARCH_TEST_WALL => with_unit(unit, |w, u| {
-                let c = u.class_in(w).expect("a candidate's class");
-                let tower: bool = c.unit_class().fields.mIsTower;
-                c.wall() && !tower
-            }),
-            EE_COMBAT_SEARCH_TEST_ALIVE => with_unit(unit, |_, u| u.hit_points() > 0),
-            _ => self.calls.test(test, unit),
-        }
+    fn candidate(&mut self, t: u64) -> bool {
+        self.calls.candidate(t)
+    }
+    fn nature(&mut self, t: u64) -> bool {
+        with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.calls.attacked_by(t)
+    }
+    fn wall(&mut self, t: u64) -> bool {
+        with_unit(t, |w, u| {
+            let c = u.class_in(w).expect("a candidate's class");
+            c.wall() && !c.unit_class().fields.mIsTower
+        })
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        self.calls.can_target_class(t)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        self.calls.foundation(t)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        self.calls.seen(t)
+    }
+    fn other_continent(&mut self, t: u64) -> bool {
+        self.calls.other_continent(t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        self.calls.part_left_out(t)
+    }
+    fn priest(&mut self, t: u64) -> bool {
+        self.calls.priest(t)
+    }
+    fn can_priest_convert(&mut self, t: u64) -> bool {
+        self.calls.can_priest_convert(t)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        self.calls.can_attack_class(t)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        self.calls.ignored(t)
+    }
+    fn attacks_unit(&mut self, t: u64) -> bool {
+        self.calls.attacks_unit(t)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        self.calls.not_enemy(t)
+    }
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.calls.tech_kind_6(t)
+    }
+    fn alive(&mut self, t: u64) -> bool {
+        with_unit(t, |_, u| u.hit_points() > 0)
+    }
+    fn pursues(&mut self, t: u64) -> bool {
+        self.calls.pursues(t)
     }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         // its class's size and type, its stats' attack and maximum velocity

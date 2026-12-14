@@ -6,13 +6,9 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::continent_grid::EePoint;
-use crate::astar::graph_search::{
-    EE_PATH_GRAPH_ENDS, EE_PATH_GRAPH_OBJECT, EE_PATH_GRAPH_REVS_WORLD, EE_PATH_SS_INFO, EE_PATH_SS_IS_NEIGHBOR,
-    EE_PATH_SS_NEIGHBOR,
-};
-use crate::astar::path_search::{
-    EE_PATH_BLOCKED_TILES, EE_PATH_GOAL_UNIT, EE_PATH_UNIT_TILES, EE_PATH_VIEW_FREE, EE_PATH_VIEW_NEW,
-};
+use crate::astar::graph::Obj;
+use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
+use crate::astar::path_search::TileWorld;
 use crate::astar::pm::*;
 use crate::astar::pm_bounded::{
     EE_PATH_CAPTURE_ACTIVE, EE_PATH_CAPTURE_COMMIT, EE_PATH_MAP_SIZE, EE_PATH_UNIT_LOCATION, EE_PATH_UNIT_TILE,
@@ -123,8 +119,56 @@ fn unit_tiles(_unit: u64, _margin: f32) -> Vec<(i64, i64)> {
     Vec::new()
 }
 
-fn tiles_payload(tiles: &[(i64, i64)]) -> crate::astar::pm::PathPayload {
-    crate::astar::pm::PathPayload::Tiles(tiles.iter().map(|&(x, y)| EePoint { x: x as i32, y: y as i32 }).collect())
+fn points(tiles: Vec<(i64, i64)>) -> Vec<EePoint> {
+    tiles.into_iter().map(|(x, y)| EePoint { x: x as i32, y: y as i32 }).collect()
+}
+
+impl TileWorld for PathServices {
+    fn map(&self) -> u64 {
+        read_world(|w| w.map().map_or(0, |m| m.as_handle()))
+    }
+    fn map_size(&self, map: u64) -> i32 {
+        if map == 0 {
+            return 0;
+        }
+        read_world(|w| w.map().map_or(0, |m| m.size() as i32))
+    }
+    fn new_view(&mut self, map: u64) -> crate::astar::ffi::EeAStarViewCallbacks {
+        let view = crate::astar::world_view::EeAStarWorldView { map, quiet: false, ..Default::default() };
+        crate::astar::world_view::world_view_callbacks(view)
+    }
+    fn reference(&mut self, unit: u64, add: bool) {
+        reference(unit, add)
+    }
+    fn goal_unit(&self, unit: u64) -> (u16, bool) {
+        let Some(((x, y), allowed)) = read_world(|w| {
+            let u = UnitView::from_world_handle(w, unit)?;
+            let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
+            let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
+            Some((u.tile_xy(), !computer || transport))
+        }) else {
+            return (0, false);
+        };
+        let continent = crate::astar::world_view::cm()
+            .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
+            .map_or(0, |r| r.continent_id_at(x as i32, y as i32));
+        (continent, allowed)
+    }
+    fn unit_tiles(&self, unit: u64) -> Vec<EePoint> {
+        let sea = read_world(|w| {
+            UnitView::from_world_handle(w, unit)
+                .and_then(|u| u.class_in(w))
+                .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
+        });
+        if sea {
+            points(unit_tiles(unit, 0.0))
+        } else {
+            Vec::new()
+        }
+    }
+    fn blocked_tiles(&self, unit: u64, goal: EePoint, wide: bool) -> Vec<EePoint> {
+        points(blocked_tiles(unit, (goal.x.into(), goal.y.into()), wide, self.clock().time).unwrap_or_default())
+    }
 }
 
 /// Filter the walker's contacts in one World snapshot, preserving contact
@@ -193,17 +237,10 @@ fn sub_sector(id: i64) -> u64 {
 /// Pure map and unit queries. The caller borrows the world once per query.
 /// No callbacks, changes to path queues or capture writes are allowed here.
 enum Query {
-    Map,
-    MapSize,
     Location,
     Tile,
     Player,
     PathType,
-    SectorInfo,
-    Neighbor,
-    IsNeighbor,
-    GraphEnds([u64; 2]),
-    GraphRevs(u64),
     PathRevs(bool),
     Waypoints,
     WaypointPoints,
@@ -213,10 +250,7 @@ impl Query {
     fn run(self, world: &crate::World, io: &mut EePathIo) -> Option<i64> {
         let h = io.h[0];
         let unit = || UnitView::from_world_handle(world, h);
-        let areas = world.areas();
         match self {
-            Query::Map => return Some(world.map().map_or(0, |m| m.as_handle() as i64)),
-            Query::MapSize => return Some(if io.h[1] == 0 { 0 } else { world.map().map_or(0, |m| m.size()) }),
             Query::Location => {
                 let p = unit()?.location_in(world);
                 io.i[0] = i64::from(p[0].to_bits());
@@ -242,50 +276,6 @@ impl Query {
                 io.i[0] = tile_distance(from, to);
                 io.i[1] = i64::from(can_move_on_terrain(world, &u, 0) && can_move_on_terrain(world, &u, 1));
                 io.i[2] = i64::from(same_continent);
-            }
-            Query::SectorInfo => {
-                if let Some(s) = areas.sub(h) {
-                    let c = areas.sector(s.sector).map(|r| r.center).unwrap_or_default();
-                    io.i[0] = i64::from(s.id);
-                    io.i[1] = s.kind as i64;
-                    io.i[2] = s.lists.neighbors.len() as i64;
-                    io.i[3] = i64::from(c.x);
-                    io.i[4] = i64::from(c.y);
-                    io.i[5] = s.lists.links.len() as i64;
-                    io.i[6] = s.sector as i64;
-                }
-            }
-            Query::Neighbor => {
-                return Some(
-                    areas.sub(h).and_then(|s| s.lists.neighbors.get(io.i[0] as usize)).copied().unwrap_or(0) as i64
-                )
-            }
-            Query::IsNeighbor => {
-                return Some(i64::from(areas.sub(h).is_some_and(|s| s.lists.neighbors.contains(&io.h[1]))))
-            }
-            Query::GraphEnds(handles) => {
-                for (k, handle) in handles.into_iter().enumerate() {
-                    let sub = areas.sub(handle);
-                    let c = sub.and_then(|s| areas.sector(s.sector)).map(|r| r.center).unwrap_or_default();
-                    io.h[k] = handle;
-                    io.i[4 + 2 * k] = i64::from(c.x);
-                    io.i[5 + 2 * k] = i64::from(c.y);
-                    io.i[8 + k] = sub.map_or(0, |s| i64::from(s.id));
-                }
-            }
-            Query::GraphRevs(s) => {
-                let (from, to) = ((io.i[0], io.i[1]), (io.i[2], io.i[3]));
-                io.i[0] = tile_distance(from, to);
-                io.i[1] = areas.sub(s).map_or(0, |sr| sr.kind as i64);
-                io.i[2] = match unit() {
-                    Some(u)
-                        if u.player_in(world).is_some_and(|p| p.has_computer_player())
-                            && u.complex_fields().mIsCitizen =>
-                    {
-                        i64::from(u.id())
-                    }
-                    _ => i64::from(u32::MAX),
-                };
             }
             Query::Waypoints | Query::WaypointPoints => {
                 let list = world.units().get_by_handle(h).and_then(|u| u.waypoints.as_deref());
@@ -351,17 +341,93 @@ fn reference(unit: u64, add: bool) {
 #[cfg(test)]
 fn reference(_unit: u64, _add: bool) {}
 
-/// Resolve each endpoint after the map borrow ends. A missing lookup grid
-/// makes the continent manager search the world's sector lists instead.
-fn graph_ends(io: &mut EePathIo, lookup: impl Fn(i64, i64) -> u64) -> Query {
-    read_world(|w| {
-        for tile in io.i[..4].as_chunks_mut::<2>().0 {
-            let xy = (tile[0] as i32, tile[1] as i32);
-            let (x, y) = w.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
-            tile.copy_from_slice(&[i64::from(x), i64::from(y)]);
+fn sector(world: &crate::World, obj: Obj) -> SubSector {
+    let areas = world.areas();
+    let Some(s) = areas.sub(obj as u64) else { return SubSector::default() };
+    let c = areas.sector(s.sector).map(|r| r.center).unwrap_or_default();
+    SubSector {
+        id: s.id as i32,
+        kind: s.kind as i64,
+        neighbors: s.lists.neighbors.len() as u32,
+        center: (c.x as i32, c.y as i32),
+        links: s.lists.links.len(),
+        sector: s.sector,
+    }
+}
+
+fn neighbors(world: &crate::World, obj: Obj) -> &[u64] {
+    world.areas().sub(obj as u64).map_or(&[], |s| &s.lists.neighbors)
+}
+
+/// Release the map before the two sub-sector lookups. With no lookup
+/// grid the continent manager searches the world's sector lists instead.
+fn graph_ends(tiles: [(i32, i32); 2], lookup: impl Fn(i64, i64) -> u64) -> [GraphEnd; 2] {
+    let tiles = read_world(|w| tiles.map(|xy| w.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy))));
+    let handles = tiles.map(|(x, y)| lookup(x.into(), y.into()) as Obj);
+    read_world(|world| {
+        std::array::from_fn(|i| {
+            let handle = handles[i];
+            let sub = sector(world, handle);
+            GraphEnd { tile: tiles[i], handle, id: sub.id, center: EePoint { x: sub.center.0, y: sub.center.1 } }
+        })
+    })
+}
+
+impl GraphWorld for PathServices {
+    fn sector_count(&self) -> usize {
+        cm_table(EeAStarCmTable::PathSubSectors).len()
+    }
+    fn object(&self, id: i32) -> Obj {
+        sub_sector(id.into()) as Obj
+    }
+    fn sector(&self, obj: Obj) -> SubSector {
+        read_world(|w| sector(w, obj))
+    }
+    fn neighbor(&self, obj: Obj, index: u32) -> Obj {
+        read_world(|w| neighbors(w, obj).get(index as usize).copied().unwrap_or(0) as Obj)
+    }
+    fn is_neighbor(&self, obj: Obj, other: Obj) -> bool {
+        read_world(|w| neighbors(w, obj).contains(&(other as u64)))
+    }
+    fn reference(&mut self, unit: u64, add: bool) {
+        reference(unit, add)
+    }
+    fn unit_id(&self, unit: u64) -> u32 {
+        unit_id(unit) as u32
+    }
+    fn terrain_flags(&self, unit: u64) -> Option<[bool; 17]> {
+        #[cfg(not(test))]
+        {
+            let class = crate::units::rec::unit_class_handle(unit);
+            (class != 0).then(|| crate::units::gather_spot::class_terrain_flags(class, unit))
         }
-    });
-    Query::GraphEnds([lookup(io.i[0], io.i[1]), lookup(io.i[2], io.i[3])])
+        #[cfg(test)]
+        {
+            let _ = unit;
+            None
+        }
+    }
+    fn endpoints(&self, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
+        let record = crate::astar::world_view::cm();
+        graph_ends(tiles, |x, y| sub_sector_at(record, x, y))
+    }
+    fn graph_cost(&self, unit: u64, [from, to]: [(i32, i32); 2]) -> (i64, usize, u32) {
+        let s = sub_sector_at(crate::astar::world_view::cm(), to.0.into(), to.1.into());
+        let distance = tile_distance((from.0.into(), from.1.into()), (to.0.into(), to.1.into()));
+        read_world(|w| {
+            let kind = w.areas().sub(s).map_or(0, |sr| sr.kind as usize);
+            let citizen = UnitView::from_world_handle(w, unit)
+                .filter(|u| u.player_in(w).is_some_and(|p| p.has_computer_player()) && u.complex_fields().mIsCitizen)
+                .map_or(u32::MAX, |u| u.id());
+            (distance, kind, citizen)
+        })
+    }
+    fn apply_path(&mut self, unit: u64, request: u64, ids: &[i32], start: Obj) {
+        #[cfg(not(test))]
+        crate::astar::pm_apply::request_unit_paths(unit, request, ids, start as u64);
+        #[cfg(test)]
+        let _ = (unit, request, ids, start);
+    }
 }
 
 /// Answer one remaining machine operation, forwarding only alternate-map lookups.
@@ -374,46 +440,15 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
             reference(h, op == EE_PATH_UNIT_REFERENCE);
             0
         }
-        EE_PATH_REQUEST_REFERENCE
-        | EE_PATH_REQUEST_DEREFERENCE
-        | EE_PATH_REQUEST_NEW
-        | EE_PATH_REQUEST_SAVE
-        | EE_PATH_REQUEST_LOAD
-        | EE_PATH_AWAIT
-        | EE_PATH_QUEUE_RESOLVE => request_op(op, io),
         EE_PATH_REBUILD => {
             // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
-            let map = read_world(|w| w.map().map_or(0, |m| m.as_handle()));
+            let map = services.map();
             let region = crate::astar::modifier_obj::influence_region_size();
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
             i64::from(crate::astar::cm_passes::rebuild(map, region))
         }
         EE_PATH_SUB_SECTORS => cm_table(EeAStarCmTable::PathSubSectors).len() as i64,
         EE_PATH_SUB_SECTOR => i64::from(sub_sector(io.i[0]) != 0),
-        EE_PATH_VIEW_NEW => {
-            let view = crate::astar::world_view::EeAStarWorldView { map: io.h[1], quiet: false, ..Default::default() };
-            io.payload = crate::astar::pm::PathPayload::ViewCallbacks(Some(Box::new(
-                crate::astar::world_view::world_view_callbacks(view),
-            )));
-            1
-        }
-        EE_PATH_VIEW_FREE => 0,
-        EE_PATH_BLOCKED_TILES => {
-            let tiles = blocked_tiles(h, (io.i[0], io.i[1]), io.i[2] != 0, services.clock().time)?;
-            io.payload = tiles_payload(&tiles);
-            0
-        }
-        EE_PATH_UNIT_TILES => {
-            let sea = read_world(|w| {
-                UnitView::from_world_handle(w, h)
-                    .map(|u| u.class_in(w).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0))
-            })?;
-            if sea {
-                io.payload = tiles_payload(&unit_tiles(h, 0.0));
-            }
-            0
-        }
-        EE_PATH_GRAPH_OBJECT => sub_sector(io.i[0]) as i64,
         EE_PATH_CAPTURE_ACTIVE => i64::from(crate::app::capture_record::active()),
         EE_PATH_CAPTURE_COMMIT => {
             if let crate::astar::pm::PathPayload::Bytes(bytes) = &io.payload {
@@ -423,39 +458,16 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
         }
         _ => {
             let query = match op {
-                EE_PATH_MAP => Query::Map,
-                EE_PATH_MAP_SIZE => Query::MapSize,
+                EE_PATH_MAP => return Some(services.map() as i64),
+                EE_PATH_MAP_SIZE => return Some(services.map_size(io.h[1]).into()),
                 EE_PATH_UNIT_LOCATION => Query::Location,
                 EE_PATH_UNIT_TILE => Query::Tile,
                 EE_PATH_UNIT_PLAYER => Query::Player,
                 EE_PATH_UNIT_PATH_TYPE => Query::PathType,
-                EE_PATH_SS_INFO => Query::SectorInfo,
-                EE_PATH_SS_NEIGHBOR => Query::Neighbor,
-                EE_PATH_SS_IS_NEIGHBOR => Query::IsNeighbor,
-                EE_PATH_GRAPH_ENDS => {
-                    let record = crate::astar::world_view::cm();
-                    graph_ends(io, |x, y| sub_sector_at(record, x, y))
-                }
-                EE_PATH_GRAPH_REVS_WORLD => {
-                    Query::GraphRevs(sub_sector_at(crate::astar::world_view::cm(), io.i[2], io.i[3]))
-                }
                 EE_PATH_PATH_REVS => Query::PathRevs(
                     crate::astar::world_view::cm()
                         .is_none_or(|r| continent_at(r, io.i[0], io.i[1]) == continent_at(r, io.i[2], io.i[3])),
                 ),
-                EE_PATH_GOAL_UNIT => {
-                    let ((x, y), allowed) = read_world(|w| {
-                        let u = UnitView::from_world_handle(w, h)?;
-                        let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
-                        let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
-                        Some((u.tile_xy(), !computer || transport))
-                    })?;
-                    io.i[0] = crate::astar::world_view::cm()
-                        .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
-                        .map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32)));
-                    io.i[1] = i64::from(allowed);
-                    return Some(0);
-                }
                 EE_PATH_UNIT_WAYPOINTS => Query::Waypoints,
                 crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS => Query::WaypointPoints,
                 EE_PATH_UNIT_GOAL_TILE => Query::GoalTile,
@@ -515,62 +527,14 @@ fn unit_path_op(op: i32, io: &mut EePathIo) -> Option<i64> {
             io.i[1] = y;
             Some(i64::from(graph))
         }
-        crate::astar::graph_search::EE_PATH_APPLY_GRAPH_PATH => {
-            let ids = match std::mem::take(&mut io.payload) {
-                crate::astar::pm::PathPayload::Ids(ids) => ids,
-                _ => Vec::new(),
-            };
-            crate::astar::pm_apply::request_unit_paths(io.h[1], io.h[2], &ids, io.h[3]);
-            Some(0)
-        }
         EE_PATH_UNIT_COUNT_REQUEST => Some(crate::astar::pm_apply::count_request(h)),
         crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE => {
             crate::astar::pm_apply::path_done(h);
             Some(0)
         }
         crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
-        crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
-            let class = crate::units::rec::unit_class_handle(h);
-            if class == 0 {
-                return None;
-            }
-            io.payload =
-                crate::astar::pm::PathPayload::TerrainFlags(crate::units::gather_spot::class_terrain_flags(class, h));
-            Some(0)
-        }
         _ => None,
     }
-}
-
-/// The requests' operations (request.rs: the requests are Rust records).
-fn request_op(op: i32, io: &mut EePathIo) -> i64 {
-    use crate::astar::request;
-    let h = io.h[0];
-    let tile = |k: usize| [io.i[k] as i32, io.i[k + 1] as i32];
-    match op {
-        EE_PATH_REQUEST_REFERENCE => request::reference(h),
-        EE_PATH_REQUEST_DEREFERENCE => request::dereference(h),
-        EE_PATH_REQUEST_NEW => {
-            let f = match io.payload {
-                crate::astar::pm::PathPayload::RequestFlags(f) => f,
-                _ => request::EePathAsgFlags::default(),
-            };
-            return request::new(io.i[0] as i32, io.i[1] as i32, tile(2), tile(4), &f.flags) as i64;
-        }
-        EE_PATH_REQUEST_SAVE => {
-            io.payload = crate::astar::pm::PathPayload::RequestRecord(Box::new(request::record(h)));
-        }
-        EE_PATH_REQUEST_LOAD => {
-            let r = match &io.payload {
-                crate::astar::pm::PathPayload::RequestRecord(r) => r.as_ref(),
-                _ => return 0,
-            };
-            return request::from_record(r) as i64;
-        }
-        EE_PATH_AWAIT => return request::await_op(io),
-        _ => request::queue_resolve(None),
-    }
-    0
 }
 
 /// Resolve the goal header and location from the same borrowed simulation.
@@ -595,13 +559,9 @@ mod tests {
 
     #[test]
     fn graph_end_lookup_can_reenter_the_world_without_a_lookup_grid() {
-        let mut io = EePathIo::default();
-        io.i[..4].copy_from_slice(&[2, 3, 4, 5]);
-        let query = graph_ends(&mut io, |x, y| read_world(|_| (10 * x + y) as u64));
-        assert_eq!(query.run(&crate::World::new(), &mut io), Some(0));
-        assert_eq!(&io.h[..2], &[23, 45]);
+        let ends = graph_ends([(2, 3), (4, 5)], |x, y| read_world(|_| (10 * x + y) as u64));
+        assert_eq!(ends.map(|e| e.handle), [23, 45]);
     }
-
     #[test]
     fn graph_queries_borrow_only_the_given_world() {
         let mut world = crate::World::new();
@@ -612,17 +572,12 @@ mod tests {
         rec.sector = sector;
         rec.id = 19;
         rec.lists.neighbors.push(99);
-        let mut io = EePathIo::default();
-        io.h[0] = sub;
-        io.h[1] = 99;
-        assert_eq!(Query::SectorInfo.run(&world, &mut io), Some(0));
-        assert_eq!((io.i[0], io.i[2], io.i[3], io.i[4]), (19, 1, 14, 23));
-        assert_eq!(Query::IsNeighbor.run(&world, &mut io), Some(1));
-        io.i[0] = 0;
-        assert_eq!(Query::Neighbor.run(&world, &mut io), Some(99));
-        assert_eq!(Query::Neighbor.run(&crate::World::new(), &mut io), Some(0));
+        let facts = super::sector(&world, sub as Obj);
+        assert_eq!((facts.id, facts.neighbors, facts.center), (19, 1, (14, 23)));
+        assert!(neighbors(&world, sub as Obj).contains(&99));
+        assert_eq!(neighbors(&world, sub as Obj)[0], 99);
+        assert!(neighbors(&crate::World::new(), sub as Obj).is_empty());
     }
-
     #[test]
     fn the_distance_is_the_truncated_root() {
         assert_eq!(tile_distance((0, 0), (3, 4)), 5);

@@ -193,6 +193,7 @@ pub(super) fn research_to_epoch_bytes(epoch: i32, epochs: i32, local: bool, step
 pub(crate) struct UnitSteps(Vec<[i32; 7]>);
 
 impl UnitSteps {
+    #[cfg(not(test))]
     pub(crate) fn push(&mut self, step: [i32; 7]) {
         if capture::ee_app_capture_active() {
             self.0.push(step);
@@ -211,6 +212,7 @@ impl UnitSteps {
         r.0
     }
 
+    #[cfg(not(test))]
     pub(crate) fn commit(&mut self, header: [i32; 5]) {
         if capture::ee_app_capture_active() {
             capture::commit(tag(b"EVUN"), &self.bytes(header));

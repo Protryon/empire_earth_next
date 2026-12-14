@@ -325,7 +325,7 @@ impl Change {
             let on_map = crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(f.mTileNode))
                 .and_then(|id| units.get(id)?.tile_node)
                 .is_some_and(|l| l.prev != 0);
-            w.unit_store.set(id, unit as u64, crate::units::store::EE_UNIT_FIELD_ON_MAP, i64::from(on_map));
+            w.unit_store.set_on_map(id, unit as u64, on_map);
         }
     }
 }

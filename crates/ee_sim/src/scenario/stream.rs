@@ -155,10 +155,10 @@ impl EeScenarioStream<'_> {
 
 impl EeScenarioStream<'_> {
     /// The stream's trigger (`EE_SCENARIO_IO_TRIGGER`).
-    fn trigger(&mut self) -> i64 {
+    fn trigger(&mut self) -> crate::ids::ScenarioElementId {
         let mut t: *mut c_void = std::ptr::null_mut();
         self.call(EE_SCENARIO_IO_TRIGGER, 0, 0, StreamArg::PtrRef(&mut t));
-        t as usize as i64
+        crate::ids::ScenarioElementId::from_raw(t as usize as u64).expect("live trigger")
     }
 }
 
@@ -210,27 +210,18 @@ impl Stream for EeScenarioStream<'_> {
         value
     }
     fn entry_count(&mut self, slot: u32) -> u32 {
-        use crate::scenario::trigger_members::{GameTrHost, TrHost, EE_SCENARIO_TR_COUNT};
         let t = self.trigger();
-        let b = crate::scenario::trigger_members::list(slot as i64);
-        GameTrHost.op(b + EE_SCENARIO_TR_COUNT, t, 0, 0) as u32
+        super::store::with(|s| s.entry_count(t, super::trigger_members::TriggerList::from_slot(slot))) as u32
     }
     fn entry_at(&mut self, slot: u32, index: u32) -> EeScenarioEntry {
-        use crate::scenario::trigger_members::*;
-        let (t, b, i) = (self.trigger(), list(slot as i64), index as i64);
-        EeScenarioEntry {
-            first: GameTrHost.op(b + EE_SCENARIO_TR_FIRST, t, i, 0) as u32,
-            op: GameTrHost.op(b + EE_SCENARIO_TR_OPERATOR, t, i, 0) as i32,
-            value: GameTrHost.op(b + EE_SCENARIO_TR_SECOND, t, i, 0) as u32,
-        }
+        let t = self.trigger();
+        super::store::with(|s| s.trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize))
     }
     fn entry_set(&mut self, slot: u32, index: u32, entry: EeScenarioEntry) {
-        use crate::scenario::trigger_members::*;
-        let (t, k, i) = (self.trigger(), slot as i64, index as i64);
-        // a condition's first number is its negation flag (`first != 0`), an effect's its delay (`(long)first`)
-        let first = if k == 0 { (entry.first != 0) as i64 } else { entry.first as i32 as u32 as i64 };
-        set_entry(&mut GameTrHost, t, k, i, first, entry.value as i64);
-        set_operator(&mut GameTrHost, t, k, i, entry.op as i64);
+        let t = self.trigger();
+        super::store::with_mut(|s| {
+            s.put_trigger_entry(t, super::trigger_members::TriggerList::from_slot(slot), index as usize, entry)
+        });
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         // composed of the C++'s single statements (manager_compose.rs)

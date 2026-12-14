@@ -332,7 +332,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
+            crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
             tiles
         }
         #[cfg(test)]

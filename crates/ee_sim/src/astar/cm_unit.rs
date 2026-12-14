@@ -168,7 +168,7 @@ mod game {
     /// `GetFootprintContinent(kind)` of complex unit `unit`.
     pub fn footprint_region(unit: u64, kind: i32) -> u16 {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
+        crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
         let Some(r) = cm() else { return 0 };
         // Keep every region query in order, even after the first hit (CNTQ capture).
         let regions: Vec<u16> = tiles.iter().map(|t| r.region_id(t[0] as i32, t[1] as i32, kind)).collect();
@@ -291,7 +291,7 @@ mod game {
             return;
         }
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
+        crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
         // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)

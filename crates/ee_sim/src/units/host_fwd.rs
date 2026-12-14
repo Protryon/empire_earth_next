@@ -775,7 +775,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // a's player's mSavedGroups.Reset(x, y)
         15 => {
-            crate::units::player_stats::player_record(crate::units::rec::unit_player_handle(a), 1, x as i64, y as i64);
+            crate::units::player_stats::series(crate::units::rec::unit_player_handle(a), x as i32).raise(y as i32);
             0
         }
         // StartAction(kActionIdle), the class's ActionChanged(a)
@@ -973,20 +973,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         destroy_effect(effect);
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::player_record(
-            crate::units::rec::unit_player_handle(other),
-            1,
-            series as i32 as i64,
-            1,
-        );
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series as i32).raise(1);
     }
     fn unit_stats_lower(&mut self, other: u64, series: i64) {
-        crate::units::player_stats::player_record(
-            crate::units::rec::unit_player_handle(other),
-            2,
-            series as i32 as i64,
-            1,
-        );
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(other), series as i32).lower(1);
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(unit, other);
@@ -1256,20 +1246,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         world_long(W::kWorldCamouflageTiming as u32)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::player_record(
-            crate::units::rec::unit_player_handle(unit),
-            1,
-            series as i32 as i64,
-            1,
-        );
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).raise(1);
     }
     fn lower_statistics(&mut self, unit: u64, series: i64) {
-        crate::units::player_stats::player_record(
-            crate::units::rec::unit_player_handle(unit),
-            2,
-            series as i32 as i64,
-            1,
-        );
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).lower(1);
     }
     fn post_production_update(&mut self, _unit: u64) -> i64 {
         post_424()

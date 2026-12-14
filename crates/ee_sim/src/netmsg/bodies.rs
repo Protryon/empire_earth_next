@@ -1,6 +1,6 @@
 //! The message bodies make their decisions in execution order. GameHost
 //! reads simulation records through the borrowed World and dispatches unit
-//! orders directly. Network state and side effects use the game callback.
+//! orders directly. The game supplies network state and effects through MsgHost.
 //!
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
@@ -9,282 +9,171 @@ use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
 
-/// One world call: the message (`EEMRecord*`), two objects (a player, a group, a unit: their addresses), integers
-/// and floats; the operation's answer is the host's return value (an object's address, a fact).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeNetMsgCall {
-    pub message: u64,
-    pub a: u64,
-    pub b: u64,
-    pub i: [i64; 14],
-    pub f: [f32; 2],
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitField {
+    HitPoints,
+    Type,
+    Category,
+    MaxHitPoints,
+    CanDisband,
+    IsPacked,
+    PackedClass,
+    FlightTime,
+    DeathSpawn,
+    CanChangeBehavior,
+    Complex,
+    TileNode,
+    Owner,
+    PaidFor,
+    Built,
+    TileX,
+    TileY,
+    Domains,
+    Next,
 }
-
-/// The host callback (was EEMessage.cpp's `EENetMsgHost`).
-pub type EeNetMsgHostFn = fn(op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64;
-
-// ---- the host operations (a: the first object, b: the second, i/f: the values) ----
-/// the sender (`gWorld.GetPlayerBySlot` of the message's originating slot)
-pub const EE_NETMSG_OP_SENDER: u32 = 1;
-/// `gWorld.mPlayers[i0]`
-pub const EE_NETMSG_OP_PLAYER: u32 = 2;
-/// `gWorld.GetCurrentPlayer()`
-pub const EE_NETMSG_OP_CURRENT: u32 = 3;
-/// a's active group
-pub const EE_NETMSG_OP_GROUP: u32 = 4;
-/// a's saved group i0
-pub const EE_NETMSG_OP_SAVED_GROUP: u32 = 5;
-/// the group a's unit count
-pub const EE_NETMSG_OP_GROUP_COUNT: u32 = 6;
-/// the group a's unit i0
-pub const EE_NETMSG_OP_GROUP_UNIT: u32 = 7;
-/// the group a's first unit
-pub const EE_NETMSG_OP_GROUP_FIRST: u32 = 8;
-/// whether the group a holds the unit b
-pub const EE_NETMSG_OP_GROUP_CONTAINS: u32 = 9;
-/// the group a takes the unit b
-pub const EE_NETMSG_OP_GROUP_ADD: u32 = 10;
-/// the group a emptied
-pub const EE_NETMSG_OP_GROUP_CLEAR: u32 = 11;
-/// `gWorld.GetUnit(i0)`
-pub const EE_NETMSG_OP_UNIT: u32 = 12;
-/// the unit b's fact i0 (`EE_NETMSG_UNIT_*`), i1 an argument
-pub const EE_NETMSG_OP_UNIT_FACT: u32 = 13;
-/// the player a's fact i0 (`EE_NETMSG_PLAYER_*`), i1.. arguments
-pub const EE_NETMSG_OP_PLAYER_FACT: u32 = 14;
-/// the world's fact i0 (`EE_NETMSG_WORLD_*`)
-pub const EE_NETMSG_OP_WORLD_FACT: u32 = 15;
-/// a capture decision record (NMDC): kind i0, the count i1, the values i2..
-pub const EE_NETMSG_OP_DECISION: u32 = 16;
-/// a chat log line: the text i0 (`EE_NETMSG_TEXT_*`), the kind i1; none for an empty text when i2
-pub const EE_NETMSG_OP_CHAT_TEXT: u32 = 17;
-/// a sound played (`EE_NETMSG_SOUND_*`)
-pub const EE_NETMSG_OP_SOUND: u32 = 18;
-/// a body the C++ keeps (`EE_NETMSG_BODY_*`)
-pub const EE_NETMSG_OP_BODY: u32 = 19;
-/// a's selection from the borrowed ids (i1 of them): AddAndRemoveUnitsFromSelectedGroup (i0 0), AddUnitsToSelectedGroup
-/// (1), SelectUnits (2)
-pub const EE_NETMSG_OP_SELECT_LIST: u32 = 20;
-/// a's selection: RemoveUnitFromSelectedGroup(i1) (i0 0), AddUnitToSelectedGroup(i1, true) (1), SelectUnit(i1,
-/// true, true) (2), UnselectAllUnits (3)
-pub const EE_NETMSG_OP_SELECT: u32 = 21;
-/// the player a's resource i1: AddResource (i0 0) or TakeResource (1) of i2; the trade's tally (2:
-/// `mResourceTrade[i1 - 2] += i2`); a tribute (3: `AddTribute(i3, i1, i2)`)
-pub const EE_NETMSG_OP_RESOURCE: u32 = 22;
-/// the unit b: Kill(i0, 0, 0)
-pub const EE_NETMSG_OP_KILL: u32 = 23;
-/// the unit b of the player a: the disband's refund of f0, its effect, Kill(0, 0, 0)
-pub const EE_NETMSG_OP_DISBAND: u32 = 24;
-/// the unit b: the delete's refund (its technology at the world's delete factor)
-pub const EE_NETMSG_OP_DELETE_REFUND: u32 = 25;
-/// the unit b: an action (`EE_NETMSG_ACT_*`), i1.. arguments, a another object
-pub const EE_NETMSG_OP_UNIT_ACT: u32 = 26;
-/// the player a: an action (`EE_NETMSG_PACT_*`), i1.. arguments
-pub const EE_NETMSG_OP_PLAYER_ACT: u32 = 27;
-/// the world: an action (`EE_NETMSG_WACT_*`), i1.. arguments, f0.., the objects a and b
-pub const EE_NETMSG_OP_WORLD_ACT: u32 = 28;
-/// the lobby game option i0 set to i1 (2, the map type: to the message's string), under the write lock
-pub const EE_NETMSG_OP_OPTION: u32 = 29;
-/// the unit class a's fact i0 (`EE_NETMSG_CLASS_*`)
-pub const EE_NETMSG_OP_CLASS_FACT: u32 = 30;
-/// a tile of the map (i3, i4) and `EECanPlace(a, i0, &GE3DPoint(i1, i2, 0), i3, i4, 0, 0)` on it (false off it)
-pub const EE_NETMSG_OP_CAN_PLACE: u32 = 31;
-/// the selection framing (`EE_NETMSG_SEL_*`) of the player a: the communications object's fast-selection state
-pub const EE_NETMSG_OP_SELECTION: u32 = 32;
-
-/// the fast-selection lock entered (i1 1) or left (0)
-pub const EE_NETMSG_SEL_LOCK: i64 = 0;
-/// `gWorld.mExecutingLocalSelection = i1`
-pub const EE_NETMSG_SEL_MARK_LOCAL: i64 = 1;
-/// the communications object's current selection id
-pub const EE_NETMSG_SEL_CURRENT_ID: i64 = 2;
-/// the player's last selection id (the communications object's per player)
-pub const EE_NETMSG_SEL_LAST_ID: i64 = 3;
-/// the player's last selection id set to i1
-pub const EE_NETMSG_SEL_SET_LAST_ID: i64 = 4;
-/// the player's selected group copies its active group (and its viewed unit)
-pub const EE_NETMSG_SEL_COPY: i64 = 5;
-/// the player's selection undone (UnselectAllUnits, the selected group copies the active one)
-pub const EE_NETMSG_SEL_RESET: i64 = 6;
-/// the player's JIT flag cleared (the interface refreshed for the local player)
-pub const EE_NETMSG_SEL_JIT_OFF: i64 = 7;
-
-// ---- facts ----
-pub const EE_NETMSG_UNIT_HIT_POINTS: i64 = 0;
-pub const EE_NETMSG_UNIT_TYPE: i64 = 1;
-pub const EE_NETMSG_UNIT_CATEGORY: i64 = 2;
-pub const EE_NETMSG_UNIT_MAX_HIT_POINTS: i64 = 3;
-pub const EE_NETMSG_UNIT_CAN_DISBAND: i64 = 4;
-pub const EE_NETMSG_UNIT_IS_PACKED: i64 = 5;
-/// the class's packed (or unpacked) class
-pub const EE_NETMSG_UNIT_PACKED_CLASS: i64 = 6;
-pub const EE_NETMSG_UNIT_FLIGHT_TIME: i64 = 7;
-/// the class has a death-spawn class
-pub const EE_NETMSG_UNIT_DEATH_SPAWN: i64 = 8;
-pub const EE_NETMSG_UNIT_CAN_CHANGE_BEHAVIOR: i64 = 9;
-/// `mComplexUnit`
-pub const EE_NETMSG_UNIT_COMPLEX: i64 = 10;
-/// `mTileNode != NULL`
-pub const EE_NETMSG_UNIT_TILE_NODE: i64 = 11;
-/// `mPlayer`
-pub const EE_NETMSG_UNIT_OWNER: i64 = 12;
-pub const EE_NETMSG_UNIT_LAND_BUILDING: i64 = 13;
-pub const EE_NETMSG_UNIT_PAID_FOR: i64 = 14;
-pub const EE_NETMSG_UNIT_BUILT: i64 = 15;
-pub const EE_NETMSG_UNIT_CAN_DELETE: i64 = 16;
-pub const EE_NETMSG_UNIT_TILE_X: i64 = 17;
-pub const EE_NETMSG_UNIT_TILE_Y: i64 = 18;
-pub const EE_NETMSG_UNIT_DOMAINS: i64 = 19;
-/// the next unit of its player's chain
-pub const EE_NETMSG_UNIT_NEXT: i64 = 20;
-/// `EEUnitCast<EEComplexUnit>`: the unit if it is a complex unit, else 0
-pub const EE_NETMSG_UNIT_AS_COMPLEX: i64 = 21;
-/// whether unit set i1 holds the unit's type
-pub const EE_NETMSG_UNIT_IN_SET: i64 = 22;
-
-pub const EE_NETMSG_PLAYER_OBSERVER: i64 = 0;
-pub const EE_NETMSG_PLAYER_CIV_CHOSEN: i64 = 1;
-pub const EE_NETMSG_PLAYER_SLOT: i64 = 2;
-pub const EE_NETMSG_PLAYER_CHAT_TYPE: i64 = 3;
-/// `mEnemies[i1]`
-pub const EE_NETMSG_PLAYER_ENEMY: i64 = 4;
-/// `mSendChatMessage[i1]`
-pub const EE_NETMSG_PLAYER_SENDS_CHAT: i64 = 5;
-pub const EE_NETMSG_PLAYER_ID: i64 = 6;
-/// `mResourceCaps[i1]`
-pub const EE_NETMSG_PLAYER_RESOURCE: i64 = 7;
-pub const EE_NETMSG_PLAYER_FIRST_UNIT: i64 = 8;
-/// `EEGetTradePrice(a, i1, i2)` (it makes its own NMDC record)
-pub const EE_NETMSG_PLAYER_TRADE_PRICE: i64 = 9;
-
-pub const EE_NETMSG_WORLD_NUM_PLAYERS: i64 = 0;
-pub const EE_NETMSG_WORLD_CURRENT_INDEX: i64 = 1;
-/// a selection is being replayed (the communications object's `mIsExecutingSelection`)
-pub const EE_NETMSG_WORLD_EXECUTING_SELECTION: i64 = 2;
-pub const EE_NETMSG_WORLD_IS_SERVER: i64 = 3;
-pub const EE_NETMSG_WORLD_HAS_COMMUNICATIONS: i64 = 4;
-/// the client's send-to slot, 0xfe on the server
-pub const EE_NETMSG_WORLD_LOCAL_SEND_SLOT: i64 = 5;
-/// the message's string's character count
-pub const EE_NETMSG_WORLD_STRING_LENGTH: i64 = 6;
-/// a recorded game is playing back (on a client or the server)
-pub const EE_NETMSG_WORLD_PLAYBACK: i64 = 7;
-pub const EE_NETMSG_WORLD_COLLISION_SPHERE_MODE: i64 = 8;
-/// the server's humans less its dropped loaders
-pub const EE_NETMSG_WORLD_LOADED_HUMANS: i64 = 9;
-/// the server's `mNumLoadResponses`
-pub const EE_NETMSG_WORLD_LOAD_RESPONSES: i64 = 10;
-/// the server's humans
-pub const EE_NETMSG_WORLD_HUMANS: i64 = 11;
-/// the options' write lock taken (1) or released and the lobby told (0)
-pub const EE_NETMSG_WORLD_OPTIONS_LOCK: i64 = 12;
-
-pub const EE_NETMSG_CLASS_TYPE: i64 = 0;
-pub const EE_NETMSG_CLASS_TILE_SIZE: i64 = 1;
-
-// ---- actions ----
-/// ClearGoals(0), StartAction(idle), the class's ActionChanged
-pub const EE_NETMSG_ACT_HALT: i64 = 0;
-pub const EE_NETMSG_ACT_GO_FANATIC: i64 = 1;
-/// ToggleJITManufacturing, UpdateJITManufacturing
-pub const EE_NETMSG_ACT_JIT: i64 = 2;
-/// ToggleJITManufacturing alone
-pub const EE_NETMSG_ACT_JIT_TOGGLE: i64 = 3;
-/// RemoveResearch(i1, 0)
-pub const EE_NETMSG_ACT_REMOVE_RESEARCH: i64 = 4;
-/// SetLocked(i1) on the gate and its second and fourth parts
-pub const EE_NETMSG_ACT_LOCK_GATE: i64 = 5;
-/// queue i1's timer + 60 s when it holds goals
-pub const EE_NETMSG_ACT_RALLY_TIME: i64 = 6;
-/// the behaviour `EEUnitBehavior::sTable[i1]` (when it differs)
-pub const EE_NETMSG_ACT_BEHAVIOR: i64 = 7;
-/// the class's ReplantFarm(unit, the player a)
-pub const EE_NETMSG_ACT_REPLANT: i64 = 8;
-/// SetHomeBase(a)
-pub const EE_NETMSG_ACT_HOME_BASE: i64 = 9;
-/// SetFlightTime(0)
-pub const EE_NETMSG_ACT_LAND: i64 = 10;
-/// the aircraft goes to (i1, i2): its queues cleared, the move in queues 0 and 1, 1 s on queue 1
-pub const EE_NETMSG_ACT_SCRAMBLE: i64 = 11;
-/// replaced by the class a for the player i1 and packed
-pub const EE_NETMSG_ACT_PACK: i64 = 12;
-/// replaced by the class a for the player i1 (the object i2), placed at its old tile, unpacked
-pub const EE_NETMSG_ACT_UNPACK: i64 = 13;
-/// the class's inner (i1 9) or outer (10) collision sphere grown (i2 1) or shrunk by 0.05; the radius the inner's
-pub const EE_NETMSG_ACT_SPHERE: i64 = 14;
-/// the radius the unit a's class's inner sphere
-pub const EE_NETMSG_ACT_RADIUS: i64 = 15;
-
-/// shift mode i1 (and the mouse's for the local player)
-pub const EE_NETMSG_PACT_SHIFT_MODE: i64 = 0;
-/// the whole map seen or not (the mini-map redrawn for the local player)
-pub const EE_NETMSG_PACT_SEES_ALL: i64 = 1;
-pub const EE_NETMSG_PACT_INCREMENT_EPIC: i64 = 2;
-/// the player's JIT flag toggled (the interface refreshed for the local player)
-pub const EE_NETMSG_PACT_JIT: i64 = 3;
-/// ApplyCheatCode(i1, id, i2)
-pub const EE_NETMSG_PACT_CHEAT: i64 = 4;
-pub const EE_NETMSG_PACT_CHAT_TYPE: i64 = 5;
-/// `mSendChatMessage[i1] = i2`
-pub const EE_NETMSG_PACT_SEND_CHAT: i64 = 6;
-/// statistics 0x14 and 0x15
-pub const EE_NETMSG_PACT_REPORT: i64 = 7;
-pub const EE_NETMSG_PACT_CLEAR_SAVED: i64 = 8;
-/// saved group i1 assigned the selection
-pub const EE_NETMSG_PACT_ASSIGN_SAVED: i64 = 9;
-/// PlayAcknowledgement(the unit i1)
-pub const EE_NETMSG_PACT_ACKNOWLEDGE: i64 = 10;
-pub const EE_NETMSG_PACT_LOCK_CIV: i64 = 11;
-/// RemovePlayerFromGame(0, id), SetGameResult(2)
-pub const EE_NETMSG_PACT_REMOVE: i64 = 12;
-/// RemoveQueuedImprovement(i1, i2, CountQueuedImprovements(i1, i2) != 0)
-pub const EE_NETMSG_PACT_REMOVE_IMPROVEMENT: i64 = 13;
-/// the help string refreshed when it is the local player's id
-pub const EE_NETMSG_PACT_UPDATE_HELP: i64 = 14;
-/// the JIT button refreshed when it is the local player
-pub const EE_NETMSG_PACT_UPDATE_JIT: i64 = 15;
-/// the unit i1's patrol group selected
-pub const EE_NETMSG_PACT_PATROL_GROUP: i64 = 16;
-
-pub const EE_NETMSG_WACT_ATTACK_PLAYERS: i64 = 0;
-/// EEBuildGate at the point f0, f1 ((long) casts), i1..i3
-pub const EE_NETMSG_WACT_BUILD_GATE: i64 = 1;
-pub const EE_NETMSG_WACT_EDICT: i64 = 2;
-pub const EE_NETMSG_WACT_END_CINEMATIC: i64 = 3;
-pub const EE_NETMSG_WACT_GAME_SPEED: i64 = 4;
-/// the communications object's host migration ended
-pub const EE_NETMSG_WACT_MIGRATING_OFF: i64 = 5;
-pub const EE_NETMSG_WACT_LAG: i64 = 6;
-pub const EE_NETMSG_WACT_LOAD_PERCENT: i64 = 7;
-/// the physics thread posted message i1
-pub const EE_NETMSG_WACT_POST_PHYSICS: i64 = 8;
-pub const EE_NETMSG_WACT_COLLISION_UNIT: i64 = 9;
-pub const EE_NETMSG_WACT_COLLISION_FLAGS: i64 = 10;
-pub const EE_NETMSG_WACT_ZOOM: i64 = 11;
-pub const EE_NETMSG_WACT_RECORD_FRAMES: i64 = 12;
-/// the options' write lock: taken (i1 1), released and the lobby told (0)
-pub const EE_NETMSG_WACT_OPTIONS_LOCK: i64 = 13;
-/// lobby slot i1's field i2 set to i3 (the ping: f0), the row refreshed
-pub const EE_NETMSG_WACT_PLAYER_INFO: i64 = 14;
-/// the chat line posted (i1: it is our own)
-pub const EE_NETMSG_WACT_TIMER_EXPIRED: i64 = 16;
-pub const EE_NETMSG_WACT_START_GAME: i64 = 17;
-pub const EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS: i64 = 18;
-pub const EE_NETMSG_WACT_LOAD_RESPONSES: i64 = 19;
-/// the player i1's send-to slot the lobby slot i2's
-pub const EE_NETMSG_WACT_SEND_TO_SLOT: i64 = 20;
-pub const EE_NETMSG_WACT_ALL_LOADED: i64 = 21;
-/// the game log's chat line of the player a
-pub const EE_NETMSG_WACT_CHAT_LOG: i64 = 22;
-/// the chat line of the player a shown with the texts i1, i2 (-1: none); the sound when a is not the player b
-pub const EE_NETMSG_WACT_SHOW_CHAT: i64 = 23;
-pub const EE_NETMSG_WACT_LAST_CHAT: i64 = 24;
-/// the tribute's chat line from a to b: the viewer i1, i2 resources (bytes of i3), the amounts i4..
-pub const EE_NETMSG_WACT_TRIBUTE_TEXT: i64 = 25;
-pub const EE_NETMSG_WACT_RESIGN_TEXT: i64 = 26;
-/// `gPhysics->FlushWorld()`
-pub const EE_NETMSG_WACT_FLUSH: i64 = 27;
-
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerField {
+    Observer,
+    CivChosen,
+    Slot,
+    ChatType,
+    Enemy,
+    SendsChat,
+    Id,
+    Resource,
+    FirstUnit,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassField {
+    Type,
+    TileSize,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkField {
+    ExecutingSelection,
+    IsServer,
+    Playback,
+    CollisionSphereMode,
+    LoadedHumans,
+    LoadResponses,
+    Humans,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameMessage {
+    CivUpgradesPurchased,
+    CivUpgradesRequested,
+    ImmediateCargoUnload,
+    ImproveUnit,
+    LoadMainScreen,
+    LoadOrSaveGame,
+    LoadUnitData,
+    MigrationSlotInfo,
+    SavedGroupSelect,
+    SendFlare,
+    SetDiplomaticStance,
+    StartLoading,
+    ChangeFormation,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionList {
+    Toggle,
+    Add,
+    Replace,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleSelection {
+    Remove,
+    Add,
+    Replace,
+    Clear,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceChange {
+    Add,
+    Take,
+    Trade,
+    Tribute { received: bool },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitCommand {
+    Halt,
+    GoFanatic,
+    Jit,
+    JitToggle,
+    RemoveResearch { technology: i64 },
+    LockGate { locked: bool },
+    RallyTime { queue: i64 },
+    Behavior { index: i64 },
+    Replant { player: u64 },
+    HomeBase { base: u64 },
+    Land,
+    Scramble { x: i64, y: i64 },
+    Pack { class: u64, player_id: i64 },
+    Unpack { class: u64, player_id: i64, owner: u64 },
+    Sphere { mode: i64, grow: bool },
+    Radius { source: u64 },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerCommand {
+    ShiftMode { enabled: bool },
+    SeesAll,
+    IncrementEpic,
+    Jit,
+    Cheat { code: i64, arg: i64 },
+    ChatType { kind: i64 },
+    SendChat { target: i64, enabled: bool },
+    Report { first: i64, second: i64 },
+    ClearSaved { index: i64 },
+    AssignSaved { index: i64 },
+    Acknowledge { unit: u64 },
+    LockCiv,
+    Remove,
+    RemoveImprovement { category: i64, item: i64 },
+    UpdateHelp,
+    UpdateJit,
+    PatrolGroup { unit_id: i64 },
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum WorldCommand {
+    AttackPlayers { unit_id: i64, target: i64 },
+    BuildGate { gate: i64, start: i64, end: i64, x: f32, y: f32 },
+    Edict { edict: i64 },
+    EndCinematic,
+    GameSpeed { speed: f32 },
+    MigratingOff,
+    Lag { status: i64, detail: i64 },
+    LoadPercent { player: i64, percent: i64 },
+    PostPhysics { event: i64 },
+    CollisionUnit { unit: i64 },
+    CollisionFlags,
+    Zoom { zoom: f32 },
+    RecordFrames { slow: bool },
+    OptionsLock { lock: bool },
+    PlayerInfo { slot_index: i64, field: i64, raw: i64, ping: f32 },
+    TimerExpired,
+    StartGame,
+    ClearSendToSlots,
+    LoadResponses { count: i64 },
+    SendToSlot { player: i64, index: i64 },
+    AllLoaded,
+    ChatLog { sender: u64 },
+    ShowChat { sender: u64, local: u64, text: i64, observers: i64 },
+    LastChat,
+    TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
+    ResignText { player: u64 },
+    Flush,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FastSelection {
+    Lock { lock: bool },
+    MarkLocal { local: bool },
+    CurrentId,
+    LastId,
+    SetLastId { id: u8 },
+    Copy,
+    Reset,
+    JitOff,
+}
 // ---- texts and sounds (the C++ maps them to IDS_* and kSound*) ----
 pub const EE_NETMSG_TEXT_RUNNING_OUT: i64 = 0;
 pub const EE_NETMSG_TEXT_SELECTION_EXPIRED: i64 = 1;
@@ -298,21 +187,6 @@ pub const EE_NETMSG_TEXT_NONE: i64 = -1;
 
 pub const EE_NETMSG_SOUND_CLOCK_TICK: i64 = 0;
 pub const EE_NETMSG_SOUND_CASH_REGISTER: i64 = 1;
-
-// ---- the bodies the C++ keeps ----
-pub const EE_NETMSG_BODY_CIV_UPGRADES_PURCHASED: i64 = 0;
-pub const EE_NETMSG_BODY_CIV_UPGRADES_REQUESTED: i64 = 1;
-pub const EE_NETMSG_BODY_IMMEDIATE_CARGO_UNLOAD: i64 = 2;
-pub const EE_NETMSG_BODY_IMPROVE_UNIT: i64 = 3;
-pub const EE_NETMSG_BODY_LOAD_MAIN_SCREEN: i64 = 4;
-pub const EE_NETMSG_BODY_LOAD_OR_SAVE_GAME: i64 = 5;
-pub const EE_NETMSG_BODY_LOAD_UNIT_DATA: i64 = 6;
-pub const EE_NETMSG_BODY_MIGRATION_SLOT_INFO: i64 = 7;
-pub const EE_NETMSG_BODY_SAVED_GROUP_SELECT: i64 = 8;
-pub const EE_NETMSG_BODY_SEND_FLARE: i64 = 9;
-pub const EE_NETMSG_BODY_SET_DIPLOMATIC_STANCE: i64 = 10;
-pub const EE_NETMSG_BODY_START_LOADING: i64 = 11;
-pub const EE_NETMSG_BODY_CHANGE_FORMATION: i64 = 12;
 
 // the capture's decision kinds (ee/EEMessageCapture.h)
 const KIND_SELECTION_MARKS_LOCAL: i64 = 1;
@@ -472,10 +346,43 @@ pub type OrderResult = (f32, f32);
 
 /// What the bodies ask of the world.
 pub trait MsgHost {
-    /// One world call.
-    fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64;
-    /// One unit order for the player and the selection (their addresses; the selection 0 for the orders that take
-    /// none).
+    fn read(&mut self, fact: Fact) -> i64 {
+        fact.read()
+    }
+    fn network(&mut self, field: NetworkField) -> i64;
+    fn sender(&mut self, message: u64) -> u64;
+    fn player(&mut self, index: i64) -> u64;
+    fn current(&mut self) -> u64;
+    fn group(&mut self, player: u64) -> u64;
+    fn saved_group(&mut self, player: u64, index: i64) -> u64;
+    fn group_count(&mut self, handle: u64) -> i64;
+    fn group_unit(&mut self, handle: u64, index: i64) -> u64;
+    fn group_contains(&mut self, handle: u64, unit: u64) -> bool;
+    fn unit(&mut self, id: i64) -> u64;
+    fn group_add(&mut self, handle: u64, unit: u64);
+    fn group_clear(&mut self, handle: u64);
+    fn kill(&mut self, unit: u64);
+    fn can_delete(&mut self, unit: u64) -> bool;
+    fn land_building(&mut self, unit: u64) -> bool;
+    fn as_complex(&mut self, unit: u64) -> u64;
+    fn in_set(&mut self, unit: u64, set: i64) -> bool;
+    fn decision(&mut self, kind: i64, values: &[i64]) {
+        crate::netmsg::decisions::ee_netmsg_capture_decision(kind as u32, values);
+    }
+    fn chat_text(&mut self, text: i64, kind: i64, unless_empty: bool);
+    fn sound(&mut self, sound: i64);
+    fn game_message(&mut self, message: u64, body: GameMessage);
+    fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]);
+    fn select(&mut self, player: u64, how: SingleSelection, id: i64);
+    fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64);
+    fn disband(&mut self, player: u64, unit: u64, fraction: f32);
+    fn delete_refund(&mut self, unit: u64);
+    fn unit_command(&mut self, unit: u64, command: UnitCommand);
+    fn player_command(&mut self, player: u64, command: PlayerCommand);
+    fn world_command(&mut self, message: u64, command: WorldCommand);
+    fn option(&mut self, message: u64, key: i64, value: i64);
+    fn selection(&mut self, player: u64, command: FastSelection) -> i64;
+    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
 
@@ -579,90 +486,50 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn op(&mut self, op: u32, a: u64, b: u64, i: &[i64], f: &[f32]) -> i64 {
-        let mut c = EeNetMsgCall { message: self.message, a, b, ..Default::default() };
-        c.i[..i.len()].copy_from_slice(i);
-        c.f[..f.len()].copy_from_slice(f);
-        self.h.call(op, &mut c, &[])
-    }
-    fn obj(&mut self, op: u32, a: u64, i: &[i64]) -> u64 {
-        self.op(op, a, 0, i, &[]) as u64
-    }
     fn sender(&mut self) -> u64 {
-        self.obj(EE_NETMSG_OP_SENDER, 0, &[])
+        self.h.sender(self.message)
     }
     fn player(&mut self, index: i64) -> u64 {
-        self.obj(EE_NETMSG_OP_PLAYER, 0, &[index])
+        self.h.player(index)
     }
     fn current(&mut self) -> u64 {
-        self.obj(EE_NETMSG_OP_CURRENT, 0, &[])
+        self.h.current()
     }
     fn group(&mut self, player: u64) -> u64 {
-        self.obj(EE_NETMSG_OP_GROUP, player, &[])
+        self.h.group(player)
     }
     fn count(&mut self, group: u64) -> i64 {
-        self.op(EE_NETMSG_OP_GROUP_COUNT, group, 0, &[], &[])
+        self.h.group_count(group)
     }
     fn unit_at(&mut self, group: u64, index: i64) -> u64 {
-        self.obj(EE_NETMSG_OP_GROUP_UNIT, group, &[index])
+        self.h.group_unit(group, index)
     }
     fn first(&mut self, group: u64) -> u64 {
-        self.obj(EE_NETMSG_OP_GROUP_FIRST, group, &[])
+        self.h.group_unit(group, 0)
     }
     fn unit(&mut self, id: i64) -> u64 {
-        self.obj(EE_NETMSG_OP_UNIT, 0, &[id])
-    }
-    fn fact(&mut self, unit: u64, fact: i64) -> i64 {
-        self.op(EE_NETMSG_OP_UNIT_FACT, 0, unit, &[fact], &[])
+        self.h.unit(id)
     }
     fn hp(&mut self, unit: u64) -> i64 {
-        self.fact(unit, EE_NETMSG_UNIT_HIT_POINTS)
+        self.h.read(Fact::Unit { handle: unit, field: UnitField::HitPoints })
     }
     fn unit_type(&mut self, unit: u64) -> i64 {
-        self.fact(unit, EE_NETMSG_UNIT_TYPE)
+        self.h.read(Fact::Unit { handle: unit, field: UnitField::Type })
     }
     fn complex(&mut self, unit: u64) -> u64 {
-        self.fact(unit, EE_NETMSG_UNIT_COMPLEX) as u64
-    }
-    fn player_fact(&mut self, player: u64, fact: i64, i: &[i64]) -> i64 {
-        let mut v = vec![fact];
-        v.extend_from_slice(i);
-        self.op(EE_NETMSG_OP_PLAYER_FACT, player, 0, &v, &[])
-    }
-    fn world(&mut self, fact: i64) -> i64 {
-        self.op(EE_NETMSG_OP_WORLD_FACT, 0, 0, &[fact], &[])
-    }
-    fn act(&mut self, unit: u64, act: i64, other: u64, i: &[i64]) {
-        let mut v = vec![act];
-        v.extend_from_slice(i);
-        self.op(EE_NETMSG_OP_UNIT_ACT, other, unit, &v, &[]);
-    }
-    fn pact(&mut self, player: u64, act: i64, i: &[i64]) {
-        let mut v = vec![act];
-        v.extend_from_slice(i);
-        self.op(EE_NETMSG_OP_PLAYER_ACT, player, 0, &v, &[]);
-    }
-    fn wact(&mut self, act: i64, i: &[i64], f: &[f32]) {
-        self.wact_on(act, 0, 0, i, f);
-    }
-    fn wact_on(&mut self, act: i64, a: u64, b: u64, i: &[i64], f: &[f32]) {
-        let mut v = vec![act];
-        v.extend_from_slice(i);
-        self.op(EE_NETMSG_OP_WORLD_ACT, a, b, &v, f);
+        self.h.read(Fact::Unit { handle: unit, field: UnitField::Complex }) as u64
     }
     fn decision(&mut self, kind: i64, values: &[i64]) {
-        let mut v = vec![kind, values.len() as i64];
-        v.extend_from_slice(values);
-        self.op(EE_NETMSG_OP_DECISION, 0, 0, &v, &[]);
+        self.h.decision(kind, values);
     }
     fn chat_text(&mut self, text: i64, kind: i64, unless_empty: bool) {
-        self.op(EE_NETMSG_OP_CHAT_TEXT, 0, 0, &[text, kind, unless_empty as i64], &[]);
+        self.h.chat_text(text, kind, unless_empty);
     }
     fn sound(&mut self, sound: i64) {
-        self.op(EE_NETMSG_OP_SOUND, 0, 0, &[sound], &[]);
+        self.h.sound(sound);
     }
-    fn body(&mut self, body: i64) {
-        self.op(EE_NETMSG_OP_BODY, 0, 0, &[body], &[]);
+    fn body(&mut self, body: GameMessage) {
+        self.h.game_message(self.message, body);
     }
     /// The sender's order on its selection.
     fn order(&mut self, order: Order) -> OrderResult {
@@ -673,17 +540,10 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// The selection toggles' passes (twice while a selection is replayed), recorded.
     fn passes(&mut self) -> u32 {
-        let executing = self.world(EE_NETMSG_WORLD_EXECUTING_SELECTION) as u8;
+        let executing = self.h.network(NetworkField::ExecutingSelection) as u8;
         let passes = decide::ee_netmsg_selection_passes(executing);
         self.decision(KIND_SELECTION_PASSES, &[executing as i64, passes as i64]);
         passes
-    }
-
-    fn select_list(&mut self, player: u64, which: i64, ids: &[i32]) {
-        let mut call = EeNetMsgCall { message: self.message, a: player, ..Default::default() };
-        call.i[0] = which;
-        call.i[1] = ids.len() as i64;
-        self.h.call(EE_NETMSG_OP_SELECT_LIST, &mut call, ids);
     }
 
     /// The selected group's units (re-counting each step when `recount`, as some original loops did).
@@ -699,11 +559,11 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 
     /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
     fn local_playback(&mut self) -> bool {
-        if self.world(EE_NETMSG_WORLD_PLAYBACK) == 0 {
+        if self.h.network(NetworkField::Playback) == 0 {
             return false;
         }
         let local = self.current();
-        self.slot as i64 == self.player_fact(local, EE_NETMSG_PLAYER_SLOT, &[])
+        self.slot as i64 == self.h.read(Fact::Player { handle: local, field: PlayerField::Slot, index: 0 })
     }
 }
 
@@ -736,48 +596,43 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
     if p == 0 {
         return;
     }
-    let server = b.world(EE_NETMSG_WORLD_IS_SERVER) as u8;
-    let sel = |b: &mut Body<'_, '_, H>, what: i64, i: &[i64]| {
-        let mut v = vec![what];
-        v.extend_from_slice(i);
-        b.op(EE_NETMSG_OP_SELECTION, p, 0, &v, &[])
-    };
+    let server = b.h.network(NetworkField::IsServer) as u8;
     if selection {
         let current = b.current();
-        let local =
-            (b.player_fact(p, EE_NETMSG_PLAYER_ID, &[]) == b.player_fact(current, EE_NETMSG_PLAYER_ID, &[])) as u8;
-        sel(&mut b, EE_NETMSG_SEL_LOCK, &[1]);
+        let local = (b.h.read(Fact::Player { handle: p, field: PlayerField::Id, index: 0 })
+            == b.h.read(Fact::Player { handle: current, field: PlayerField::Id, index: 0 })) as u8;
+        b.h.selection(p, FastSelection::Lock { lock: true });
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
         b.decision(KIND_SELECTION_MARKS_LOCAL, &[server as i64, local as i64, marks as i64]);
         if marks != 0 {
-            sel(&mut b, EE_NETMSG_SEL_MARK_LOCAL, &[1]);
+            b.h.selection(p, FastSelection::MarkLocal { local: true });
         }
         let Body { h, m, list, .. } = &mut b;
         execute(*h, message, message_type, slot, m.bytes, list);
         if marks != 0 {
-            sel(&mut b, EE_NETMSG_SEL_MARK_LOCAL, &[0]);
+            b.h.selection(p, FastSelection::MarkLocal { local: false });
         }
-        let current_id = sel(&mut b, EE_NETMSG_SEL_CURRENT_ID, &[]) as u8;
+        let current_id = b.h.selection(p, FastSelection::CurrentId) as u8;
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
         b.decision(KIND_SELECTION_COPIES, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
         if copies != 0 {
-            sel(&mut b, EE_NETMSG_SEL_COPY, &[]);
+            b.h.selection(p, FastSelection::Copy);
         }
-        sel(&mut b, EE_NETMSG_SEL_SET_LAST_ID, &[fast_id as i64]);
-        sel(&mut b, EE_NETMSG_SEL_LOCK, &[0]);
-        sel(&mut b, EE_NETMSG_SEL_JIT_OFF, &[]);
+        b.h.selection(p, FastSelection::SetLastId { id: fast_id });
+        b.h.selection(p, FastSelection::Lock { lock: false });
+        b.h.selection(p, FastSelection::JitOff);
     } else {
-        sel(&mut b, EE_NETMSG_SEL_LOCK, &[1]);
-        let last = sel(&mut b, EE_NETMSG_SEL_LAST_ID, &[]) as u8;
+        b.h.selection(p, FastSelection::Lock { lock: true });
+        let last = b.h.selection(p, FastSelection::LastId) as u8;
         let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
         b.decision(KIND_COMMAND_RUNS, &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64]);
         if runs == 0 {
-            sel(&mut b, EE_NETMSG_SEL_RESET, &[]);
+            b.h.selection(p, FastSelection::Reset);
         } else {
             let Body { h, m, list, .. } = &mut b;
             execute(*h, message, message_type, slot, m.bytes, list);
         }
-        sel(&mut b, EE_NETMSG_SEL_LOCK, &[0]);
+        b.h.selection(p, FastSelection::Lock { lock: false });
     }
 }
 
@@ -803,14 +658,18 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::SELECT_UNITS | t::ADD_UNITS_TO_SELECTED_GROUP => {
             let p = b.sender();
             let ids = box_ids(b.list);
-            b.select_list(p, if message_type == t::SELECT_UNITS { 2 } else { 1 }, &ids);
+            b.h.select_list(
+                p,
+                if message_type == t::SELECT_UNITS { SelectionList::Replace } else { SelectionList::Add },
+                &ids,
+            );
         }
         // EEMAddAndRemoveUnitsFromSelectedGroup (0x4badd0): toggles them (twice while a selection is replayed)
         t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP => {
             let p = b.sender();
             let ids = box_ids(b.list);
             for _ in 0..b.passes() {
-                b.select_list(p, 0, &ids);
+                b.h.select_list(p, SelectionList::Toggle, &ids);
             }
         }
         // EEMAddUnitToSelectedGroup (0x4bb2a2): toggles one unit (twice while a selection is replayed)
@@ -822,8 +681,8 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
                 for _ in 0..b.passes() {
                     let g = b.group(p);
                     let c = b.complex(u);
-                    let holds = b.op(EE_NETMSG_OP_GROUP_CONTAINS, g, c, &[], &[]) != 0;
-                    b.op(EE_NETMSG_OP_SELECT, p, 0, &[if holds { 0 } else { 1 }, id], &[]);
+                    let holds = b.h.group_contains(g, c);
+                    b.h.select(p, if holds { SingleSelection::Remove } else { SingleSelection::Add }, id);
                 }
             }
         }
@@ -832,42 +691,42 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
             let p = b.sender();
             let id = b.m.u32(1) as i64;
             if b.unit(id) != 0 {
-                b.op(EE_NETMSG_OP_SELECT, p, 0, &[1, id], &[]);
+                b.h.select(p, SingleSelection::Add, id);
             }
         }
         // EEMRemoveUnitFromSelectedGroup (0x4c3d36), EEMSelectUnit (0x4c5c80), EEMUnselectAllUnits (0x4c889e)
         t::REMOVE_UNIT_FROM_SELECTED_GROUP | t::SELECT_UNIT | t::UNSELECT_ALL_UNITS => {
             let p = b.sender();
             let (which, id) = match message_type {
-                t::REMOVE_UNIT_FROM_SELECTED_GROUP => (0, b.m.i32(1) as i64),
-                t::SELECT_UNIT => (2, b.m.u32(1) as i64),
-                _ => (3, 0),
+                t::REMOVE_UNIT_FROM_SELECTED_GROUP => (SingleSelection::Remove, b.m.i32(1) as i64),
+                t::SELECT_UNIT => (SingleSelection::Replace, b.m.u32(1) as i64),
+                _ => (SingleSelection::Clear, 0),
             };
-            b.op(EE_NETMSG_OP_SELECT, p, 0, &[which, id], &[]);
+            b.h.select(p, which, id);
         }
         // EEMSelectTheseUnits (0x4c5aaa): the selection replaced by the listed units that still exist
         t::SELECT_THESE_UNITS => {
             let p = b.sender();
             let g = b.group(p);
-            b.op(EE_NETMSG_OP_GROUP_CLEAR, g, 0, &[], &[]);
+            b.h.group_clear(g);
             let ids: Vec<i32> = b.list.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c)).collect();
             for id in ids {
                 // a listed unit may have died between sending and executing (it used to be read through NULL)
                 let u = b.unit(id as i64);
                 if u != 0 {
                     let c = b.complex(u);
-                    b.op(EE_NETMSG_OP_GROUP_ADD, g, c, &[], &[]);
+                    b.h.group_add(g, c);
                 }
             }
         }
         // EEMSavedGroupAddSelection (0x4c4fd1): the saved group's units the selection lacks
         t::SAVED_GROUP_ADD_SELECTION => {
             let p = b.sender();
-            let saved = b.obj(EE_NETMSG_OP_SAVED_GROUP, p, &[b.m.u8(1) as i64]);
+            let saved = b.h.saved_group(p, b.m.u8(1) as i64);
             let active = b.group(p);
             b.each_unit(saved, true, |b, u| {
-                if u != 0 && b.op(EE_NETMSG_OP_GROUP_CONTAINS, active, u, &[], &[]) == 0 {
-                    b.op(EE_NETMSG_OP_GROUP_ADD, active, u, &[], &[]);
+                if u != 0 && !b.h.group_contains(active, u) {
+                    b.h.group_add(active, u);
                 }
             });
         }
@@ -875,9 +734,9 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
         t::SAVED_GROUP_CLEAR => {
             let p = b.sender();
             let k = b.m.u8(1) as i64;
-            let saved = b.obj(EE_NETMSG_OP_SAVED_GROUP, p, &[k]);
+            let saved = b.h.saved_group(p, k);
             if saved != 0 && b.count(saved) > 0 {
-                b.pact(p, EE_NETMSG_PACT_CLEAR_SAVED, &[k]);
+                b.h.player_command(p, PlayerCommand::ClearSaved { index: k });
             }
         }
         // EEMSavedGroupCreate (0x4c522e): the selection saved (when anything is selected)
@@ -885,13 +744,13 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
             let p = b.sender();
             let g = b.group(p);
             if b.count(g) > 0 {
-                b.pact(p, EE_NETMSG_PACT_ASSIGN_SAVED, &[b.m.u8(1) as i64]);
+                b.h.player_command(p, PlayerCommand::AssignSaved { index: b.m.u8(1) as i64 });
             }
         }
         // EEMSelectPatrolGroup (0x4c587f)
         t::SELECT_PATROL_GROUP => {
             let p = b.sender();
-            b.pact(p, EE_NETMSG_PACT_PATROL_GROUP, &[b.m.i32(1) as i64]);
+            b.h.player_command(p, PlayerCommand::PatrolGroup { unit_id: b.m.i32(1) as i64 });
         }
         _ => return false,
     }
@@ -995,15 +854,16 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if b.first(g) != 0 {
                 b.each_unit(g, false, |b, u| {
                     let hp = b.hp(u);
-                    let max = if hp > 0 { b.fact(u, EE_NETMSG_UNIT_MAX_HIT_POINTS) } else { 1 };
-                    let can = hp > 0 && b.fact(u, EE_NETMSG_UNIT_CAN_DISBAND) != 0;
+                    let max =
+                        if hp > 0 { b.h.read(Fact::Unit { handle: u, field: UnitField::MaxHitPoints }) } else { 1 };
+                    let can = hp > 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::CanDisband }) != 0;
                     let (refund, fraction) = match crate::netmsg::execute::disband_refund(hp, max, can) {
                         Some(f) => (1u8, f),
                         None => (0u8, 0.0f32),
                     };
                     b.decision(KIND_DISBAND_REFUND, &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64]);
                     if refund != 0 {
-                        b.op(EE_NETMSG_OP_DISBAND, p, u, &[], &[fraction]);
+                        b.h.disband(p, u, fraction);
                     }
                 });
                 if p == b.current() {
@@ -1018,10 +878,8 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let mut i = b.count(g) - 1;
             while i >= 0 {
                 let u = b.unit_at(g, i);
-                if b.op(EE_NETMSG_OP_UNIT_FACT, 0, u, &[EE_NETMSG_UNIT_IN_SET, UNIT_SET_FANATICS], &[]) != 0
-                    && b.hp(u) > 0
-                {
-                    b.act(u, EE_NETMSG_ACT_GO_FANATIC, 0, &[]);
+                if b.h.in_set(u, UNIT_SET_FANATICS) && b.hp(u) > 0 {
+                    b.h.unit_command(u, UnitCommand::GoFanatic);
                 }
                 i -= 1;
             }
@@ -1030,7 +888,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
         t::HALT_SELECTED_GROUP => {
             let p = b.sender();
             let g = b.group(p);
-            b.each_unit(g, false, |b, u| b.act(u, EE_NETMSG_ACT_HALT, 0, &[]));
+            b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::Halt));
         }
         // EEMIncrementRallyTimer (0x4c0170): 60 s more on the queue of every selected airport that holds goals
         t::INCREMENT_RALLY_TIMER => {
@@ -1039,7 +897,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let queue = b.m.u8(1) as i64;
             b.each_unit(g, true, |b, u| {
                 if u != 0 && b.unit_type(u) == UNIT_TYPE_AIRPORT {
-                    b.act(u, EE_NETMSG_ACT_RALLY_TIME, 0, &[queue]);
+                    b.h.unit_command(u, UnitCommand::RallyTime { queue });
                 }
             });
         }
@@ -1050,10 +908,10 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             b.each_unit(g, false, |b, u| {
                 let c = b.complex(u);
                 if b.hp(u) > 0 && c != 0 {
-                    b.act(c, EE_NETMSG_ACT_JIT, 0, &[]);
+                    b.h.unit_command(c, UnitCommand::Jit);
                 }
             });
-            b.pact(p, EE_NETMSG_PACT_JIT, &[]);
+            b.h.player_command(p, PlayerCommand::Jit);
         }
         // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
         t::KILL_UNIT => {
@@ -1062,7 +920,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             if g != 0 {
                 if b.m.u8(1) == 0 {
                     let f = b.first(g);
-                    let u = if f != 0 { b.fact(f, EE_NETMSG_UNIT_AS_COMPLEX) as u64 } else { 0 };
+                    let u = if f != 0 { b.h.as_complex(f) } else { 0 };
                     delete_unit(b, u);
                 } else {
                     b.each_unit(g, false, |b, u| delete_unit(b, u));
@@ -1075,7 +933,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             let lock = b.m.bool(1) as i64;
             if b.first(g) != 0 {
-                b.each_unit(g, false, |b, u| b.act(u, EE_NETMSG_ACT_LOCK_GATE, 0, &[lock]));
+                b.each_unit(g, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked: lock != 0 }));
             }
         }
         // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
@@ -1086,23 +944,26 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let pack = b.m.bool(1);
             let mut no_room = false;
             if b.first(g) != 0 {
-                let id = b.player_fact(p, EE_NETMSG_PLAYER_ID, &[]);
+                let id = b.h.read(Fact::Player { handle: p, field: PlayerField::Id, index: 0 });
                 b.each_unit(g, false, |b, u| {
                     if b.hp(u) <= 0 {
                         return;
                     }
-                    let packed = b.fact(u, EE_NETMSG_UNIT_IS_PACKED) != 0;
+                    let packed = b.h.read(Fact::Unit { handle: u, field: UnitField::IsPacked }) != 0;
                     if pack && !packed {
-                        let class = b.fact(u, EE_NETMSG_UNIT_PACKED_CLASS) as u64;
+                        let class = b.h.read(Fact::Unit { handle: u, field: UnitField::PackedClass }) as u64;
                         if class != 0 {
-                            b.act(u, EE_NETMSG_ACT_PACK, class, &[id]);
+                            b.h.unit_command(u, UnitCommand::Pack { class, player_id: id });
                         }
                     } else if !pack && packed {
-                        let class = b.fact(u, EE_NETMSG_UNIT_PACKED_CLASS) as u64;
+                        let class = b.h.read(Fact::Unit { handle: u, field: UnitField::PackedClass }) as u64;
                         if class != 0 {
-                            let (x, y) = (b.fact(u, EE_NETMSG_UNIT_TILE_X), b.fact(u, EE_NETMSG_UNIT_TILE_Y));
+                            let (x, y) = (
+                                b.h.read(Fact::Unit { handle: u, field: UnitField::TileX }),
+                                b.h.read(Fact::Unit { handle: u, field: UnitField::TileY }),
+                            );
                             if can_unpack(b, class, p, x, y) {
-                                b.act(u, EE_NETMSG_ACT_UNPACK, class, &[id, p as i64]);
+                                b.h.unit_command(u, UnitCommand::Unpack { class, player_id: id, owner: p });
                             } else {
                                 no_room = true;
                             }
@@ -1126,7 +987,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 b.each_unit(g, false, |b, o| {
                     let other = b.unit_type(o);
                     if b.hp(o) > 0 && other == kind && b.complex(o) != 0 {
-                        b.pact(p, EE_NETMSG_PACT_REMOVE_IMPROVEMENT, &[other, improvement]);
+                        b.h.player_command(p, PlayerCommand::RemoveImprovement { category: other, item: improvement });
                     }
                 });
             }
@@ -1145,14 +1006,14 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     if b.hp(o) > 0 && b.unit_type(o) == kind && c != 0 {
                         if five {
                             for _ in 0..5 {
-                                b.act(c, EE_NETMSG_ACT_REMOVE_RESEARCH, 0, &[technology]);
+                                b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
                             }
                         } else if jit {
-                            b.act(c, EE_NETMSG_ACT_JIT_TOGGLE, 0, &[]);
+                            b.h.unit_command(c, UnitCommand::JitToggle);
                         } else {
-                            b.act(c, EE_NETMSG_ACT_REMOVE_RESEARCH, 0, &[technology]);
+                            b.h.unit_command(c, UnitCommand::RemoveResearch { technology });
                         }
-                        b.pact(p, EE_NETMSG_PACT_UPDATE_JIT, &[]);
+                        b.h.player_command(p, PlayerCommand::UpdateJit);
                     }
                 });
             }
@@ -1167,19 +1028,19 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 if f != 0 && is_granary(b.unit_type(f)) {
                     b.each_unit(g, false, |b, u| {
                         if is_granary(b.unit_type(u)) {
-                            b.act(u, EE_NETMSG_ACT_REPLANT, p, &[]);
+                            b.h.unit_command(u, UnitCommand::Replant { player: p });
                         }
                     });
-                    b.wact(EE_NETMSG_WACT_FLUSH, &[], &[]);
+                    b.h.world_command(b.message, WorldCommand::Flush);
                 }
             } else {
                 let u = b.unit(id as i64);
-                if u != 0 && b.fact(u, EE_NETMSG_UNIT_TILE_NODE) != 0 {
+                if u != 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::TileNode }) != 0 {
                     let farm = b.complex(u);
                     if is_granary(b.unit_type(farm)) {
-                        let owner = b.fact(farm, EE_NETMSG_UNIT_OWNER) as u64;
-                        b.act(farm, EE_NETMSG_ACT_REPLANT, owner, &[]);
-                        b.wact(EE_NETMSG_WACT_FLUSH, &[], &[]);
+                        let owner = b.h.read(Fact::Unit { handle: farm, field: UnitField::Owner }) as u64;
+                        b.h.unit_command(farm, UnitCommand::Replant { player: owner });
+                        b.h.world_command(b.message, WorldCommand::Flush);
                     }
                 }
             }
@@ -1197,18 +1058,18 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     let mut last = 0;
                     b.each_unit(g, true, |b, u| {
                         if u != 0
-                            && is_aircraft(b.fact(u, EE_NETMSG_UNIT_CATEGORY))
-                            && b.fact(u, EE_NETMSG_UNIT_FLIGHT_TIME) > 0
+                            && is_aircraft(b.h.read(Fact::Unit { handle: u, field: UnitField::Category }))
+                            && b.h.read(Fact::Unit { handle: u, field: UnitField::FlightTime }) > 0
                         {
-                            b.act(u, EE_NETMSG_ACT_HOME_BASE, base, &[]);
+                            b.h.unit_command(u, UnitCommand::HomeBase { base });
                             if !keep {
-                                b.act(u, EE_NETMSG_ACT_LAND, 0, &[]);
+                                b.h.unit_command(u, UnitCommand::Land);
                             }
                             last = u;
                         }
                     });
                     if last != 0 {
-                        b.pact(p, EE_NETMSG_PACT_ACKNOWLEDGE, &[last as i64]);
+                        b.h.player_command(p, PlayerCommand::Acknowledge { unit: last });
                     }
                 }
             }
@@ -1218,9 +1079,9 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let u = b.unit(b.m.i32(3) as i64);
             if u != 0 {
                 let a = b.complex(u);
-                if a != 0 && is_aircraft(b.fact(a, EE_NETMSG_UNIT_CATEGORY)) {
+                if a != 0 && is_aircraft(b.h.read(Fact::Unit { handle: a, field: UnitField::Category })) {
                     let (x, y) = (b.m.i32(1) as i64, b.m.i32(2) as i64);
-                    b.act(a, EE_NETMSG_ACT_SCRAMBLE, 0, &[x, y]);
+                    b.h.unit_command(a, UnitCommand::Scramble { x, y });
                 }
             }
         }
@@ -1230,12 +1091,12 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             if b.first(g) != 0 {
                 b.each_unit(g, false, |b, u| {
-                    if b.hp(u) > 0 && b.fact(u, EE_NETMSG_UNIT_DEATH_SPAWN) != 0 {
-                        b.op(EE_NETMSG_OP_KILL, 0, u, &[1], &[]);
+                    if b.hp(u) > 0 && b.h.read(Fact::Unit { handle: u, field: UnitField::DeathSpawn }) != 0 {
+                        b.h.kill(u);
                     }
                 });
                 let f = b.first(g);
-                b.pact(p, EE_NETMSG_PACT_ACKNOWLEDGE, &[f as i64]);
+                b.h.player_command(p, PlayerCommand::Acknowledge { unit: f });
             }
         }
         // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
@@ -1244,8 +1105,8 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
             let g = b.group(p);
             let behavior = b.m.i32(1) as i64;
             b.each_unit(g, true, |b, u| {
-                if b.fact(u, EE_NETMSG_UNIT_CAN_CHANGE_BEHAVIOR) != 0 {
-                    b.act(u, EE_NETMSG_ACT_BEHAVIOR, 0, &[behavior]);
+                if b.h.read(Fact::Unit { handle: u, field: UnitField::CanChangeBehavior }) != 0 {
+                    b.h.unit_command(u, UnitCommand::Behavior { index: behavior });
                 }
             });
         }
@@ -1263,30 +1124,30 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 return true;
             }
             let mut others = Vec::new();
-            if b.fact(u, EE_NETMSG_UNIT_DOMAINS) & MOVEMENT_SEA != 0 {
+            if b.h.read(Fact::Unit { handle: u, field: UnitField::Domains }) & MOVEMENT_SEA != 0 {
                 let kind = b.unit_type(u);
-                for i in 1..b.world(EE_NETMSG_WORLD_NUM_PLAYERS) {
+                for i in 1..b.h.read(Fact::PlayerCount) {
                     let pl = b.player(i);
                     if pl == 0 {
                         continue;
                     }
-                    let mut o = b.player_fact(pl, EE_NETMSG_PLAYER_FIRST_UNIT, &[]) as u64;
+                    let mut o = b.h.read(Fact::Player { handle: pl, field: PlayerField::FirstUnit, index: 0 }) as u64;
                     while o != 0 {
                         let c = b.complex(o);
                         if c != 0 && b.unit_type(o) == kind {
                             others.push(c);
                         }
-                        o = b.fact(o, EE_NETMSG_UNIT_NEXT) as u64;
+                        o = b.h.read(Fact::Unit { handle: o, field: UnitField::Next }) as u64;
                     }
                 }
             }
-            let mode = b.world(EE_NETMSG_WORLD_COLLISION_SPHERE_MODE);
+            let mode = b.h.network(NetworkField::CollisionSphereMode);
             if mode != 9 && mode != 10 {
                 return true;
             }
-            b.act(u, EE_NETMSG_ACT_SPHERE, 0, &[mode, b.m.bool(1) as i64]);
+            b.h.unit_command(u, UnitCommand::Sphere { mode, grow: b.m.bool(1) });
             for o in others {
-                b.act(o, EE_NETMSG_ACT_RADIUS, u, &[]);
+                b.h.unit_command(o, UnitCommand::Radius { source: u });
             }
         }
         _ => return false,
@@ -1297,28 +1158,28 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 /// `EEMKillUnit`'s test for one unit: alive (or a path point) and deletable; an unfinished, paid-for land building
 /// that is not a granary refunded first (`IsRefundable` 0x4c04d0).
 fn delete_unit<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, u: u64) {
-    if u == 0 || !(b.unit_type(u) == UNIT_TYPE_PATH_POINT || b.hp(u) > 0) || b.fact(u, EE_NETMSG_UNIT_CAN_DELETE) == 0 {
+    if u == 0 || !(b.unit_type(u) == UNIT_TYPE_PATH_POINT || b.hp(u) > 0) || !b.h.can_delete(u) {
         return;
     }
     let c = b.complex(u);
     let refundable = c != 0
-        && b.fact(c, EE_NETMSG_UNIT_LAND_BUILDING) != 0
-        && b.fact(c, EE_NETMSG_UNIT_PAID_FOR) != 0
+        && b.h.land_building(c)
+        && b.h.read(Fact::Unit { handle: c, field: UnitField::PaidFor }) != 0
         && {
             let cc = b.complex(c);
-            b.fact(cc, EE_NETMSG_UNIT_BUILT) == 0
+            b.h.read(Fact::Unit { handle: cc, field: UnitField::Built }) == 0
         }
         && !is_granary(b.unit_type(c));
     if refundable {
-        b.op(EE_NETMSG_OP_DELETE_REFUND, 0, u, &[], &[]);
+        b.h.delete_refund(u);
     }
-    b.op(EE_NETMSG_OP_KILL, 0, u, &[1], &[]);
+    b.h.kill(u);
 }
 
 /// `CanUnpack` (0x4c259d): the class fits for the player on every tile of its footprint around (x, y).
 fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: u64, x: i64, y: i64) -> bool {
-    let kind = b.op(EE_NETMSG_OP_CLASS_FACT, class, 0, &[EE_NETMSG_CLASS_TYPE], &[]);
-    let mut size = b.op(EE_NETMSG_OP_CLASS_FACT, class, 0, &[EE_NETMSG_CLASS_TILE_SIZE], &[]);
+    let kind = b.h.read(Fact::Class { handle: class, field: ClassField::Type });
+    let mut size = b.h.read(Fact::Class { handle: class, field: ClassField::TileSize });
     let (start_x, start_y);
     if size <= 1 {
         (start_x, start_y) = (x, y);
@@ -1331,7 +1192,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, class: u64, player: 
     let mut fits = true;
     for tx in start_x..=end_x {
         for ty in start_y..=end_y {
-            let ok = b.op(EE_NETMSG_OP_CAN_PLACE, player, 0, &[kind, x, y, tx, ty], &[]) != 0;
+            let ok = b.h.can_place(player, kind, [x, y], [tx, ty]);
             if tx < end_x && ty < end_y && !ok {
                 fits = false;
             }
@@ -1348,11 +1209,20 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let p = b.player(b.m.i32(2) as i64);
             let (amount, resource, add) = (b.m.u32(1), b.m.i32(3) as i64, b.m.u8(4));
             // the take's test compares unsigned, as on Windows (the decision); an add reads nothing
-            let have = if add != 0 { 0 } else { b.player_fact(p, EE_NETMSG_PLAYER_RESOURCE, &[resource]) };
+            let have = if add != 0 {
+                0
+            } else {
+                b.h.read(Fact::Player { handle: p, field: PlayerField::Resource, index: (resource) as usize })
+            };
             let decision = decide::ee_netmsg_add_remove(add, amount, have);
             b.decision(KIND_ADD_REMOVE, &[add as i64, amount as i64, have, decision as i64]);
             if decision == 1 || decision == 2 {
-                b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[decision as i64 - 1, resource, amount as i64], &[]);
+                b.h.resource(
+                    p,
+                    if decision == 1 { ResourceChange::Add } else { ResourceChange::Take },
+                    resource,
+                    amount as i64,
+                );
             }
         }
         // EEMExchangeResources (0x4be3b1): 100 of a resource sold for gold or bought with gold at the market
@@ -1362,25 +1232,28 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let (sell, resource) = (b.m.u8(1), b.m.i32(2) as i64);
             let count = if b.m.u8(3) != 0 { 5 } else { 1 };
             for _ in 0..count {
-                let price = b.player_fact(p, EE_NETMSG_PLAYER_TRADE_PRICE, &[resource, sell as i64]);
-                let have =
-                    b.player_fact(p, EE_NETMSG_PLAYER_RESOURCE, &[if sell != 0 { resource } else { RESOURCE_GOLD }]);
+                let price = b.h.read(Fact::Price { player: p as usize, resource: resource as i32, buy: sell != 0 });
+                let have = b.h.read(Fact::Player {
+                    handle: p,
+                    field: PlayerField::Resource,
+                    index: (if sell != 0 { resource } else { RESOURCE_GOLD }) as usize,
+                });
                 let s = decide::ee_netmsg_exchange_step(sell, price, have);
                 b.decision(KIND_EXCHANGE_STEP, &[sell as i64, price, have, s.apply as i64, s.cost, s.amount]);
                 if s.apply != 0 {
                     let (cost, amount) = (s.cost, s.amount);
                     if sell != 0 {
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[1, resource, cost], &[]);
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[0, RESOURCE_GOLD, amount], &[]);
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[2, resource, cost.wrapping_neg()], &[]);
+                        b.h.resource(p, ResourceChange::Take, resource, cost);
+                        b.h.resource(p, ResourceChange::Add, RESOURCE_GOLD, amount);
+                        b.h.resource(p, ResourceChange::Trade, resource, cost.wrapping_neg());
                     } else {
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[0, resource, cost], &[]);
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[1, RESOURCE_GOLD, amount], &[]);
-                        b.op(EE_NETMSG_OP_RESOURCE, p, 0, &[2, resource, cost], &[]);
+                        b.h.resource(p, ResourceChange::Add, resource, cost);
+                        b.h.resource(p, ResourceChange::Take, RESOURCE_GOLD, amount);
+                        b.h.resource(p, ResourceChange::Trade, resource, cost);
                     }
                 }
             }
-            b.pact(p, EE_NETMSG_PACT_UPDATE_HELP, &[]);
+            b.h.player_command(p, PlayerCommand::UpdateHelp);
         }
         // EEMPayTribute (0x4c315b): the resources given and tallied for both; the giver and the receiver get a chat
         // line listing the amounts
@@ -1392,60 +1265,62 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let order = tribute_order(b, &amounts, false);
             for &r in &order {
                 let amount = amounts[r as usize] as i64;
-                b.op(EE_NETMSG_OP_RESOURCE, from, 0, &[3, r as i64, amount, 0], &[]);
-                b.op(EE_NETMSG_OP_RESOURCE, to, 0, &[0, r as i64, amount], &[]);
-                b.op(EE_NETMSG_OP_RESOURCE, to, 0, &[3, r as i64, amount, 1], &[]);
+                b.h.resource(from, ResourceChange::Tribute { received: false }, r as i64, amount);
+                b.h.resource(to, ResourceChange::Add, r as i64, amount);
+                b.h.resource(to, ResourceChange::Tribute { received: true }, r as i64, amount);
             }
             let local = b.current();
             let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
             b.decision(KIND_TRIBUTE_VIEWER, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
             if viewer == 1 || viewer == 2 {
                 let order = tribute_order(b, &amounts, true);
-                let mut i =
-                    vec![viewer as i64, order.len() as i64, order.iter().rev().fold(0i64, |v, &r| v << 8 | r as i64)];
-                i.extend(amounts[2..].iter().map(|&a| a as i64));
-                b.wact_on(EE_NETMSG_WACT_TRIBUTE_TEXT, from, to, &i, &[]);
+                b.h.world_command(
+                    b.message,
+                    WorldCommand::TributeText { from, to_player: to, viewer: viewer as i64, order, amounts },
+                );
             }
         }
         // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150), EEMMakeWorldVisible (0x4c212b), the shift mode
         // (0x4be076, 0x4be185)
         t::CHEAT_CODE => {
             let p = b.sender();
-            b.pact(p, EE_NETMSG_PACT_CHEAT, &[b.m.i32(1) as i64, b.m.i32(2) as i64]);
+            b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
         }
         t::INCREMENT_EPIC => {
             let p = b.sender();
-            b.pact(p, EE_NETMSG_PACT_INCREMENT_EPIC, &[]);
+            b.h.player_command(p, PlayerCommand::IncrementEpic);
         }
         t::MAKE_WORLD_VISIBLE => {
             let p = b.sender();
-            b.pact(p, EE_NETMSG_PACT_SEES_ALL, &[]);
+            b.h.player_command(p, PlayerCommand::SeesAll);
         }
         t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
             let p = b.sender();
-            b.pact(p, EE_NETMSG_PACT_SHIFT_MODE, &[(message_type == t::ENTER_SHIFT_MODE) as i64]);
+            b.h.player_command(p, PlayerCommand::ShiftMode { enabled: message_type == t::ENTER_SHIFT_MODE });
         }
         // EEMReportStatistics (0x4c42c8), the chat settings (0x4c5755, 0x4c59ac): a sender that is a player
         t::REPORT_STATISTICS | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
             let p = b.sender();
             if p != 0 {
-                let (act, i) = match message_type {
-                    t::REPORT_STATISTICS => (EE_NETMSG_PACT_REPORT, [b.m.i32(1) as i64, b.m.i32(2) as i64]),
-                    t::SELECT_CUSTOM_PLAYER_FOR_CHAT => {
-                        (EE_NETMSG_PACT_SEND_CHAT, [b.m.i32(1) as i64, b.m.bool(2) as i64])
+                let action = match message_type {
+                    t::REPORT_STATISTICS => {
+                        PlayerCommand::Report { first: b.m.i32(1) as i64, second: b.m.i32(2) as i64 }
                     }
-                    _ => (EE_NETMSG_PACT_CHAT_TYPE, [b.m.i32(1) as i64, 0]),
+                    t::SELECT_CUSTOM_PLAYER_FOR_CHAT => {
+                        PlayerCommand::SendChat { target: b.m.i32(1) as i64, enabled: b.m.bool(2) }
+                    }
+                    _ => PlayerCommand::ChatType { kind: b.m.i32(1) as i64 },
                 };
-                b.pact(p, act, &i);
+                b.h.player_command(p, action);
             }
         }
         // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
         t::RESIGN => {
             let p = b.sender();
-            if b.player_fact(p, EE_NETMSG_PLAYER_OBSERVER, &[]) == 0 {
-                b.pact(p, EE_NETMSG_PACT_REMOVE, &[]);
+            if b.h.read(Fact::Player { handle: p, field: PlayerField::Observer, index: 0 }) == 0 {
+                b.h.player_command(p, PlayerCommand::Remove);
                 if p != b.current() {
-                    b.wact_on(EE_NETMSG_WACT_RESIGN_TEXT, p, 0, &[], &[]);
+                    b.h.world_command(b.message, WorldCommand::ResignText { player: p });
                 }
             }
         }
@@ -1453,20 +1328,20 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         // of the choice (the timer-expired event; every other player's civilization locked)
         t::CIV_TIMER_EXPIRED => {
             let local = b.current();
-            if b.player_fact(local, EE_NETMSG_PLAYER_CIV_CHOSEN, &[]) == 0
-                && b.player_fact(local, EE_NETMSG_PLAYER_OBSERVER, &[]) == 0
+            if b.h.read(Fact::Player { handle: local, field: PlayerField::CivChosen, index: 0 }) == 0
+                && b.h.read(Fact::Player { handle: local, field: PlayerField::Observer, index: 0 }) == 0
             {
                 if b.m.u8(1) != 0 {
                     b.sound(EE_NETMSG_SOUND_CLOCK_TICK);
                     b.chat_text(EE_NETMSG_TEXT_RUNNING_OUT, 0, false);
                 } else {
-                    b.wact(EE_NETMSG_WACT_TIMER_EXPIRED, &[], &[]);
+                    b.h.world_command(b.message, WorldCommand::TimerExpired);
                     b.chat_text(EE_NETMSG_TEXT_SELECTION_EXPIRED, 0, false);
-                    let current = b.world(EE_NETMSG_WORLD_CURRENT_INDEX);
-                    for i in 1..b.world(EE_NETMSG_WORLD_NUM_PLAYERS) {
+                    let current = b.h.read(Fact::CurrentIndex);
+                    for i in 1..b.h.read(Fact::PlayerCount) {
                         if i != current {
                             let pl = b.player(i);
-                            b.pact(pl, EE_NETMSG_PACT_LOCK_CIV, &[]);
+                            b.h.player_command(pl, PlayerCommand::LockCiv);
                         }
                     }
                 }
@@ -1482,20 +1357,35 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let s = b.sender();
             let l = b.current();
             if s != 0 {
-                b.wact_on(EE_NETMSG_WACT_CHAT_LOG, s, 0, &[], &[]);
+                b.h.world_command(b.message, WorldCommand::ChatLog { sender: s });
             }
             if s != 0 && l != 0 {
-                let local_id = b.player_fact(l, EE_NETMSG_PLAYER_ID, &[]);
-                let kind = b.player_fact(s, EE_NETMSG_PLAYER_CHAT_TYPE, &[]);
+                let local_id = b.h.read(Fact::Player { handle: l, field: PlayerField::Id, index: 0 });
+                let kind = b.h.read(Fact::Player { handle: s, field: PlayerField::ChatType, index: 0 });
                 let reaches = l == s
-                    || (b.player_fact(s, EE_NETMSG_PLAYER_SLOT, &[]) != SLOT_NONE
+                    || (b.h.read(Fact::Player { handle: s, field: PlayerField::Slot, index: 0 }) != SLOT_NONE
                         && (kind == 0
-                            || (kind == 1 && b.player_fact(s, EE_NETMSG_PLAYER_ENEMY, &[local_id]) == 0)
-                            || (kind == 2 && b.player_fact(s, EE_NETMSG_PLAYER_ENEMY, &[local_id]) != 0)
-                            || (kind == 3 && b.player_fact(s, EE_NETMSG_PLAYER_SENDS_CHAT, &[local_id]) != 0)));
+                            || (kind == 1
+                                && b.h.read(Fact::Player {
+                                    handle: s,
+                                    field: PlayerField::Enemy,
+                                    index: (local_id) as usize,
+                                }) == 0)
+                            || (kind == 2
+                                && b.h.read(Fact::Player {
+                                    handle: s,
+                                    field: PlayerField::Enemy,
+                                    index: (local_id) as usize,
+                                }) != 0)
+                            || (kind == 3
+                                && b.h.read(Fact::Player {
+                                    handle: s,
+                                    field: PlayerField::SendsChat,
+                                    index: (local_id) as usize,
+                                }) != 0)));
                 if reaches {
-                    let observer = b.player_fact(s, EE_NETMSG_PLAYER_OBSERVER, &[]) != 0;
-                    if !observer || b.player_fact(l, EE_NETMSG_PLAYER_OBSERVER, &[]) != 0 {
+                    let observer = b.h.read(Fact::Player { handle: s, field: PlayerField::Observer, index: 0 }) != 0;
+                    if !observer || b.h.read(Fact::Player { handle: l, field: PlayerField::Observer, index: 0 }) != 0 {
                         let text = match kind {
                             3 => EE_NETMSG_TEXT_SETUP_CUSTOM,
                             2 => EE_NETMSG_TEXT_SETUP_ENEMIES,
@@ -1504,26 +1394,26 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                             _ => EE_NETMSG_TEXT_NONE,
                         };
                         let observers = if observer { EE_NETMSG_TEXT_OBSERVERS } else { EE_NETMSG_TEXT_NONE };
-                        b.wact_on(EE_NETMSG_WACT_SHOW_CHAT, s, l, &[text, observers], &[]);
+                        b.h.world_command(b.message, WorldCommand::ShowChat { sender: s, local: l, text, observers });
                     }
                 }
-                b.wact(EE_NETMSG_WACT_LAST_CHAT, &[], &[]);
+                b.h.world_command(b.message, WorldCommand::LastChat);
             }
         }
         // the lobby: EEMGameOptions (0x4bec38) one option, EEMFullGameOptions (0x4be7b7) all but the B53 flag;
         // EEMPlayerInformation (0x4c3589) and EEMUpdatePingStat (0x4c8972) a slot's field
         t::GAME_OPTIONS => {
-            b.wact(EE_NETMSG_WACT_OPTIONS_LOCK, &[1], &[]);
+            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: true });
             let (k, v) = (b.m.i32(1) as i64, b.m.u32(2) as i64);
             match k {
-                0..=10 => b.op(EE_NETMSG_OP_OPTION, 0, 0, &[k, v], &[]),
-                11..=17 => b.op(EE_NETMSG_OP_OPTION, 0, 0, &[k, (v > 0) as i64], &[]),
-                _ => 0,
+                0..=10 => b.h.option(b.message, k, v),
+                11..=17 => b.h.option(b.message, k, (v > 0) as i64),
+                _ => (),
             };
-            b.wact(EE_NETMSG_WACT_OPTIONS_LOCK, &[0], &[]);
+            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: false });
         }
         t::FULL_GAME_OPTIONS => {
-            b.wact(EE_NETMSG_WACT_OPTIONS_LOCK, &[1], &[]);
+            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: true });
             // (option, member, a bool): the original's order
             const FULL: [(i64, u32, bool); 18] = [
                 (0, 7, false),
@@ -1551,21 +1441,27 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
                     (_, true) => b.m.bool(member) as i64,
                     _ => b.m.i32(member) as i64,
                 };
-                b.op(EE_NETMSG_OP_OPTION, 0, 0, &[k, v], &[]);
+                b.h.option(b.message, k, v);
             }
-            b.wact(EE_NETMSG_WACT_OPTIONS_LOCK, &[0], &[]);
+            b.h.world_command(b.message, WorldCommand::OptionsLock { lock: false });
         }
         t::PLAYER_INFORMATION => {
             let (slot, field, value) = (b.m.i32(4) as i64, b.m.i32(2) as i64, b.m.u32(1) as i64);
-            b.wact(EE_NETMSG_WACT_PLAYER_INFO, &[slot, field, value], &[b.m.f32(3)]);
+            b.h.world_command(
+                b.message,
+                WorldCommand::PlayerInfo { slot_index: slot, field, raw: value, ping: b.m.f32(3) },
+            );
         }
         t::UPDATE_PING_STAT => {
-            b.wact(EE_NETMSG_WACT_PLAYER_INFO, &[b.m.u8(1) as i64, 1, 0], &[b.m.f32(2)]);
+            b.h.world_command(
+                b.message,
+                WorldCommand::PlayerInfo { slot_index: b.m.u8(1) as i64, field: 1, raw: 0, ping: b.m.f32(2) },
+            );
         }
         // the loading: EEMLoadMainScreenResponse (0x4c0b60) and EEMStartLoadingResponse (0x4c7e84) count each slot's
         // first answer on the server; when all have answered the game starts, or every player shows the main screen
         t::LOAD_MAIN_SCREEN_RESPONSE => {
-            if b.world(EE_NETMSG_WORLD_IS_SERVER) == 0 {
+            if b.h.network(NetworkField::IsServer) == 0 {
                 return;
             }
             let slot = b.m.u8(1);
@@ -1586,18 +1482,18 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }) else {
                 return;
             };
-            if start as i64 == b.world(EE_NETMSG_WORLD_LOADED_HUMANS) {
-                b.wact(EE_NETMSG_WACT_START_GAME, &[], &[]);
+            if start as i64 == b.h.network(NetworkField::LoadedHumans) {
+                b.h.world_command(b.message, WorldCommand::StartGame);
                 crate::world::game_hooks::with_world_mut(|w| w.netmsg_load_main_screen.1 = 0);
             }
         }
         t::START_LOADING_RESPONSE => {
-            if b.world(EE_NETMSG_WORLD_IS_SERVER) == 0 {
+            if b.h.network(NetworkField::IsServer) == 0 {
                 return;
             }
-            let n = b.world(EE_NETMSG_WORLD_LOAD_RESPONSES);
+            let n = b.h.network(NetworkField::LoadResponses);
             if n == 0 {
-                b.wact(EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS, &[], &[]);
+                b.h.world_command(b.message, WorldCommand::ClearSendToSlots);
             }
             let slot = b.m.u8(1);
             let dup = crate::world::game_hooks::with_world_mut(|w| {
@@ -1614,12 +1510,15 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             if dup {
                 return;
             }
-            b.wact(EE_NETMSG_WACT_LOAD_RESPONSES, &[(n + 1) & 0xff], &[]);
+            b.h.world_command(b.message, WorldCommand::LoadResponses { count: (n + 1) & 0xff });
             if b.m.u8(2) != 0xff {
-                b.wact(EE_NETMSG_WACT_SEND_TO_SLOT, &[b.m.u8(2) as i64, b.m.u8(3) as i64], &[]);
+                b.h.world_command(
+                    b.message,
+                    WorldCommand::SendToSlot { player: b.m.u8(2) as i64, index: b.m.u8(3) as i64 },
+                );
             }
-            if n + 1 == b.world(EE_NETMSG_WORLD_HUMANS) {
-                b.wact(EE_NETMSG_WACT_ALL_LOADED, &[], &[]);
+            if n + 1 == b.h.network(NetworkField::Humans) {
+                b.h.world_command(b.message, WorldCommand::AllLoaded);
             }
         }
         // EEMLoadPercent (0x4c142a): a slot's loading progress, capped at 100 (the message keeps the cap)
@@ -1627,17 +1526,20 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             if b.m.u32(2) > 100 {
                 b.m.set_u32(2, 100);
             }
-            b.wact(EE_NETMSG_WACT_LOAD_PERCENT, &[b.m.i32(1) as i64, b.m.u32(2) as i64], &[]);
+            b.h.world_command(
+                b.message,
+                WorldCommand::LoadPercent { player: b.m.i32(1) as i64, percent: b.m.u32(2) as i64 },
+            );
         }
         // the playback's (0x4c3bbc, 0x4c8cbb): the local sender's slow motion and zoom while a recorded game plays
         t::RECORD_FRAMES => {
             if b.local_playback() {
-                b.wact(EE_NETMSG_WACT_RECORD_FRAMES, &[b.m.bool(1) as i64], &[]);
+                b.h.world_command(b.message, WorldCommand::RecordFrames { slow: b.m.bool(1) });
             }
         }
         t::ZOOM_INFO => {
             if b.local_playback() {
-                b.wact(EE_NETMSG_WACT_ZOOM, &[], &[b.m.f32(1)]);
+                b.h.world_command(b.message, WorldCommand::Zoom { zoom: b.m.f32(1) });
             }
         }
         // EEMToggleCollisionDetection (0x4c840a), debug: with a negative mode, the collision cell size (if
@@ -1645,39 +1547,53 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         t::TOGGLE_COLLISION_DETECTION => {
             if b.m.i32(2) < 0 {
                 if b.m.i32(1) > 0 {
-                    b.wact(EE_NETMSG_WACT_COLLISION_UNIT, &[b.m.i32(1) as i64], &[]);
+                    b.h.world_command(b.message, WorldCommand::CollisionUnit { unit: b.m.i32(1) as i64 });
                 } else {
-                    b.wact(EE_NETMSG_WACT_COLLISION_FLAGS, &[], &[]);
+                    b.h.world_command(b.message, WorldCommand::CollisionFlags);
                 }
             }
         }
         // the world's one-call bodies
-        t::ATTACK_PLAYERS => b.wact(EE_NETMSG_WACT_ATTACK_PLAYERS, &[b.m.i32(1) as i64, b.m.u8(2) as i64], &[]),
+        t::ATTACK_PLAYERS => b.h.world_command(
+            b.message,
+            WorldCommand::AttackPlayers { unit_id: b.m.i32(1) as i64, target: b.m.u8(2) as i64 },
+        ),
         t::BUILD_GATE => {
             let (x, y) = b.m.point(1);
-            b.wact(EE_NETMSG_WACT_BUILD_GATE, &[b.m.i32(4) as i64, b.m.i32(2) as i64, b.m.i32(3) as i64], &[x, y]);
+            b.h.world_command(
+                b.message,
+                WorldCommand::BuildGate {
+                    gate: b.m.i32(4) as i64,
+                    start: b.m.i32(2) as i64,
+                    end: b.m.i32(3) as i64,
+                    x,
+                    y,
+                },
+            );
         }
-        t::EDICT_PROPOSAL => b.wact(EE_NETMSG_WACT_EDICT, &[b.m.u16(1) as i64], &[]),
-        t::END_CINEMATIC => b.wact(EE_NETMSG_WACT_END_CINEMATIC, &[], &[]),
-        t::GAME_SPEED => b.wact(EE_NETMSG_WACT_GAME_SPEED, &[], &[b.m.f32(1)]),
-        t::GAME_RESTARTING => b.wact(EE_NETMSG_WACT_MIGRATING_OFF, &[], &[]),
-        t::LAG_STATUS => b.wact(EE_NETMSG_WACT_LAG, &[b.m.u16(1) as i64, b.m.u8(2) as i64], &[]),
-        t::SNAP_TO_DAYLIGHT => b.wact(EE_NETMSG_WACT_POST_PHYSICS, &[0x503], &[]),
-        t::TOGGLE_DAY_NIGHT => b.wact(EE_NETMSG_WACT_POST_PHYSICS, &[0x502], &[]),
+        t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
+        t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
+        t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
+        t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff),
+        t::LAG_STATUS => {
+            b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
+        }
+        t::SNAP_TO_DAYLIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x503 }),
+        t::TOGGLE_DAY_NIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x502 }),
         // the bodies the C++ keeps
-        t::CIV_UPGRADES_PURCHASED => b.body(EE_NETMSG_BODY_CIV_UPGRADES_PURCHASED),
-        t::CIV_UPGRADES_REQUESTED => b.body(EE_NETMSG_BODY_CIV_UPGRADES_REQUESTED),
-        t::IMMEDIATE_CARGO_UNLOAD => b.body(EE_NETMSG_BODY_IMMEDIATE_CARGO_UNLOAD),
-        t::IMPROVE_UNIT => b.body(EE_NETMSG_BODY_IMPROVE_UNIT),
-        t::LOAD_MAIN_SCREEN => b.body(EE_NETMSG_BODY_LOAD_MAIN_SCREEN),
-        t::LOAD_OR_SAVE_GAME => b.body(EE_NETMSG_BODY_LOAD_OR_SAVE_GAME),
-        t::LOAD_UNIT_DATA => b.body(EE_NETMSG_BODY_LOAD_UNIT_DATA),
-        t::MIGRATION_SLOT_INFO => b.body(EE_NETMSG_BODY_MIGRATION_SLOT_INFO),
-        t::SAVED_GROUP_SELECT => b.body(EE_NETMSG_BODY_SAVED_GROUP_SELECT),
-        t::SEND_FLARE => b.body(EE_NETMSG_BODY_SEND_FLARE),
-        t::SET_DIPLOMATIC_STANCE => b.body(EE_NETMSG_BODY_SET_DIPLOMATIC_STANCE),
-        t::START_LOADING => b.body(EE_NETMSG_BODY_START_LOADING),
-        t::CHANGE_FORMATION => b.body(EE_NETMSG_BODY_CHANGE_FORMATION),
+        t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased),
+        t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested),
+        t::IMMEDIATE_CARGO_UNLOAD => b.body(GameMessage::ImmediateCargoUnload),
+        t::IMPROVE_UNIT => b.body(GameMessage::ImproveUnit),
+        t::LOAD_MAIN_SCREEN => b.body(GameMessage::LoadMainScreen),
+        t::LOAD_OR_SAVE_GAME => b.body(GameMessage::LoadOrSaveGame),
+        t::LOAD_UNIT_DATA => b.body(GameMessage::LoadUnitData),
+        t::MIGRATION_SLOT_INFO => b.body(GameMessage::MigrationSlotInfo),
+        t::SAVED_GROUP_SELECT => b.body(GameMessage::SavedGroupSelect),
+        t::SEND_FLARE => b.body(GameMessage::SendFlare),
+        t::SET_DIPLOMATIC_STANCE => b.body(GameMessage::SetDiplomaticStance),
+        t::START_LOADING => b.body(GameMessage::StartLoading),
+        t::CHANGE_FORMATION => b.body(GameMessage::ChangeFormation),
         _ => {}
     }
 }
@@ -1698,7 +1614,7 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
 /// its selection (0 for the orders that take none); a path's point as the body moved it, a hacked unit's class (its
 /// bits in `.0`).
 #[cfg(not(test))]
-fn unit_order(
+pub fn unit_order(
     player: u64,
     group: u64,
     order: Order,
@@ -1745,22 +1661,13 @@ fn unit_order(
     (0.0, 0.0)
 }
 
-#[cfg(test)]
-fn unit_order(
-    _player: u64,
-    _group: u64,
-    _order: Order,
-    _commands: impl FnMut(crate::units::uu_body::UnitAction),
-) -> OrderResult {
-    (0.0, 0.0)
-}
-
 /// Resolve read-only message queries against a single world. Calls which
 /// can invoke the engine are dispatched separately, after the borrow ends.
-enum Fact {
-    Unit { handle: u64, field: i64 },
-    Player { handle: u64, field: i64, index: usize },
-    Class { handle: u64, field: i64 },
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fact {
+    Unit { handle: u64, field: UnitField },
+    Player { handle: u64, field: PlayerField, index: usize },
+    Class { handle: u64, field: ClassField },
     Price { player: usize, resource: i32, buy: bool },
     PlayerCount,
     CurrentIndex,
@@ -1779,21 +1686,20 @@ impl Fact {
             Self::Player { handle, field, index } => {
                 let p = world.player_by_handle(handle)?;
                 match field {
-                    EE_NETMSG_PLAYER_OBSERVER => p.rts.mObserverMode as i64,
-                    EE_NETMSG_PLAYER_CIV_CHOSEN => p.saved.mCivilizationChosen as i64,
-                    EE_NETMSG_PLAYER_SLOT => p.rts.mSlot as i64,
-                    EE_NETMSG_PLAYER_CHAT_TYPE => p.saved.mChatType as i64,
-                    EE_NETMSG_PLAYER_ENEMY => p.saved.mEnemies.get(index).copied()? as i64,
-                    EE_NETMSG_PLAYER_FIRST_UNIT => p.objects.mFirstUnit.raw() as i64,
-                    EE_NETMSG_PLAYER_SENDS_CHAT => p.saved.mSendChatMessage.get(index).copied()? as i64,
-                    EE_NETMSG_PLAYER_ID => p.rts.mPlayerID as i64,
-                    EE_NETMSG_PLAYER_RESOURCE => p.saved.mResourceCaps.get(index).copied()? as i64,
-                    _ => return None,
+                    PlayerField::Observer => p.rts.mObserverMode as i64,
+                    PlayerField::CivChosen => p.saved.mCivilizationChosen as i64,
+                    PlayerField::Slot => p.rts.mSlot as i64,
+                    PlayerField::ChatType => p.saved.mChatType as i64,
+                    PlayerField::Enemy => p.saved.mEnemies.get(index).copied()? as i64,
+                    PlayerField::FirstUnit => p.objects.mFirstUnit.raw() as i64,
+                    PlayerField::SendsChat => p.saved.mSendChatMessage.get(index).copied()? as i64,
+                    PlayerField::Id => p.rts.mPlayerID as i64,
+                    PlayerField::Resource => p.saved.mResourceCaps.get(index).copied()? as i64,
                 }
             }
             Self::Class { handle, field } => {
                 let class = world.unit_classes().by_handle(handle)?;
-                if field == EE_NETMSG_CLASS_TYPE {
+                if field == ClassField::Type {
                     class.fields.mUnitType as i64
                 } else {
                     class.fields.mTileSize as i64
@@ -1804,30 +1710,29 @@ impl Fact {
                 let u = units.get_by_handle(handle)?;
                 let class = || world.class(u.unit.mUnitClass?);
                 match field {
-                    EE_NETMSG_UNIT_HIT_POINTS => u.unit.mHitPoints as i64,
-                    EE_NETMSG_UNIT_TYPE => class()?.fields.mUnitType as i64,
-                    EE_NETMSG_UNIT_CATEGORY => class()?.fields.mCategory as i64,
-                    EE_NETMSG_UNIT_MAX_HIT_POINTS => {
+                    UnitField::HitPoints => u.unit.mHitPoints as i64,
+                    UnitField::Type => class()?.fields.mUnitType as i64,
+                    UnitField::Category => class()?.fields.mCategory as i64,
+                    UnitField::MaxHitPoints => {
                         // the unit's upgrade's record (mStats)
                         let stats = world.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?;
                         stats.fields.mMaxHitPoints as i64
                     }
-                    EE_NETMSG_UNIT_CAN_DISBAND => class()?.fields.mCanDisband as i64,
-                    EE_NETMSG_UNIT_IS_PACKED => u.complex.mIsPacked as i64,
-                    EE_NETMSG_UNIT_FLIGHT_TIME => u.complex.mFlightTime as i64,
-                    EE_NETMSG_UNIT_CAN_CHANGE_BEHAVIOR => class()?.fields.mCanChangeBehavior as i64,
-                    EE_NETMSG_UNIT_COMPLEX => units.handle_of_opt(u.unit.mComplexUnit) as i64,
-                    EE_NETMSG_UNIT_PAID_FOR => u.complex.mIsPaidFor as i64,
-                    EE_NETMSG_UNIT_BUILT => u.complex.mIsBuilt as i64,
-                    EE_NETMSG_UNIT_DOMAINS => class()?.fields.mDomains as i64,
-                    EE_NETMSG_UNIT_PACKED_CLASS => world.class(class()?.links.mPackedClass?)?.as_handle() as i64,
-                    EE_NETMSG_UNIT_DEATH_SPAWN => class()?.links.mDeathSpawnClass.is_some() as i64,
-                    EE_NETMSG_UNIT_TILE_X => u.rts.mTileX as i64,
-                    EE_NETMSG_UNIT_TILE_Y => u.rts.mTileY as i64,
-                    EE_NETMSG_UNIT_TILE_NODE => u.rts.mTileNode.is_some() as i64,
-                    EE_NETMSG_UNIT_OWNER => world.player_handle(u.rts.mPlayer?) as i64,
-                    EE_NETMSG_UNIT_NEXT => units.handle_of_opt(u.rts.mNext) as i64,
-                    _ => return None,
+                    UnitField::CanDisband => class()?.fields.mCanDisband as i64,
+                    UnitField::IsPacked => u.complex.mIsPacked as i64,
+                    UnitField::FlightTime => u.complex.mFlightTime as i64,
+                    UnitField::CanChangeBehavior => class()?.fields.mCanChangeBehavior as i64,
+                    UnitField::Complex => units.handle_of_opt(u.unit.mComplexUnit) as i64,
+                    UnitField::PaidFor => u.complex.mIsPaidFor as i64,
+                    UnitField::Built => u.complex.mIsBuilt as i64,
+                    UnitField::Domains => class()?.fields.mDomains as i64,
+                    UnitField::PackedClass => world.class(class()?.links.mPackedClass?)?.as_handle() as i64,
+                    UnitField::DeathSpawn => class()?.links.mDeathSpawnClass.is_some() as i64,
+                    UnitField::TileX => u.rts.mTileX as i64,
+                    UnitField::TileY => u.rts.mTileY as i64,
+                    UnitField::TileNode => u.rts.mTileNode.is_some() as i64,
+                    UnitField::Owner => world.player_handle(u.rts.mPlayer?) as i64,
+                    UnitField::Next => units.handle_of_opt(u.rts.mNext) as i64,
                 }
             }
         })
@@ -1839,49 +1744,11 @@ pub fn player_trade_price(player: usize, resource: i32, buy: bool) -> i64 {
     Fact::Price { player, resource, buy }.read()
 }
 
-/// The host callback and the units module's orders.
-struct GameHost<C> {
-    host: EeNetMsgHostFn,
-    commands: C,
-}
-
-impl<C: FnMut(crate::units::uu_body::UnitAction)> MsgHost for GameHost<C> {
-    fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
-        let field = call.i[0];
-        match op {
-            EE_NETMSG_OP_PLAYER_FACT if field == EE_NETMSG_PLAYER_TRADE_PRICE => {
-                player_trade_price(call.a as usize, call.i[1] as i32, call.i[2] != 0)
-            }
-            EE_NETMSG_OP_PLAYER_FACT => Fact::Player { handle: call.a, field, index: call.i[1] as usize }.read(),
-            EE_NETMSG_OP_CLASS_FACT => Fact::Class { handle: call.a, field }.read(),
-            EE_NETMSG_OP_UNIT_FACT
-                if !matches!(
-                    field,
-                    EE_NETMSG_UNIT_CAN_DELETE
-                        | EE_NETMSG_UNIT_LAND_BUILDING
-                        | EE_NETMSG_UNIT_AS_COMPLEX
-                        | EE_NETMSG_UNIT_IN_SET
-                ) =>
-            {
-                Fact::Unit { handle: call.b, field }.read()
-            }
-            EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_NUM_PLAYERS => Fact::PlayerCount.read(),
-            EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_CURRENT_INDEX => Fact::CurrentIndex.read(),
-            _ => (self.host)(op, call, ids),
-        }
-    }
-
-    fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(player, group, order, &mut self.commands)
-    }
-}
-
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
 /// body over the caller's private copy of the record and list. The host commits changes after callbacks return.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_netmsg_execute(
-    host: EeNetMsgHostFn,
-    commands: impl FnMut(crate::units::uu_body::UnitAction),
+    h: &mut impl MsgHost,
     message: u64,
     message_type: u8,
     slot: u8,
@@ -1890,10 +1757,9 @@ pub fn ee_netmsg_execute(
     list: &[u8],
     framing: u8,
 ) {
-    let mut h = GameHost { host, commands };
     match framing {
-        0 => execute(&mut h, message, message_type, slot, record, list),
-        f => execute_framed(&mut h, message, message_type, slot, fast_id, record, list, f == 1),
+        0 => execute(h, message, message_type, slot, record, list),
+        f => execute_framed(h, message, message_type, slot, fast_id, record, list, f == 1),
     }
 }
 
@@ -1901,40 +1767,138 @@ pub fn ee_netmsg_execute(
 mod tests {
     use super::*;
     use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
-
-    /// A host that records every call and answers by a script (0 for anything it is not told).
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Question {
+        Unit(UnitField),
+        Player(PlayerField),
+        Class(ClassField),
+        Network(NetworkField),
+        Selection(FastSelection),
+        Sender,
+        Current,
+        ByIndex,
+        Group,
+        Count,
+        At(i64),
+        FindUnit,
+        CanPlace,
+    }
     #[derive(Default)]
     struct Script {
-        calls: Vec<(u32, EeNetMsgCall)>,
-        selected: Vec<Vec<i32>>,
+        answers: Vec<(Question, i64)>,
+        reads: Vec<Question>,
+        world: Vec<WorldCommand>,
+        selection: Vec<FastSelection>,
+        selected: Vec<(u64, SelectionList, Vec<i32>)>,
+        single: Vec<SingleSelection>,
         orders: Vec<(u64, u64, Order)>,
-        answer: Vec<(u32, i64, i64)>,
+        options: Vec<(i64, i64)>,
+        disbands: Vec<(u64, u64, f32)>,
+        resources: Vec<(u64, ResourceChange, i64, i64)>,
+        sounds: Vec<i64>,
+        decisions: Vec<(i64, Vec<i64>)>,
+        tiles: Vec<(i64, i64)>,
     }
-
     impl Script {
-        /// `op` answers `value` when its i0 matches `key` (-1: any)
-        fn on(mut self, op: u32, key: i64, value: i64) -> Self {
-            self.answer.push((op, key, value));
+        fn on(mut self, q: Question, v: i64) -> Self {
+            self.answers.push((q, v));
             self
         }
-        fn ops(&self) -> Vec<u32> {
-            self.calls.iter().map(|c| c.0).collect()
-        }
-        fn of(&self, op: u32) -> Vec<EeNetMsgCall> {
-            self.calls.iter().filter(|c| c.0 == op).map(|c| c.1).collect()
+        fn answer(&mut self, q: Question) -> i64 {
+            self.reads.push(q);
+            self.answers.iter().rev().find(|a| a.0 == q).map_or(0, |a| a.1)
         }
     }
-
     impl MsgHost for Script {
-        fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
-            if op == EE_NETMSG_OP_SELECT_LIST {
-                assert_eq!(call.i[1] as usize, ids.len());
-                self.selected.push(ids.to_vec());
-            } else {
-                assert!(ids.is_empty());
-            }
-            self.calls.push((op, *call));
-            self.answer.iter().rev().find(|a| a.0 == op && (a.1 == -1 || a.1 == call.i[0])).map_or(0, |a| a.2)
+        fn read(&mut self, fact: Fact) -> i64 {
+            self.answer(match fact {
+                Fact::Unit { field, .. } => Question::Unit(field),
+                Fact::Player { field, .. } => Question::Player(field),
+                Fact::Class { field, .. } => Question::Class(field),
+                _ => return 0,
+            })
+        }
+        fn network(&mut self, field: NetworkField) -> i64 {
+            self.answer(Question::Network(field))
+        }
+        fn sender(&mut self, _message: u64) -> u64 {
+            self.answer(Question::Sender) as u64
+        }
+        fn player(&mut self, _index: i64) -> u64 {
+            self.answer(Question::ByIndex) as u64
+        }
+        fn current(&mut self) -> u64 {
+            self.answer(Question::Current) as u64
+        }
+        fn group(&mut self, _player: u64) -> u64 {
+            self.answer(Question::Group) as u64
+        }
+        fn saved_group(&mut self, _player: u64, _index: i64) -> u64 {
+            0
+        }
+        fn group_count(&mut self, _handle: u64) -> i64 {
+            self.answer(Question::Count)
+        }
+        fn group_unit(&mut self, _handle: u64, index: i64) -> u64 {
+            self.answer(Question::At(index)) as u64
+        }
+        fn group_contains(&mut self, _handle: u64, _unit: u64) -> bool {
+            false
+        }
+        fn unit(&mut self, _id: i64) -> u64 {
+            self.answer(Question::FindUnit) as u64
+        }
+        fn group_add(&mut self, _handle: u64, _unit: u64) {}
+        fn group_clear(&mut self, _handle: u64) {}
+        fn kill(&mut self, _unit: u64) {}
+        fn can_delete(&mut self, _unit: u64) -> bool {
+            false
+        }
+        fn land_building(&mut self, _unit: u64) -> bool {
+            false
+        }
+        fn as_complex(&mut self, _unit: u64) -> u64 {
+            0
+        }
+        fn in_set(&mut self, _unit: u64, _set: i64) -> bool {
+            false
+        }
+        fn decision(&mut self, kind: i64, values: &[i64]) {
+            self.decisions.push((kind, values.to_vec()));
+        }
+        fn chat_text(&mut self, _text: i64, _kind: i64, _unless_empty: bool) {}
+        fn sound(&mut self, sound: i64) {
+            self.sounds.push(sound);
+        }
+        fn game_message(&mut self, _message: u64, _body: GameMessage) {}
+        fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
+            self.selected.push((player, how, ids.to_vec()));
+        }
+        fn select(&mut self, _player: u64, how: SingleSelection, _id: i64) {
+            self.single.push(how);
+        }
+        fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
+            self.resources.push((player, change, resource, amount));
+        }
+        fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
+            self.disbands.push((player, unit, fraction));
+        }
+        fn delete_refund(&mut self, _unit: u64) {}
+        fn unit_command(&mut self, _unit: u64, _command: UnitCommand) {}
+        fn player_command(&mut self, _player: u64, _command: PlayerCommand) {}
+        fn world_command(&mut self, _message: u64, command: WorldCommand) {
+            self.world.push(command);
+        }
+        fn option(&mut self, _message: u64, key: i64, value: i64) {
+            self.options.push((key, value));
+        }
+        fn selection(&mut self, _player: u64, command: FastSelection) -> i64 {
+            self.selection.push(command);
+            self.answer(Question::Selection(command))
+        }
+        fn can_place(&mut self, _player: u64, _kind: i64, _at: [i64; 2], tile: [i64; 2]) -> bool {
+            self.tiles.push((tile[0], tile[1]));
+            self.answer(Question::CanPlace) != 0
         }
         fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
             self.orders.push((player, group, order));
@@ -1945,7 +1909,6 @@ mod tests {
             }
         }
     }
-
     fn record(message_type: u8, members: &[(u32, &[u8])]) -> [u8; EE_NETMSG_RECORD_BYTES] {
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         for &(i, bytes) in members {
@@ -1974,7 +1937,7 @@ mod tests {
 
     #[test]
     fn the_orders_go_to_the_units_lane_with_the_members() {
-        let mut h = Script::default().on(EE_NETMSG_OP_SENDER, -1, 0x50).on(EE_NETMSG_OP_GROUP, -1, 0x60);
+        let mut h = Script::default().on(Question::Sender, 0x50).on(Question::Group, 0x60);
         let x = 3.5f32.to_le_bytes();
         let y = (-2.25f32).to_le_bytes();
         let mut r = record(t::PATH_TO, &[(1, &1.0f32.to_le_bytes()), (2, &x), (3, &y), (4, &[1]), (7, &[1])]);
@@ -1993,12 +1956,12 @@ mod tests {
         let m = Record::new(t::PATH_TO, &mut r);
         assert_eq!((m.f32(2), m.f32(3)), (4.5, -3.25));
         // the cheat's unit: the sender alone, the class made kept
-        let mut h = Script::default().on(EE_NETMSG_OP_SENDER, -1, 0x50);
+        let mut h = Script::default().on(Question::Sender, 0x50);
         let mut r = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (3, &[2])]);
         run(&mut h, t::HACK_A_NEW_UNIT, &mut r, &[]);
         assert_eq!(h.orders[0].1, 0);
         assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut r).i32(1), 77);
-        assert!(!h.ops().contains(&EE_NETMSG_OP_GROUP));
+        assert!(!h.reads.contains(&Question::Group));
         // the build: the tile through (long)
         let mut h = Script::default();
         let mut p = [0u8; 8];
@@ -2023,50 +1986,40 @@ mod tests {
         let mut r = record(t::LOAD_PERCENT, &[(1, &4i32.to_le_bytes()), (2, &250u32.to_le_bytes())]);
         run(&mut h, t::LOAD_PERCENT, &mut r, &[]);
         assert_eq!(Record::new(t::LOAD_PERCENT, &mut r).u32(2), 100);
-        assert_eq!(&h.of(EE_NETMSG_OP_WORLD_ACT)[0].i[..3], &[EE_NETMSG_WACT_LOAD_PERCENT, 4, 100]);
+        assert_eq!(h.world, [WorldCommand::LoadPercent { player: 4, percent: 100 }]);
     }
 
     #[test]
     fn a_take_is_tested_and_recorded() {
-        let mut h = Script::default().on(EE_NETMSG_OP_PLAYER, -1, 0x70).on(
-            EE_NETMSG_OP_PLAYER_FACT,
-            EE_NETMSG_PLAYER_RESOURCE,
-            500,
-        );
+        let mut h = Script::default().on(Question::ByIndex, 0x70).on(Question::Player(PlayerField::Resource), 500);
         let members: [(u32, &[u8]); 3] =
             [(1, &200u32.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &4i32.to_le_bytes())];
         let mut r = record(t::ADD_REMOVE_RESOURCES, &members);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        let d = h.of(EE_NETMSG_OP_DECISION)[0];
-        assert_eq!(&d.i[..6], &[KIND_ADD_REMOVE, 4, 0, 200, 500, 2]);
-        let take = h.of(EE_NETMSG_OP_RESOURCE)[0];
-        assert_eq!((take.a, &take.i[..3]), (0x70, &[1, 4, 200][..]));
+        assert_eq!(h.decisions[0], (KIND_ADD_REMOVE, vec![0, 200, 500, 2]));
+        assert_eq!(h.resources[0], (0x70, ResourceChange::Take, 4, 200));
         // more than the stock: nothing
-        let mut h = Script::default().on(EE_NETMSG_OP_PLAYER_FACT, EE_NETMSG_PLAYER_RESOURCE, 100);
+        let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
         run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        assert!(h.of(EE_NETMSG_OP_RESOURCE).is_empty());
+        assert!(h.resources.is_empty());
     }
 
     #[test]
     fn a_disband_refunds_the_living_scaled_by_health() {
         let mut h = Script::default()
-            .on(EE_NETMSG_OP_SENDER, -1, 0x50)
-            .on(EE_NETMSG_OP_CURRENT, -1, 0x50)
-            .on(EE_NETMSG_OP_GROUP, -1, 0x60)
-            .on(EE_NETMSG_OP_GROUP_FIRST, -1, 0x80)
-            .on(EE_NETMSG_OP_GROUP_COUNT, -1, 1)
-            .on(EE_NETMSG_OP_GROUP_UNIT, 0, 0x80)
-            .on(EE_NETMSG_OP_UNIT_FACT, EE_NETMSG_UNIT_HIT_POINTS, 50)
-            .on(EE_NETMSG_OP_UNIT_FACT, EE_NETMSG_UNIT_MAX_HIT_POINTS, 100)
-            .on(EE_NETMSG_OP_UNIT_FACT, EE_NETMSG_UNIT_CAN_DISBAND, 1);
+            .on(Question::Sender, 0x50)
+            .on(Question::Current, 0x50)
+            .on(Question::Group, 0x60)
+            .on(Question::Count, 1)
+            .on(Question::At(0), 0x80)
+            .on(Question::Unit(UnitField::HitPoints), 50)
+            .on(Question::Unit(UnitField::MaxHitPoints), 100)
+            .on(Question::Unit(UnitField::CanDisband), 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         run(&mut h, t::DISBAND, &mut r, &[]);
-        let d = h.of(EE_NETMSG_OP_DISBAND);
-        assert_eq!(d.len(), 1);
-        assert_eq!((d[0].a, d[0].b, d[0].f[0]), (0x50, 0x80, 0.375));
-        let rec = h.of(EE_NETMSG_OP_DECISION)[0];
-        assert_eq!(&rec.i[..7], &[KIND_DISBAND_REFUND, 5, 50, 100, 1, 1, 0.375f32.to_bits() as i64]);
-        assert_eq!(h.of(EE_NETMSG_OP_SOUND)[0].i[0], EE_NETMSG_SOUND_CASH_REGISTER);
+        assert_eq!(h.disbands, [(0x50, 0x80, 0.375)]);
+        assert_eq!(h.decisions[0], (KIND_DISBAND_REFUND, vec![50, 100, 1, 1, 0.375f32.to_bits() as i64]));
+        assert_eq!(h.sounds[0], EE_NETMSG_SOUND_CASH_REGISTER);
     }
 
     #[test]
@@ -2075,22 +2028,12 @@ mod tests {
         let members: [(u32, &[u8]); 3] = [(7, &3i32.to_le_bytes()), (17, &[1]), (4, &(-1i32).to_le_bytes())];
         let mut r = record(t::FULL_GAME_OPTIONS, &members);
         run(&mut h, t::FULL_GAME_OPTIONS, &mut r, &[]);
-        let o: Vec<(i64, i64)> = h.of(EE_NETMSG_OP_OPTION).iter().map(|c| (c.i[0], c.i[1])).collect();
+        let o = &h.options;
         assert_eq!(o.len(), 18);
         assert_eq!(o[0], (0, 3));
         assert_eq!(o[9], (9, -1));
         assert_eq!(o[17], (17, 1));
-        let locks: Vec<i64> = h.of(EE_NETMSG_OP_WORLD_ACT).iter().map(|c| c.i[1]).collect();
-        assert_eq!(locks, [1, 0]);
-        // one option: the bools as > 0, an unknown option nothing
-        let mut h = Script::default();
-        let mut r = record(t::GAME_OPTIONS, &[(1, &13i32.to_le_bytes()), (2, &7u32.to_le_bytes())]);
-        run(&mut h, t::GAME_OPTIONS, &mut r, &[]);
-        assert_eq!(&h.of(EE_NETMSG_OP_OPTION)[0].i[..2], &[13, 1]);
-        let mut r = record(t::GAME_OPTIONS, &[(1, &18i32.to_le_bytes())]);
-        let mut h = Script::default();
-        run(&mut h, t::GAME_OPTIONS, &mut r, &[]);
-        assert!(h.of(EE_NETMSG_OP_OPTION).is_empty());
+        assert_eq!(h.world, [WorldCommand::OptionsLock { lock: true }, WorldCommand::OptionsLock { lock: false }]);
     }
 
     #[test]
@@ -2098,37 +2041,44 @@ mod tests {
         // the sender 0x50 chats to allies; the local player 0x51 (id 2) is its enemy or not
         let script = |enemy: i64| {
             Script::default()
-                .on(EE_NETMSG_OP_SENDER, -1, 0x50)
-                .on(EE_NETMSG_OP_CURRENT, -1, 0x51)
-                .on(EE_NETMSG_OP_PLAYER_FACT, EE_NETMSG_PLAYER_ID, 2)
-                .on(EE_NETMSG_OP_PLAYER_FACT, EE_NETMSG_PLAYER_CHAT_TYPE, 1)
-                .on(EE_NETMSG_OP_PLAYER_FACT, EE_NETMSG_PLAYER_SLOT, 1)
-                .on(EE_NETMSG_OP_PLAYER_FACT, EE_NETMSG_PLAYER_ENEMY, enemy)
+                .on(Question::Sender, 0x50)
+                .on(Question::Current, 0x51)
+                .on(Question::Player(PlayerField::Id), 2)
+                .on(Question::Player(PlayerField::ChatType), 1)
+                .on(Question::Player(PlayerField::Slot), 1)
+                .on(Question::Player(PlayerField::Enemy), enemy)
         };
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
-        let shown = |h: &Script| h.of(EE_NETMSG_OP_WORLD_ACT).iter().any(|c| c.i[0] == EE_NETMSG_WACT_SHOW_CHAT);
+        let shown = |h: &Script| h.world.iter().any(|c| matches!(c, WorldCommand::ShowChat { .. }));
         let mut h = script(1);
         run(&mut h, t::IN_GAME_CHAT, &mut r, &[]);
         assert!(!shown(&h));
         let mut h = script(0);
         run(&mut h, t::IN_GAME_CHAT, &mut r, &[]);
         assert!(shown(&h));
-        let acts: Vec<i64> = h.of(EE_NETMSG_OP_WORLD_ACT).iter().map(|c| c.i[0]).collect();
-        assert_eq!(acts, [EE_NETMSG_WACT_CHAT_LOG, EE_NETMSG_WACT_SHOW_CHAT, EE_NETMSG_WACT_LAST_CHAT]);
-        let show = h.of(EE_NETMSG_OP_WORLD_ACT)[1];
-        assert_eq!(&show.i[1..3], &[EE_NETMSG_TEXT_SETUP_ALLIES, EE_NETMSG_TEXT_NONE]);
+        assert_eq!(
+            h.world,
+            [
+                WorldCommand::ChatLog { sender: 0x50 },
+                WorldCommand::ShowChat {
+                    sender: 0x50,
+                    local: 0x51,
+                    text: EE_NETMSG_TEXT_SETUP_ALLIES,
+                    observers: EE_NETMSG_TEXT_NONE
+                },
+                WorldCommand::LastChat
+            ]
+        );
     }
 
     #[test]
     fn the_box_selection_decodes_its_ids() {
         let mut buffer = [0u8; 256];
         let n = units::compress(&[0x0102_0304, 0x0102_0305], 9, &mut buffer);
-        let mut h = Script::default().on(EE_NETMSG_OP_SENDER, -1, 0x50);
+        let mut h = Script::default().on(Question::Sender, 0x50);
         let mut r = record(t::SELECT_UNITS, &[(1, &[n])]);
         execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, &buffer[..n as usize]);
-        let c = h.of(EE_NETMSG_OP_SELECT_LIST)[0];
-        assert_eq!((c.a, c.i[0], c.i[1]), (0x50, 2, 2));
-        assert_eq!(h.selected[0], [0x0902_0304, 0x0902_0305]);
+        assert_eq!(h.selected[0], (0x50, SelectionList::Replace, vec![0x0902_0304, 0x0902_0305]));
         assert_eq!(box_ids(&buffer[..n as usize]), [0x0902_0304, 0x0902_0305]);
         // an empty list reads nothing past its end
         assert!(box_ids(&[]).len() <= 0x100);
@@ -2137,15 +2087,11 @@ mod tests {
     #[test]
     fn the_unpack_room_test() {
         // a 3-tile class around (10, 10): tiles 9..=12 asked, the last row and column not counted
-        let mut h = Script::default().on(EE_NETMSG_OP_CLASS_FACT, EE_NETMSG_CLASS_TILE_SIZE, 3).on(
-            EE_NETMSG_OP_CAN_PLACE,
-            -1,
-            1,
-        );
+        let mut h = Script::default().on(Question::Class(ClassField::TileSize), 3).on(Question::CanPlace, 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::PACK_UNPACK, &mut r), list: &[] };
         assert!(can_unpack(&mut b, 0x90, 0x50, 10, 10));
-        let tiles: Vec<(i64, i64)> = h.of(EE_NETMSG_OP_CAN_PLACE).iter().map(|c| (c.i[3], c.i[4])).collect();
+        let tiles = &h.tiles;
         assert_eq!(tiles.len(), 16);
         assert_eq!((tiles[0], tiles[15]), ((9, 9), (12, 12)));
     }
@@ -2158,7 +2104,7 @@ mod tests {
         player.saved.mResourceCaps[4] = 750;
         let handle = player.as_handle();
         assert!(world.set_player(player_id, player).is_none());
-        let resource = |index| Fact::Player { handle, field: EE_NETMSG_PLAYER_RESOURCE, index };
+        let resource = |index| Fact::Player { handle, field: PlayerField::Resource, index };
         assert_eq!(resource(4).read_in(&world), Some(750));
         assert_eq!(resource(usize::MAX).read_in(&world), None);
         assert_eq!(resource(4).read_in(&crate::World::new()), None);
@@ -2166,7 +2112,7 @@ mod tests {
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
         unit.rts.mPlayer = Some(player_id);
         let (_, handle) = world.units_mut().insert(unit, false);
-        let owner = || Fact::Unit { handle, field: EE_NETMSG_UNIT_OWNER };
+        let owner = || Fact::Unit { handle, field: UnitField::Owner };
         assert_eq!(owner().read_in(&world), Some(world.player_handle(player_id) as i64));
         assert_eq!(owner().read_in(&crate::World::new()), None);
     }
@@ -2175,14 +2121,18 @@ mod tests {
     fn duplicate_loading_slots_are_ignored_until_the_next_round() {
         let respond = |count| {
             let mut host = Script::default()
-                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_IS_SERVER, 1)
-                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_LOAD_RESPONSES, count)
-                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_HUMANS, 2);
+                .on(Question::Network(NetworkField::IsServer), 1)
+                .on(Question::Network(NetworkField::LoadResponses), count)
+                .on(Question::Network(NetworkField::Humans), 2);
             let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[5]), (2, &[1]), (3, &[2])]);
             run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[]);
-            host.of(EE_NETMSG_OP_WORLD_ACT).iter().map(|c| c.i[0]).collect::<Vec<_>>()
+            host.world
         };
-        let first = [EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS, EE_NETMSG_WACT_LOAD_RESPONSES, EE_NETMSG_WACT_SEND_TO_SLOT];
+        let first = [
+            WorldCommand::ClearSendToSlots,
+            WorldCommand::LoadResponses { count: 1 },
+            WorldCommand::SendToSlot { player: 1, index: 2 },
+        ];
         assert_eq!(respond(0), first);
         assert!(respond(1).is_empty());
         assert_eq!(respond(0), first);
@@ -2191,13 +2141,11 @@ mod tests {
     #[test]
     fn the_server_starts_when_every_slot_answered() {
         let script = || {
-            Script::default().on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_IS_SERVER, 1).on(
-                EE_NETMSG_OP_WORLD_FACT,
-                EE_NETMSG_WORLD_LOADED_HUMANS,
-                2,
-            )
+            Script::default()
+                .on(Question::Network(NetworkField::IsServer), 1)
+                .on(Question::Network(NetworkField::LoadedHumans), 2)
         };
-        let started = |h: &Script| h.of(EE_NETMSG_OP_WORLD_ACT).iter().any(|c| c.i[0] == EE_NETMSG_WACT_START_GAME);
+        let started = |h: &Script| h.world.contains(&WorldCommand::StartGame);
         let mut r = record(t::LOAD_MAIN_SCREEN_RESPONSE, &[(1, &[4]), (2, &[1])]);
         let mut h = script();
         run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[]);
@@ -2217,51 +2165,59 @@ mod tests {
     fn a_command_runs_on_its_selection_id_else_undoes_the_selection() {
         let script = |last: i64| {
             Script::default()
-                .on(EE_NETMSG_OP_SENDER, -1, 0x50)
-                .on(EE_NETMSG_OP_SELECTION, EE_NETMSG_SEL_LAST_ID, last)
-                .on(EE_NETMSG_OP_UNIT, -1, 0x80)
+                .on(Question::Sender, 0x50)
+                .on(Question::Selection(FastSelection::LastId), last)
+                .on(Question::FindUnit, 0x80)
         };
-        let sels = |h: &Script| h.of(EE_NETMSG_OP_SELECTION).iter().map(|c| c.i[0]).collect::<Vec<i64>>();
+
         let mut r = record(t::SELECT_UNIT, &[(1, &7u32.to_le_bytes())]);
         let mut h = script(4);
         execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
-        assert_eq!(sels(&h), [EE_NETMSG_SEL_LOCK, EE_NETMSG_SEL_LAST_ID, EE_NETMSG_SEL_LOCK]);
-        assert_eq!(h.of(EE_NETMSG_OP_SELECT).len(), 1);
-        assert_eq!(&h.of(EE_NETMSG_OP_DECISION)[0].i[..7], &[KIND_COMMAND_RUNS, 5, 0, 0x48, 4, 4, 1]);
+        assert_eq!(
+            h.selection,
+            [FastSelection::Lock { lock: true }, FastSelection::LastId, FastSelection::Lock { lock: false }]
+        );
+        assert_eq!(h.single.len(), 1);
+        assert_eq!(h.decisions[0], (KIND_COMMAND_RUNS, vec![0, 0x48, 4, 4, 1]));
         let mut h = script(5);
         execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
-        assert_eq!(sels(&h), [EE_NETMSG_SEL_LOCK, EE_NETMSG_SEL_LAST_ID, EE_NETMSG_SEL_RESET, EE_NETMSG_SEL_LOCK]);
-        assert!(h.of(EE_NETMSG_OP_SELECT).is_empty());
+        assert_eq!(
+            h.selection,
+            [
+                FastSelection::Lock { lock: true },
+                FastSelection::LastId,
+                FastSelection::Reset,
+                FastSelection::Lock { lock: false }
+            ]
+        );
+        assert!(h.single.is_empty());
     }
 
     #[test]
     fn a_local_selection_on_a_client_is_marked_and_copied() {
-        let mut h = Script::default().on(EE_NETMSG_OP_SENDER, -1, 0x50).on(EE_NETMSG_OP_CURRENT, -1, 0x50).on(
-            EE_NETMSG_OP_SELECTION,
-            EE_NETMSG_SEL_CURRENT_ID,
-            9,
-        );
+        let mut h = Script::default()
+            .on(Question::Sender, 0x50)
+            .on(Question::Current, 0x50)
+            .on(Question::Selection(FastSelection::CurrentId), 9);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         execute_framed(&mut h, 1, t::UNSELECT_ALL_UNITS, 0, 9, &mut r, &[], true);
-        let sels: Vec<(i64, i64)> = h.of(EE_NETMSG_OP_SELECTION).iter().map(|c| (c.i[0], c.i[1])).collect();
         assert_eq!(
-            sels,
+            h.selection,
             [
-                (EE_NETMSG_SEL_LOCK, 1),
-                (EE_NETMSG_SEL_MARK_LOCAL, 1),
-                (EE_NETMSG_SEL_MARK_LOCAL, 0),
-                (EE_NETMSG_SEL_CURRENT_ID, 0),
-                (EE_NETMSG_SEL_COPY, 0),
-                (EE_NETMSG_SEL_SET_LAST_ID, 9),
-                (EE_NETMSG_SEL_LOCK, 0),
-                (EE_NETMSG_SEL_JIT_OFF, 0)
+                FastSelection::Lock { lock: true },
+                FastSelection::MarkLocal { local: true },
+                FastSelection::MarkLocal { local: false },
+                FastSelection::CurrentId,
+                FastSelection::Copy,
+                FastSelection::SetLastId { id: 9 },
+                FastSelection::Lock { lock: false },
+                FastSelection::JitOff
             ]
         );
-        // the body ran between the marks
-        assert_eq!(h.of(EE_NETMSG_OP_SELECT)[0].i[0], 3);
+        assert_eq!(h.single[0], SingleSelection::Clear);
         // no sender: nothing
         let mut h = Script::default();
         execute_framed(&mut h, 1, t::UNSELECT_ALL_UNITS, 0, 9, &mut r, &[], true);
-        assert_eq!(h.ops(), [EE_NETMSG_OP_SENDER]);
+        assert_eq!(h.reads, [Question::Sender]);
     }
 }

@@ -46,8 +46,7 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
 /// A goal's random continent uses the simulation's random stream and
 /// bypasses the weather system's separate query capture.
 pub(crate) fn goal_random_continent() -> u64 {
-    let random = crate::rts::physics::random_of(super::globals::get!(gPhysics) as usize);
-    ee_sim::astar::cm_query::random_continent(continents(), 0, random as u64)
+    ee_sim::astar::cm_query::random_continent(continents(), 0)
 }
 
 /// `gContinentManager.mRecord.restore_loaded()`.

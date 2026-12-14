@@ -1367,9 +1367,8 @@ pub fn ee_gamecpp_startup_database() {
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
     let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(
-        events as *mut c_void,
-        effects as *mut c_void,
-        super::unit_ai_host::apply_unit_action,
+        ee_base::fs::CppFile(events as *mut c_void),
+        ee_base::fs::CppFile(effects as *mut c_void),
     ));
     verify(r == KESE_OK, 0x3e8);
     super::file_spec_delete(events);

@@ -9,8 +9,8 @@ use std::ffi::CStr;
 use crate::ai::CpHandle;
 use crate::astar::cm::EeAStarCmTable;
 use crate::cp::lists::EeCpDangerZone;
-use crate::cp::place_game::{self as pg, EeCpPlaceIo};
 use crate::cp::player_game::{self as pl, ctx_of};
+use crate::cp::{place_game as pg, player_world as pw};
 
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -32,19 +32,6 @@ pub(super) enum GoalTargetKind {
     Gather,
     Attack,
     Build,
-}
-
-/// One of the computer player's host operations (ee_sim::cp's EE_CP_PLAYER_*, EE_CP_CENTER_*).
-fn player_op(me: CpHandle, op: i32, a: u64, v: &[i64]) -> i64 {
-    // the reflexes' orders have no player (`me` null): their unit operations read none
-    let ctx = if me.is_null() {
-        crate::cp::place_game::EeCpPlaceCtx { session: None, player: 0, player_id: 0, placement: None, capture: 0 }
-    } else {
-        ctx_of(me.0)
-    };
-    let mut io = EeCpPlaceIo::default();
-    io.v[..v.len()].copy_from_slice(v);
-    pg::host_call(&ctx, op, a, 0, &mut io)
 }
 
 pub(super) fn stderr_write(text: &str) {
@@ -141,10 +128,10 @@ pub(super) fn town_tile_raw(me: CpHandle) -> Option<(i32, i32)> {
 pub(super) fn population(me: CpHandle, query: PopQuery) -> i64 {
     let ctx = ctx_of(me.0);
     match query {
-        PopQuery::TotalNoPending => player_op(me, pl::EE_CP_PLAYER_TOTAL_POPULATION, 0, &[1, 0]),
+        PopQuery::TotalNoPending => pw::total_population(me.0, true, false),
         PopQuery::Limit => pl::ee_cp_pl_population_limit(me.0, 0) as i64,
-        PopQuery::TotalWithPending => player_op(me, pl::EE_CP_PLAYER_TOTAL_POPULATION, 0, &[1, 1]),
-        PopQuery::BaseLimit => player_op(me, pg::EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]),
+        PopQuery::TotalWithPending => pw::total_population(me.0, true, true),
+        PopQuery::BaseLimit => i64::from(pw::base_population_limit(me.0)),
         PopQuery::Cap => ctx.read_fields(|f| f.mPopulationCap as i64),
         PopQuery::DropOffDistance => ctx.read_fields(|f| f.mDropOffDistance as i64),
     }
@@ -198,16 +185,14 @@ pub(super) fn danger_erase(me: CpHandle, i: usize) {
 }
 
 fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {
-    let me = CpHandle::NULL;
     if reference {
-        player_op(me, pg::EE_CP_CENTER_UNIT_REFERENCE, unit, &[]);
+        crate::units::unit_calls::shims::reference(unit as usize);
     }
-    player_op(me, pl::EE_CP_PLAYER_CLEAR_GOALS, unit, &[]);
+    pw::clear_goals(unit);
     set_goal();
-    player_op(me, pl::EE_CP_PLAYER_START_ACTION, unit, &[ACTION_PREPARE_TO_MOVE]);
-    player_op(me, pl::EE_CP_PLAYER_ACTION_CHANGED, unit, &[]);
+    pw::start_action(unit, ACTION_PREPARE_TO_MOVE);
     if reference {
-        player_op(me, pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, &[]);
+        crate::units::unit_calls::shims::dereference(unit as usize);
     }
 }
 

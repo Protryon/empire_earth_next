@@ -188,17 +188,6 @@ pub fn capture_ignored<Q: Queries + ?Sized>(q: &mut Q, func: u32, unit: u64, tar
 /// `kGoalAttackUnit`
 const GOAL_ATTACK_UNIT: u8 = 2;
 
-/// `ee_units_cg_host`'s `GetModel()->GetNumParts()` of the unit
-pub const EE_UNITS_CG_MODEL_PARTS: i32 = 5000;
-/// `mStats->GetScale()` of the unit (`f[0]`)
-pub const EE_UNITS_CG_STATS_SCALE: i32 = 5001;
-/// turret part `c` of the unit's model: its `mPosition` into the three floats at `b` (units round 12)
-pub const EE_UNITS_CG_TURRET_POSITION: i32 = 13010;
-/// the model's `GetTurretPartTransformation(c)` into the sixteen floats at `b`
-pub const EE_UNITS_CG_TURRET_TRANSFORMATION: i32 = 13011;
-/// the unit's `mTurretAngles[c]` (`f[0]`)
-pub const EE_UNITS_CG_TURRET_ANGLE: i32 = 13012;
-
 /// What `EECombatFacesPoint` reads of the class, the unit and the C++.
 pub trait Facing {
     /// the class's `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
@@ -453,13 +442,12 @@ mod facing {
             crate::world::game_hooks::shared().graphics.turret_count(model) as i32
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
-            let mut f = [0.0; 4];
-            crate::combat::cg_view::cg_plain(EE_UNITS_CG_STATS_SCALE, unit, 0, 0, 0, &mut f);
-            f[0]
+            use crate::combat::world_views::{read_world, stats_in};
+            read_world(|w| stats_in(w, &crate::world::UnitView::from_world_handle(w, unit)?).map(|s| s.scale()))
+                .unwrap_or_default()
         }
         fn turret(&mut self, unit: u64, index: i32) -> crate::combat::reads::EeCombatTurret {
             let mut out = crate::combat::reads::EeCombatTurret::default();
-            let mut f = [0.0; 4];
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index as usize) {
                 out.position = part.position;
@@ -467,8 +455,10 @@ mod facing {
             } else {
                 out.transformation = [0.; 16];
             }
-            crate::combat::cg_view::cg_plain(EE_UNITS_CG_TURRET_ANGLE, unit, 0, 0, i64::from(index), &mut f);
-            out.angle = f[0];
+            out.angle = crate::combat::world_views::read_world(|w| {
+                crate::world::UnitView::from_world_handle(w, unit)
+                    .map_or(0., |u| u.complex_fields().mTurretAngles[index as usize])
+            });
             out
         }
     }

@@ -311,10 +311,7 @@ mod game {
             return false;
         }
         // The archived region size can differ from the live influence map.
-        let region_size = crate::astar::cm_io::call_host(
-            crate::astar::cm_io::EE_ASTAR_CM_REGION_SIZE,
-            &mut crate::astar::cm_io::EeAStarCmIo::default(),
-        ) as i32;
+        let region_size = crate::astar::world_view::cm().map_or(5, |cm| cm.archive_region_size());
         let Some((n, back)) = with_list(unit, |l| (l.len() as i32, l.back().map(|w| w.location))) else {
             return false;
         };

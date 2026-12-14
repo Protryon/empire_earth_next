@@ -168,20 +168,6 @@ pub fn ee_scenario_move_camera_to_start(mut host: EeScenarioRoundHost) {
     move_camera_to_start(&mut host);
 }
 
-/// `EEScenarioManager::ObjectChanged`: the object's parent set (`parent`) or its conditions renamed.
-pub fn object_changed(
-    host: &crate::scenario::lists::EeScenarioListHost<'_>,
-    object: *mut c_void,
-    parent: bool,
-    value: i32,
-) {
-    if parent {
-        crate::scenario::lists::host_set_parent(host, object, value);
-    } else {
-        crate::scenario::lists::host_rename_object_conditions(host, object);
-    }
-}
-
 #[cfg(test)]
 #[path = "manager_compose_tests.rs"]
 mod tests;

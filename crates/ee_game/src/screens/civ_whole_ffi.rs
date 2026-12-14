@@ -76,25 +76,16 @@ fn delete_selected_file(form: i64) -> i64 {
     0
 }
 
-/// The civilization file host of one application (`civ_file_calls.rs` on its context).
-struct CivFileHost(crate::screens::civ_file_calls::CivFileContext);
-
-impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
-    fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
-        let mut reply = ee_sim::tech::civ_file::EeTechCivFileReply::default();
-        let call = ee_sim::tech::civ_file::EeTechCivFileCall { op, a };
-        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, &mut self.0, &call, &mut reply);
-        reply
-    }
-}
-
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
 /// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
 pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
-    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext::new(player, name));
-    let result = ee_sim::tech::civ_file::apply_file(&mut host, name) as i32;
-    drop(host);
+    use crate::screens::civ_file_calls::{Application, CivFileContext};
+    let result = {
+        let mut ctx = CivFileContext::new(player, name);
+        let mut app = Application { c: &mut crate::screens::game_cpp::Ffi, ctx: &mut ctx };
+        ee_sim::tech::civ_file::apply_file(&mut app, name)
+    };
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
     result

@@ -580,12 +580,6 @@ pub fn calamity_index(m: P, object: P, in_classes: bool) -> Option<i32> {
     position.map(|i| i as i32)
 }
 
-/// `GetCalamityType`: the class's target kind, or None if the class does not exist.
-pub fn calamity_type(m: P, class_enum: u32) -> Option<i32> {
-    let row = mgr(m).class(cc::ClassKey::Index(class_enum))?;
-    Some(cc::ee_calamity_class_target_kind(row.kind) as i32)
-}
-
 /// `GetOutOfSynchChecksum`: the sum of the active calamities' (a long, wrapping).
 pub fn calamity_checksum_all(m: P) -> i32 {
     let mut sum: i32 = 0;

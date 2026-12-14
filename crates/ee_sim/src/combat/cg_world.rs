@@ -34,7 +34,7 @@ mod game {
     }
     pub(crate) fn wall_spot(unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
-        let found = crate::units::uu_ffi::spot(3, unit, target, &mut p);
+        let found = crate::units::uu_ffi::wall_spot(unit, target, &mut p);
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
