@@ -12,10 +12,11 @@ use crate::World;
 /// other hosts without entering the arena. Linked records are resolved within the same read.
 #[derive(Clone, Copy)]
 enum Field {
+    ChainFirst,
     SightEnabled,
     SightReady,
     WorldUnit(u32, Option<u32>),
-    PowerSet(i32),
+    PowerSet(i32, usize),
     SamePlayer(u64),
     EnemyOf(u64),
     Player,
@@ -90,6 +91,13 @@ fn read_field(field: Field, a: u64) -> i64 {
     crate::world::game_hooks::with_world(|w| field.read_in(w, a))
 }
 
+pub(super) fn change_chain(unit: u64, change: super::placement::Change) {
+    edit_field(Edit::Chain(change), unit);
+}
+pub(crate) fn chain_first() -> u64 {
+    read_field(Field::ChainFirst, 0) as u64
+}
+
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
     read_field(Field::SightEnabled, 0) != 0
@@ -111,8 +119,8 @@ pub(super) fn class_technology(class: u64) -> i32 {
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set(power: i32) -> i64 {
-    read_field(Field::PowerSet(power), 0)
+pub(super) fn power_set(power: i32, missing: usize) -> i64 {
+    read_field(Field::PowerSet(power, missing), 0)
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -146,6 +154,7 @@ impl Field {
         let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
         let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
         match self {
+            ChainFirst => super::placement::first_in(w.units()) as i64,
             SightEnabled => i64::from(w.sight_updates_enabled),
             SightReady => i64::from(
                 w.sight_updates_enabled
@@ -167,8 +176,8 @@ impl Field {
                 }
                 handle as i64
             }
-            PowerSet(power) => {
-                let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+            PowerSet(power, missing) => {
+                let index = w.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
                 crate::app::unit_sets::set_handle_in(w, index) as i64
             }
             EnemyOf(other) => {
@@ -283,6 +292,7 @@ impl Field {
 }
 
 enum Edit {
+    Chain(super::placement::Change),
     SightEnabled(bool),
     ClearProduction,
     Paid,
@@ -319,6 +329,9 @@ impl Edit {
     }
 
     fn apply_in(self, w: &mut World, a: u64) {
+        if let Self::Chain(change) = self {
+            return change.apply_in(w, a);
+        }
         if let Self::SightEnabled(enabled) = self {
             w.sight_updates_enabled = enabled;
             return;
@@ -340,7 +353,7 @@ impl Edit {
             Self::Height(value) => u.complex.mHeight = value,
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(&mut u.complex),
             Self::ClearResource => u.unit.mResourceAmount = 0,
-            Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
+            Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
 }

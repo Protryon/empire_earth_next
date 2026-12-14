@@ -238,10 +238,14 @@ fn the_world_steps_by_kind() {
     let t = template(1);
     let mut h = Host::default();
     applied_to(&mut h, &effect(8));
-    removed_from(&mut h, &effect(8));
+    assert!(restores_cloak(&effect(8)));
     applied_to(&mut h, &effect(1));
-    removed_from(&mut h, &effect(5));
-    assert_eq!(h.ops(), [TargetCloak, TargetUncloak]);
+    assert!(!restores_cloak(&effect(5)));
+    assert_eq!(h.ops(), [TargetCloak]);
+    assert!(camouflage_active(true, 0x8000_0000, false));
+    assert!(!camouflage_active(true, 0x8000_0001, false));
+    assert!(!camouflage_active(false, 0, false));
+    assert!(camouflage_active(false, 1, true));
     // healing: level 3 per second of 2000 ms = 6, capped at the maximum, at least 1
     let mut h = Host::default().answer(TargetHitPoints, true, 50, 0.0).answer(TargetMaxHitPoints, true, 100, 0.0);
     tick(&mut h, &effect(1), &t, 2000.0);

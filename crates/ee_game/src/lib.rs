@@ -160,8 +160,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         },
         world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
         world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
-        world_units_first: || gamecpp::records::world_units_first() as u64,
-        is_world_units_head: |link| gamecpp::app_direct::dummy_head(link as usize) != 0,
         tech_host: tech_tree::host::ee_gamecpp_tech_host,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
@@ -339,8 +337,6 @@ pub mod game_log;
 pub mod iced_ui;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
-// the capture's tile sight record, TSGT (TEST ONLY; ee/EESightCapture.h)
-pub mod sight_capture;
 // the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
 pub mod gamecpp;
 // the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:

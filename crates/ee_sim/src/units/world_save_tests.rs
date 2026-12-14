@@ -377,3 +377,23 @@ fn the_host_protocol_carries_long_lists_whole() {
     w.debug("EE-WORLD a line");
     assert_eq!(w.debug, ["EE-WORLD a line"]);
 }
+
+#[test]
+fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::unit::Unit::new(true));
+    u.unit.mResourceAmount = 128;
+    let (_, h) = world.units_mut().insert(u, false);
+    let mut g =
+        EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
+    g.placement[1][3] = 42.0;
+    restore_ghost(&mut world, h, &g);
+    assert_eq!(made_ghost(&world, 42), Some(h));
+    assert_eq!(made_ghost(&world, 41), None);
+    let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
+    assert_eq!(u.as_handle(), h);
+    assert!(!u.rts.mIsValid);
+    assert!(u.complex.mIsBuilt);
+    assert_eq!(u.physical_model.location.m[1][3], 42.0);
+    assert_eq!(u.unit.mResourceAmount, 128);
+}

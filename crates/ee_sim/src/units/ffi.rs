@@ -21,7 +21,7 @@ pub(crate) struct UnitIds {
 }
 
 impl UnitIds {
-    fn register(&mut self, id: u32, unit: usize) {
+    pub(super) fn register(&mut self, id: u32, unit: usize) {
         if let Some(old) = self.live.insert(id, unit) {
             if old != 0 && old != unit {
                 self.shadowed.push((id, old));
@@ -55,6 +55,7 @@ impl UnitIds {
     }
 }
 
+#[cfg(test)]
 pub fn ee_units_register(id: u32, unit: *mut c_void) {
     crate::world::game_hooks::with_world_mut(|w| w.unit_ids.register(id, unit as usize));
 }

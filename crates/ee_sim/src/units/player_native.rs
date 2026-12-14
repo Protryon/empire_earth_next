@@ -652,9 +652,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let what = crate::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER;
                         crate::units::dm_body::game::ee_units_dm_body(what, pv, 0, 0, 0);
                     }
-                    EE_UNITS_PLAYER_BODY_CIV_REAPPLY => {
-                        (crate::host::game().ee_gamecpp_civ_reapply)(p);
-                    }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
                         crate::units::player_units::repair_pointers(p, (b as u32, c as u32));
                     }
@@ -957,7 +954,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
-                    (crate::host::game().ee_rts_player_add_unit)(pv, uv, a1 != 0);
+                    crate::units::player_roster::add_unit(p, u0, a1 != 0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {

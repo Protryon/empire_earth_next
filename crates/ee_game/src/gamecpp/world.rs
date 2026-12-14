@@ -203,7 +203,7 @@ fn player_body(pl: P, what: u32) {
 #[cfg(not(test))]
 mod rts {
     use super::{c_void, P};
-    use crate::rts::{units::ffi as units, world::ffi as world};
+    use crate::rts::world::ffi as world;
 
     /// `RTSWorld::FlushQueuedPlacements`.
     pub fn flush_queued(w: P) {
@@ -237,7 +237,7 @@ mod rts {
 
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn remove_killed(pl: P) {
-        units::ee_rts_player_remove_killed_units(pl as *mut c_void);
+        ee_sim::units::player_roster::remove_killed_units(pl as u64);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -511,7 +511,7 @@ fn world_clear(w: P) {
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
 pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
-    let mut u = super::app_direct::world_first_unit(w);
+    let mut u = super::records::world_units_first();
     while u != 0 {
         crate::gamecpp::sim_calls::unit_call(
             if on {
@@ -525,6 +525,17 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
         u = tile_next(u);
     }
     player_body(super::records::world_current_player(w), pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
+}
+
+/// The civilization's effects (including game-owned media) must run before
+/// any player repairs. Failed upgrades do not abort pointer repair.
+fn repair_loaded_player(
+    player: u64,
+    version: (u32, u32),
+    pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
+) {
+    crate::civilization::reapply_purchased(player);
+    ee_sim::units::player_kind::repair_pointers(player, version, pending);
 }
 
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
@@ -580,8 +591,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
         load_foundations(new);
     }
     load_unit_media(new, true);
-    // SAFETY: the new live player
-    ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32);
+    repair_loaded_player(new as u64, (major, minor), None);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -602,7 +612,7 @@ fn world_remove_all_units(w: P) {
         kill_units(pl);
     }
     drop_queued();
-    super::app_direct::world_set_first_unit(w, 0);
+    ee_sim::units::placement::reset();
     if was_clear {
         wf(w).mClearing = false;
     }
@@ -626,15 +636,12 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
-    let was_allied = psaved(pl).mEnemies[other as usize] == 0;
-    super::app_direct::set_stance(pl, ot, stance as i64 as i32 as u32, map(w) != 0);
-    if stance == 0 {
-        if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-            super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
-        }
-    } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-        super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
-    }
+    ee_sim::units::player_diplomacy::set_world_stance(
+        [id, other as u32],
+        [pl as u64, ot as u64],
+        stance as u32,
+        map(w) != 0,
+    );
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -921,47 +928,29 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         super::map::map_set_player_count(map(w), num_players(w) as u32);
     }
     if sf(st).mRevealMap == true {
-        crate::sight_capture::ee_app_sight_open_whole(18, core::ptr::null()); // TSGT (TEST ONLY)
-        let mut y: i32 = 0;
-        while (y as i64) < map_size(map(w)) as i64 {
-            let mut x: i32 = 0;
-            while (x as i64) < map_size(map(w)) as i64 {
-                let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-                if tile == 0 {
+        ee_sim::app::sight_capture::whole(ee_sim::app::sight_capture::Sight::Reveal, 0, || {
+            let mut y: i32 = 0;
+            while (y as i64) < map_size(map(w)) as i64 {
+                let mut x: i32 = 0;
+                while (x as i64) < map_size(map(w)) as i64 {
+                    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+                    if tile == 0 {
+                        x += 1;
+                        continue;
+                    }
+                    super::app_direct::mesh_reference_tile(x, y, false);
+                    super::app_direct::mesh_reference_tile(x, y, true);
+                    for p in 1..num_players(w) {
+                        use ee_sim::units::tile_sight_host as ts;
+                        let pl = player(w, p) as u64;
+                        ts::player_sight(pl, tile as u64, [x, y], false, true);
+                        ts::player_sight(pl, tile as u64, [x, y], false, false);
+                    }
                     x += 1;
-                    continue;
                 }
-                super::app_direct::mesh_reference_tile(x, y, false);
-                super::app_direct::mesh_reference_tile(x, y, true);
-                for p in 1..num_players(w) {
-                    use ee_sim::units::tile_sight_host as ts;
-                    let pl = player(w, p) as u64;
-                    ts::ee_units_tile_sight_player(
-                        w as u64,
-                        ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN,
-                        1,
-                        0,
-                        pl,
-                        tile as u64,
-                        x as i64,
-                        y as i64,
-                    );
-                    ts::ee_units_tile_sight_player(
-                        w as u64,
-                        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN,
-                        0,
-                        0,
-                        pl,
-                        tile as u64,
-                        -1,
-                        -1,
-                    );
-                }
-                x += 1;
+                y += 1;
             }
-            y += 1;
-        }
-        crate::sight_capture::ee_app_sight_close();
+        });
     }
     super::minimap::ee_gamecpp_minimap_redraw_all();
     super::minimap::ee_gamecpp_minimap_redraw();
@@ -1175,21 +1164,20 @@ fn world_create_players(w: P, st: P) {
             defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
             i += 1;
         }
-        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, defer);
+        let mut pending = defer.then(ee_sim::cp::player_game::DeferredManagers::default);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
-            // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
+            repair_loaded_player(pl as u64, (major as u32, minor as u32), pending.as_mut());
             let cp = pobj(pl).mComputerPlayer.raw();
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 world_replace_player(w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
             }
             i += 1;
         }
-        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, false);
-        // SAFETY: the C++'s restore of the computer players' deferred managers, on the loading thread
-        ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as u32, minor as u32);
+        if let Some(managers) = pending {
+            managers.restore((major as u32, minor as u32));
+        }
     }
     rts_flush_queued(w);
     if sf(st).mInScenarioEditor == true {
@@ -1198,8 +1186,7 @@ fn world_create_players(w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
-        // SAFETY: a live player
-        ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
+        repair_loaded_player(pl as u64, (major as u32, minor as u32), None);
         super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }
@@ -1314,7 +1301,7 @@ pub fn ee_gamecpp_world_queue_born() {
 pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
-    let mut u = super::app_direct::world_first_unit(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize);
+    let mut u = super::records::world_units_first();
     while u != 0 {
         let active = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
             let cx = world.units().get(unit.unit.mComplexUnit?)?;
@@ -1378,85 +1365,6 @@ fn world_notify_loaded(w: P, major: u32, minor: u32) {
             );
         }
     }
-}
-
-/// Locate the insertion point from the current neighbours. Resorting
-/// stops between equal keys; fresh placements stop before the next equal
-/// key. The chain head is a sentinel, never a unit.
-fn resort_after(units: &ee_sim::world::unit::Units, head: P, x: i32, prev: P, mut next: P) -> P {
-    let mut at = if prev == head { next } else { prev };
-    if next == 0 {
-        next = prev;
-    }
-    while next != 0 && at != head {
-        let left = units.get_by_handle(at as u64).expect("live left neighbour");
-        if left.rts.mTileX > x {
-            next = at;
-            at = left.tile_node.expect("linked neighbour").prev;
-        } else {
-            let right = units.get_by_handle(next as u64).expect("live right neighbour");
-            if right.rts.mTileX >= x {
-                break;
-            }
-            at = next;
-            next = right.tile_node.expect("linked neighbour").next;
-        }
-    }
-    at
-}
-
-fn place_after(units: &ee_sim::world::unit::Units, head: P, first: P, mut at: P, x: i32) -> P {
-    let mut next = first;
-    if at == 0 {
-        at = head;
-    } else {
-        let anchor = units.get_by_handle(at as u64).expect("live creator");
-        match x.cmp(&anchor.rts.mTileX) {
-            std::cmp::Ordering::Equal => return at,
-            std::cmp::Ordering::Less => {
-                at = anchor.tile_node.expect("linked creator").prev;
-                while at != head {
-                    let u = units.get_by_handle(at as u64).expect("live previous unit");
-                    if x >= u.rts.mTileX {
-                        break;
-                    }
-                    at = u.tile_node.expect("linked unit").prev;
-                }
-                return at;
-            }
-            std::cmp::Ordering::Greater => next = anchor.tile_node.expect("linked creator").next,
-        }
-    }
-    while next != 0 {
-        let u = units.get_by_handle(next as u64).expect("live next unit");
-        if x <= u.rts.mTileX {
-            break;
-        }
-        at = next;
-        next = u.tile_node.expect("linked unit").next;
-    }
-    at
-}
-
-/// EEWorld::ResortUnit: the unit moved to its place in the world's list, sorted by tile x.
-pub fn ee_gamecpp_world_resort(u: *mut c_void) {
-    let Some((cx, link)) = super::records::with_units(|units| {
-        let id = units.get_by_handle(u as u64)?.unit.mComplexUnit?;
-        let complex = units.get(id)?;
-        Some((complex.as_handle() as P, complex.tile_node?))
-    }) else {
-        return;
-    };
-    let head = super::app_direct::world_units_head(super::records::g_world());
-    if link.prev == head && link.next == 0 {
-        return;
-    }
-    direct::unlink(cx);
-    let at = super::records::with_units(|units| {
-        let x = units.get_by_handle(cx as u64).expect("live moving unit").rts.mTileX;
-        resort_after(units, head, x, link.prev, link.next)
-    });
-    crate::gamecpp::sim_calls::unit_link(cx, at);
 }
 
 /// EEWorld::SetPopulationLimit (`limit`) and SetNumPlayers: the RTSWorld's, then every player's share bonus and
@@ -1532,7 +1440,7 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
         }
         // likewise the unit to place it after (its creator) may have left the list: search from the head instead
         if at != 0
-            && super::app_direct::dummy_head(at) == 0
+            && at != ee_sim::units::placement::HEAD
             && (!rts(at).mIsValid
                 || crate::gamecpp::gameops_direct::un_tile_node(at, &[], &[]) as usize == 0
                 || tile_prev(at) == 0)
@@ -1568,10 +1476,7 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 );
             }
         }
-        let head = super::app_direct::world_units_head(w);
-        let first = super::app_direct::world_first_unit(w);
-        let at = super::records::with_units(|units| place_after(units, head, first, at, x));
-        crate::gamecpp::sim_calls::unit_link(u, at);
+        ee_sim::units::placement::place(u as u64, at, x);
         if uf(u).mHitPoints > 0 && cf(u).mIsCollidable != 0 {
             direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, u);
             direct::cu_body(ee_sim::units::cu_body::EE_UNITS_CU_DO_FIND_CONTACTS, u);
@@ -1611,7 +1516,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
             true,
         );
         ui_post_update_background();
-        crate::gamecpp::globals::set!(gCameraFollowing, false);
+        crate::sim_world::shared().camera.set_following(false);
     }
     prts(old).mSlot = own_slot;
     let id = prts(pl).mPlayerID as u8 as usize;
@@ -1693,30 +1598,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn placement_and_resort_keep_the_original_equal_x_order() {
-        use ee_sim::world::unit::{RtsUnitLink, Unit, Units};
-        let mut units = Units::new();
-        let head = 1;
-        let [a, b, c] = [10, 20, 30].map(|x| {
-            let mut unit = Unit::new(true);
-            unit.rts.mTileX = x;
-            units.insert(Box::new(unit), false).1 as P
-        });
-        for (prev, current, next) in [(head, a, b), (a, b, c), (b, c, 0)] {
-            units.get_by_handle_mut(current as u64).unwrap().tile_node = Some(RtsUnitLink { prev, next });
-        }
-        assert_eq!(place_after(&units, head, a, 0, 20), a);
-        assert_eq!(place_after(&units, head, a, b, 20), b);
-        assert_eq!(place_after(&units, head, a, c, 20), b);
-        assert_eq!(place_after(&units, head, a, b, 5), head);
-        assert_eq!(place_after(&units, head, a, a, 35), c);
-        assert_eq!(resort_after(&units, head, 20, a, b), a);
-        assert_eq!(resort_after(&units, head, 20, b, c), b);
-        assert_eq!(resort_after(&units, head, 5, c, 0), head);
-        assert_eq!(resort_after(&units, head, 35, head, a), c);
-    }
-
-    #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
         let vp = ee_render::geval::viewport::GeViewport {
             x_center: 512.0,
@@ -1784,14 +1665,6 @@ pub(crate) mod direct {
         crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
         #[cfg(test)]
         panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
-    /// `unit->RTSUnit::Unlink()`.
-    pub fn unlink(unit: P) {
-        #[cfg(not(test))]
-        crate::rts::units::ffi::ee_rts_unit_unlink(unit as *mut c_void);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the unlink of {unit:#x})")
     }
 
     /// The complex unit's body `what` (ee_sim cu_body: `EE_UNITS_CU_DO_*`) with no arguments.

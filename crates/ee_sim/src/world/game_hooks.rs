@@ -16,6 +16,7 @@ pub struct SharedWorld {
     pub ui: super::ui_posts::UiRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub areas: Arc<AreaRecords>,
+    pub camera: super::camera_targets::CameraTargets,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.
@@ -72,10 +73,6 @@ pub struct GameHooks {
     pub world_game_options: fn(u64) -> u64,
     /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
     pub world_lobby_options: fn(u64) -> u64,
-    /// `gWorld.mUnits.mFirst` (first unit in the world's unit chain, 0 if none).
-    pub world_units_first: fn() -> u64,
-    /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-    pub is_world_units_head: fn(u64) -> bool,
     /// `EETechHost`: the tech tree walk host callback.
     pub tech_host: crate::tech::nodes::EeTechHostFn,
     /// `gPhysics` pointer (0 before physics exists).
@@ -354,12 +351,16 @@ pub fn world_lobby_options(world: u64) -> u64 {
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
 pub fn world_units_first() -> u64 {
-    hooks().map_or(0, |h| (h.world_units_first)())
+    if is_installed() {
+        crate::units::uu_cases::chain_first()
+    } else {
+        0
+    }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits` (`false` if unregistered).
+/// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
-    hooks().is_some_and(|h| (h.is_world_units_head)(link))
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EETechHost`: the tech tree walk host callback (`None` if unregistered).

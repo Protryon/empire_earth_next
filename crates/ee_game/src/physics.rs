@@ -262,11 +262,7 @@ mod answers {
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
             // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
             O::CheckUnitList => {
-                crate::rts::units::ffi::ee_rts_unit_check_list(
-                    (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
-                        as *const c_void,
-                    c"EEPhysics::FlushWorld (start)",
-                );
+                ee_sim::units::placement::check_unit_list(c"EEPhysics::FlushWorld (start)");
                 0
             }
             // player->UnitsSwapped(physics->mUnitSwaps)
@@ -1278,7 +1274,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
 
 /// `Idle`: with the free camera on, drains the input queue and flushes the world under the world's lock.
 fn idle(p: P) {
-    if !crate::gamecpp::globals::get!(gFreeCamera) {
+    if !crate::sim_world::shared().camera.free() {
         return;
     }
     gc::world_write_lock(true);
@@ -1404,7 +1400,18 @@ fn tick(p: P) {
     // The log can open on this tick. Sample its state after advancing it.
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time);
-    ee_sim::ai::next_game::schedule::ee_ai_update(ai_time, crate::game_log::ee_game_log_on());
+    if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
+    {
+        if let Some(sample) = hash {
+            let physics = object(p);
+            sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
+        }
+        let scripts = ee_sim::ai::next_game::ScriptInputs {
+            game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
+            catalog: crate::cp_engine::ais(),
+        };
+        tick.update(scripts);
+    }
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = with_scenario(|s| s.mGameResult) as i64;

@@ -12,23 +12,13 @@ use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
 use crate::screens::game_cpp::{Cpp, Ffi};
 
-pub fn ee_screens_ae_dereference(effect: Option<AreaEffectHandle>) {
-    if let Some(effect) = effect {
-        ae_direct::effect_dereference(effect.raw());
-    }
-}
-
 pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
 }
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, false)
-}
-
-pub fn ee_screens_ae_removed_from(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, true)
+    obj::applied(&mut Ffi, effect, unit)
 }
 
 /// `Covers(player, unit, point)` (`aem_covers`).
@@ -92,15 +82,6 @@ pub fn ee_screens_aem_clear(manager: usize) {
 
 pub fn ee_screens_aem_clear_effects(manager: usize) {
     obj::clear_effects(&mut Ffi, manager)
-}
-
-pub fn ee_screens_aem_create(index: u64, unit: usize) -> usize {
-    obj::create(&mut Ffi, ae_direct::aem_manager(), index, unit)
-}
-
-/// `LoadTemplateMedia(index)` / `UnloadTemplateMedia(index)` (`load` false).
-pub fn ee_screens_aem_template_media(index: u64, load: bool) {
-    obj::template_media(&mut Ffi, ae_direct::aem_manager(), index, load)
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
