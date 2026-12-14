@@ -809,7 +809,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
             super::records::g_physics_saved().mF84 = 0.0;
         }
         WorldCommand::EndCinematic => {
-            super::world::direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
+            super::world::direct::end_cinematic();
         }
         WorldCommand::GameSpeed { speed } => {
             super::app_direct::set_game_speed(world(), speed);

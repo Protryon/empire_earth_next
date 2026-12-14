@@ -54,8 +54,8 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
 
 /// `gWorld.mScenarioManager`.
 pub(crate) fn scenario_manager() -> *mut c_void {
-    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
-    element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void
+    use ee_sim::scenario::entry::current_manager;
+    current_manager().map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize))
 }
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).

@@ -9,12 +9,6 @@ use super::*;
 
 use crate::ai::units_command::{owns_slot, BORROWED_SLOT};
 
-/// Execution modes: 0 on the selection under the borrowed slot (the selection cleared after), 1 as it
-/// is, 2 under the borrowed slot unchecked, 3 under it when it names the player (the selection kept)
-const MODE_SELECTION: i32 = 0;
-const MODE_AS_IS: i32 = 1;
-const MODE_BORROWED: i32 = 2;
-
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
@@ -60,7 +54,7 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let commands = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
 
-    if m.mode == MODE_AS_IS {
+    if m.mode == Execution::AsIs {
         commands.execute(m, 0);
         return;
     }
@@ -73,7 +67,7 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         p.rts.mSlot = BORROWED_SLOT;
         Some((pid, prev))
     });
-    if m.mode == MODE_BORROWED
+    if m.mode == Execution::Borrowed
         || owns_slot(
             me,
             (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).map(|p| (p.handle(), p.slot())),
@@ -88,7 +82,7 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
             }
         });
     }
-    if m.mode == MODE_SELECTION {
+    if m.mode == Execution::Selection {
         clear_selection(&g.me);
     }
 }
