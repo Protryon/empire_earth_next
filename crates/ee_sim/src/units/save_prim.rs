@@ -257,3 +257,37 @@ pub mod game {
 #[cfg(test)]
 #[path = "save_prim_tests.rs"]
 mod tests;
+
+/// Word-oriented fixtures retain signed values and exact float bits, with a short-read result of 5.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct WordFile {
+    pub words: Vec<i64>,
+    pub at: usize,
+}
+#[cfg(test)]
+impl SaveIo for WordFile {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        use Primitive::*;
+        match field {
+            WriteU32(v) => self.words.push(v.into()),
+            WriteI32(v) => self.words.push(v.into()),
+            WriteBool(v) => self.words.push(v.into()),
+            WriteF32(v) => self.words.push(v.to_bits().into()),
+            WriteU16(v) => self.words.push(v.into()),
+            _ => {
+                let Some(&word) = self.words.get(self.at) else { return 5 };
+                self.at += 1;
+                match field {
+                    ReadU32(v) => *v = word as u32,
+                    ReadI32(v) => *v = word as i32,
+                    ReadF32(v) => *v = f32::from_bits(word as u32),
+                    ReadBool(v) => *v = word as u8 != 0,
+                    ReadU16(v) => *v = word as u16,
+                    _ => unreachable!(),
+                }
+            }
+        }
+        0
+    }
+}

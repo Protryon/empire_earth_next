@@ -31,7 +31,7 @@ fn unit_id(unit: *mut c_void) -> u32 {
 pub fn ee_units_statistics_file(
     s: &mut crate::units::player_stats::EeUnitsPlayerStatistics,
     stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
-    file: crate::units::player_save::SaveCtx,
+    mut file: crate::units::player_save::SaveCtx,
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
@@ -40,9 +40,9 @@ pub fn ee_units_statistics_file(
     if r != 0 {
         r
     } else if save {
-        crate::units::player_stats::save(stats, s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::save(stats, s.mEndTime, &mut file)
     } else {
-        crate::units::player_stats::load(stats, &mut s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::load(stats, &mut s.mEndTime, &mut file)
     }
 }
 
@@ -119,7 +119,11 @@ pub fn answer(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo, file: S
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
-                crate::units::player_events::ee_units_events_file(&mut pl.events, f, file_primitive, save)
+                crate::units::player_events::ee_units_events_file(
+                    &mut pl.events,
+                    &mut crate::units::player_save::SaveCtx::from_ptr(f),
+                    save,
+                )
             }
             _ => return None,
         })

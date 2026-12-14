@@ -170,32 +170,7 @@ fn hide_show_clear_and_repair() {
 }
 
 /// A file of words (as player_stats_tests.rs).
-#[derive(Default)]
-struct File {
-    words: Vec<i64>,
-    at: usize,
-}
-
-impl File {
-    fn prim(&mut self, op: i32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => self.words.push(io.i),
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => self.words.push(i64::from(io.f.to_bits())),
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => self.words.push(i64::from(io.b)),
-            _ => {
-                let Some(&w) = self.words.get(self.at) else { return 5 };
-                self.at += 1;
-                match op {
-                    EE_UNITS_PLAYER_SAVE_READ_FLOAT => io.f = f32::from_bits(w as u32),
-                    EE_UNITS_PLAYER_SAVE_READ_BOOL => io.b = w as u8,
-                    _ => io.i = w,
-                }
-            }
-        }
-        0
-    }
-}
-
+use crate::units::save_prim::WordFile as File;
 #[test]
 fn a_save_loads_back_equal() {
     let mut l = EeUnitsPlayerEvents::default();
@@ -203,17 +178,17 @@ fn a_save_loads_back_equal() {
     l.add(&mut h, (1, 2), (3, 4), 1, -1, true);
     l.add(&mut h, (5, 6), NONE, 2, 77, true);
     let mut f = File::default();
-    assert_eq!(save(&l, |op, io| f.prim(op, io)), 0);
+    assert_eq!(save(&l, &mut f), 0);
     assert_eq!(f.words.len(), 1 + 2 * 8);
     let mut m = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut m, |op, io| f.prim(op, io)), 0);
+    assert_eq!(load(&mut m, &mut f), 0);
     let a: Vec<_> = l.events.iter().map(|x| x.1).collect();
     let b: Vec<_> = m.events.iter().map(|x| x.1).collect();
     assert_eq!(a, b);
     // a short file: the event pushed with what was read
     let mut g = File { words: vec![1, 9, 8, 1], at: 0 };
     let mut n = EeUnitsPlayerEvents::default();
-    assert_eq!(load(&mut n, |op, io| g.prim(op, io)), 0);
+    assert_eq!(load(&mut n, &mut g), 0);
     assert_eq!(n.events[0].1, EeUnitsPlayerEvent { source_x: 9, source_y: 8, kind: 1, ..Default::default() });
 }
 

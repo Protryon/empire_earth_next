@@ -1609,12 +1609,9 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return Some(0);
             }
             let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
-            let mut io =
-                crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
-            i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx(a as usize),
-                crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-                &mut io,
+            i64::from(crate::units::save_prim::SaveIo::write_long(
+                &mut crate::units::player_save::SaveCtx(a as usize),
+                media_id,
             ))
         }
         crate::units::dop_more::EE_UNITS_DOPX_MEDIA => {
