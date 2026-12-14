@@ -1,23 +1,16 @@
-//! The game log (ee/EEGameLog.h; the C++ class's bodies moved whole): `<data root>/Logs/game-<date>-<time>.log`, one
-//! "EE-GAME <ms> p<player> <event> ..." line per event (tools/game_log.py reads it). Opened at a game's first physics
-//! tick (and again when the clock goes back: a new game), when the settings' game log is on and the game is not the
-//! headless simulation: the start line, a line per player (kind, name, colour, civilization, the computer's
-//! personality, cheats and engine); then each epoch reached, every 30 s a sample per player (epoch, population, the
-//! citizens by work, the army, the buildings, the stock, the income, the losses and by whom), the chat lines, the
-//! lines the computer players' trace adds, and the end. It reads the world on the physics thread (the world views;
-//! the C++ host for the objects' methods) and writes nothing back.
-//!
-//! The file is the platform layer's (the data root, a game path made native) and std's (CR LF lines on Windows, as
-//! the C library's text mode wrote them); the lobby options, a player's texts (name, civilization, the computer's
-//! personality, cheats and engine) and colour row, a gather goal's resource, a unit's killer, the physics' clock
-//! and game over are one-statement cases of EEGameLog.cpp's `EECore11OpB` (gamecpp's `Eg` ops; was the C++ host
-//! `ee_game_log_host`, game core lane round 11, lane B).
+//! Format the EE-GAME events parsed by tools/game_log.py. The first physics tick
+//! and a clock rewind open a game file if settings permit it. Each tick holds
+//! the session writer across its header, epoch changes and 30-second samples.
+//! Simulation counters accumulate independently. AI, order and chat lines use
+//! the same writer to preserve their position relative to the samples.
 
 use crate::gamecpp::pobj;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::Mutex;
-
-use ee_sim::world::{PlayerView, UnitView, WorldView};
+use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
+pub use ee_sim::world::game_log::{text_mode, Kind};
+use ee_sim::world::game_log::{Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
+#[cfg(test)]
+use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
+use ee_sim::world::{PlayerView, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::P;
@@ -44,15 +37,6 @@ pub fn file_name(t: &ee_base::plat_core::time::PlatDateTime) -> String {
     format!("/game-{:04}{:02}{:02}-{:02}{:02}{:02}.log", t.year, t.month, t.day, t.hour, t.minute, t.second)
 }
 
-/// A line as the C library's text mode writes it (CR LF on Windows).
-pub fn text_mode(text: &str) -> std::borrow::Cow<'_, str> {
-    if cfg!(windows) {
-        text.replace('\n', "\r\n").into()
-    } else {
-        text.into()
-    }
-}
-
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
     let on = gobj::with_pref(|s| s.mGameLog != 0);
@@ -73,67 +57,10 @@ fn native(path: &str) -> Option<std::path::PathBuf> {
     Some(String::from_utf8_lossy(&resolved).into_owned().into())
 }
 
-static FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
-
-fn file() -> std::sync::MutexGuard<'static, Option<std::fs::File>> {
-    FILE.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-const EE_GAME_LOG_MAX_PLAYERS: usize = 64;
 const EE_GAME_LOG_SAMPLE_MS: u64 = 30000;
 
-// ee/EEUnitClassIDs.h
-const EE_GAME_LOG_CATEGORY_AMBIENT: u64 = 0;
-const EE_GAME_LOG_CATEGORY_RESOURCE: u64 = 1;
-const EE_GAME_LOG_CATEGORY_PROJECTILE: u64 = 9;
-const EE_GAME_LOG_CATEGORY_LAND_CITIZEN: u64 = 6;
-const EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const EE_GAME_LOG_BUILDINGS: [u64; 6] = [0x15, 0x18, 0x19, 0x1d, 0x1e, 0x20];
 const EE_GAME_LOG_GOAL_BUILD_REPAIR: u8 = 4;
 const EE_GAME_LOG_GOAL_GATHER: u8 = 6;
-
-struct Log {
-    open: bool,
-    last_time: u64,
-    started: bool,
-    ended: bool,
-    next_sample: u64,
-    epoch: [i64; EE_GAME_LOG_MAX_PLAYERS],
-    civ: Vec<String>,
-}
-
-static LOG: Mutex<Log> = Mutex::new(Log {
-    open: false,
-    last_time: 0,
-    started: false,
-    ended: false,
-    next_sample: 0,
-    epoch: [-1; EE_GAME_LOG_MAX_PLAYERS],
-    civ: Vec::new(),
-});
-static OPEN: AtomicBool = AtomicBool::new(false);
-
-// the income and the losses since the last sample (the physics thread adds them outside the log's lock)
-static INCOME: [[AtomicI64; 7]; EE_GAME_LOG_MAX_PLAYERS] =
-    [const { [const { AtomicI64::new(0) }; 7] }; EE_GAME_LOG_MAX_PLAYERS];
-static LOST: [[AtomicI64; 3]; EE_GAME_LOG_MAX_PLAYERS] =
-    [const { [const { AtomicI64::new(0) }; 3] }; EE_GAME_LOG_MAX_PLAYERS];
-static LOST_BY: [[AtomicI64; 3]; EE_GAME_LOG_MAX_PLAYERS] =
-    [const { [const { AtomicI64::new(0) }; 3] }; EE_GAME_LOG_MAX_PLAYERS];
-
-fn log() -> std::sync::MutexGuard<'static, Log> {
-    LOG.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn write(text: &str) {
-    if OPEN.load(Ordering::SeqCst) {
-        if let Some(f) = file().as_mut() {
-            use std::io::Write;
-            let _ = f.write_all(text_mode(text).as_bytes());
-            let _ = f.flush();
-        }
-    }
-}
 
 /// A text as one word: blanks, tabs, '=' and new lines as '_'; "-" for none.
 pub fn narrow(text: &str) -> String {
@@ -145,40 +72,13 @@ pub fn narrow(text: &str) -> String {
     }
 }
 
-/// The unit kinds the samples count.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Kind {
-    pub category: u64,
-    pub land_building: bool,
-}
-
-impl Kind {
-    fn of(u: &UnitView) -> Option<Kind> {
-        u.class().map(|c| Kind { category: c.category(), land_building: c.land_building() })
-    }
-    pub fn building(self) -> bool {
-        self.land_building || EE_GAME_LOG_BUILDINGS.contains(&self.category)
-    }
-    pub fn citizen(self) -> bool {
-        matches!(self.category, EE_GAME_LOG_CATEGORY_LAND_CITIZEN | EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN)
-    }
-    /// a unit of the player's (not an AI path point, a resource or a shot)
-    pub fn counted(self) -> bool {
-        !matches!(
-            self.category,
-            EE_GAME_LOG_CATEGORY_AMBIENT | EE_GAME_LOG_CATEGORY_RESOURCE | EE_GAME_LOG_CATEGORY_PROJECTILE
-        )
-    }
-}
-
-fn close(l: &mut Log) {
-    if l.open {
-        if !l.ended {
-            write(&format!("EE-GAME {} p0 end\n", l.last_time));
+fn close(l: &mut Writer<'_>) {
+    if l.is_open() {
+        if !l.state.ended {
+            let last_time = l.state.last_time;
+            l.write(&format!("EE-GAME {last_time} p0 end\n"));
         }
-        *file() = None;
-        l.open = false;
-        OPEN.store(false, Ordering::SeqCst);
+        l.close();
     }
 }
 
@@ -195,7 +95,7 @@ fn civilization(p: &PlayerView) -> String {
     narrow(&civ_name(p.handle() as P))
 }
 
-fn open(l: &mut Log) {
+fn open(l: &mut Writer<'_>) {
     close(l);
     let Some(root) = wanted() else {
         return; // off, or the headless simulation (its own report and trace)
@@ -209,35 +109,28 @@ fn open(l: &mut Log) {
     let opened = native(&path)
         .ok_or_else(|| "not a path".to_string())
         .and_then(|n| std::fs::File::create(n).map_err(|e| e.to_string()));
-    match opened {
-        Ok(f) => *file() = Some(f),
+    let file = match opened {
+        Ok(f) => f,
         Err(e) => {
             crate::fixture::host::stderr(&format!("EE-GAME: cannot write the game log {path}: {e}\n"));
             return;
         }
-    }
+    };
     crate::fixture::host::stderr(&format!("EE-GAME: the game log is {path}\n"));
-    l.open = true;
-    OPEN.store(true, Ordering::SeqCst);
-    l.ended = false;
-    l.epoch = [-1; EE_GAME_LOG_MAX_PLAYERS];
-    for a in INCOME.iter().flatten().chain(LOST.iter().flatten()).chain(LOST_BY.iter().flatten()) {
-        a.store(0, Ordering::SeqCst);
-    }
-    l.next_sample = 0;
+    l.open(file);
 }
 
-fn write_header(l: &mut Log, world: &WorldView) {
+fn write_header(l: &mut Writer<'_>, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     let o = *crate::gamecpp::records::lobby_options();
-    write(&format!(
+    l.write(&format!(
         "EE-GAME 0 p0 start map={} size={} difficulty={} players={}\n",
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
         o.mMapSize,
         o.mDifficulty,
         world.num_players() as u32
     ));
-    l.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
+    l.state.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
@@ -269,7 +162,7 @@ fn write_header(l: &mut Log, world: &WorldView) {
         };
         let civ = civ_name(pl);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
-        write(&format!(
+        l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
             narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl))),
             ee_data::tables::ee_data_player_color_find(
@@ -286,7 +179,7 @@ fn write_header(l: &mut Log, world: &WorldView) {
             engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
-            l.civ[i] = narrow(&civ);
+            l.state.civ[i] = narrow(&civ);
         }
     }
 }
@@ -344,14 +237,14 @@ pub fn count(
     }
 }
 
-fn sample(l: &mut Log, world: &WorldView, time: u64) {
+fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let Some(p) = world.player(i) else { continue };
         let civ = civilization(&p);
-        if civ != l.civ[i] {
+        if civ != l.state.civ[i] {
             // chosen after the start (the civilization screen opens in the game)
-            write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));
-            l.civ[i] = civ;
+            l.write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));
+            l.state.civ[i] = civ;
         }
         let mut c = Counts::default();
         for u in std::iter::successors(p.first_unit(), |u| u.next()) {
@@ -368,12 +261,9 @@ fn sample(l: &mut Log, world: &WorldView, time: u64) {
         }
         let s: [i32; 7] = p.player().saved.mResourceCaps;
         let population: i32 = p.player().saved.mPopulationCount;
-        let take = |a: &AtomicI64| a.swap(0, Ordering::SeqCst);
-        let got: Vec<i64> = INCOME[i].iter().map(take).collect();
-        let lost: Vec<i64> = LOST[i].iter().map(take).collect();
-        let by: Vec<i64> = LOST_BY[i].iter().map(take).collect();
+        let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.take(i);
         let g = c.gather;
-        write(&format!(
+        l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
              buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{}\n",
             epoch_of(&p),
@@ -410,15 +300,6 @@ fn sample(l: &mut Log, world: &WorldView, time: u64) {
     }
 }
 
-/// A player's id.
-fn player_id(pl: P) -> u32 {
-    crate::gamecpp::records::at_head_mut::<ee_sim::world::player_fields::EeUnitsRtsPlayerFields>(
-        crate::gamecpp::records::pl_rts(pl) as usize,
-        0,
-    )
-    .mPlayerID
-}
-
 /// A gather goal's resource's type (0: none).
 fn gather_type(goal: P) -> u64 {
     let r = ee_sim::units::goal_obj::gather_units(goal as u64).0 as P;
@@ -432,42 +313,24 @@ fn gather_type(goal: P) -> u64 {
     .mResourceType as u64
 }
 
-/// Who took a unit: 0 a human's unit, 1 a computer player's, 2 none or the world's (player 0).
-fn killer(unit: P) -> usize {
-    let owner = crate::sim_world::with_world(|w| {
-        let units = w.units();
-        let cx_id = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-        let attacker_id = units.get(cx_id)?.complex.mLastAttacker?;
-        let pid = units.get(attacker_id)?.rts.mPlayer?;
-        w.player(pid).map(|p| p.as_handle() as usize)
-    })
-    .unwrap_or(0);
-    if owner == 0 || player_id(owner) == 0 {
-        2
-    } else if crate::gamecpp::records::player_is_human(owner) {
-        0
-    } else {
-        1
-    }
-}
-
 /// `EEGameLogOn`: a game log is open.
 pub fn ee_game_log_on() -> bool {
-    OPEN.load(Ordering::SeqCst)
+    crate::sim_world::shared().log.is_open()
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
 pub fn ee_game_log_tick(time: u32) {
     let time = u64::from(time);
-    let mut l = log();
-    let starting = !l.started || time + 1000 < l.last_time;
+    let shared = crate::sim_world::shared();
+    let mut l = shared.log.writer();
+    let starting = !l.state.started || time + 1000 < l.state.last_time;
     if starting {
         // the first game, or a new one (the clock went back)
         open(&mut l);
-        l.started = true;
+        l.state.started = true;
     }
-    l.last_time = time;
-    if !l.open {
+    l.state.last_time = time;
+    if !l.is_open() {
         return;
     }
     // SAFETY: the physics thread reads the world it steps
@@ -478,75 +341,32 @@ pub fn ee_game_log_tick(time: u32) {
     }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let e = world.player(i).map_or(-1, |p| epoch_of(&p));
-        if e > l.epoch[i] {
-            if l.epoch[i] >= 0 {
-                write(&format!("EE-GAME {time} p{i} epoch to={e}\n"));
+        if e > l.state.epoch[i] {
+            if l.state.epoch[i] >= 0 {
+                l.write(&format!("EE-GAME {time} p{i} epoch to={e}\n"));
             }
-            l.epoch[i] = e;
+            l.state.epoch[i] = e;
         }
     }
-    if physics().1 && !l.ended {
+    if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
         sample(&mut l, &world, time);
-        write(&format!("EE-GAME {time} p0 end result=over\n"));
-        l.ended = true;
+        l.write(&format!("EE-GAME {time} p0 end result=over\n"));
+        l.state.ended = true;
         return;
     }
-    if l.ended {
+    if l.state.ended {
         return;
     }
-    if time >= l.next_sample {
+    if time >= l.state.next_sample {
         sample(&mut l, &world, time);
-        l.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
+        l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
 }
 
 /// Safe whole-line game log writer (its newline included).
 pub fn log_line_bytes(text: &[u8]) {
-    let _l = log();
-    write(&String::from_utf8_lossy(text));
-}
-
-/// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
-pub fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
-    if !OPEN.load(Ordering::SeqCst) || player == 0 || amount <= 0 || !(0..=6).contains(&resource) {
-        return;
-    }
-    let id = player_id(player as P);
-    if let Some(row) = INCOME.get(id as usize) {
-        row[resource as usize].fetch_add(i64::from(amount), Ordering::SeqCst);
-    }
-}
-
-/// `EEGameLogUnitLost`: player `player`'s unit `unit` taken (EEPlayer::UnitTaken, not swapped).
-pub fn ee_game_log_unit_lost(player: u64, unit: u64) {
-    if !OPEN.load(Ordering::SeqCst) || player == 0 || unit == 0 {
-        return;
-    }
-    // SAFETY: the caller's live player and unit (the physics thread)
-    let t = crate::gamecpp::records::world_read();
-    // SAFETY: as above
-    let (Some(p), Some(u)) = ({ PlayerView::of(&t, player) }, { UnitView::of(&t, unit) }) else {
-        return;
-    };
-    let Some(kind) = Kind::of(&u) else { return };
-    if u.complex_unit_handle() == 0 {
-        return;
-    }
-    let id = p.id() as usize;
-    if id == 0 || id >= EE_GAME_LOG_MAX_PLAYERS || !kind.counted() {
-        return;
-    }
-    LOST[id][if kind.citizen() {
-        0
-    } else if kind.building() {
-        2
-    } else {
-        1
-    }]
-    .fetch_add(1, Ordering::SeqCst);
-    let killer = killer(unit as P);
-    LOST_BY[id][killer].fetch_add(1, Ordering::SeqCst);
+    crate::sim_world::shared().log.line(text);
 }
 
 fn chat_text(bytes: &[u8]) -> String {
@@ -559,12 +379,13 @@ fn chat_text(bytes: &[u8]) -> String {
 
 /// Record an in-game chat message as a single line.
 pub fn ee_game_log_chat(player: u32, bytes: &[u8]) {
-    let _l = log();
-    if !OPEN.load(Ordering::SeqCst) {
+    let shared = crate::sim_world::shared();
+    let mut l = shared.log.writer();
+    if !l.is_open() {
         return;
     }
     let text = chat_text(bytes);
-    write(&format!("EE-GAME {} p{player} chat text={text}\n", physics().0));
+    l.write(&format!("EE-GAME {} p{player} chat text={text}\n", physics().0));
 }
 
 #[cfg(test)]

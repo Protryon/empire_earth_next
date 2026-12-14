@@ -413,8 +413,14 @@ pub(crate) mod game {
                     self.world.dop(EE_UNITS_DOP_COPY_TRANSFORMATION, dop, a, 0, 0)
                 }
                 EE_UNITS_DOP_COPY_FIELD => {
-                    let other = crate::units::obj_fields::with_doppelganger(a, |d| d.complex).unwrap_or_default();
-                    crate::units::obj_fields::with_doppelganger_mut(dop, |d| copy_field(&mut d.complex, &other, b));
+                    use crate::units::obj_fields::doppelganger_id;
+                    crate::world::game_hooks::with_world_mut(|w| {
+                        let other =
+                            doppelganger_id(a).and_then(|id| w.doppelganger(id)).map(|d| d.complex).unwrap_or_default();
+                        if let Some(target) = doppelganger_id(dop).and_then(|id| w.doppelganger_mut(id)) {
+                            copy_field(&mut target.complex, &other, b);
+                        }
+                    });
                     0
                 }
                 EE_UNITS_DOP_READ_MODEL_ID => i64::from(file().read_i32(&mut self.model_id)),

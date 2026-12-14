@@ -68,7 +68,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::CalamityCount => {
             let m = gc::calamity_objects::calamity_manager();
             if m != 0 {
-                gc::calamity_objects::mgr(m).mCalamityClasses.len() as u32 as i64
+                gc::calamity_objects::mgr(m).class_count() as i64
             } else {
                 0
             }
@@ -182,7 +182,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         Op::FxCalamityCount => {
             let m = gc::calamity_objects::calamity_manager();
             if m != 0 {
-                gc::calamity_objects::mgr(m).mCalamities.len() as i64
+                gc::calamity_objects::mgr(m).active_count() as i64
             } else {
                 0
             }
@@ -192,7 +192,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if m == 0 || i[0] < 0 {
                 return Some(0);
             }
-            let cal = gc::calamity_objects::mgr(m).mCalamities.get(i[0] as usize).map_or(0, |&p| p as usize);
+            let cal = gc::calamity_objects::mgr(m).active_handle(i[0] as usize).unwrap_or(0);
             if cal == 0 {
                 return Some(0);
             }
@@ -207,7 +207,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if m == 0 || i[0] < 0 {
                 return Some(0);
             }
-            let cal = gc::calamity_objects::mgr(m).mCalamities.get(i[0] as usize).map_or(0, |&p| p as usize);
+            let cal = gc::calamity_objects::mgr(m).active_handle(i[0] as usize).unwrap_or(0);
             if cal == 0 {
                 return Some(0);
             }
@@ -304,7 +304,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, c.h as usize, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(c.h as u64, i[0] as u32) as i64
             }
         }
         #[cfg(test)]
@@ -769,7 +769,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             })
         }
         O::GhostsChanged => {
-            gc::globals::set!(gGhostUnitsChanged, true);
+            let _guard = gc::WorldReadGuard::acquire();
+            ee_sim::app::ghosts::set_changed(true);
             0
         }
         O::GhostCreate => {

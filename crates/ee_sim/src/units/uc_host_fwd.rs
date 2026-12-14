@@ -1,8 +1,5 @@
-//! The class host's statements whose callee has a Rust body now (the units' lane, round 21): `ee_units_uc_host`'s
-//! cases (EEUnitClass.cpp) that only called a goal's Rust entry points (EEUnitGoal's members are one call each, its
-//! `New*` makers too), set a member of a unit's record (EEUnit.h's inline setters) or read the world table, the
-//! effects, the store or another Rust body, are answered here before the C++ host is asked; their cases left the
-//! host's switch. Each answer is the original statement on the same objects.
+//! Resolve unit class statements using simulation-owned records. Only asset
+//! loading, visibility, area coverage and group-panel updates call the game.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -22,10 +19,13 @@ use crate::units::goal_calls::{
 use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
+use crate::units::upgrade_media::MediaRef;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
+use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
+use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -140,8 +140,8 @@ fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
 }
 
 /// The live node `node`'s `mButton`
-fn node_button(node: u64) -> Option<*mut c_void> {
-    crate::units::rec::with_node(node, |n| n.fields().mButton.cast())
+fn node_button(node: u64) -> Option<ButtonHandle> {
+    crate::units::rec::with_node(node, |n| n.fields().mButton)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -240,7 +240,7 @@ pub(super) fn animal_id(record: u64) -> Option<i32> {
     ee_data::db_tables::find_animal_id(ut)
 }
 
-/// The answer of the class host's statement `op` (None: the C++ host answers it).
+/// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let state = || with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
@@ -249,6 +249,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // dependent class or continent before committing the change.
     use ee_base::math::types::GeColor;
     let edit = match op {
+        EE_UNITS_UC_GATHER_BEHAVIOR => Some((other, UnitEdit::GatherBehavior)),
         EE_UNITS_UC_RESET_TRAIL_TIMER => {
             let fx = class_links(class)?.mTrailEffect.raw() as u64;
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
@@ -268,8 +269,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             Some((other, UnitEdit::ModelScale(s)))
         }
         EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::ee_units_ck_body, EE_UNITS_CK_DO_LAND_CONTINENT_OF};
-            let planet = ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, other, 0, 0, 0) as u16;
+            use crate::units::uu_cloak::{game::Game, land_continent_of};
+            let planet = land_continent_of(&mut Game::default(), other);
             Some((other, UnitEdit::Planet(planet)))
         }
         _ => None,
@@ -278,7 +279,109 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         apply_unit_edit(target, edit);
         return Some(0);
     }
+    use crate::ids::ClassId;
+    use crate::units::uc_class::*;
+    let class_op = |action: ClassOp<'_>| action.run(class);
     Some(match op {
+        EE_UNITS_UC_RESEARCH_RESIZE => class_op(ClassOp::Resize(b as usize)).unwrap_or_default(),
+        EE_UNITS_UC_RESEARCH_SET => ClassRow::get(unit)
+            .and_then(|row| row.research(b as usize))
+            .and_then(|value| class_op(ClassOp::Research(b as usize, value)))
+            .unwrap_or_default(),
+        EE_UNITS_UC_LOS_WARNING => 0,
+        EE_UNITS_UC_COPY_SCRIPT_NAME | EE_UNITS_UC_COPY_NAME => {
+            if let Some(row) = ClassRow::get(unit) {
+                class_op(if op == EE_UNITS_UC_COPY_NAME {
+                    ClassOp::Name(row.name())
+                } else {
+                    ClassOp::ScriptName(row.script())
+                });
+            }
+            0
+        }
+        EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE | EE_UNITS_UC_RESEARCH_NODE => {
+            let technology = if op == EE_UNITS_UC_RECORD_TECH_NODE {
+                ClassRow::get(unit).map(|row| row.technology())
+            } else {
+                class_op(ClassOp::Technology(b as usize)).map(|t| t as i32)
+            };
+            let Some(tech) = technology else { return Some(0) };
+            let tree = if op == EE_UNITS_UC_RESEARCH_NODE {
+                a as usize
+            } else {
+                crate::tech::store::global_tree().to_raw() as usize
+            };
+            crate::tech::tree_objects::tree_get(tree, tech).map_or(0, |n| n.to_raw() as i64)
+        }
+        EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
+        EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
+        EE_UNITS_UC_SET_AI_SCRIPT => {
+            if let Some(row) = ClassRow::get(unit) {
+                // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
+                // Script loading can call back into the world.
+                let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
+                let script = (crate::host::game().ee_units_uc_host)(UnitClassRequest::Script(
+                    String::from_utf8_lossy(bytes).as_bytes(),
+                ));
+                class_op(ClassOp::Script(script as usize));
+            }
+            0
+        }
+        EE_UNITS_UC_VERIFY => {
+            if b == 0 {
+                ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
+            }
+            0
+        }
+        EE_UNITS_UC_DB_LOAD => (crate::host::game().ee_units_uc_host)(UnitClassRequest::LoadObjects),
+        EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
+        EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
+        EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
+        EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
+        EE_UNITS_UC_NEW_CLASS => crate::units::uc_class::game::new_class(a, b),
+        EE_UNITS_UC_REFERENCE_RELATED => 0,
+        EE_UNITS_UC_DB_CLEAR => {
+            ee_data::tables::ee_data_objects_clear();
+            0
+        }
+        EE_UNITS_UC_POPULATION_LIMIT => {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| {
+                crate::units::player_econ::game::ee_units_player_virtual(
+                    &refs,
+                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                    null_mut(),
+                    0,
+                    0,
+                    false,
+                )
+            })
+        }
+        EE_UNITS_UC_EFFECT_OWNER => {
+            crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
+                as i64
+        }
+        EE_UNITS_UC_EFFECT_COVERS => (crate::host::game().ee_units_uc_host)(UnitClassRequest::EffectCovers {
+            effect: a as usize,
+            player: c as u32,
+            unit: b as usize,
+            point: [f[0], f[1]],
+        }),
+        EE_UNITS_UC_IN_VIEW => (crate::host::game().ee_units_uc_host)(UnitClassRequest::InView(unit as usize)),
+        EE_UNITS_UC_RESET_GROUP_PANEL => (crate::host::game().ee_units_uc_host)(UnitClassRequest::ResetGroupPanel),
+        EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
+        EE_UNITS_UC_SET_MEDIA_LOADED => {
+            class_op(ClassOp::MediaLoaded(b != 0));
+            0
+        }
+        EE_UNITS_UCB_R_VOLCANO_VERIFY => {
+            ee_base::error::verify(
+                "EEUnitClass.cpp",
+                261,
+                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
+            );
+            0
+        }
         // Resolve linked records together. Release them before cargo
         // transfer, research lookup or conversion event dispatch.
         EE_UNITS_UCP_TILE_SEEN
@@ -436,12 +539,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_IS_LOOPING => (crate::host::game().ee_units_snd_node_op)(a as usize, 4, 0.0, 0.0, 0.0),
         EE_UNITS_UC_PLAY_REFERENCED => (crate::host::game().ee_units_snd_play_node)(a, f[0], f[1], f[2]) as i64,
         EE_UNITS_UC_NODE_DEREFERENCE => (crate::host::game().ee_units_snd_node_op)(a as usize, 1, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_SOUND_LOAD => {
-            (crate::host::game().ee_units_snd_media)(a, true);
-            0
-        }
-        EE_UNITS_UC_SOUND_UNLOAD => {
-            (crate::host::game().ee_units_snd_media)(a, false);
+        EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
+            let sound = SoundObjectHandle::from_raw(a as usize);
+            (crate::host::game().ee_units_media_load)(MediaRef::Sound(sound), op == EE_UNITS_UC_SOUND_LOAD);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD_ID => {
@@ -553,7 +653,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::host_fwd::is_protected(crate::units::rec::complex_handle(other)))
         }
         EE_UNITS_UCB_ADD_PENDING => {
-            (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
+            crate::units::player_units::add_pending_units(a, false, true);
             0
         }
         EE_UNITS_UCB_ENERGY_WALL => {
@@ -601,7 +701,43 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         ),
         // The calamity manager's class media for player a.
         EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
-            (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
+            use crate::tech::calamity_class::{ClassAsset, ClassKey};
+            use crate::units::host_fwd::player_class_media;
+            use crate::units::upgrade_media::{
+                EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+            };
+            let load = op == EE_UNITS_UC_CALAMITY_LOAD;
+            if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
+                for asset in class.assets(load) {
+                    match asset {
+                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(
+                            effect,
+                            if load { crate::host::FxMediaOp::Load } else { crate::host::FxMediaOp::Unload },
+                        ),
+                        ClassAsset::Sound(sound) => {
+                            (crate::host::game().ee_units_media_load)(
+                                crate::units::upgrade_media::MediaRef::Object(sound),
+                                load,
+                            );
+                        }
+                        ClassAsset::Unit(index) => player_class_media(
+                            a,
+                            index,
+                            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
+                        ),
+                        ClassAsset::Buttons(index) => player_class_media(
+                            a,
+                            index,
+                            if load {
+                                EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS
+                            } else {
+                                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS
+                            },
+                        ),
+                    }
+                }
+            }
             0
         }
         EE_UNITS_UCS_DECAL => {
@@ -611,7 +747,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from((crate::host::game().ee_units_g_in_storm)(tx, ty))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEReplaceUnit(a, b, class c)` (uu_body.rs)
         EE_UNITS_UCB_REPLACE_UNIT => crate::units::uu_body::game::ee_units_ub_body(
@@ -920,15 +1056,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::host_fwd::with_player(player, |pl| pl.fields.mShiftMode).unwrap_or(false))
         }
         EE_UNITS_UCB_REMOVE_KILLED => {
-            (crate::host::game().ee_rts_player_remove_killed_units)(p(a));
+            crate::units::player_roster::remove_killed_units(a);
             0
         }
         EE_UNITS_UCB_FLUSH_PLACEMENTS => {
-            (crate::host::game().ee_rts_world_flush_queued_placements)();
+            crate::units::placement::flush();
             0
         }
         EE_UNITS_UC_ADD_UNIT_ENTRY => {
-            (crate::host::game().ee_rts_world_add_unit_entry)(a, b as u64);
+            crate::units::placement::queue(a, b as u64);
             0
         }
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
@@ -1044,30 +1180,26 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let class = tech_node(a, b as i32 as i64, node_unit_class)??;
             class_at(class as usize) as i64
         }
-        // the buttons' counts (ee_game gamecpp)
-        EE_UNITS_UC_BUTTON_ACQUIRE => {
-            (crate::host::game().ee_gamecpp_db_button_acquire)(p(a));
-            0
-        }
-        EE_UNITS_UC_BUTTON_RELEASE => {
-            (crate::host::game().ee_gamecpp_db_button_release)(p(a));
-            0
-        }
-        EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => {
-            let button = node_button(a)?;
-            if op == EE_UNITS_UC_NODE_BUTTON_ACQUIRE {
-                (crate::host::game().ee_gamecpp_db_button_acquire)(button);
-            } else {
-                (crate::host::game().ee_gamecpp_db_button_release)(button);
-            }
+        EE_UNITS_UC_BUTTON_ACQUIRE
+        | EE_UNITS_UC_BUTTON_RELEASE
+        | EE_UNITS_UC_NODE_BUTTON_ACQUIRE
+        | EE_UNITS_UC_NODE_BUTTON_RELEASE
+        | EE_UNITS_UC_COMMAND_ACQUIRE
+        | EE_UNITS_UC_COMMAND_RELEASE => {
+            let button = match op {
+                EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => node_button(a)?,
+                EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => ButtonHandle::from_index(b as i32),
+                _ => ButtonHandle::from_raw(a as usize),
+            };
+            let load = matches!(
+                op,
+                EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
+            );
+            (crate::host::game().ee_units_media_load)(MediaRef::Button(button), load);
             0
         }
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_UC_MODEL_LOAD);
-            0
-        }
-        EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => {
-            (crate::host::game().ee_units_btn_acquire)(b as i32, op == EE_UNITS_UC_COMMAND_ACQUIRE);
+            (crate::host::game().ee_units_media_load)(MediaRef::Object(a), op == EE_UNITS_UC_MODEL_LOAD);
             0
         }
         EE_UNITS_UC_SET_CLASS_MEDIA => {
@@ -1103,11 +1235,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             };
             (crate::host::game().graphic_part)(m.handle, index, crate::geom::graphic::Tags::Count).sounds
                 [usize::from(second)] as i64
-        }
-        EE_UNITS_UC_FIND_TURRET_PART => {
-            let crate::units::host_fwd::UnitModel { handle: m, animation, weapon_tag } = unit_model_state(unit);
-            let part = (crate::host::game().graphic_part)(m, animation, crate::geom::graphic::Tags::WeaponWithTurrets);
-            part.turret_for(weapon_tag).map_or(-1, i64::from)
         }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
@@ -1173,7 +1300,7 @@ pub(crate) fn cls(
             0
         }
         crate::units::cls_level_host::EE_UNITS_CLS_LV_CAMERA_OFF => {
-            (crate::host::game().stop_camera_following)();
+            crate::world::game_hooks::shared().camera.set_following(false);
             0
         }
         EE_UNITS_CLS_MV_CLOSEST_TILE => crate::terrain::ground::closest_tile(io.p).0 as i64,
@@ -1193,12 +1320,11 @@ pub(crate) fn cls(
             crate::units::uu::UuHost::map(&mut crate::units::uu_host::Game) as i64
         }
         crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
-            (crate::host::game().ee_gamecpp_map_tile_location)(
-                p(crate::units::host_fwd::world_map()),
-                c as i32,
-                d as i32,
-                io.p.as_mut_ptr().cast(),
-            );
+            if let Some(point) =
+                crate::units::rec::MapSource::Active(0).read(|m| m.tile_location(c as i32, d as i32)).flatten()
+            {
+                io.p = point;
+            }
             0
         }
         EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
@@ -1255,12 +1381,14 @@ pub(crate) fn cls(
         // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
         crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
         | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
-            let (x, y) = with_unit(a, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, x, y, -10000, -10000);
-            } else {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, -10000, -10000, x, y);
-            }
+            move_unit(
+                a,
+                if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
+                    Movement::Hide
+                } else {
+                    Movement::Show
+                },
+            );
             0
         }
         crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => i64::from(
@@ -1315,8 +1443,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
-            let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, tx, ty, -10000, -10000);
+            move_unit(unit, Movement::Hide);
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
@@ -1390,7 +1517,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
     let at = [f[0], f[1], f[2], 0.0];
     Some(match op {
         EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(0x17))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
                 .map_or(0, |c| i64::from(c.unit_set))
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {

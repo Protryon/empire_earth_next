@@ -46,35 +46,12 @@ pub const EE_SCENARIO_WZ_TILE_TERRAIN: u32 = 916;
 /// `GetNearestFootprintTile(unit a1, the longs at a2, a3)`.
 pub const EE_SCENARIO_WZ_FOOTPRINT_DISTANCE: u32 = 917;
 pub const EE_SCENARIO_WZ_NEAREST_TILE: u32 = 918;
-/// The chat test's two texts (the C++'s locals): text a0 set to the context condition's `mChatText` (a0 0) or the
-/// manager's `mLastChatText` (1); text a0 lowered (`PlatMbsLwr`); text 1's `Find(text 0, 0) != GetLength()`.
-pub const EE_SCENARIO_WZ_CHAT_TEXT: u32 = 919;
-pub const EE_SCENARIO_WZ_CHAT_LAST: u32 = 920;
-pub const EE_SCENARIO_WZ_TEXT_LOWER: u32 = 921;
-pub const EE_SCENARIO_WZ_TEXT_FOUND: u32 = 922;
-/// The point (the C++'s local): `gContinentManager.GetContinentCenter((unsigned short)a0, it)`, `= gWorld.GetPlayer(
-/// a0)->mTowns[a1]->GetHullCenter()`, its x, its y; the context unit's complex unit's `mU0DC.GetX()`, `GetY()`.
-pub const EE_SCENARIO_WZ_CONTINENT_CENTER: u32 = 923;
-pub const EE_SCENARIO_WZ_TOWN_CENTER: u32 = 924;
-pub const EE_SCENARIO_WZ_POINT_X: u32 = 925;
-pub const EE_SCENARIO_WZ_POINT_Y: u32 = 926;
+/// Previous position of the context's complex unit.
 pub const EE_SCENARIO_WZ_PREVIOUS_X: u32 = 927;
 pub const EE_SCENARIO_WZ_PREVIOUS_Y: u32 = 928;
 /// The context unit's complex unit's `mUnitVariables[a0]`; the bits of its `mPhysicalModel.GetScale()`.
 pub const EE_SCENARIO_WZ_UNIT_VARIABLE: u32 = 929;
 pub const EE_SCENARIO_WZ_UNIT_SCALE: u32 = 930;
-/// The tile list (the C++'s local vector): cleared; filled by area a0's `GetTiles`, `gContinentManager.
-/// GetContinentTiles((unsigned short)a0, ..)`, `gWorld.GetPlayer(a0)->mTowns[a1]->GetTiles`,
-/// `ee_units_uu_get_tiles_near_point(the point at a0, float a1, ..)`; its size; tile a0's x, y.
-pub const EE_SCENARIO_WZ_TILES_CLEAR: u32 = 931;
-pub const EE_SCENARIO_WZ_TILES_AREA: u32 = 932;
-pub const EE_SCENARIO_WZ_TILES_CONTINENT: u32 = 933;
-pub const EE_SCENARIO_WZ_TILES_TOWN: u32 = 934;
-pub const EE_SCENARIO_WZ_TILES_NEAR_POINT: u32 = 935;
-pub const EE_SCENARIO_WZ_TILES_COUNT: u32 = 936;
-pub const EE_SCENARIO_WZ_TILE_X: u32 = 937;
-pub const EE_SCENARIO_WZ_TILE_Y: u32 = 938;
-
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
 pub(crate) const TERRAIN_DEEP_WATER: i64 = 1;
 pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
@@ -151,21 +128,6 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
             let other = x(EE_SCENARIO_WZ_UNIT, &[b]);
             x(EE_SCENARIO_WZ_NEAREST_TILE, &[unit, other])
         }
-        EE_SCENARIO_READ_CHAT_CONTAINS => {
-            x(EE_SCENARIO_WZ_CHAT_TEXT, &[]);
-            x(EE_SCENARIO_WZ_CHAT_LAST, &[]);
-            x(EE_SCENARIO_WZ_TEXT_LOWER, &[0]);
-            x(EE_SCENARIO_WZ_TEXT_LOWER, &[1]);
-            (x(EE_SCENARIO_WZ_TEXT_FOUND, &[]) != 0) as i64
-        }
-        EE_SCENARIO_READ_CONTINENT_CENTER | EE_SCENARIO_READ_TOWN_CENTER => {
-            if op == EE_SCENARIO_READ_CONTINENT_CENTER {
-                x(EE_SCENARIO_WZ_CONTINENT_CENTER, &[a]);
-            } else {
-                x(EE_SCENARIO_WZ_TOWN_CENTER, &[a, b]);
-            }
-            pack(x(EE_SCENARIO_WZ_POINT_X, &[]) as i32, x(EE_SCENARIO_WZ_POINT_Y, &[]) as i32)
-        }
         EE_SCENARIO_READ_UNIT_FIELD => {
             // the members no record holds (unit_views.rs answers the rest): the unit variables, else the scale
             let field = if a >= EE_SCENARIO_OF_STATS as i64 { a - EE_SCENARIO_OF_STATS as i64 } else { a };
@@ -183,43 +145,50 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32,
     })
 }
 
-/// The host's tile lists (`Host::tiles`): the side and corner lists ee_sim units' (`EEGetSideTiles(a, b, c)`,
-/// `EEGetCornerTiles(0, a, b, c)`), the area's, continent's, town's and near point's (radius `c`'s bits) through the
-/// world channel's statements `w`; `None` for an op no list has.
-pub fn tiles(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32, c: i32) -> Option<Vec<(i32, i32)>> {
+/// The condition and last chat are copied together, then folded outside the world borrow.
+pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool {
+    for text in [&mut needle, &mut haystack] {
+        let end = text.iter().position(|&byte| byte == 0).unwrap_or(text.len());
+        ee_base::plat_core::utf8::map_in_place(&mut text[..end], ee_base::plat_core::utf8::fold);
+    }
+    if needle.is_empty() {
+        !haystack.is_empty()
+    } else {
+        haystack.windows(needle.len()).any(|window| window == needle)
+    }
+}
+
+/// Produce a fresh list in the order emitted by each geometry query.
+pub(super) fn tiles(op: u32, [a, b, c]: [i32; 3]) -> Vec<(i32, i32)> {
     use crate::scenario::placement::*;
     let list = match op {
         EE_SCENARIO_TILES_SIDE => crate::units::uu_direct::square_ring(a, b, c, c, true),
         EE_SCENARIO_TILES_CORNER => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
-        _ => return cpp_tiles(w, op, a, b, c),
-    };
-    Some(list.into_iter().map(|t| (t[0], t[1])).collect())
-}
-
-/// The lists the C++ fills: cleared, filled, read back.
-fn cpp_tiles(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32, c: i32) -> Option<Vec<(i32, i32)>> {
-    use crate::scenario::placement::*;
-    let (a, b) = (a as i64, b as i64);
-    let fill = match op {
-        EE_SCENARIO_TILES_AREA => [EE_SCENARIO_WZ_TILES_AREA as i64, a, 0, 0],
-        EE_SCENARIO_TILES_CONTINENT => [EE_SCENARIO_WZ_TILES_CONTINENT as i64, a, 0, 0],
-        EE_SCENARIO_TILES_TOWN => [EE_SCENARIO_WZ_TILES_TOWN as i64, a, b, 0],
-        EE_SCENARIO_TILES_NEAR_POINT => [EE_SCENARIO_WZ_TILES_NEAR_POINT as i64, a, b, c as u32 as i64],
-        _ => return None,
-    };
-    w(EE_SCENARIO_WZ_TILES_CLEAR, [0; 6]);
-    w(fill[0] as u32, [fill[1], fill[2], fill[3], 0, 0, 0]);
-    let n = w(EE_SCENARIO_WZ_TILES_COUNT, [0; 6]);
-    Some(
-        (0..n)
-            .map(|i| {
-                (
-                    w(EE_SCENARIO_WZ_TILE_X, [i, 0, 0, 0, 0, 0]) as i32,
-                    w(EE_SCENARIO_WZ_TILE_Y, [i, 0, 0, 0, 0, 0]) as i32,
-                )
+        EE_SCENARIO_TILES_NEAR_POINT => {
+            let mut list = Vec::new();
+            // The live entry adds the capture note before invoking the geometry query.
+            let distance = f32::from_bits(c as u32);
+            #[cfg(not(test))]
+            crate::units::uu_ffi::tiles_near_point([a as f32, b as f32, 0.0], distance, &mut list);
+            #[cfg(test)]
+            crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
+            list
+        }
+        EE_SCENARIO_TILES_TOWN => {
+            let Some(player) = crate::scenario::world_views::player_handle(a as i64) else { return Vec::new() };
+            let points = crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| {
+                crate::astar::area_ops::area_get_tiles(town, 0)
             })
-            .collect(),
-    )
+            .unwrap_or_default();
+            return points.into_iter().map(|p| (p.x, p.y)).collect();
+        }
+        EE_SCENARIO_TILES_CONTINENT => {
+            let points = crate::astar::world_view::registered().continent_tiles(a as u16, &[]).unwrap_or_default();
+            return points.into_iter().map(|p| (p.x, p.y)).collect();
+        }
+        _ => return Vec::new(),
+    };
+    list.into_iter().map(|t| (t[0], t[1])).collect()
 }
 
 /// TEST ONLY: the SMAR record's hash of an area's tiles (`EESMArea::GetTiles`): FNV-1a 64 over each tile's x and y as
@@ -244,34 +213,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cpp_tile_lists_are_cleared_filled_and_read_back() {
+    fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
         use crate::scenario::placement::*;
-        let mut ops = Vec::new();
-        let got = {
-            let mut w = |op: u32, v: [i64; 6]| -> i64 {
-                ops.push((op, v[0], v[1]));
-                match op {
-                    EE_SCENARIO_WZ_TILES_COUNT => 2,
-                    EE_SCENARIO_WZ_TILE_X => 10 + v[0],
-                    EE_SCENARIO_WZ_TILE_Y => -v[0],
-                    EE_SCENARIO_WZ_TILES_NEAR_POINT => {
-                        assert_eq!(
-                            ([v[0] as f32, v[1] as f32, 0.0], f32::from_bits(v[2] as u32)),
-                            ([3.0, 4.0, 0.0], 2.5)
-                        );
-                        0
-                    }
-                    _ => 0,
-                }
-            };
-            let town = tiles(&mut w, EE_SCENARIO_TILES_TOWN, 1, 2, 0);
-            let near = tiles(&mut w, EE_SCENARIO_TILES_NEAR_POINT, 3, 4, 2.5f32.to_bits() as i32);
-            let other = tiles(&mut w, 99, 0, 0, 0);
-            (town, near, other)
-        };
-        assert_eq!(got.0, Some(vec![(10, 0), (11, -1)]));
-        assert!(got.1.is_some() && got.2.is_none());
-        assert_eq!(ops[..2], [(EE_SCENARIO_WZ_TILES_CLEAR, 0, 0), (EE_SCENARIO_WZ_TILES_TOWN, 1, 2)]);
+        let mut expected = Vec::new();
+        crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
+        assert!(!expected.is_empty());
+        let near = tiles(EE_SCENARIO_TILES_NEAR_POINT, [3, 4, 2.5f32.to_bits() as i32]);
+        assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
+        assert!(tiles(EE_SCENARIO_TILES_TOWN, [-1, 2, 0]).is_empty());
+        assert!(tiles(99, [0; 3]).is_empty());
     }
 
     #[test]
@@ -386,29 +336,17 @@ mod tests {
     #[test]
     fn points_and_the_chat_test() {
         let at = |op: u32, _v: &[i64; 6]| match op {
-            EE_SCENARIO_WZ_POINT_X | EE_SCENARIO_WZ_PREVIOUS_X => Some(-3),
-            EE_SCENARIO_WZ_POINT_Y | EE_SCENARIO_WZ_PREVIOUS_Y => Some(4),
+            EE_SCENARIO_WZ_PREVIOUS_X => Some(-3),
+            EE_SCENARIO_WZ_PREVIOUS_Y => Some(4),
             EE_SCENARIO_WZ_NEAREST_TILE => Some(pack(6, 7)),
             _ => None,
         };
-        assert_eq!(run(EE_SCENARIO_READ_CONTINENT_CENTER, 1, 0, &at).0, Some(pack(-3, 4)));
-        assert_eq!(run(EE_SCENARIO_READ_TOWN_CENTER, 1, 0, &at).0, Some(pack(-3, 4)));
         assert_eq!(run(EE_SCENARIO_READ_UNIT_PREVIOUS_TILE, 0, 0, &at).0, Some(pack(-3, 4)));
         assert_eq!(run(EE_SCENARIO_READ_UNIT_NEAREST_TILE, 1, 2, &at).0, Some(pack(6, 7)));
-        let (r, ops) =
-            run(EE_SCENARIO_READ_CHAT_CONTAINS, 0, 0, &|op, _| (op == EE_SCENARIO_WZ_TEXT_FOUND).then_some(1));
-        assert_eq!(r, Some(1));
-        let order: Vec<u32> = ops.iter().map(|o| o.0).collect();
-        assert_eq!(
-            order,
-            vec![
-                EE_SCENARIO_WZ_CHAT_TEXT,
-                EE_SCENARIO_WZ_CHAT_LAST,
-                EE_SCENARIO_WZ_TEXT_LOWER,
-                EE_SCENARIO_WZ_TEXT_LOWER,
-                EE_SCENARIO_WZ_TEXT_FOUND
-            ]
-        );
+        assert!(chat_contains(b"CaStLe".to_vec(), b"Near the CASTLE".to_vec()));
+        assert!(!chat_contains(b"missing".to_vec(), b"word".to_vec()));
+        assert!(chat_contains(Vec::new(), b"word".to_vec()));
+        assert!(!chat_contains(Vec::new(), Vec::new()));
         assert_eq!(run(EE_SCENARIO_READ_CHAT_CONTAINS + 1000, 0, 0, &none).0, None);
         let field = |op: u32, v: &[i64; 6]| match op {
             EE_SCENARIO_WZ_UNIT_VARIABLE => Some(10 + v[0]),

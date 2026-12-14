@@ -200,7 +200,9 @@ fn disabled_unprotected(u: U) -> bool {
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
-    crate::units::host_fwd::with_map(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64)).unwrap_or(0)
+    crate::units::rec::MapSource::Active(0)
+        .read(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
+        .unwrap_or(0)
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)
@@ -823,22 +825,12 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_GRAPHIC_LAST_FRAME => {
             rec::with_graphic_fields(a, |g| ulong(g.mLastFrames[b as usize])).unwrap_or(0)
         }
-        // Remaining raw-pointer ops: EePhysicsSwapList (from player_body) and GeTransformation copy (from cu_create_init).
-        // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
-        _ => unsafe {
-            match op {
-                // units round 14: the bodies' own copies of a transformation (Init's placement)
-                EE_UNITS_CU_TRANSFORMATION_COPY => {
-                    *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a);
-                    0
-                }
-                // the physics' swaps (ee_game physics.rs EePhysicsSwapList, game core round 27: the (old, new) pairs'
-                // data and their count; was a std::vector<EEPUnitSwap>)
-                EE_UNITS_CU_PAIRS_SIZE => *pc::<usize>(a).add(1) as i64,
-                EE_UNITS_CU_PAIR_UNIT => *(*pc::<*const u64>(a)).add(2 * b as usize + (c != 0) as usize) as i64,
-                _ => return None,
-            }
-        },
+        EE_UNITS_CU_TRANSFORMATION_COPY => {
+            // SAFETY: Init passes its placement and a writable matrix for this call.
+            unsafe { *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a) };
+            0
+        }
+        _ => return None,
     };
     Some(v)
 }

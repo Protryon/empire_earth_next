@@ -109,7 +109,7 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_pref(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_pref(|p| p.mModelDetail),
-        free_camera: crate::gamecpp::globals::get!(gFreeCamera),
+        free_camera: crate::sim_world::shared().camera.free(),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
         camera_yaw: super::render_object::camera_yaw(),

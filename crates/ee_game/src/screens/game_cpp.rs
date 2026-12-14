@@ -878,8 +878,8 @@ shims! {
     fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::build_at;
-    fn camera_clear_unit_a() = crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_a;
-    fn camera_clear_unit_b() = crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_b;
+    fn camera_clear_unit_a() = crate::gamecpp::camera_io::clear_unit_a;
+    fn camera_clear_unit_b() = crate::gamecpp::camera_io::clear_unit_b;
     fn hack_update(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_update;
     fn hack_point(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_point;
     fn hack_place(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_place;

@@ -101,12 +101,12 @@ pub fn set_local_player_out(value: bool) {
 
 /// `gCameraFollowing = following`.
 pub fn set_camera_following(following: bool) {
-    set!(gCameraFollowing, following);
+    crate::sim_world::shared().camera.set_following(following);
 }
 
 /// `gFreeCamera`.
 pub fn gv_free_camera() -> bool {
-    get!(gFreeCamera)
+    crate::sim_world::shared().camera.free()
 }
 
 /// `gCameraMaxZoom`.

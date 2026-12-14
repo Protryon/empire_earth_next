@@ -56,24 +56,9 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
 /// `RTSPlayer::KillUnit(unit, false)`.
 fn player_kill_unit(pl: P, u: P) {
     #[cfg(not(test))]
-    crate::rts::units::ffi::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
+    ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
     #[cfg(test)]
     let _ = (pl, u);
-}
-
-/// `kSightExploreUnseen` (ee/EESightCapture.h).
-const SIGHT_EXPLORE_UNSEEN: u32 = 16;
-
-/// `gWorld.mMap->ExploreUnseen(pl)`: the map's unseen tiles explored (TSGT's whole-map scope around it).
-pub(crate) fn explore_unseen(pl: P) {
-    crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, pl as *const c_void);
-    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(
-        super::records::g_world() as u64,
-        super::map::world_map() as u64,
-        1,
-        pl as u64,
-    );
-    crate::sight_capture::ee_app_sight_close();
 }
 
 /// `gCommunications->GetIsMultiplayerSession()`.
@@ -152,7 +137,7 @@ fn action(action: CheatAction, player: u32) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
-        CheatAction::Explore => explore_unseen(pl),
+        CheatAction::Explore => ee_sim::units::tile_sight_host::explore_unseen(pl as u64),
         CheatAction::MakeVisible => {
             // the message that makes the whole world visible, from the local player only
             if pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize {

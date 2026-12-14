@@ -163,7 +163,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             mx::ee_gamecpp_mx_update_cliffs(map() as *mut c_void, 0, size, 0, size);
             0
         }
-        O::MapRaisedCorners => mx::ee_gamecpp_map_raised_corners(map() as *mut c_void, x, y) as i64,
         O::MeshSetZ => {
             terrain().set_z(x, y, f[0]);
             0

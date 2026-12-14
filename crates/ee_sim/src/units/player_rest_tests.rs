@@ -14,7 +14,6 @@ struct World {
     patrols: Vec<u64>,
     wonders: Vec<u64>,
     results: Vec<(Vec<u8>, Vec<u8>)>,
-    dumps: Vec<(u64, Vec<u8>)>,
     warnings: Vec<std::ffi::CString>,
     saved: Option<Box<EeUnitsPlayerSaved>>,
     answers: Vec<(i32, Option<u64>, Option<i64>, i64)>,
@@ -43,6 +42,13 @@ impl World {
 impl RestHost for World {
     fn body(&mut self, op: i32, _: u64, a: u64, b: i64, c: i64) -> i64 {
         self.calls.push((op, a, b, c));
+        if op == EE_UNITS_PLAYER_BODY_TECH_SAVE {
+            assert_eq!(ee_base::fs::CppFile(a as *mut _).write_i32(0x4321), 0);
+        } else if op == EE_UNITS_PLAYER_BODY_TECH_LOAD {
+            let mut marker = 0;
+            assert_eq!(ee_base::fs::CppFile(a as *mut _).read_i32(&mut marker), 0);
+            assert_eq!(marker, 0x4321);
+        }
         self.answers
             .iter()
             .rev()
@@ -150,8 +156,9 @@ impl RestHost for World {
     fn chat_result(&mut self, title: &[u8], line: &[u8]) {
         self.results.push((title.to_vec(), line.to_vec()));
     }
-    fn dump_text(&mut self, file: u64, text: &[u8]) {
-        self.dumps.push((file, text.to_vec()));
+    fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)> {
+        assert_eq!(upgrade, 0x90);
+        Some(("Knight".into(), 7))
     }
     fn names(&mut self, _: u64) -> (Vec<u8>, Vec<u8>) {
         (b"Ann".to_vec(), b"Rome".to_vec())
@@ -361,7 +368,7 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 
 #[test]
 fn the_tech_tree_reloads_through_a_memory_file() {
-    let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW, None, None, 0x500);
+    let mut w = World::default();
     reload_tech_tree(&mut w, 1, false);
     assert_eq!(w.refs, vec![('t', 0), ('u', 0)]);
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, 0, 2, 9)));
@@ -369,7 +376,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
     let unloads: Vec<i64> =
         w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA).map(|c| c.2).collect();
     assert_eq!(unloads, vec![31, 32]);
-    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE, 0x500, 0, 0)));
+    assert_eq!(w.calls.last(), Some(&(EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA, 0, 32, 0)));
     // a failed load applies nothing
     let mut w = World::default().answer(EE_UNITS_PLAYER_BODY_TECH_LOAD, None, None, 5);
     reload_tech_tree(&mut w, 1, true);
@@ -444,11 +451,9 @@ fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
         0x90,
     );
     w.warnings = vec![c"one".to_owned(), c"two".to_owned()];
-    dump_media(&mut w, 1, 0x500);
-    assert_eq!(w.calls.iter().filter(|c| c.0 == EE_UNITS_PLAYER_BODY_DUMP_COUNT).count(), 1);
-    // the title, then each warning
-    assert_eq!(w.dumps.len(), 3);
-    assert_eq!(w.dumps[1..], [(0x500, b"\t\tone".to_vec()), (0x500, b"\t\ttwo".to_vec())]);
+    let mut out = Vec::new();
+    dump_media(&mut w, 1, |bytes| out.extend_from_slice(bytes));
+    assert_eq!(out, b"Media Information For Player 3, The Players Name is Ann\n\n\tKnight has a media count of 7\n\n\n\t\tMedia that might not have been loaded correctly:\n\t\tone\t\ttwo");
 }
 
 #[test]

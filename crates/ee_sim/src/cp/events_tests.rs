@@ -21,14 +21,8 @@ impl PlayerHost for Fake {
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cheats & cheat != 0
     }
-    fn num_teams(&mut self) -> u32 {
-        self.wonder_teams.len() as u32
-    }
-    fn team_has_wonders(&mut self, team: u32) -> bool {
-        self.wonder_teams[team as usize]
-    }
-    fn team_contains(&mut self, _team: u32, _player: u32) -> bool {
-        false
+    fn rival_has_wonders(&mut self, _player: u32) -> bool {
+        self.wonder_teams.iter().any(|&won| won)
     }
     fn human_players(&mut self) -> Vec<u64> {
         self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()

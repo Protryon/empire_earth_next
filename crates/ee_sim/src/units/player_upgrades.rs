@@ -106,6 +106,8 @@ pub(crate) enum Query {
 /// then run without lending a player or unit to external code.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Reply {
+    #[cfg(not(test))]
+    TechnologyCost(crate::tech::pricing::PreparedCost),
     Answer(i64),
     Node { tree: Option<crate::ids::TechTreeId>, technology: i32 },
     Factors { table: usize, index: usize, found: bool },

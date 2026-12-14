@@ -100,12 +100,8 @@ pub trait LfHost {
     fn find_turret(&mut self, q: LfTurretQuery) -> (i32, u32);
     /// model's bounding box top at `frame`
     fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3];
-    /// tag point's local position at `frame`
-    fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3];
-    /// tag point's chain at `frame`: its model's internal transform, then each parent model's up to the root, each
-    /// flattened to 16 floats (`GetInternalTransform` up the `GetParentModel` links: the model's record's, R4.5b
-    /// step 6)
-    fn tag_chain(&mut self, point: u64, frame: u32) -> Vec<[f32; 16]>;
+    /// Local point and its model's transforms, in child-to-root order.
+    fn tag_chain(&mut self, point: u64, frame: u32) -> crate::units::uc_create::TagChain;
     /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
     /// `EESimCaptureRecord::Active()`
@@ -184,8 +180,9 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
             i.top = h.box_top(LfBoxTopQuery { model, complex, frame });
         }
         if point != 0 {
-            i.point = h.point_local(point, frame);
-            chain = h.tag_chain(point, frame);
+            let tag = h.tag_chain(point, frame);
+            i.point = tag.point;
+            chain = tag.transforms;
             i.chain = chain.len() as i32;
         }
     }
@@ -319,11 +316,6 @@ pub(crate) mod game {
     }
 
     impl Game {
-        fn graphic(model: u64, complex: u64, tags: crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart {
-            let anim = crate::units::rec::with_unit(complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            (crate::host::game().graphic_part)(model, anim, tags)
-        }
-
         fn tag(&self, point: u64) -> Option<crate::geom::graphic::Tag> {
             self.part.points.get(point.checked_sub(1)? as usize).copied()
         }
@@ -334,7 +326,9 @@ pub(crate) mod game {
             use crate::units::uu_fill::EE_UNITS_LF_TAG_POINT_COUNT;
             match op {
                 EE_UNITS_LF_TAG_LIST => {
-                    self.part = Self::graphic(a, b, crate::geom::graphic::Tags::WeaponWithTurrets);
+                    let anim = crate::units::rec::with_unit(b, |u| u.complex.mAnimation as usize).unwrap_or(0);
+                    self.part =
+                        (crate::host::game().graphic_part)(a, anim, crate::geom::graphic::Tags::WeaponWithTurrets);
                     i64::from(self.part.tag_count.is_some())
                 }
                 EE_UNITS_LF_NUM_PARTS => self.part.turrets as i64,
@@ -368,21 +362,13 @@ pub(crate) mod game {
         }
         fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
             // A target can be queried without a tag lookup. The stored points belong to the shooter.
-            let part = Self::graphic(q.model, q.complex, crate::geom::graphic::Tags::Count);
-            (crate::host::game().ee_units_gemod_box_top)(part.model, q.frame)
+            let slot = crate::units::rec::with_unit(q.complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let source = (crate::host::game().graphic_part)(q.model, slot, crate::geom::graphic::Tags::Count).model;
+            let p = crate::host::game().models.frame(source, q.frame).bounds.top_right_back;
+            [p.x, p.y, p.z]
         }
-        fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
-            let Some((tag_model, tag_index)) = self.tag(point) else {
-                return [0.0; 3];
-            };
-            (crate::host::game().ee_units_gemod_tag_point)(Some(tag_model), [tag_index, frame])
-        }
-        fn tag_chain(&mut self, point: u64, frame: u32) -> Vec<[f32; 16]> {
-            let Some((model, _)) = self.tag(point) else { return Vec::new() };
-            (crate::host::game().ee_units_tag_chain)(model, frame)
-                .into_iter()
-                .map(|m| [m[0], m[1], m[2], m[3]].concat().try_into().expect("16 floats"))
-                .collect()
+        fn tag_chain(&mut self, point: u64, frame: u32) -> crate::units::uc_create::TagChain {
+            self.tag(point).map_or_else(Default::default, |tag| crate::host::game().models.tag_chain(tag, frame))
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)

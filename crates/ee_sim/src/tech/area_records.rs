@@ -171,7 +171,7 @@ impl Media {
         match self {
             Self::Graphic(g, op) => (crate::host::game().ee_units_fx_media)(g.raw() as u64, op),
             Self::Sound(m, load) => {
-                (crate::host::game().ee_units_media_load)(m.raw() as u64, load);
+                (crate::host::game().ee_units_media_load)(crate::units::upgrade_media::MediaRef::Object(m.raw() as u64), load);
             }
         }
     }
@@ -686,7 +686,7 @@ mod tests {
         let a = WorldAccess::new(crate::World::new());
         let b = WorldAccess::new(crate::World::new());
         let areas = a.areas();
-        a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.area_records, &a.areas())));
+        a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
     }
 

@@ -14,8 +14,9 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts to the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
-use std::ffi::c_void;
+#[cfg(not(test))]
+use crate::units::player_save::SaveFile;
+use crate::units::player_save::{EeUnitsPlayerSaveIo, PlayerSaveHost};
 
 pub use crate::world::player_fields::EeUnitsRtsPlayerFields;
 
@@ -161,67 +162,80 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, s: &EeUnitsRtsPlayerFields) -
     result
 }
 
-// ---- FFI
-
-struct FfiHost {
-    ctx: *mut c_void,
-    /// a unit's load (`EEPlayerUnitOperation`, for `ee_units_player_unit`)
-    f: EeUnitsPlayerSaveFn,
-    /// the player
-    player: u64,
-    /// the saved game's `FSFile` and version
-    file: crate::units::player_save::SaveFile,
+/// Save the first unit first. The rest run backwards from the tail so
+/// inserting after the head on load reconstructs the original chain.
+fn save_bucket(
+    count: u32,
+    first: u64,
+    mut save: impl FnMut(u64) -> i32,
+    mut next: impl FnMut(u64) -> u64,
+    mut previous: impl FnMut(u64) -> u64,
+) -> i32 {
+    if first == 0 {
+        return OK;
+    }
+    let mut result = save(first);
+    let mut unit = first;
+    for _ in 1..count {
+        unit = next(unit);
+    }
+    for _ in 1..count {
+        if result != OK {
+            break;
+        }
+        result = save(unit);
+        unit = previous(unit);
+    }
+    result
 }
 
-impl PlayerSaveHost for FfiHost {
-    fn call(&mut self, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        // the player's parts and the file's primitives (player_save_members.rs); a unit's load through the C++'s
-        let (major, minor) = (self.file.major, self.file.minor);
-        // SAFETY: the live player's load or save over its open file, and the C++ callback with its own context
-        {
-            #[cfg(not(test))]
-            if let Some(r) = crate::units::player_save_members::rts_answer(op, self.player, io, self.file) {
-                return r;
-            }
-            let _ = (op, io);
-            crate::units::player_save::ee_units_player_unit(
-                self.ctx,
-                self.f,
-                self.player as usize as *mut c_void,
-                false,
-                major,
-                minor,
-            )
+#[cfg(not(test))]
+pub(super) fn save_units(player: u64, file: SaveFile) -> i32 {
+    use crate::units::player_units;
+    let mut stream = PlayerRecord { player, file };
+    for i in 0..BUCKETS {
+        let bucket = player_units::bucket(player, i as usize);
+        let rc = stream.write_ulong(bucket.count);
+        if rc != OK {
+            return rc;
         }
+        let rc = save_bucket(
+            bucket.count,
+            bucket.first as u64,
+            |unit| crate::units::player_save::player_unit(player, file, Some(unit)),
+            |unit| player_units::next(player, unit),
+            player_units::prev,
+        );
+        if rc != OK {
+            return rc;
+        }
+    }
+    OK
+}
+
+#[cfg(not(test))]
+struct PlayerRecord {
+    player: u64,
+    file: SaveFile,
+}
+
+#[cfg(not(test))]
+impl PlayerSaveHost for PlayerRecord {
+    fn call(&mut self, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
+        crate::units::player_save_members::rts_answer(op, self.player, io, self.file)
+            .expect("live player during RTS transfer")
     }
 }
 
-/// `RTSPlayer::Load`: the player handle `player` and its parts over `file`; a
-/// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
-pub fn ee_units_rts_player_load(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    player: u64,
-    version: (u32, u32),
-    file: *mut c_void,
-) -> i32 {
-    let (major, minor) = version;
-    let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
-    load(&mut FfiHost { ctx, f, player, file }, Rec::Player(player), major, minor)
+#[cfg(not(test))]
+pub(super) fn ee_units_rts_player_load(player: u64, file: SaveFile) -> i32 {
+    load(&mut PlayerRecord { player, file }, Rec::Player(player), file.major, file.minor)
 }
 
-/// `RTSPlayer::Save`: as [`ee_units_rts_player_load`].
-pub fn ee_units_rts_player_save(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    player: u64,
-    version: (u32, u32),
-    file: *mut c_void,
-) -> i32 {
-    let (major, minor) = version;
-    let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
+#[cfg(not(test))]
+pub(super) fn ee_units_rts_player_save(player: u64, file: SaveFile) -> i32 {
     let s = crate::units::player::with_player(player, |pl| pl.rts).unwrap_or_default();
-    save(&mut FfiHost { ctx, f, player, file }, &s)
+    save(&mut PlayerRecord { player, file }, &s)
 }
 
 #[cfg(test)]
@@ -232,6 +246,48 @@ mod tests {
         EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
     };
     use std::collections::VecDeque;
+
+    #[test]
+    fn buckets_keep_head_then_reverse_chain_order_and_stop_at_first_error() {
+        let mut log = vec![];
+        for (count, first) in [(1, 17), (2, 16), (4, 30)] {
+            log.push(count as i32);
+            assert_eq!(
+                save_bucket(
+                    count,
+                    first,
+                    |unit| {
+                        log.push(unit as i32);
+                        OK
+                    },
+                    |u| u + 2,
+                    |u| u - 2
+                ),
+                OK
+            );
+        }
+        assert_eq!(log, [1, 17, 2, 16, 18, 4, 30, 36, 34, 32]);
+        let mut writes = 0;
+        assert_eq!(
+            save_bucket(
+                4,
+                30,
+                |u| {
+                    writes += 1;
+                    if u == 36 {
+                        7
+                    } else {
+                        OK
+                    }
+                },
+                |u| u + 2,
+                |u| u - 2
+            ),
+            7
+        );
+        assert_eq!(writes, 2);
+        assert_eq!(save_bucket(0, 0, |_| unreachable!(), |_| unreachable!(), |_| unreachable!()), OK);
+    }
 
     /// A file of values with a log of the C++ parts; a failing call by count.
     #[derive(Default)]

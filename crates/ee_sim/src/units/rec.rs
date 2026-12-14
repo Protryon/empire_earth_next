@@ -124,6 +124,15 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
 }
 
+/// Resolve a unit and a linked record under the same World borrow.
+#[inline]
+pub(crate) fn with_world_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &Unit) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(|u| read(w, u)))
+}
+
 /// Runs `f` on the arena [`Unit`] for `handle` and the [`UnitClass`](crate::world::UnitClass) selected by `class_of`.
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
@@ -132,14 +141,7 @@ pub(crate) fn with_unit_class_by<R>(
     class_of: impl FnOnce(&Unit) -> Option<crate::ids::ClassId>,
     f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R,
 ) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let u = unit_in(w, handle)?;
-        let cls = w.class(class_of(u)?)?;
-        Some(f(u, cls))
-    })
+    with_world_unit(handle, |w, u| Some(f(u, w.class(class_of(u)?)?)))?
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
@@ -167,14 +169,7 @@ pub(crate) fn player_handle(id: Option<crate::ids::PlayerId>) -> u64 {
 /// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_player_handle(handle: u64) -> u64 {
-    if handle == 0 {
-        return 0;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let pid = unit_in(w, handle)?.rts.mPlayer?;
-        Some(w.player_handle(pid))
-    })
-    .unwrap_or(0)
+    with_world_unit(handle, |w, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
 }
 
 /// Resolves an `Option<ClassId>` to its transitional `u64` handle (`0` when `None` or absent) using the active table.
@@ -198,14 +193,7 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
 /// Resolves `handle`'s `mTile` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
-    if handle == 0 {
-        return 0;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let pos = unit_in(w, handle)?.rts.mTile?;
-        w.map()?.tile_at_pos(pos).map(crate::world::map::Tile::as_handle)
-    })
-    .unwrap_or(0)
+    with_world_unit(handle, |w, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
 }
 
 pub(crate) fn read_token() -> WorldRead {
@@ -413,10 +401,10 @@ pub fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFi
 /// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
 #[inline]
 pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
+    with_world_unit(handle, |w, u| {
+        let st = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
         Some(f(w.upgrade(st)?))
-    })
+    })?
 }
 
 /// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.

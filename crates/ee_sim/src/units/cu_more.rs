@@ -72,9 +72,7 @@ pub const EE_UNITS_CUM_SET_LOCATION: i32 = 1029;
 pub const EE_UNITS_CUM_TILE_SIZE_OF: i32 = 1030;
 pub const EE_UNITS_CUM_TILE_X_OF: i32 = 1031;
 pub const EE_UNITS_CUM_TILE_Y_OF: i32 = 1032;
-/// unit `a`'s `GetComplexUnit() != NULL && GetModel()->mModel != NULL`
-pub const EE_UNITS_CUM_HAS_MODEL: i32 = 1033;
-/// `f[0..3] = ` unit `a`'s `GetModel()->mTopPoint`
+/// Return true for a complex unit with a main model, writing its top point to `f[0..3]`.
 pub const EE_UNITS_CUM_TOP_POINT_OF: i32 = 1034;
 /// `f[0] = ` unit `a`'s `GetComplexUnit()->mPhysicalModel.GetScale()`
 pub const EE_UNITS_CUM_SCALE_OF: i32 = 1035;
@@ -240,8 +238,8 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
         face_toward_square(h, unit, x, y, size);
         return;
     }
-    if qa(h, EE_UNITS_CUM_HAS_MODEL, unit, target) != 0 {
-        let top = floats(h, EE_UNITS_CUM_TOP_POINT_OF, unit, target);
+    let mut top = [0.0; 4];
+    if h.cu(EE_UNITS_CUM_TOP_POINT_OF, unit, target, 0, 0, &mut top) != 0 {
         let scale = floats(h, EE_UNITS_CUM_SCALE_OF, unit, target)[0];
         with(h, EE_UNITS_CUM_APPLY_OF, unit, target, [top[0] * scale, top[1] * scale, top[2], 0.0]);
     } else {
@@ -316,6 +314,23 @@ pub mod game {
     /// Safe internal entry for `EE_UNITS_CUM_DO_*` bodies on `unit`.
     pub(crate) fn run_more(action: i32, unit: u64, args: (i64, i64, i64), f: &mut [f32; 4]) {
         run(&mut Game::default(), action, unit, args.0, args.1, args.2, f);
+    }
+
+    /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
+    /// Snapshot the position before the ground query and movement callbacks.
+    pub fn place_unit_on_ground(unit: u64) {
+        const CAMERA_OBJECT: u32 = 0x167;
+        let at = crate::units::rec::with_unit_class(unit, |u, class| {
+            if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
+                return None;
+            }
+            let t = &u.physical_model.location;
+            Some([t.x(), t.y(), t.z()])
+        })
+        .flatten();
+        if let Some(point) = at {
+            place_on_ground(&mut Game::default(), unit, point);
+        }
     }
 
     /// Safe internal entry for `AddCenterOffset`.

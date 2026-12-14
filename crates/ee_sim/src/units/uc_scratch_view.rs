@@ -54,7 +54,7 @@ pub(crate) struct Scratch {
     pub(super) surrounding: Vec<Tile>,
     gates: Option<Box<GateLists>>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
-    tags: Vec<crate::geom::graphic::Tag>,
+    pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
 /// Only gate bodies allocate the numbered list slots used by their statements.
@@ -222,7 +222,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 .filter(|_| list != 0)
                 .map(|tag| {
                     let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
-                    matrix.apply_point((crate::host::game().ee_gfx_tag_offset)(tag, frame))
+                    matrix.apply_point(crate::host::game().models.tag_chain(tag, frame).offset())
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
@@ -316,17 +316,24 @@ pub(crate) fn scratch_view(
     use crate::units::ucb_release::EE_UNITS_UCB_TAGS_EMPTY;
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS => {
+        EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
             use crate::geom::graphic::Tags;
             let model = crate::units::host_fwd::unit_model_state(x.unit);
             let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
                 (model.animation as u8 as usize, Tags::Kind(0x22))
+            } else if op == EE_UNITS_UC_FIND_TURRET_PART {
+                (model.animation, Tags::WeaponWithTurrets)
             } else {
                 (model.animation, Tags::Weapon)
             };
             let part = (crate::host::game().graphic_part)(model.handle, animation, selection);
+            let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
+                part.turret_for(model.weapon_tag).map_or(-1, i64::from)
+            } else {
+                i64::from(part.tag_count.is_some())
+            };
             scratch.tags = part.points;
-            i64::from(part.tag_count.is_some())
+            result
         }
         EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE | EE_UNITS_UCA_TAG_COUNT => {
             if x.a == 0 {
@@ -344,7 +351,7 @@ pub(crate) fn scratch_view(
                 .tags
                 .get(index)
                 .filter(|_| x.a != 0)
-                .map(|&tag| (crate::host::game().ee_gfx_tag_offset)(tag, frame))
+                .map(|&tag| crate::host::game().models.tag_chain(tag, frame).offset())
                 .unwrap_or_default();
             f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0

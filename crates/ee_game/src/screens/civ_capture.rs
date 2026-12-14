@@ -190,7 +190,7 @@ pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply, result: bool, 
     if p != 0 && ee_sim::tech::civ::ee_tech_civ_is_power_level(level) {
         a.record.u32(c.civc_media_count(p) as u32);
         for id in POWER_FIRST..=POWER_JIT + 2 {
-            a.record.u32(super::civ_manager_obj::has_power(p, id) as u32);
+            a.record.u32(ee_sim::units::player_civ::has_power(p, id) as u32);
         }
         a.record.0.extend_from_slice(&tc::tree_nodes_record(p));
     }

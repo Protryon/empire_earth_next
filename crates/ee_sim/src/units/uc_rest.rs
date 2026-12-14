@@ -849,13 +849,14 @@ pub mod game {
     impl UcRestRust for GameR {
         fn volcano_radii(&mut self) -> Option<[f32; 2]> {
             use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
-            (crate::host::game().calamity_class)(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
+            crate::tech::calamity_record::class_snapshot(ClassKey::Index(kind::VOLCANO as u32)).map(|c| c.radii)
         }
         fn volcano_draw(&mut self) -> f32 {
             crate::units::uc_view::physics_generate()
         }
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
-            crate::units::host_fwd::with_map(|m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
+            crate::units::rec::MapSource::Active(0)
+                .read(|m| m.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
                 .flatten()
         }
 

@@ -74,8 +74,6 @@ pub const EE_UNITS_CU_HAS_GOAL_STATE_NOW: i32 = 923;
 // Describe's (`a` the caller's UWideString; units round 22: its texts are describe_text's)
 /// `mCollisionState`
 pub const EE_UNITS_CU_COLLISION_STATE: i32 = 927;
-/// the goal state's `GetDebugLine(*(UWideString*)a)` (it appends)
-pub const EE_UNITS_CU_DESCRIBE_GOAL: i32 = 931;
 /// the goal state's `GetGoalLocation(the location f)`
 pub const EE_UNITS_CU_DUMP_STATE_LOCATION: i32 = 932;
 /// the location f's y line
@@ -208,7 +206,8 @@ pub mod game {
     use crate::units::cu_body::game::Game;
 
     use crate::ids::{AreaEffectHandle, GoalId, GroupId};
-    struct Report {
+    struct Report<F> {
+        format_goal: F,
         text: String,
         parts: [String; 2],
         goal: Option<GoalId>,
@@ -217,8 +216,8 @@ pub mod game {
         generated: Vec<AreaEffectHandle>,
     }
 
-    /// Format one live complex unit. Release the world before asking any game host for more text.
-    pub fn unit_dump(unit: u64) -> Option<String> {
+    /// Format one live complex unit. Release the world before formatting goals.
+    pub fn unit_dump(unit: u64, format_goal: impl Fn(usize) -> String) -> Option<String> {
         if !crate::units::cu_fwd_view::is_complex(unit) {
             return None;
         }
@@ -239,6 +238,7 @@ pub mod game {
                 )
             });
             Some(Report {
+                format_goal,
                 text: String::new(),
                 parts,
                 goal: record.complex.mGoalState,
@@ -251,7 +251,7 @@ pub mod game {
         Some(report.text)
     }
 
-    impl CuHost for Report {
+    impl<F: Fn(usize) -> String> CuHost for Report<F> {
         fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
             Game::default().take_contacts(unit)
         }
@@ -323,7 +323,7 @@ pub mod game {
                 }
                 EE_UNITS_CU_DUMP_GOAL => {
                     let goal = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-                    put(&(crate::host::game().goal_dump)(goal as usize))
+                    put(&(self.format_goal)(goal as usize))
                 }
                 EE_UNITS_CU_DUMP_WAYPOINT => {
                     let Some([x, y, z]) = crate::units::waypoints::with_list(unit, |w| w.get(b as usize).map(|wp| wp.location)).flatten() else { return 0 };
@@ -338,20 +338,18 @@ pub mod game {
     pub fn ee_units_cu_describe(unit: crate::ids::UnitId, text: &mut ee_base::ustring::EeUWideStringObj) {
         use crate::units::eu_describe::game::ee_units_eu_describe;
         ee_units_eu_describe(unit, text, false);
-        let Some((unit, has_cmd, tile, collision_state, velocity, has_goal)) =
-            crate::world::game_hooks::with_world(|w| {
-                let unit = w.units().handle_of(unit)?;
-                let cx = &crate::units::rec::unit_in(w, unit)?.complex;
-                Some((
-                    unit,
-                    cx.mCommand.is_some(),
-                    (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
-                    cx.mCollisionState,
-                    cx.mVelocity,
-                    cx.mGoalState.is_some(),
-                ))
-            })
-        else {
+        let Some((unit, has_cmd, tile, collision_state, velocity, goal)) = crate::world::game_hooks::with_world(|w| {
+            let unit = w.units().handle_of(unit)?;
+            let cx = &crate::units::rec::unit_in(w, unit)?.complex;
+            Some((
+                unit,
+                cx.mCommand.is_some(),
+                (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
+                cx.mCollisionState,
+                cx.mVelocity,
+                cx.mGoalState,
+            ))
+        }) else {
             return;
         };
         let action = has_cmd.then(|| {
@@ -366,9 +364,10 @@ pub mod game {
             String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
         });
         text.append_str(&describe_text(action.as_deref(), collision_state, tile, velocity));
-        if has_goal {
-            let t = std::ptr::from_mut(text).addr() as u64;
-            Game::default().cu(EE_UNITS_CU_DESCRIBE_GOAL, unit, t, 0, 0, &mut [0.0; 4]);
+        if let Some(goal) = goal {
+            use crate::units::rust_goal::{EeUnitsGoalContext, EE_UNITS_GOAL_DEBUG_LINE};
+            let context = EeUnitsGoalContext { text: std::ptr::from_mut(text).cast(), ..Default::default() };
+            crate::units::goal_obj::call_in(EE_UNITS_GOAL_DEBUG_LINE, goal.to_raw(), 0, 0, context);
         }
     }
 }

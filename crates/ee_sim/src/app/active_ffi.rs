@@ -97,3 +97,21 @@ pub fn active_at_in(world: &crate::World, list_index: u32, index: usize) -> u32 
 pub fn ee_app_active_at(which: u32, index: usize) -> u32 {
     Lists::world().at(which, index).unwrap_or(u32::MAX)
 }
+
+/// Queue an activation or deactivation, taking exactly one reference on insertion.
+/// Path points never step. Units without ids may wait for deactivation only.
+#[cfg(not(test))]
+pub(crate) fn queue_unit(unit: u64, activate: bool) {
+    let Some((id, kind)) = crate::units::rec::with_unit_class(unit, |u, c| (u.rts.mUnitID, c.fields.mUnitType)) else {
+        return;
+    };
+    const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
+    if kind == UNIT_TYPE_PATH_POINT {
+        return;
+    }
+    let lists = Lists::world();
+    let queued = if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(unit, id) };
+    if queued {
+        crate::units::cu_fwd_view::add_unit_ref(unit);
+    }
+}

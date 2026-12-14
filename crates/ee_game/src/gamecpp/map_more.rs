@@ -13,9 +13,7 @@ use std::ffi::c_void;
 
 use ee_base::fs::field_io::CppFileIo;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
-use ee_sim::terrain::raise::{
-    raise_terrain, terrain_location_on_line, terrain_raised_corners, terrain_tile_flat, terrain_tile_on_line, MapTiles,
-};
+use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
 use ee_sim::units::map_save::{
     ee_units_map_load, ee_units_map_save, EE_UNITS_MAP_SAVE_CLIFF_VALID, EE_UNITS_MAP_SAVE_CREATE,
     EE_UNITS_MAP_SAVE_FINISH, EE_UNITS_MAP_SAVE_FIRST_CLIFF, EE_UNITS_MAP_SAVE_LOAD_TILE, EE_UNITS_MAP_SAVE_MESH_LOAD,
@@ -28,12 +26,10 @@ use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use super::rast::{terrain_of, terrain_of_mut};
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
-use crate::sight_capture::{ee_app_sight_enter, ee_app_sight_leave, EE_APP_SIGHT_CIRCLE};
-
 use super::map::{
     ee_gamecpp_map_edit, ee_gamecpp_map_pick_default, ee_gamecpp_map_save_terrain_type, ee_gamecpp_map_screen_line,
-    ee_gamecpp_map_sight, ee_gamecpp_map_sight_record, map_create_map, map_initialize, map_save_finish,
-    map_save_set_default, map_save_tile, map_set_terrain_type,
+    ee_gamecpp_map_sight, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile,
+    map_set_terrain_type,
 };
 use super::{ptr, P};
 
@@ -51,9 +47,6 @@ const MX_MAPC_PAINT_TERRAIN_RECT: u32 = 4;
 const MX_MAPC_UPDATE_WATER: u32 = 6;
 const MX_MAPC_CREATE_MAP: u32 = 7;
 const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
-/// ee/EESightCapture.h's map kinds (static_assert'd in EEMap.cpp).
-const MX_SIGHT_MAP_ADD: u32 = 8;
-const MX_SIGHT_MAP_REMOVE: u32 = 9;
 /// ee_app_map_edit's entries.
 const MX_EDIT_WATER: u32 = 0;
 const MX_EDIT_CLIFFS: u32 = 2;
@@ -230,20 +223,9 @@ pub fn ee_gamecpp_mx_sight(
     shared: bool,
     add: bool,
 ) {
-    let outer = ee_app_sight_enter(); // TSGT (TEST ONLY)
-    ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
-    let world = super::map::world_map();
-    if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
-        // MAPS (TEST ONLY): the world map's
-        // SAFETY: a live player's record
-        let id = if player.is_null() { 0xffff_ffff } else { super::records::pl_rts_mut(player as P).mPlayerID as u32 };
-        crate::app::map_capture::capture_sight((!add) as u32, id, x, y, radius, shared, crate::rts::map::map(world));
-    }
-    if ee_app_sight_leave(outer) {
-        let kind = if add { MX_SIGHT_MAP_ADD } else { MX_SIGHT_MAP_REMOVE };
-        let args = [x, y, 0.0, 0.0, radius];
-        ee_gamecpp_map_sight_record(EE_APP_SIGHT_CIRCLE, kind, player as u64, 0, -1, -1, shared as u32, args);
-    }
+    ee_sim::app::sight_capture::map_sight(player as u64, [x, y], radius, shared, add, || {
+        ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
+    });
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)
@@ -262,7 +244,7 @@ fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
     tile_ref.set_height(height);
     let units: Vec<u64> = tile_ref.units().to_vec();
     for unit in units {
-        super::map::ee_gamecpp_map_place_on_ground(core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize));
+        ee_sim::units::cu_more::game::place_unit_on_ground(unit);
     }
 }
 
@@ -288,16 +270,6 @@ impl MapTiles for RaiseTiles {
     fn update_water(&mut self, x: i32, y: i32) {
         host_update_water(self.0, x, y)
     }
-}
-
-/// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
-pub fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: u32, y: u32) -> i32 {
-    terrain_raised_corners(terrain_of(map as P), |tx, ty| host_has_tile(map, tx, ty), x, y)
-}
-
-/// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
-pub fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: u32, y: u32) -> bool {
-    terrain_tile_flat(terrain_of(map as P), |tx, ty| host_has_tile(map, tx, ty), rts(map as P).mF1955F4, x, y)
 }
 
 /// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its

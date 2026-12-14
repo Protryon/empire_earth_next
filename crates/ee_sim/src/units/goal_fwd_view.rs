@@ -132,7 +132,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
                 let player = rec::unit_player_handle(a);
                 let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
-                let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(node, io.i[0] as u32 as i32, 0x20, 1.0);
+                let cost = crate::tech::pricing::PreparedCost::for_node(node, 0x20).resource(io.i[0] as i32, 1.0);
                 crate::units::host_fwd::with_player(player, |pl| {
                     pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
                 })
@@ -524,7 +524,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // the calamity manager's class of the enum i[0]
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
                 use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
-                let Some(class) = (crate::host::game().calamity_class)(ClassKey::Index(io.i[0] as u32)) else {
+                let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(io.i[0] as u32)) else {
                     return Some(0);
                 };
                 io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));
@@ -540,7 +540,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::host_fwd::find_loaded_ghost(a as u32) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
-                (crate::host::game().ee_gamecpp_find_loaded_ghost_unit)(a as u32) as usize as i64
+                crate::units::world_save::loaded_ghost(a as u32) as i64
             }
             _ => return None,
         })
@@ -557,7 +557,7 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
-    crate::units::host_fwd::with_map(|m| m.rts)
+    crate::units::rec::MapSource::Active(0).read(|m| m.rts)
 }
 
 /// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)

@@ -115,7 +115,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         }
         EE_SCENARIO_EV_NODE_SET_BUTTON => {
             let node = crate::tech::tree_objects::from_handle(a[0]).expect("a live tech node");
-            (crate::host::game().ee_gamecpp_tech_node_set_button)(node, a[1] as u32);
+            crate::tech::tree_objects::set_button(node, a[1] as u32);
             0
         }
         EE_SCENARIO_EV_BUTTON => {
@@ -209,10 +209,21 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             crate::tech::tree_objects::walk_tree(t, op, a[1] as i32 as i32, a[2] as i32 as i32, 0);
             0
         }
-        EE_SCENARIO_EV_SET_CONTAINS => {
-            crate::app::unit_sets::ee_unit_sets_contains(a[0] as u32 as usize, a[1] as u32 as u32) as i64
+        EE_SCENARIO_EV_SET_CONTAINS | EE_SCENARIO_EV_UNIT_SET | EE_SCENARIO_EV_VARIANT_FACTOR => {
+            crate::scenario::world_views::read_world(|world| {
+                let index = a[0] as u32 as usize;
+                if op == EE_SCENARIO_EV_VARIANT_FACTOR {
+                    crate::scenario::world_route::ee_scenario_f32_bits(crate::units::player_civ::variant_factor(
+                        world,
+                        a[0] as u32,
+                    ))
+                } else if op == EE_SCENARIO_EV_SET_CONTAINS {
+                    i64::from(crate::app::unit_sets::contains_in(world, index, a[1] as u32))
+                } else {
+                    crate::app::unit_sets::set_handle_in(world, index) as i64
+                }
+            })
         }
-        EE_SCENARIO_EV_UNIT_SET => crate::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
         EE_SCENARIO_EV_COPY_LEVELS => {
             use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
             if let Some(levels) = UpgradeSource::Handle(a[0] as u64).read(|_, u| u.levels) {
@@ -251,10 +262,6 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             crate::units::uc_body::apply_unit_edit(a[0] as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
             0
         }
-        EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits((crate::host::game()
-            .ee_screenscpp_civh_variant_factor)(
-            a[0] as i32 as i64
-        )),
         // the upgrade's SetRange and SetMaxVelocity (the class attributes' same statements)
         EE_SCENARIO_EV_SET_RANGE => {
             set_range(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
@@ -291,9 +298,11 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             0
         }
         // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
-        EE_SCENARIO_EV_FILE_OPEN => (crate::host::game().ee_screenscpp_civl_open)(a[0] as usize) as i64,
+        EE_SCENARIO_EV_FILE_OPEN => ee_base::fs::CppFile(ptr(a[0])).open(1) as i64,
         EE_SCENARIO_EV_FILE_LENGTH => {
-            (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as u32) as i64
+            let mut length = a[1] as u32;
+            ee_base::fs::CppFile(ptr(a[0])).length(&mut length);
+            i64::from(length)
         }
         EE_SCENARIO_EV_READ_NAME => {
             let mut name = [0u8; 100];

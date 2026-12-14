@@ -2,7 +2,7 @@ use super::*;
 use crate::scenario::fields::EeScenarioEffectFields;
 
 /// A fake world: player handle 10, upgrade 20, class 30, units 100.. (unit 101 of another class, 102 not complex),
-/// herds 200..; records the statements in order.
+/// records the statements in order.
 struct World {
     ops: Vec<(u32, Vec<i64>)>,
     upgrade: EeUnitsUnitClassUpgradeFields,
@@ -10,8 +10,6 @@ struct World {
     effect: EeScenarioEffectFields,
     added: Option<EeScenarioEffectFields>,
     has_upgrade: bool,
-    herds: Vec<i64>,
-    active: Vec<(i64, i64)>,
 }
 
 impl World {
@@ -23,8 +21,6 @@ impl World {
             effect: EeScenarioEffectFields::default(),
             added: None,
             has_upgrade: true,
-            herds: Vec::new(),
-            active: Vec::new(),
         };
         w.class.mUnitType = 7;
         w.class.mReloadTime = 3;
@@ -88,20 +84,6 @@ impl World {
                     } else {
                         30
                     }
-                }
-                EE_SCENARIO_WK_HERDS_CLEAR => {
-                    w.herds.clear();
-                    0
-                }
-                EE_SCENARIO_WK_HERDS => {
-                    w.herds.extend([200, 201]);
-                    0
-                }
-                EE_SCENARIO_WK_HERD_COUNT => w.herds.len() as i64,
-                EE_SCENARIO_WK_HERD_AT => w.herds[v[0] as usize],
-                EE_SCENARIO_WK_HERD_ACTIVE => {
-                    w.active.push((v[0], v[1]));
-                    0
                 }
                 _ => 0,
             }
@@ -198,9 +180,16 @@ fn animal_flag_sets_the_herds_last_first() {
     let mut w = World::new();
     w.run(EE_SCENARIO_WORLD_CA_SET, [2, 7, ANIMAL_AI_ACTIVE_PLUS, 1, 0, 0]);
     assert!(w.upgrade.mIsInitialized);
-    assert_eq!(w.active, vec![(201, 1), (200, 1)]);
-    let herds = w.ops.iter().find(|(op, _)| *op == EE_SCENARIO_WK_HERDS).unwrap();
-    assert_eq!(herds.1[..2], [10, 7]);
+    let mut world = crate::World::default();
+    let (_, first) = world.areas_mut().alloc_herd(9);
+    let (_, second) = world.areas_mut().alloc_herd(9);
+    let herds = [second as usize, first as usize];
+    set_herd_activity(&mut world, &herds, w.upgrade.mIsInitialized);
+    assert!(world.areas().herd_fields(first).unwrap().mIsActive);
+    assert!(world.areas().herd_fields(second).unwrap().mIsActive);
+    set_herd_activity(&mut world, &herds[..1], false);
+    assert!(world.areas().herd_fields(first).unwrap().mIsActive);
+    assert!(!world.areas().herd_fields(second).unwrap().mIsActive);
 }
 
 #[test]

@@ -441,7 +441,7 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
     // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
     if let Some(d) = ee_sim::units::obj_fields::doppelganger_id(d as u64) {
-        if !super::globals::get!(gFreeCamera) && !sees_all {
+        if !crate::sim_world::shared().camera.free() && !sees_all {
             return if crate::gamecpp::records::dop::is_built(d) { 1 } else { 0 };
         }
     }

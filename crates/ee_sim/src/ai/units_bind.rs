@@ -758,16 +758,6 @@ pub(crate) fn on_taken(me: CpHandle, unit: u64) {
     notify(me, unit, Notice::Taken);
 }
 
-/// One swap of `EECPUnitsOnSwapped`.
-pub(crate) fn on_swap(me: CpHandle, old: i32, new: i32, new_mine: bool, new_type: i32, now: i32) {
-    with_units_state_mut(me, |s| s.on_swap(old, new, new_mine, new_type, now));
-}
-
-/// The swaps' end: forwarding entries past their life go.
-pub(crate) fn forward_expire(me: CpHandle, now: i32) {
-    with_units_state_mut(me, |s| s.forward_expire(now));
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The bindings
 
@@ -2594,7 +2584,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) || !(1..=4).all(|i| is_int(l, i)) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2641,7 +2631,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !(crate::host::game().ee_cp_engine_sees_all)(me_ptr.as_ptr()) || !is_int(l, 1) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };

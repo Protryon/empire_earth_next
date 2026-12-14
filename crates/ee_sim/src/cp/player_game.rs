@@ -3,7 +3,7 @@
 //! epochs, payments), the tick (`Update` with `EECPNextUpdate`'s bookkeeping), the start, `Clear`, the load's and
 //! save's C++ parts with their after-load fixups, `RepairPointers` and the deferred `RestoreManagers`, the
 //! experiment timers' and resource state's save blocks, the favourite screener and the hero count. Game-owned
-//! operations such as the base player file transfer and sight capture are typed callbacks. The CPEV
+//! operations such as sight capture are typed callbacks. The CPEV
 //! and PLCE scopes (TEST ONLY) open here in the original's places. The rules are [`super::player_ops`]. Absent from
 //! a test binary.
 
@@ -82,12 +82,6 @@ pub const EE_CP_PLAYER_SET_HAS: i32 = 426;
 pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
 /// `GetTotalPopulation(v0, v1)`
 pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
-
-/// One `EEPUnitSwap` (`mOld`, `mNew`).
-pub struct EeCpUnitSwap {
-    pub old: u64,
-    pub new: u64,
-}
 
 fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::cp::cp_world_read(f)
@@ -711,20 +705,20 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
 
 /// `UnitsSwapped`: the script's held set and ids follow the new units; a replacing drop site is offered to the
 /// centres; then the player's.
-pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) {
+pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    if cp.units_state().is_some() {
+    if let Some(state_id) = cp.units_state() {
         let now = cp.now() as i32;
-        // Script updates borrow AI state through the World. Retain only the
-        // notification values while walking the unit arena, in swap order.
-        let notifications: Vec<_> = crate::cp::cp_world(|world| {
-            swaps
+        // These are local changes to the script's event queue. Resolve each
+        // swapped pair in order before any centre or player callback can run.
+        crate::cp::cp_world_mut(|world| {
+            let notifications: Vec<_> = swaps
                 .iter()
-                .filter_map(|swap| {
-                    let old = UnitView::from_world_handle(world, swap.old)?;
-                    let new = UnitView::from_world_handle(world, swap.new)?;
+                .filter_map(|&(old, new)| {
+                    let old = UnitView::from_world_handle(world, old)?;
+                    let new = UnitView::from_world_handle(world, new)?;
                     let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == player);
                     let new_mine = mine(new);
                     if !new_mine && !mine(old) {
@@ -733,22 +727,20 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
                     let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
                     Some((old.id() as i32, new.id() as i32, new_mine, ty))
                 })
-                .collect()
+                .collect();
+            if let Some(state) = world.ai_units_states_mut().get_mut(state_id) {
+                state.on_swaps(notifications, now);
+            }
         });
-        for (old, new, new_mine, ty) in notifications {
-            crate::ai::units_bind::on_swap(cp.cp_handle(), old, new, new_mine, ty, now);
-        }
-        crate::ai::units_bind::forward_expire(cp.cp_handle(), now);
     }
-    for w in swaps {
-        let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
+    for &(_, new) in swaps {
+        let class = class_of(new, |c| c.handle()).unwrap_or(0);
         if cp.q(EE_CP_PLAYER_CLASS_IS_DROP_SITE, class, 0, &[]) != 0 {
             // SAFETY: the player's context
-            pg::centers_adopt(&cp.ctx, w.new);
+            pg::centers_adopt(&cp.ctx, new);
         }
     }
-    let pairs: Vec<[usize; 2]> = swaps.iter().map(|w| [w.old as usize, w.new as usize]).collect();
-    pk::own_units_swapped(player, &pairs, vector);
+    pk::own_units_swapped(player, swaps);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.
@@ -1169,7 +1161,7 @@ fn trace_manager(cp: &Cp, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp) {
+fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     if !cp.trace_on() {
         return;
     }
@@ -1180,8 +1172,9 @@ fn trace_start(cp: &Cp) {
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as i32) { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
-    let (sees_all, fills) =
-        ((crate::host::game().ee_cp_engine_sees_all)(me), (crate::host::game().ee_cp_engine_fills_garrison)(me));
+    let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
+    let sees_all = entry.is_some_and(|e| e.sees_all);
+    let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text
@@ -1202,7 +1195,7 @@ fn trace_start(cp: &Cp) {
 
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
-fn next_update(cp: &Cp, time: u32) {
+fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     crate::ai::next_game::next_state_get(cp.me_ptr());
     if cp.placement().is_none() || !cp.has_tree() {
         return;
@@ -1225,7 +1218,7 @@ fn next_update(cp: &Cp, time: u32) {
         work_out_population(cp);
         cp.ctx.edit_fields(|f| f.mNextPopulationTime = time.wrapping_add(60000) as _);
     }
-    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time);
+    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1233,18 +1226,18 @@ fn next_update(cp: &Cp, time: u32) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_update(player: u64, time: u32) {
+pub(crate) fn ee_cp_pl_update(player: u64, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     let cp = Cp::of(player);
     let saved = trace_manager(&cp, "cp");
     pc::ee_cp_capture_thread();
     if !cp.ctx.read_fields(|f| f.mIsStarted) {
         if !cp.observer() {
-            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle());
+            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
-            (crate::host::game().explore_unseen)(player);
+            crate::units::tile_sight_host::explore_unseen(player);
         }
-        trace_start(&cp);
+        trace_start(&cp, scripts.catalog);
         set_next_island_expansion_time(&cp);
         if center_count(&cp) == 0 {
             regroup(&cp);
@@ -1266,7 +1259,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
     });
     if can_update {
         let outer = trace_manager(&cp, "next");
-        next_update(&cp, time);
+        next_update(&cp, time, scripts);
         trace_manager(&cp, outer);
     }
     // the list read again at every step: the host's kill reaches the player
@@ -1312,29 +1305,27 @@ pub fn ee_cp_pl_clear(player: u64) {
 // ---------------------------------------------------------------------------------------------------------------
 // RepairPointers and the deferred restores
 
-/// `RepairPointers`: the player's, then the managers' restore (deferred while EEWorld::CreatePlayers repairs every
-/// player of a 0.260-or-later save).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
-    let cp = Cp::of(player);
-    let r = pk::own_repair_pointers(player, major, minor);
-    if (crate::host::game().defer_computer_restore)() {
-        crate::cp::cp_world_mut(|w| w.cp_deferred_restores.push((player, r)));
-        return r;
+/// A load's pending computer managers. The pass owns the queue and consumes
+/// it before any of the corresponding players can be released.
+#[derive(Default)]
+pub struct DeferredManagers(Vec<(u64, i32)>);
+
+impl DeferredManagers {
+    pub fn restore(self, version: (u32, u32)) {
+        for (player, result) in self.0 {
+            restore_managers(&Cp::of(player), version.0, version.1, result);
+        }
     }
-    restore_managers(&cp, major, minor, r)
 }
 
-/// `EECPRestoreDeferredManagers`: the deferred players' managers restored in their repair order.
-///
-/// # Safety
-/// The deferred players are live.
-pub fn ee_cp_pl_restore_deferred(major: u32, minor: u32) {
-    let list = crate::cp::cp_world_mut(|w| std::mem::take(&mut w.cp_deferred_restores));
-    for (player, r) in list {
-        restore_managers(&Cp::of(player), major, minor, r);
+pub(crate) fn repair_pointers(player: u64, (major, minor): (u32, u32), deferred: Option<&mut DeferredManagers>) -> i32 {
+    let cp = Cp::of(player);
+    let result = pk::own_repair_pointers(player, major, minor);
+    if let Some(queue) = deferred {
+        queue.0.push((player, result));
+        result
+    } else {
+        restore_managers(&cp, major, minor, result)
     }
 }
 
@@ -1472,7 +1463,10 @@ fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
 /// `Save`: the player's, then ee_sim::cp::save's block.
 pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = (crate::host::game().base_player_save)(player as usize, major, minor, file as usize);
+    let r = crate::units::player_save::player_save(
+        player,
+        crate::units::player_save::SaveFile { file: file as usize, major, minor },
+    );
     let now = cp.now();
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
@@ -1485,7 +1479,10 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
 pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
-    let r = (crate::host::game().base_player_load)(player as usize, major, minor, file as usize);
+    let r = crate::units::player_save::player_load(
+        player,
+        crate::units::player_save::SaveFile { file: file as usize, major, minor },
+    );
     let primitive = primitive();
     let c = SaveCtx { cp, file, major, minor, primitive };
     let mut loaded = EeCpLoaded::default();

@@ -266,10 +266,20 @@ impl Host for EeScenarioHost<'_> {
         (self.write)(&mut self.ctx, op, player, [b, c, d])
     }
     fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {
-        // the lists composed in Rust (object_reads.rs): the side and corner lists ee_sim units', the others the
-        // world channel's statements
-        let mut w = |op: u32, args: [i64; 6]| self.call_world(op, args);
-        crate::scenario::object_reads::tiles(&mut w, op, a, b, c).unwrap_or_default()
+        #[cfg(not(test))]
+        if op == crate::scenario::placement::EE_SCENARIO_TILES_AREA {
+            let area = self.call_world(crate::scenario::object_reads::EE_SCENARIO_WZ_AREA, [a as i64, 0, 0, 0, 0, 0]);
+            if area == 0 {
+                return Vec::new();
+            }
+            return crate::scenario::entry::ee_scenario_en_area_tiles(core::ptr::with_exposed_provenance_mut(
+                area as usize,
+            ))
+            .into_iter()
+            .map(|[x, y]| (x, y))
+            .collect();
+        }
+        crate::scenario::object_reads::tiles(op, [a, b, c])
     }
     fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
         let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);

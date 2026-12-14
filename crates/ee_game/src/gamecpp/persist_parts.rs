@@ -213,7 +213,10 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     } else if ee_sim::units::player_kind::is_computer(pl as u64) {
         ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64
     } else {
-        super::player_hosts::player_load(pl, major as u32, minor as u32, file.0) as i64
+        ee_sim::units::player_save::player_load(
+            pl as u64,
+            ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
+        ) as i64
     };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
@@ -318,7 +321,10 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
             r = if ee_sim::units::player_kind::is_computer(pl as u64) {
                 ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64
             } else {
-                super::player_hosts::player_save(pl, major as u32, minor as u32, file.0) as i64
+                ee_sim::units::player_save::player_save(
+                    pl as u64,
+                    ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
+                ) as i64
             };
         }
         let cp = pobj(pl).mComputerPlayer.raw();
@@ -868,10 +874,9 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     if active == 0 {
         return 0;
     }
-    let list = crate::gamecpp::calamity_objects::mgr(active).mCalamities.clone();
+    let list = crate::gamecpp::calamity_objects::mgr(active).active_handles();
     file.write_long(list.len() as i32);
     for calamity in list {
-        let calamity = calamity as P;
         let found = crate::gamecpp::calamity_objects::calamity_index(
             active,
             super::records::cal_links(calamity).mClass as P,

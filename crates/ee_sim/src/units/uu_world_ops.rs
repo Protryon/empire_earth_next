@@ -104,9 +104,7 @@ pub(crate) const UWF_MAX_HIT_POINTS: i32 = 8;
 pub(crate) const US_HIT_POINTS: i32 = 4;
 /// unit's `mComplexUnit != NULL`
 pub(crate) const US_HAS_COMPLEX: i32 = 5;
-/// unit's `GetModel()->mModel != NULL`
-pub(crate) const US_HAS_MODEL: i32 = 6;
-/// `out[0..3]` = unit's `GetModel()->mTopPoint`
+/// Return true and provide the top point when the graphic has a main model.
 pub(crate) const US_TOP_POINT: i32 = 7;
 /// `out[0]` = unit's `mComplexUnit->mPhysicalModel.GetScale()`
 pub(crate) const US_SCALE: i32 = 8;
@@ -280,12 +278,11 @@ fn spot<H: UuOps + ?Sized>(h: &mut H, which: i32, unit: u64, out: &mut [f32; 6])
 /// A unit's drop point: a dead unit's model top (scaled in x and y) through its location, else its position
 pub fn drop_point<H: UuOps + ?Sized>(h: &mut H, target: u64) -> [f32; 3] {
     let mut io = [0.0f32; 6];
+    let mut top = [0.0f32; 6];
     if spot(h, US_HIT_POINTS, target, &mut io) as i32 <= 0
         && spot(h, US_HAS_COMPLEX, target, &mut io) != 0
-        && spot(h, US_HAS_MODEL, target, &mut io) != 0
+        && spot(h, US_TOP_POINT, target, &mut top) != 0
     {
-        let mut top = [0.0f32; 6];
-        spot(h, US_TOP_POINT, target, &mut top);
         let mut scale = [0.0f32; 6];
         spot(h, US_SCALE, target, &mut scale);
         top[0] *= scale[0];

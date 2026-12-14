@@ -285,7 +285,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOWING_OFF) => {
-            set!(gCameraFollowing, false);
+            crate::sim_world::shared().camera.set_following(false);
             0
         }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN

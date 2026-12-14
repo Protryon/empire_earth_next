@@ -129,18 +129,18 @@ pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
     }) as usize
 }
 
-/// Take a single frame for both the internal transform and the box. Neither
-/// graphics callback needs a world borrow or any state from another query.
+/// The internal transform and bounding box come from one model frame.
 fn sunk_top_z(unit: u64) -> f32 {
     use crate::units::host_fwd::{unit_frame, unit_pm_model, unit_position, unit_scale, unit_transform};
 
     let position = unit_position(unit);
     let model = unit_pm_model(unit);
     let frame = unit_frame(unit);
-    let internal = GeTransformation { m: (crate::host::game().ee_units_gemod_internal_transform)(model, frame) };
+    let snapshot = crate::host::game().models.frame(model, frame);
     let location = GeTransformation { m: unit_transform(unit) };
-    let transform = crate::units::cls_condition::sunk_transform(position, location, internal, unit_scale(unit));
-    (crate::host::game().ee_units_gemod_box_transform_top_z)(model, frame, &transform.m)
+    let transform =
+        crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));
+    snapshot.bounds.transform(&transform).top_right_back.z
 }
 
 /// The answer of the trigger host's statement `op` when its member's body is Rust (None: the host's).
@@ -310,7 +310,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
         }
         // the calamity manager's `IsCalamityActive(0x17)`
         crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
-            i64::from((crate::host::game().ee_units_g_calamity_active)(0x17))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17)))
         }
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
@@ -372,11 +372,8 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             with_unit_mut(unit, |u| u.complex.mAnimationTime = t);
             0
         }
-        // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
         EE_UNITS_UPD_X_KILL_UNIT => {
-            let player =
-                std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_player_handle(unit) as usize);
-            (crate::host::game().ee_rts_player_kill_unit)(player, p(a as u64), false);
+            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
             0
         }
         EE_UNITS_UPD_REGENERATE_POWER => {

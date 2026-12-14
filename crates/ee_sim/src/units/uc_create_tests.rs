@@ -274,3 +274,13 @@ fn transform_chains_are_owned_by_each_launch() {
     assert_eq!(result.launch[11], 0.5);
     assert_eq!(second.chain, 0);
 }
+
+#[test]
+fn tag_offset_applies_child_before_parent() {
+    let mut child = GeTransformation::IDENTITY;
+    child.m[0][3] = 3.0;
+    let mut parent = GeTransformation::IDENTITY;
+    parent.m[0][0] = 2.0;
+    let chain = TagChain { point: [1.0, -2.0, 5.0], transforms: vec![flatten(&child), flatten(&parent)] };
+    assert_eq!(chain.offset(), Ge3DPoint::new(8.0, -2.0, 5.0));
+}

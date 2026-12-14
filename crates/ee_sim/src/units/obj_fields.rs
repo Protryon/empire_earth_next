@@ -213,12 +213,6 @@ pub fn with_ghost_mut<R>(handle: u64, f: impl FnOnce(&mut GhostObj) -> R) -> Opt
     crate::world::game_hooks::with_world_mut(|w| w.ghost_mut(id).map(f))
 }
 
-/// Removes and returns a live [`GhostObj`] by handle.
-pub fn remove_ghost(handle: u64) -> Option<GhostObj> {
-    let id = ghost_id(handle)?;
-    crate::world::game_hooks::with_world_mut(|w| w.remove_ghost(id))
-}
-
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
 pub struct EeCxxPlayer {
     _opaque: [u8; 0],

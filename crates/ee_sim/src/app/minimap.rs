@@ -1,9 +1,7 @@
-//! `EEMiniMap`'s cells and pixels (src/Empire Earth/Map/EEMiniMap.cpp): the 64 x 64 cells' sight counts and
-//! building and unit dots, the unit layer's pixel of each cell, the terrain texture's pixel colours, the redraw's
-//! diagonal walk, over a host of the C++ parts (the tiles' sight, a tile's doppelgangers and units, the terrain
-//! colours) and the terrain mesh ([`crate::minimap_ffi`] reads it directly).
-//!
-//! The CPU and GPU minimap displays and replay captures read the same owned pixel layers.
+//! CPU minimap layers shared by simulation, replay capture, and display.
+//! Incremental updates only need the local view of a cell. Full redraws
+//! also sample the game's terrain and its per-tile list of units.
+
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 // the C++'s literals, kept
 #![allow(clippy::excessive_precision)]
@@ -77,9 +75,12 @@ pub struct TileSight {
 }
 
 /// The C++ parts and the mesh.
-pub trait MiniMapHost {
+pub trait CellVisibility {
     /// whether a unit dot on the tile is drawn: no tile, the local player sees it, or the free camera
     fn unit_shown(&mut self, x: i32, y: i32) -> bool;
+}
+
+pub trait MiniMapHost: CellVisibility {
     /// the tile's sight (None: no tile)
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight>;
     /// `TellTile`: the tile's own doppelgangers of the local player and its living visible units, in its order
@@ -114,7 +115,7 @@ pub struct EeAppMiniMap {
     /// R5G6B5 terrain pixels, in row order.
     terrain: std::sync::Mutex<Box<[u16; 128 * 128]>>,
     /// A4R4G4B4 unit/fog pixels in the same column order as counts and dots.
-    pub(crate) cell_pixels: Box<[u16; CELLS]>,
+    pub cell_pixels: Box<[u16; CELLS]>,
 }
 
 impl Default for EeAppMiniMap {
@@ -179,13 +180,13 @@ impl EeAppMiniMap {
     }
 
     /// The cell of an item's tile (its footprint's centre).
-    fn item_cell(&self, tile_size: i32, x: i32, y: i32) -> (i32, i32) {
+    fn item_cell(&self, tile_size: i32, [x, y]: [i32; 2]) -> (i32, i32) {
         let half = tile_size as f32 * 0.5;
         self.cell(half + x as f32, half + y as f32)
     }
 
     /// `RedrawCell`: the first shown unit's colour, else the first building's, else black, dark or grey by the count.
-    pub fn redraw_cell(&mut self, h: &mut impl MiniMapHost, x: i32, y: i32) {
+    pub fn redraw_cell(&mut self, h: &mut impl CellVisibility, x: i32, y: i32) {
         // A flattened index alone cannot reject a coordinate that wraps
         // into an adjacent column or beyond the last row.
         if !(0..SIDE).contains(&x) || !(0..SIDE).contains(&y) {
@@ -212,7 +213,7 @@ impl EeAppMiniMap {
 
     /// `CountCellOn` (`on`) / `CountCellOff`: one sight source more or less in the cell of a tile (an unexplored
     /// cell starts at 2), the cell redrawn.
-    pub fn count_cell(&mut self, h: &mut impl MiniMapHost, x: i32, y: i32, on: bool) {
+    pub fn count_cell(&mut self, h: &mut impl CellVisibility, x: i32, y: i32, on: bool) {
         let (cx, cy) = self.cell(x as f32 + 0.5, y as f32 + 0.5);
         let count = &mut self.counts[index(cx, cy)];
         *count = if !on {
@@ -238,9 +239,9 @@ impl EeAppMiniMap {
 
     /// `AddDoppelganger` (`add`) / `RemoveDoppelganger`: a building image's dot into (or out of) its cell, a wall's
     /// next three segments too.
-    pub fn building(&mut self, h: &mut impl MiniMapHost, item: &EeAppMiniMapItem, x: i32, y: i32, add: bool) {
+    pub fn building(&mut self, h: &mut impl CellVisibility, item: &EeAppMiniMapItem, x: i32, y: i32, add: bool) {
         if item.shown {
-            let (cx, cy) = self.item_cell(item.tile_size, x, y);
+            let (cx, cy) = self.item_cell(item.tile_size, [x, y]);
             let dot = EeAppMiniMapDot { player: item.player, color: item.color, flag: item.flag };
             let list = &mut self.dots[index(cx, cy)];
             if add {
@@ -267,12 +268,10 @@ impl EeAppMiniMap {
     /// the map.
     pub fn move_unit(
         &mut self,
-        h: &mut impl MiniMapHost,
+        h: &mut impl CellVisibility,
         item: &EeAppMiniMapItem,
-        old_x: i32,
-        old_y: i32,
-        x: i32,
-        y: i32,
+        [old_x, old_y]: [i32; 2],
+        [x, y]: [i32; 2],
     ) {
         if !item.shown || (old_x == x && old_y == y) {
             return;
@@ -281,10 +280,10 @@ impl EeAppMiniMap {
         let (mut ocx, mut ocy) = (OFF_MAP, OFF_MAP);
         let (mut cx, mut cy) = (OFF_MAP, OFF_MAP);
         if old_x != OFF_MAP {
-            (ocx, ocy) = self.item_cell(item.tile_size, old_x, old_y);
+            (ocx, ocy) = self.item_cell(item.tile_size, [old_x, old_y]);
         }
         if x != OFF_MAP {
-            (cx, cy) = self.item_cell(item.tile_size, x, y);
+            (cx, cy) = self.item_cell(item.tile_size, [x, y]);
         }
         let same = |a: &EeAppMiniMapUnitDot, b: &EeAppMiniMapUnitDot| {
             a.player == b.player && a.color == b.color && a.x == b.x && a.y == b.y
@@ -373,7 +372,7 @@ impl EeAppMiniMap {
             h.tile_items(x, y, &mut items);
             for item in &items {
                 if item.unit {
-                    self.move_unit(h, item, OFF_MAP, OFF_MAP, item.x, item.y);
+                    self.move_unit(h, item, [OFF_MAP; 2], [item.x, item.y]);
                 } else {
                     self.building(h, item, x, y, true);
                 }
@@ -498,7 +497,7 @@ impl EeAppMiniMap {
     }
 
     /// `RedrawRect`'s pixel rectangle of a map rectangle: (left, right, bottom, top) clamped to the texture.
-    pub fn pixel_rect(&self, left: i32, right: i32, bottom: i32, top: i32) -> [i32; 4] {
+    pub fn pixel_rect(&self, [left, right, bottom, top]: [i32; 4]) -> [i32; 4] {
         let clamp = |v: f32, low_first: bool| {
             if low_first {
                 if v < 0.0 {
@@ -569,4 +568,212 @@ pub fn diagonal_order(width: i32, height: i32) -> Vec<(i32, i32)> {
         out.push((height + i, i));
     }
     out
+}
+
+// the constants (static_assert'd in EEMiniMap.cpp)
+/// A class without a mini map colour.
+const MM_NO_COLOR: i32 = 0x44;
+/// `kUnitCategoryResource`, `kUnitTypeResForageBush`, `kUnitTypeAirport`.
+const MM_CATEGORY_RESOURCE: u32 = 1;
+const MM_TYPE_FORAGE_BUSH: u32 = 0x37;
+const MM_TYPE_AIRPORT: u32 = 0x42;
+/// `kResourceStone`, `kResourceGold`, `kResourceIron`.
+const MM_RESOURCE_STONE: i32 = 4;
+const MM_RESOURCE_GOLD: i32 = 5;
+const MM_RESOURCE_IRON: i32 = 6;
+
+pub fn pack_a4r4g4b4(c: ee_base::records::GeColor) -> u16 {
+    ee_data::pixel::pack_float(2, c.red, c.green, c.blue, 1.0) as u16
+}
+
+fn pack_table_color(idx: i32, table_col: u32) -> u16 {
+    let mut c = [0.0f32; 3];
+    ee_data::tables::ee_data_player_color(idx as u32 as usize, table_col, &mut c);
+    ee_data::pixel::pack_float(2, c[0], c[1], c[2], 1.0) as u16
+}
+
+/// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
+fn hides_units([category, unit_type]: [u32; 2], resource: i32) -> bool {
+    category == MM_CATEGORY_RESOURCE
+        && (unit_type == MM_TYPE_FORAGE_BUSH
+            || resource == MM_RESOURCE_IRON
+            || resource == MM_RESOURCE_GOLD
+            || resource == MM_RESOURCE_STONE)
+}
+
+/// A building added directly supplies its wall flag. Redrawing from a tile
+/// instead uses the airport class rule. Unit dots use live resource data.
+#[derive(Clone, Copy)]
+pub enum Dot {
+    Building(Option<bool>),
+    Unit,
+}
+
+/// Snapshot the class, owner, and complex part together. Resolve palette colours
+/// after returning the borrow, before handing the completed item to the layers.
+pub struct Snapshot {
+    item: EeAppMiniMapItem,
+    index: i32,
+    color: Option<ee_base::records::GeColor>,
+}
+
+impl Snapshot {
+    pub fn read(world: &crate::World, unit: &crate::world::Unit, dot: Dot) -> Option<Self> {
+        let class = &world.class(unit.unit.mUnitClass?)?.fields;
+        let complex = unit.unit.mComplexUnit.and_then(|id| world.units().get(id));
+        let mut item = EeAppMiniMapItem {
+            shown: class.mMiniMapColor != MM_NO_COLOR,
+            tile_size: class.mTileSize,
+            ..Default::default()
+        };
+        let resource = match dot {
+            Dot::Building(wall) => {
+                item.wall = wall.unwrap_or(class.mUnitType == MM_TYPE_AIRPORT);
+                if item.wall {
+                    item.facing = complex?.complex.mFacing as i32;
+                }
+                class.mResourceType
+            }
+            Dot::Unit => {
+                item.unit = true;
+                item.x = unit.rts.mTileX;
+                item.y = unit.rts.mTileY;
+                if item.shown && complex.is_some_and(|c| c.complex.mIsFoundation) {
+                    let current = crate::world::WorldView::from_world(world)
+                        .and_then(|w| w.current_player())
+                        .map_or(0, |p| p.handle());
+                    item.shown = unit.rts.mPlayer.is_some_and(|id| world.player_handle(id) == current);
+                }
+                unit.unit.mResourceType as i32
+            }
+        };
+        let color = if item.shown {
+            let id = unit.rts.mPlayer?;
+            // A loading map can refer to a staged owner before its slot is installed.
+            let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+            item.player = player.rts.mPlayerID as u16;
+            item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
+            Some(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
+        } else {
+            None
+        };
+        Some(Self { item, index: class.mMiniMapColor, color })
+    }
+    pub fn finish(self) -> EeAppMiniMapItem {
+        let Self { mut item, index, color } = self;
+        if let Some(color) = color {
+            item.color = if item.player == 0 {
+                pack_table_color(index, if item.unit { 1 } else { 2 })
+            } else {
+                pack_a4r4g4b4(color)
+            };
+        }
+        item
+    }
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+    #[test]
+    fn the_resources_that_hide_the_units() {
+        assert!(hides_units([1, 0x37], 0));
+        assert!(hides_units([1, 0], 6));
+        assert!(hides_units([1, 0], 4));
+        assert!(!hides_units([1, 0], 2));
+        assert!(!hides_units([2, 0x37], 6));
+    }
+}
+
+#[cfg(not(test))]
+pub mod live {
+    use super::*;
+    use crate::units::tile_sight_host;
+    use crate::world::game_hooks::shared;
+
+    /// A dot is visible if its tile is absent, visible to the local player,
+    /// or the camera is unconstrained. Read these without entering game code.
+    struct Viewer<'a> {
+        world: Option<crate::world::WorldView<'a>>,
+        free: bool,
+    }
+
+    impl CellVisibility for Viewer<'_> {
+        fn unit_shown(&mut self, x: i32, y: i32) -> bool {
+            if self.free {
+                return true;
+            }
+            let Some(w) = self.world else {
+                return true;
+            };
+            let Some(tile) = w.map().and_then(|m| m.tile(x.into(), y.into())) else {
+                return true;
+            };
+            w.current_player().is_some_and(|p| p.sees_all() || tile.visibility(p.id() as usize) > 1)
+        }
+    }
+
+    fn edit(f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
+        let state = shared();
+        state.minimap.visit(|map| {
+            tile_sight_host::with_game(|g| {
+                f(&mut map.layers, &mut Viewer { world: g.world, free: state.camera.free() })
+            });
+        });
+    }
+
+    pub(crate) enum Building {
+        AddAt(u64),
+        RemoveAt([i32; 2]),
+    }
+
+    /// Read the dot, the owner and its position under one World borrow.
+    /// A building may be added at a different unit's tile.
+    fn item(handle: u64, building: Option<(Building, bool)>) -> Option<(EeAppMiniMapItem, [i32; 2])> {
+        let (snapshot, at) = crate::world::game_hooks::with_world(|world| {
+            let (unit, dot, at) = if let Some((change, wall)) = building {
+                let id = crate::units::obj_fields::doppelganger_id(handle)?;
+                let at = match change {
+                    Building::AddAt(source) => {
+                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                    }
+                    Building::RemoveAt(at) => at,
+                };
+                (world.doppelganger(id)?.base.mUnit.raw() as u64, Dot::Building(Some(wall)), at)
+            } else {
+                (handle, Dot::Unit, [0, 0])
+            };
+            let snapshot = Snapshot::read(world, world.units().get_by_handle(unit)?, dot)?;
+            Some((snapshot, at))
+        })?;
+        Some((snapshot.finish(), at))
+    }
+
+    pub fn count_cell(x: i32, y: i32, on: bool) {
+        edit(|map, viewer| map.count_cell(viewer, x, y, on));
+    }
+
+    pub enum Movement {
+        Show,
+        Hide,
+        MoveTo([i32; 2]),
+        Place([i32; 2]),
+    }
+    pub fn move_unit(unit: u64, movement: Movement) {
+        let Some((item, _)) = item(unit, None) else { return };
+        let current = [item.x, item.y];
+        let (from, to) = match movement {
+            Movement::Show => ([OFF_MAP; 2], current),
+            Movement::Hide => (current, [OFF_MAP; 2]),
+            Movement::MoveTo(to) => (current, to),
+            Movement::Place(to) => ([OFF_MAP; 2], to),
+        };
+        edit(|map, viewer| map.move_unit(viewer, &item, from, to));
+    }
+
+    pub(crate) fn building(handle: u64, change: Building, wall: bool) {
+        let add = matches!(change, Building::AddAt(_));
+        let Some((item, [x, y])) = item(handle, Some((change, wall))) else { return };
+        edit(|map, viewer| map.building(viewer, &item, x, y, add));
+    }
 }
