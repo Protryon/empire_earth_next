@@ -402,7 +402,6 @@ pub enum ComplexService<'a> {
     Create { heap: bool, unit: &'a mut u64 },
     Delete { unit: u64 },
     UpdateJit,
-    Replant { unit_id: u32 },
     Collect { unit: u64, radius: f32, point: [f32; 2], player: u32 },
     Template { effect: crate::ids::AreaEffectHandle, result: &'a mut (i32, usize) },
 }
@@ -415,6 +414,17 @@ pub trait CuHost {
 
     #[cfg(test)]
     fn service(&mut self, _request: ComplexService<'_>) {}
+
+    /// Creation and conversion both submit the same local input. Submit it
+    /// before loading buttons and marking this part paid, as the recorder and
+    /// pause checks see the game at the instant of submission.
+    #[cfg(not(test))]
+    fn replant(&mut self, unit_id: u32) {
+        (crate::host::game().apply_unit_action)(crate::units::uu_body::UnitAction::Replant { unit_id });
+    }
+
+    #[cfg(test)]
+    fn replant(&mut self, _unit_id: u32) {}
 
     #[cfg(not(test))]
     fn cancel_paths(&mut self, unit: u64) {
@@ -1077,7 +1087,7 @@ pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_si
                 let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
                     let unit_id = s(h, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, part) as u32;
-                    h.service(ComplexService::Replant { unit_id });
+                    h.replant(unit_id);
                 }
             }
             if load_buttons == 1 {

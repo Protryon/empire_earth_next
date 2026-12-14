@@ -54,13 +54,6 @@ pub(crate) fn service(request: ComplexService<'_>) {
             super::unit_objs::delete_complex(unit);
         }
         ComplexService::UpdateJit => super::msg_direct::ui_update_jit(),
-        ComplexService::Replant { unit_id } => {
-            let msg = super::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
-            );
-            super::net::global().local_input(msg, 0xff);
-        }
         ComplexService::Collect { unit, radius, point: [x, y], player } => {
             #[cfg(not(test))]
             sys::ee_screens_aem_collect(radius, x, y, player, unit as usize);
