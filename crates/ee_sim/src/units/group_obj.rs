@@ -17,6 +17,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::formations::units::FormationSource;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player_save::PlayerSaveHost;
@@ -115,6 +116,11 @@ pub fn player_of(g: u64) -> u64 {
 /// Returns the formation handle of group `g` (0 if none/stale).
 pub fn formation_of(g: u64) -> u64 {
     try_group(g, |gr| gr.formation).unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(super) fn set_mock_formation(group: u64, formation: u64) {
+    try_group_mut(group, |gr| gr.formation = formation).expect("live test group");
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
@@ -264,8 +270,8 @@ pub trait GroupHost {
     /// whether `unit` is an `EEComplexUnit` (`EEUnitCast`, `dynamic_cast`)
     fn is_complex(&mut self, unit: u64) -> bool;
     /// Create the replacement before releasing the old handle. Invalid kinds leave it intact.
-    fn formation_new(&mut self, old: u64, kind: i64) -> u64;
-    fn formation_transfer(&mut self, old: u64, formation: u64);
+    /// Without a target group the caller owns the initial reference.
+    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64;
     fn formation_dereference(&mut self, formation: u64);
     fn formation_kind(&mut self, formation: u64) -> i64;
     fn formation_center(&mut self, formation: u64) -> [f32; 3];
@@ -376,9 +382,8 @@ pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
         group.fields.mMovesTogether = false;
         group.fields.mIsSpecialAttack = false;
     }
+    group.formation = h.acquire_formation(None, FormationSource::New(0));
     let g = with_groups_mut(|groups| groups.alloc(group).to_raw()) as usize as G;
-    let formation = h.formation_new(0, 0);
-    with_group(g, |gr| gr.formation = formation);
     if kind == EE_UNITS_GROUP_KIND_ACTIVE {
         h.compute_values(g as u64);
     }
@@ -702,12 +707,7 @@ pub fn requests(g: G) -> Vec<(i64, PathRequest)> {
 
 /// `SetFormation(formation)`: the reference moves.
 pub fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
-    let old = with_group(g, |gr| gr.formation);
-    if formation == old {
-        return;
-    }
-    h.formation_transfer(old, formation);
-    with_group(g, |gr| gr.formation = formation);
+    h.acquire_formation(Some(raw_of(g)), FormationSource::Shared(formation));
 }
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
@@ -1018,9 +1018,7 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        let old = with_group_ref(g, |gr| gr.formation);
-        let formation = h.formation_new(old, kind as i32 as i64);
-        with_group(g, |gr| gr.formation = formation);
+        h.acquire_formation(Some(raw_of(g)), FormationSource::New(kind as i32));
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1911,7 +1909,11 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    let formation = if s.formation_kind != KEEP_FORMATION { h.formation_new(0, s.formation_kind as i64) } else { 0 };
+    let formation = if s.formation_kind != KEEP_FORMATION {
+        h.acquire_formation(None, FormationSource::New(s.formation_kind as i32))
+    } else {
+        0
+    };
     if formation != 0 {
         h.set_formation_state(formation, &s.formation);
     }

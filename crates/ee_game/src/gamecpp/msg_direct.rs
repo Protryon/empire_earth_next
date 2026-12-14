@@ -303,11 +303,6 @@ pub(crate) fn group_formation_type(group: P) -> i32 {
     ee_sim::formations::units::with_formation_fields(formation, |f| f.mType)
 }
 
-/// `formation->mB5C = flag`.
-pub(crate) fn formation_set_b5c(formation: P, flag: bool) {
-    ee_sim::formations::units::with_formation_fields(formation as u64, |f| f.mB5C = flag);
-}
-
 // ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {

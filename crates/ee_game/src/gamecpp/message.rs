@@ -140,12 +140,6 @@ pub(crate) fn group_get(g: P, op: i32, a: i64) -> i64 {
     gh::ee_units_group_get(group(g), op, a)
 }
 
-/// `SetFormation(formation)`.
-fn group_set_formation(g: P, formation: P) {
-    // SAFETY: a live group and formation
-    gh::ee_units_group_set_formation(group(g), formation as *mut c_void)
-}
-
 /// Selection and viewed unit are read together before copying the group.
 fn selected_group_and_viewed(pl: P) -> (P, u64) {
     let token = crate::gamecpp::records::world_read();
@@ -387,15 +381,7 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup.raw();
-    let formation = ee_sim::formations::units::formation_new(get_i32(m, 1) as i32) as P;
-    md::formation_set_b5c(formation, get_bool(m, 2));
-    group_set_formation(group, formation);
-    // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
-    let saved = ee_sim::units::group_obj::saved_group_of(group as u64) as P;
-    if saved != 0 {
-        group_set_formation(saved, formation);
-    }
-    ee_sim::formations::units::formation_dereference(formation as u64);
+    ee_sim::formations::units::change_selection_formation(group as u64, get_i32(m, 1) as i32, get_bool(m, 2));
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations

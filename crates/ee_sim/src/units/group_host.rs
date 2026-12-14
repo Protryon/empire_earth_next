@@ -8,7 +8,8 @@ use std::ffi::c_void;
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
 use crate::formations::units::{
-    place_at, replace_formation, with_formation_fields, with_formation_fields_ref, FormationSource, Placement,
+    place_at, replace_formation, with_formation_fields, with_formation_fields_ref, FormationChange, FormationSource,
+    Placement,
 };
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
@@ -136,11 +137,11 @@ impl GroupHost for GameGroups {
     fn is_complex(&mut self, unit: u64) -> bool {
         read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
-    fn formation_new(&mut self, old: u64, kind: i64) -> u64 {
-        replace_formation(old, FormationSource::New(kind as i32))
-    }
-    fn formation_transfer(&mut self, old: u64, formation: u64) {
-        replace_formation(old, FormationSource::Shared(formation));
+    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64 {
+        replace_formation(match group {
+            Some(group) => FormationChange::Group { group, source },
+            None => FormationChange::Replace { old: 0, source },
+        })
     }
     fn formation_dereference(&mut self, formation: u64) {
         crate::formations::units::formation_dereference(formation);
