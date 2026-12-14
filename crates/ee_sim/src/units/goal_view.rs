@@ -32,10 +32,6 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 crate::units::eu_more::regrow_forest(&mut crate::units::eu_more::game::Game, a, b);
                 return Some(0);
             }
-            GoalOp::ReleaseHealEffect => {
-                crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), a);
-                return Some(0);
-            }
             _ => {}
         }
         let i0 = io.i[0];

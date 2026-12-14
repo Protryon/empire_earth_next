@@ -8,20 +8,13 @@
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use super::goal_objects::{load_point, save_point};
-use crate::combat::goal_objects::{goal_drop, set_goal_kind, with_goal_kind, EeCombatGoalArgs, GoalHost};
+use crate::combat::goal_objects::{goal_drop, set_goal_kind, with_goal_kind, GoalHost};
 use crate::units::goal_obj::GoalFile;
-use crate::units::rust_goal::GoalOp;
 use crate::world::goal::GoalKind;
 
-// ---- the host's operations (goal_objects.rs's numbering goes on)
-
-pub const EE_COMBAT_G_HUMAN: i64 = 1;
-pub const EE_COMBAT_G_PROJECTILE: i64 = 2;
-pub const EE_COMBAT_G_PRIEST: i64 = 4;
-
 /// `kUnitFamilyAnimal` (0x11), `kUnitCategoryGate` (0x19; ee/EEUnitClassIDs.h), the off-map tile.
-const FAMILY_ANIMAL: i64 = 0x11;
-const CATEGORY_GATE: i64 = 0x19;
+const FAMILY_ANIMAL: u32 = 0x11;
+const CATEGORY_GATE: u32 = 0x19;
 const OFF_MAP: i32 = -10000;
 const NO_ID: u32 = 0xffff_ffff;
 
@@ -52,52 +45,36 @@ pub(crate) fn put(goal: u64, a: EeCombatAttackGoal) {
     set_goal_kind(goal, GoalKind::AttackUnit(a));
 }
 
-fn op<H: GoalHost>(h: &mut H, code: GoalOp, unit: u64, a0: i64, a1: i64) -> i64 {
-    let mut args: EeCombatGoalArgs = [0; 8];
-    args[0] = a0;
-    args[1] = a1;
-    h.op(code, unit, &mut args)
-}
-
-fn tile<H: GoalHost>(h: &mut H, unit: u64) -> [i64; 4] {
-    let mut args: EeCombatGoalArgs = [0; 8];
-    h.op(GoalOp::Tile, unit, &mut args);
-    [args[0], args[1], args[2], args[3]]
-}
-
 /// `EEUGAttackUnit(inAttacker, inTarget, inArg3, inIsConvert)`'s body after the base goal: the AI attacker count on a
 /// mapped target, a multi-part target's attack part (not for a priest), the target referenced and its tile, the goal's
 /// location the original target's tile centre, the attacker's player's attack (not on an animal).
 pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, convert: bool) {
     let mut a = EeCombatAttackGoal { attacker, convert: u8::from(convert), ..Default::default() };
     let mut chosen = target;
-    if op(h, GoalOp::OnTile, target, 0, 0) != 0 {
-        let complex = op(h, GoalOp::Complex, target, 0, 0) as u64;
+    if h.on_tile(target) {
+        let complex = h.complex(target);
         if attacker != 0 {
-            let flags = op(h, GoalOp::AttackerFlags, attacker, 0, 0);
-            if flags & EE_COMBAT_G_HUMAN == 0 && flags & EE_COMBAT_G_PROJECTILE == 0 {
-                op(h, GoalOp::NumAttackers, complex, 1, 0);
+            let flags = h.attacker(attacker);
+            if !flags.human && !flags.projectile {
+                h.add_attacker(complex);
             }
         }
         // (the original reads the attacker's class unchecked here)
-        if op(h, GoalOp::Parts, complex, 0, 0) == 1
-            && op(h, GoalOp::AttackerFlags, attacker, 0, 0) & EE_COMBAT_G_PRIEST == 0
-        {
-            chosen = op(h, GoalOp::AttackPart, attacker, complex as i64, 0) as u64;
+        if h.linked_parts(complex) == 1 && !h.attacker(attacker).priest {
+            chosen = h.attack_part(attacker, complex);
         }
     }
     a.target = chosen;
     if chosen != 0 {
-        op(h, GoalOp::Reference, chosen, 0, 0);
-        let t = tile(h, chosen);
-        a.tile = [t[0] as i32, t[1] as i32];
+        h.reference(chosen);
+        a.tile = h.tile(chosen);
     } else {
         a.tile = [OFF_MAP, OFF_MAP];
     }
-    let t = tile(h, target);
-    a.location = [(t[2] as f32 + 0.5).to_bits(), (t[3] as f32 + 0.5).to_bits(), 0.0f32.to_bits()];
-    if attacker != 0 && chosen != 0 && op(h, GoalOp::Family, chosen, 0, 0) != FAMILY_ANIMAL {
-        op(h, GoalOp::PlayerAttack, attacker, 1, 0);
+    let t = h.tile(target);
+    a.location = [(t[0] as f32 + 0.5).to_bits(), (t[1] as f32 + 0.5).to_bits(), 0.0f32.to_bits()];
+    if attacker != 0 && chosen != 0 && h.family(chosen) != FAMILY_ANIMAL {
+        h.begin_attack(attacker, false);
     }
     a.sidestep = 0;
     put(goal, a);
@@ -112,21 +89,20 @@ pub fn create_empty(goal: u64) {
 /// record goes.
 pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
     let a = attack_of(goal);
-    if a.attacker != 0 && a.target != 0 && op(h, GoalOp::Family, a.target, 0, 0) != FAMILY_ANIMAL {
-        op(h, GoalOp::PlayerAttack, a.attacker, -1, 0);
+    if a.attacker != 0 && a.target != 0 && h.family(a.target) != FAMILY_ANIMAL {
+        h.end_attack(a.attacker);
     }
     if a.target != 0 {
         if a.attacker != 0 {
-            let flags = op(h, GoalOp::AttackerFlags, a.attacker, 0, 0);
-            if flags & EE_COMBAT_G_HUMAN == 0 {
-                let complex = op(h, GoalOp::Complex, a.target, 0, 0) as u64;
-                if complex != 0 && flags & EE_COMBAT_G_PROJECTILE == 0 && op(h, GoalOp::NumAttackers, complex, 0, 0) > 0
-                {
-                    op(h, GoalOp::NumAttackers, complex, -1, 0);
+            let flags = h.attacker(a.attacker);
+            if !flags.human {
+                let complex = h.complex(a.target);
+                if complex != 0 && !flags.projectile && h.attackers(complex) > 0 {
+                    h.remove_attacker(complex);
                 }
             }
         }
-        op(h, GoalOp::Dereference, a.target, 0, 0);
+        h.dereference(a.target);
     }
     goal_drop(goal);
 }
@@ -135,14 +111,13 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
     let mut a = attack_of(goal);
     if a.target != 0 {
-        op(h, GoalOp::Dereference, a.target, 0, 0);
+        h.dereference(a.target);
     }
     a.target = target;
     if target != 0 {
-        op(h, GoalOp::VerifyTarget, a.attacker, target as i64, 0);
-        op(h, GoalOp::Reference, target, 0, 0);
-        let t = tile(h, target);
-        a.tile = [t[0] as i32, t[1] as i32];
+        h.verify_target(a.attacker, target);
+        h.reference(target);
+        a.tile = h.tile(target);
     } else {
         a.tile = [OFF_MAP, OFF_MAP];
     }
@@ -152,9 +127,9 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
 pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
     let a = attack_of(goal);
-    if op(h, GoalOp::Category, a.target, 0, 0) == CATEGORY_GATE {
-        let complex = op(h, GoalOp::Complex, a.target, 0, 0);
-        let part = op(h, GoalOp::AttackPart, a.attacker, complex, 0) as u64;
+    if h.category(a.target) == CATEGORY_GATE {
+        let complex = h.complex(a.target);
+        let part = h.attack_part(a.attacker, complex);
         set_target(h, goal, part);
     }
 }
@@ -162,8 +137,7 @@ pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
 /// `UpdateTargetTile`: the target's tile now.
 pub fn update_target_tile<H: GoalHost>(h: &mut H, goal: u64) {
     let mut a = attack_of(goal);
-    let t = tile(h, a.target);
-    a.tile = [t[0] as i32, t[1] as i32];
+    a.tile = h.tile(a.target);
     put(goal, a);
 }
 
@@ -173,11 +147,11 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
     if old == a.attacker {
         a.attacker = new;
     } else if a.target != 0 {
-        let complex = op(h, GoalOp::Complex, a.target, 0, 0) as u64;
+        let complex = h.complex(a.target);
         if complex != 0 && complex == old {
-            op(h, GoalOp::Dereference, a.target, 0, 0);
+            h.dereference(a.target);
             a.target = new;
-            op(h, GoalOp::Reference, new, 0, 0);
+            h.reference(new);
         }
     } else {
         return;
@@ -190,25 +164,16 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
 /// target's tile; the unit's group told. Returns the point's bits.
 pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
     let a = attack_of(goal);
-    let complex = op(h, GoalOp::Complex, a.target, 0, 0) as u64;
-    let moving = complex != 0 && f32::from_bits(op(h, GoalOp::Velocity, complex, 0, 0) as u32) > 0.0;
-    let mut args: EeCombatGoalArgs = [0; 8];
-    args[0] = a.target as i64;
-    args[1] = i64::from(!moving);
-    for (slot, b) in args[2..5].iter_mut().zip(inout) {
-        *slot = i64::from(b);
-    }
-    h.op(GoalOp::Position, a.attacker, &mut args);
-    let out = [args[0] as u32, args[1] as u32, args[2] as u32];
+    let complex = h.complex(a.target);
+    let moving = complex != 0 && h.velocity(complex) > 0.0;
+    let mut point = inout.map(f32::from_bits);
+    h.attack_position(a.attacker, a.target, !moving, &mut point);
+    let out = point.map(f32::to_bits);
     let mut a = attack_of(goal);
     a.location = out;
     put(goal, a);
     update_target_tile(h, goal);
-    let mut args: EeCombatGoalArgs = [0; 8];
-    for (slot, b) in args.iter_mut().zip(out) {
-        *slot = i64::from(b);
-    }
-    h.op(GoalOp::CombatTellGroup, unit, &mut args);
+    h.tell_group(unit, out);
     out
 }
 
@@ -219,21 +184,20 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
     if a.target == 0 {
         return false;
     }
-    let (own, other) = (op(h, GoalOp::Player, unit, 0, 0), op(h, GoalOp::Player, a.target, 0, 0));
+    let (own, other) = (h.player(unit), h.player(a.target));
     if other == own {
         return false;
     }
-    let other_id = op(h, GoalOp::PlayerRead, other as u64, 0, 0);
-    if op(h, GoalOp::PlayerRead, own as u64, 1, other_id) == 0 {
+    let other_id = h.player_id(other);
+    if !h.is_enemy(own, other_id) {
         return false;
     }
-    let kind = op(h, GoalOp::AmmoType, unit, 0, 0);
+    let kind = h.ammo_type(unit);
     if kind < 0 {
         return true;
     }
-    let family = op(h, GoalOp::Family, a.target, 0, 0);
-    op(h, GoalOp::CanBeAttacked, a.target, 0, 0) != 0
-        && crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32) > 0.0
+    let family = h.family(a.target);
+    h.can_be_attacked(a.target) && crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind) > 0.0
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
@@ -244,10 +208,10 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
         sum = sum.wrapping_add(b as i32);
     }
     if a.attacker != 0 {
-        sum = sum.wrapping_add(op(h, GoalOp::Id, a.attacker, 0, 0) as i32);
+        sum = sum.wrapping_add(h.unit_id(a.attacker) as i32);
     }
     if a.target != 0 {
-        sum = sum.wrapping_add(op(h, GoalOp::Id, a.target, 0, 0) as i32);
+        sum = sum.wrapping_add(h.unit_id(a.target) as i32);
     }
     sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
 }
@@ -257,13 +221,13 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
     let a = attack_of(goal);
-    let held = a.target != 0 && ((op(h, GoalOp::CombatHitPoints, a.target, 0, 0) as i32) > 0 || ghosts);
-    let id = if held { op(h, GoalOp::Id, a.target, 0, 0) as u32 } else { NO_ID };
+    let held = a.target != 0 && (h.hit_points(a.target) > 0 || ghosts);
+    let id = if held { h.unit_id(a.target) } else { NO_ID };
     let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
     }
-    let id = if a.attacker != 0 { op(h, GoalOp::Id, a.attacker, 0, 0) as u32 } else { NO_ID };
+    let id = if a.attacker != 0 { h.unit_id(a.attacker) } else { NO_ID };
     r = h.file().write_u32(id);
     if r != 0 {
         return r;
@@ -337,24 +301,23 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
     let mut result = 3;
     let target_id = a.target as u32;
     if target_id != NO_ID {
-        let mut target = op(h, GoalOp::CombatFindUnit, 0, i64::from(target_id), 0) as u64;
+        let mut target = h.find_unit(target_id, false);
         if target == 0 {
-            target = op(h, GoalOp::CombatFindGhost, 0, i64::from(target_id), 0) as u64;
+            target = h.find_ghost(target_id);
         }
         a.target = target;
         if target != 0 {
-            op(h, GoalOp::Reference, target, 0, 0);
+            h.reference(target);
             result = 0;
             if a.tile == [0, 0] {
-                let t = tile(h, target);
-                a.tile = [t[0] as i32, t[1] as i32];
+                a.tile = h.tile(target);
             }
             let attacker_id = a.attacker as u32;
             if attacker_id != NO_ID {
-                a.attacker = op(h, GoalOp::CombatFindUnit, 0, i64::from(attacker_id), 1) as u64;
+                a.attacker = h.find_unit(attacker_id, true);
                 if a.attacker != 0 {
-                    if !live || op(h, GoalOp::Family, target, 0, 0) != FAMILY_ANIMAL {
-                        op(h, GoalOp::PlayerAttack, a.attacker, 2, i64::from(live));
+                    if !live || h.family(target) != FAMILY_ANIMAL {
+                        h.begin_attack(a.attacker, live);
                     }
                     result = 0;
                 }

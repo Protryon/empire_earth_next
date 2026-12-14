@@ -163,8 +163,6 @@ impl EeUnitsGoalHost {
 pub enum GoalOp {
     Reference,
     Dereference,
-    UnitId,
-    UnitTile,
     /// `i[0]`: the action, `i[1]` 1: without the class's `ActionChanged`
     StartAction,
     FindUnit,
@@ -188,7 +186,6 @@ pub enum GoalOp {
     FacesPoint,
     UnitInSet,
     ContactRange,
-    HitPoints,
     PathAreaBounds,
     TileScreen,
     CellTaken,
@@ -477,73 +474,6 @@ pub enum GoalOp {
     MiningBeamEffect,
     /// Assign the caller's handle `b` to `a->mFireEffect`.
     SetFireEffect,
-    /// `inUnit->mTileNode != NULL`.
-    OnTile,
-    /// `inUnit->mComplexUnit` (a handle).
-    Complex,
-    /// the attacker's flags: `EE_COMBAT_G_HUMAN` (`mPlayer->IsHuman()`), `EE_COMBAT_G_PROJECTILE` (its class's
-    /// `mIsProjectile`), `EE_COMBAT_G_PRIEST` (its class's `IsPriest()`).
-    AttackerFlags,
-    /// the complex unit's `mNumAttackers`; with `args[0]` non-zero, adds it first.
-    NumAttackers,
-    /// the complex unit's parts: 1 `mNextPart != NULL`, 2 `mPreviousPart != NULL`.
-    Parts,
-    /// `EEGetAttackPart(unit, args[0])` (a handle).
-    AttackPart,
-    /// `mTileX`, `mTileY` into `args[0]`, `args[1]`; `GetTileX()`, `GetTileY()` (the location's tile) into `args[2]`, `args[3]`.
-    Tile,
-    /// the unit's class's `mFamily`.
-    Family,
-    /// the attacker's player's attacks: `args[0]` 1 begins one (the first sets the combat state 2), -1 ends one (the last
-    /// sets it 1), 2 a loaded one (`args[1]`: the save has the live state; see `repair`).
-    PlayerAttack,
-    /// SetTarget's checks (`ESVERIFY`: the target class targetable by the attacker, its weapon in the table).
-    VerifyTarget,
-    /// `::gWorld.GetUnit(args[0])` (a handle); with `args[1]` non-zero, `EEUnitCast<EEComplexUnit>` of it.
-    CombatFindUnit,
-    /// `EEFindLoadedGhostUnit(args[0])`.
-    CombatFindGhost,
-    /// `mUnitID` (`GetUnitID()`).
-    Id,
-    /// `mHitPoints`.
-    CombatHitPoints,
-    /// the class's `mCategory`.
-    Category,
-    /// the complex unit's `mVelocity` (float bits).
-    Velocity,
-    /// `EEGetLeadPosition(unit, args[0], p)` (args[1] 0) or `EEGetFiringPosition(unit, args[0], p)` (args[1] 1) on the
-    /// caller's point `p` (its bits in `args[2..5]`: both may leave parts of it as they were): the point's bits into
-    /// `args[0..3]`.
-    Position,
-    /// Suits' reads: `mPlayer` of the unit (a handle), the class's `mAmmoType`, the class's `CanBeAttacked()`.
-    Player,
-    AmmoType,
-    CanBeAttacked,
-    /// a player's `mPlayerID`; with `args[0]` set to 1, `mEnemies[args[1]]` instead.
-    PlayerRead,
-    /// `gWorld.mInCinematic` into `args[0]`, `gPhysics->mTickTimeMs` into `args[1]`.
-    HealEnv,
-    /// the healee's `ReleaseHealEffect()`.
-    ReleaseHealEffect,
-    /// `EECanHeal(unit, args[0])`.
-    CanHeal,
-    /// the unit's class has a projectile class
-    ProjectileClass,
-    /// the goal object `a`'s `mPathAttempts`
-    PathAttempts,
-    /// the save version `io.i[0]`.`io.i[1]`: 1 the live state (`EESaveHasLiveState`), 2 the goal ghosts
-    SaveFlags,
-    /// the unit's `mStats->mMaxHitPoints`
-    MaxHitPoints,
-    /// the unit's `mActiveGroup != NULL`
-    HasGroup,
-    /// `inUnit->CanReachTile(args[0], args[1])`.
-    CanReachTile,
-    /// the unit's location's x, y, z as float bits into `args[0..3]`.
-    UnitLocation,
-    /// `if (inUnit->mActiveGroup != NULL) inUnit->mActiveGroup->TellGroup(inUnit, point)`, the point's bits in
-    /// `args[0..3]`; answers whether the unit had a group.
-    CombatTellGroup,
 }
 /// The base goal's saved fields (`EEUnitGoal`'s `mAction`, `mB1C`, `mID`, `mB1D`, `mStartTime`, `mCreationTime`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

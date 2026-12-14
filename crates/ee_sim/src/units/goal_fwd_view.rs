@@ -305,15 +305,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
-            GoalOp::CanReachTile => {
-                let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                i64::from(crate::units::cu_world::can_reach_tile(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    x,
-                    y,
-                ))
-            }
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
                 0
@@ -340,7 +331,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.f[3..6].copy_from_slice(&out);
                 0
             }
-            GoalOp::CanHeal => i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(a, io.i[0] as u64) != 0),
             GoalOp::SelectNextResource | GoalOp::LookupResourceOfKind => {
                 let (class, category) =
                     rec::with_unit_class(a, |_, c| (c.as_handle(), c.fields.mCategory)).unwrap_or_default();

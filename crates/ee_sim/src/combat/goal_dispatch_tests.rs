@@ -11,9 +11,12 @@ struct Log {
     capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
-    ops: Vec<(GoalOp, u64, [i64; 8])>,
+    projectile_reads: Vec<u64>,
     allocated: Option<(u8, bool)>,
-    answers: std::collections::BTreeMap<GoalOp, i64>,
+    projectile: bool,
+    attempts: i32,
+    id: u32,
+    hp: i32,
 }
 
 impl GoalHost for Log {
@@ -21,7 +24,7 @@ impl GoalHost for Log {
         &mut self.file
     }
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
-        self.capture = Some((self.ops.len(), unit, target, sample));
+        self.capture = Some((self.projectile_reads.len(), unit, target, sample));
     }
     fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         self.step = Some((kind, unit, goal, target));
@@ -35,9 +38,18 @@ impl GoalHost for Log {
         self.allocated = Some((kind, arg));
         0x9002
     }
-    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.ops.push((code, unit, *args));
-        *self.answers.get(&code).unwrap_or(&0)
+    fn has_projectile(&mut self, u: u64) -> bool {
+        self.projectile_reads.push(u);
+        self.projectile
+    }
+    fn path_attempts(&mut self, _: u64) -> i32 {
+        self.attempts
+    }
+    fn text_id(&mut self, _: u64) -> u32 {
+        self.id
+    }
+    fn text_health(&mut self, _: u64) -> i32 {
+        self.hp
     }
 }
 
@@ -64,11 +76,11 @@ fn the_ground_goal_through_the_dispatch() {
     assert_eq!(run(GoalAction::StartAction, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 2013);
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q).0, 3);
     // Suits: the projectile class, CBGO with the target point
-    h.answers.insert(GoalOp::ProjectileClass, 1);
+    h.projectile = true;
     assert_eq!(run(GoalAction::Suits, GOAL_ATTACK_GROUND, goal, 0x50, 0, &mut h, &mut q).0, 1);
     assert_eq!(
         h.capture,
-        Some((h.ops.len(), 0x50, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result: true, point: bits_of(p) }))
+        Some((1, 0x50, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result: true, point: bits_of(p) }))
     );
     // the clone: a new goal object of the kind with the base goal's flag, the same target
 
@@ -100,7 +112,7 @@ fn the_attack_goal_through_the_dispatch() {
     run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p);
     assert_eq!(attack_of(goal).sidestep, 0);
     // the path attempts plus one
-    h.answers.insert(GoalOp::PathAttempts, 6);
+    h.attempts = 6;
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).0, 7);
     // the owner
     run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
@@ -111,11 +123,20 @@ fn the_attack_goal_through_the_dispatch() {
     assert_eq!(run(GoalAction::Evaluate, GOAL_ATTACK_UNIT, goal, 0x66, 2013, &mut h, &mut p).0, 1);
     assert_eq!(h.condition, Some((CombatGoal::AttackUnit, 0x66, 2013, 0x77, goal)));
     // the debug line
-    h.answers.insert(GoalOp::UnitId, 0x0300_0042);
-    h.answers.insert(GoalOp::HitPoints, 25);
+    h.id = 0x0300_0042;
+    h.hp = 25;
     assert_eq!(
         run(GoalAction::DebugLine, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).1,
         "attack unit (uid 66, hp 25):"
     );
     crate::combat::goal_objects::goal_drop(goal);
+}
+
+#[test]
+fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
+    let table = EeCombatGoalTable { context: Default::default(), op: |_| panic!("unexpected diagnostic service") };
+    let mut host = TableHost(&table);
+    assert_eq!(host.text_id(0x100), 0);
+    assert_eq!(host.text_tile(0x100), (0, 0));
+    assert_eq!(host.text_health(0x100), 0);
 }

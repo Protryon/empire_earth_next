@@ -3,13 +3,20 @@ use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
 use crate::units::goal_obj::GoalFile;
 
+#[derive(Debug, PartialEq)]
+enum Event {
+    Reach(u64, [i32; 2]),
+    Location(u64),
+    Tell(u64, [u32; 3]),
+}
+
 /// A mock world: a reachable flag, the unit's location, a file of float bits; every operation logged.
 #[derive(Default)]
 struct Mock {
     reach: bool,
     location: [u32; 3],
     file: File<3>,
-    log: Vec<(GoalOp, u64, [i64; 3])>,
+    log: Vec<Event>,
 }
 
 impl GoalHost for Mock {
@@ -19,19 +26,16 @@ impl GoalHost for Mock {
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
-    fn op(&mut self, code: GoalOp, unit: u64, args: &mut EeCombatGoalArgs) -> i64 {
-        self.log.push((code, unit, [args[0], args[1], args[2]]));
-        match code {
-            GoalOp::CanReachTile => i64::from(self.reach),
-            GoalOp::UnitLocation => {
-                for (slot, b) in args.iter_mut().zip(self.location) {
-                    *slot = i64::from(b);
-                }
-                0
-            }
-            GoalOp::CombatTellGroup => 1,
-            _ => 0,
-        }
+    fn can_reach(&mut self, u: u64, tile: [i32; 2]) -> bool {
+        self.log.push(Event::Reach(u, tile));
+        self.reach
+    }
+    fn location(&mut self, u: u64) -> [u32; 3] {
+        self.log.push(Event::Location(u));
+        self.location
+    }
+    fn tell_group(&mut self, u: u64, point: [u32; 3]) {
+        self.log.push(Event::Tell(u, point));
     }
 }
 
@@ -46,16 +50,11 @@ fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, h.location);
     // UMFloor of the target's x and y: 10 and -4
-    assert_eq!(h.log[0], (GoalOp::CanReachTile, UNIT, [10, -4, 0]));
-    assert_eq!(h.log[1].0, GoalOp::UnitLocation);
-    assert_eq!(
-        h.log[2],
-        (GoalOp::CombatTellGroup, UNIT, [1.0f32.to_bits() as i64, 2.0f32.to_bits() as i64, 0.5f32.to_bits() as i64])
-    );
+    assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Location(UNIT), Event::Tell(UNIT, h.location)]);
     let mut h = Mock::default();
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, bits([10.75, -3.25, 1.5]));
-    assert_eq!(h.log.iter().map(|l| l.0).collect::<Vec<_>>(), vec![GoalOp::CanReachTile, GoalOp::CombatTellGroup]);
+    assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Tell(UNIT, out)]);
     goal_drop(GOAL);
 }
 
