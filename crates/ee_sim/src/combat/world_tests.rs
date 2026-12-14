@@ -5,15 +5,38 @@ use crate::combat::reads::{Effect, Link};
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::HashMap;
 
-/// A world of plain values: reads by (code, object) (0 when unset), handles by (code, object), the ignored lists as
-/// vectors, every operation logged with its answer from `answers` (0 when unset; an argument block out from `outs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shot {
+    StoredMissile,
+    Reload(i32),
+    Drop,
+    Line,
+    Hit(u64),
+    Sparks(u64),
+    Terrain([i32; 2]),
+    Launch,
+    Turret,
+    Special,
+    CanAttack,
+    Idle,
+    Flash,
+    Between,
+    At,
+    Ammo(u32),
+    EndFlight,
+    EndSpecial,
+}
+use Shot::*;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
     handles: HashMap<(Link, u64), u64>,
     ignored: HashMap<u64, Vec<Ignored>>,
-    answers: HashMap<(i32, u64, u64), u64>,
-    outs: HashMap<(i32, u64, u64), EeCombatWorldArgs>,
+    shot: ShotClass,
+    drop_target: u64,
+    obstruction: Option<Obstruction>,
+    can_attack: Vec<u64>,
+    separate: bool,
     footprint: (i32, i32),
     attacker: u64,
     neighbors: Vec<u64>,
@@ -30,7 +53,7 @@ pub(crate) struct World {
     corners: Vec<[i32; 4]>,
     paths: Vec<AttackPath>,
     first_tile: Option<(i32, i32)>,
-    log: Vec<(i32, u64, u64, EeCombatWorldArgs)>,
+    log: Vec<Shot>,
     acts: Vec<Effect>,
 }
 
@@ -42,20 +65,8 @@ impl World {
     fn real(&mut self, code: Field, object: u64, value: f32) -> &mut Self {
         self.set(code, object, value.to_bits())
     }
-    fn answer(&mut self, code: i32, object: u64, other: u64, value: u64) -> &mut Self {
-        self.answers.insert((code, object, other), value);
-        self
-    }
     fn tile(&mut self, object: u64, x: i32, y: i32) -> &mut Self {
         self.set(Field::TileX, object, x as u32).set(Field::TileY, object, y as u32)
-    }
-    /// the codes of the logged operations (a hit's (damage.rs) only as its end, `APPLY_HIT`)
-    fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|l| l.0).collect()
-    }
-    /// the first logged operation `code`
-    fn first(&self, code: i32) -> (i32, u64, u64, EeCombatWorldArgs) {
-        *self.log.iter().find(|l| l.0 == code).unwrap()
     }
 }
 
@@ -160,8 +171,64 @@ impl WorldHost for World {
         HitClass::default()
     }
     fn damage_inputs(&mut self, _: u64, _: u64, _: Option<(i32, i32)>, _: &mut crate::combat::EeCombatDamageIn) {}
-    fn capture_hit(&mut self, unit: u64, target: u64) {
-        self.log.push((APPLY_HIT, unit, target, [0; 12]));
+    fn capture_hit(&mut self, _: u64, target: u64) {
+        self.log.push(Hit(target));
+    }
+    fn shot_class(&mut self) -> ShotClass {
+        self.shot
+    }
+    fn other_continent(&mut self, _: u64, _: u64) -> bool {
+        self.separate
+    }
+    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
+        self.log.push(CanAttack);
+        self.can_attack.contains(&unit)
+    }
+    fn launch_stored(&mut self, _: u64) {
+        self.log.push(StoredMissile);
+    }
+    fn reload(&mut self, _: u64, time: i32) {
+        self.log.push(Reload(time));
+    }
+    fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
+        self.log.push(Drop);
+        (self.drop_target, [1., 2., 3.])
+    }
+    fn obstruction(&mut self, _: u64, _: u64) -> Option<Obstruction> {
+        self.log.push(Line);
+        self.obstruction
+    }
+    fn unit_sparks(&mut self, unit: u64) {
+        self.log.push(Sparks(unit));
+    }
+    fn terrain_sparks(&mut self, tile: [i32; 2]) {
+        self.log.push(Terrain(tile));
+    }
+    fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
+        assert_eq!(point, [1., 2., 3.]);
+        self.log.push(if turret { Turret } else { Launch });
+    }
+    fn idle(&mut self, _: u64) {
+        self.log.push(Idle);
+    }
+    fn special_effect(&mut self, _: u64, _: u64) {
+        self.log.push(Special);
+    }
+    fn flash(&mut self, _: u64) {
+        self.log.push(Flash);
+    }
+    fn shot_effect(&mut self, _: u64, target: u64, point: [f32; 3]) {
+        assert_eq!(point, [1., 2., 3.]);
+        self.log.push(if target == 0 { At } else { Between });
+    }
+    fn set_ammunition(&mut self, _: u64, count: u32) {
+        self.log.push(Ammo(count));
+    }
+    fn end_flight(&mut self, _: u64) {
+        self.log.push(EndFlight);
+    }
+    fn end_special_attack(&mut self, _: u64) {
+        self.log.push(EndSpecial);
     }
 
     fn direct_reach(&mut self, _: u64, _: u64) -> bool {
@@ -194,18 +261,7 @@ impl WorldHost for World {
     fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
         edit(self.ignored.entry(unit).or_default())
     }
-
-    fn op(&mut self, code: i32, object: EeCombatHandle, other: EeCombatHandle, args: &mut EeCombatWorldArgs) -> u64 {
-        self.log.push((code, object, other, *args));
-        if let Some(out) = self.outs.get(&(code, object, other)) {
-            *args = *out;
-        }
-        self.answers.get(&(code, object, other)).copied().unwrap_or(0)
-    }
 }
-
-/// ApplyHit's end (its capture operation): where the C++ ApplyHit was called
-const APPLY_HIT: i32 = -1;
 
 const UNIT: u64 = 0x100;
 const TARGET: u64 = 0x200;
@@ -222,7 +278,7 @@ fn an_unlisted_target_is_not_ignored_and_reads_no_tile() {
     w.ignored.insert(UNIT, vec![entry((1, 1), (2, 2), 7, 900)]);
     assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
     assert_eq!(w.ignored[&UNIT].len(), 1);
-    assert!(w.ops().is_empty());
+    assert!(w.log.is_empty());
 }
 
 #[test]
@@ -356,7 +412,7 @@ fn an_attack_off_the_map_or_on_another_continent_leaves_the_tile() {
     w.tile(TARGET, -10000, 3);
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, None));
     let mut w = reachable_world();
-    w.answer(EE_COMBAT_W_OTHER_CONTINENT, UNIT, TARGET, 1);
+    w.separate = true;
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET), (false, None));
 }
 
@@ -471,7 +527,7 @@ fn helper(w: &mut World, near: u64) {
     w.handles.insert((Link::Player, near), PLAYER);
     w.set(Field::HitPoints, near, 10).set(Field::TargetsEnemies, near, 1);
     w.set(Field::MovesFreely, near, 1).set(Field::GoalKind, near, u32::MAX);
-    w.answer(EE_COMBAT_W_CAN_ATTACK_CLASS, near, TARGET, 1);
+    w.can_attack.push(near);
 }
 
 #[test]
@@ -561,7 +617,7 @@ fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
         w.set(Field::Category, near, W_CATEGORY_LAND_CITIZEN);
     }));
     assert!(!screen(&|w| {
-        w.answer(EE_COMBAT_W_CAN_ATTACK_CLASS, near, TARGET, 0);
+        w.can_attack.clear();
     }));
     let goal = |b1c: u32, kind: u32, building: u32, attack: f32| {
         move |w: &mut World| {
@@ -582,180 +638,154 @@ fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
 const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
-fn shot_world(class: u32) -> World {
-    let mut w = World::default();
-    w.set(Field::TagCount, UNIT, 3).set(Field::ShotClass, 0, class);
-    w.set(Field::ReloadTimer, UNIT, 100).answer(EE_COMBAT_W_FIND_DROP, UNIT, 0, DROP);
+fn shot_world(shot: ShotClass) -> World {
+    let mut w = World { shot, drop_target: DROP, ..Default::default() };
+    w.set(Field::TagCount, UNIT, 3).set(Field::ReloadTimer, UNIT, 100);
     w.real(Field::Range, UNIT, 6.0);
     w
 }
 
 #[test]
 fn a_missile_base_only_launches_its_missile() {
-    let mut w = shot_world(0);
+    let mut w = shot_world(ShotClass::default());
     w.set(Field::UnitType, UNIT, W_TYPE_CP_MISSILE_BASE);
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_LAUNCH_STORED_MISSILE]);
+    assert_eq!(w.log, vec![StoredMissile]);
     assert!(w.acts.is_empty());
 }
 
 #[test]
 fn the_reload_timer_is_drawn_when_run_out_and_half_again_when_firing_high_over_walls() {
-    let mut w = shot_world(0);
+    let mut w = shot_world(ShotClass::default());
     w.set(Field::ReloadTimer, UNIT, 0).set(Field::ReloadTime, UNIT, 2500);
     fire_shot(&mut w, UNIT);
-    assert_eq!((w.log[0].0, w.log[0].3[0]), (EE_COMBAT_W_RELOAD, 2500));
-    let mut w = shot_world(0);
+    assert_eq!(w.log[0], Reload(2500));
+    let mut w = shot_world(ShotClass::default());
     w.set(Field::FireOverWalls, UNIT, 1).set(Field::FiringHigh, UNIT, 1).set(Field::ReloadTimer, UNIT, 1001);
     fire_shot(&mut w, UNIT);
     // lrintf(1001 * 1.5) = 1502 (1501.5 to even)
-    assert_eq!((w.log[0].0, w.log[0].3[0]), (EE_COMBAT_W_RELOAD, 1502));
+    assert_eq!(w.log[0], Reload(1502));
     // over walls the line is not tested
-    assert!(!w.ops().contains(&EE_COMBAT_W_LINE_BLOCKED));
+    assert!(!w.log.contains(&Line));
 }
 
 #[test]
 fn a_direct_shot_hits_the_target_or_its_blocker() {
-    let mut w = shot_world(0);
+    let mut w = shot_world(ShotClass::default());
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, EE_COMBAT_W_LINE_BLOCKED, APPLY_HIT]);
-    assert_eq!(w.first(APPLY_HIT).2, DROP);
+    assert_eq!(w.log, vec![Drop, Line, Hit(w.drop_target)]);
     // the weapon tag point moves on (0 + 1) % 3
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 1)]);
 
     // an enemy blocker takes the hit
-    let mut w = shot_world(0);
-    let mut out = [0; 12];
-    out[0] = BLOCKER as i64;
-    w.outs.insert((EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP), out);
-    w.answer(EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP, 1);
+    let mut w = shot_world(ShotClass::default());
+    w.obstruction = Some(Obstruction::Unit(BLOCKER));
     w.handles.insert((Link::Player, UNIT), PLAYER);
     w.handles.insert((Link::Player, BLOCKER), ENEMY);
     w.set(Field::PlayerId, ENEMY, 3);
     w.reads.insert((Field::Enemy, PLAYER), 1);
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.log.last().map(|l| (l.0, l.2)), Some((APPLY_HIT, BLOCKER)));
+    assert_eq!(w.log.last(), Some(&Hit(BLOCKER)));
 
     // an allied blocker only sparks (when its class has sparks)
     w.reads.insert((Field::Enemy, PLAYER), 0);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert!(!w.ops().contains(&EE_COMBAT_W_SPARKS_ON) && !w.ops().contains(&APPLY_HIT));
+    assert!(w.log == [Drop, Line]);
     w.set(Field::SparksEffect, BLOCKER, 1);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.log.last().map(|l| (l.0, l.1)), Some((EE_COMBAT_W_SPARKS_ON, BLOCKER)));
+    assert_eq!(w.log.last(), Some(&Sparks(BLOCKER)));
 
     // open ground blocks: the sparks on its tile
-    let mut w = shot_world(0);
-    let mut out = [0; 12];
-    out[1] = 7;
-    out[2] = 9;
-    w.outs.insert((EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP), out);
-    w.answer(EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP, 1);
+    let mut w = shot_world(ShotClass::default());
+    w.obstruction = Some(Obstruction::Terrain([7, 9]));
     fire_shot(&mut w, UNIT);
-    let last = w.log.last().unwrap();
-    assert_eq!((last.0, last.3[0], last.3[1]), (EE_COMBAT_W_SPARKS_AT, 7, 9));
+    assert_eq!(w.log.last(), Some(&Terrain([7, 9])));
 
     // a melee unit (range 1) or no target: no line test
-    let mut w = shot_world(0);
+    let mut w = shot_world(ShotClass::default());
     w.real(Field::Range, UNIT, 1.0);
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, APPLY_HIT]);
+    assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
 }
 
 #[test]
 fn a_projectile_class_launches_from_the_model_or_its_turrets() {
-    let mut w = shot_world(EE_COMBAT_SHOT_CLASS_PROJECTILE);
+    let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, EE_COMBAT_W_LAUNCH_SHOT]);
+    assert_eq!(w.log, vec![Drop, Launch]);
     w.set(Field::TurretParts, UNIT, 2);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, EE_COMBAT_W_LAUNCH_FROM_TURRET]);
+    assert_eq!(w.log, vec![Drop, Turret]);
     // a legionnaire without its special attack hits directly
     w.set(Field::UnitType, UNIT, W_TYPE_ROMAN_LEGIONNAIRE);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, APPLY_HIT]);
+    assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     // with it, it throws (and plays no shot effect)
-    w.set(Field::SpecialAttack, UNIT, 1).set(
-        Field::ShotClass,
-        0,
-        EE_COMBAT_SHOT_CLASS_PROJECTILE | EE_COMBAT_SHOT_CLASS_SHOT_EFFECT,
-    );
+    w.set(Field::SpecialAttack, UNIT, 1);
+    w.shot.shot_effect = true;
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, EE_COMBAT_W_LAUNCH_SHOT]);
+    assert_eq!(w.log, vec![Drop, Launch]);
 }
 
 #[test]
 fn a_capital_ships_special_attack_fires_from_its_last_tag_point_once() {
-    let mut w = shot_world(EE_COMBAT_SHOT_CLASS_PROJECTILE);
+    let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     w.set(Field::UnitType, UNIT, W_TYPE_SP15_CAPITAL_SHIP).set(Field::SpecialAttack, UNIT, 1);
-    w.answer(EE_COMBAT_W_CAN_ATTACK_CLASS, UNIT, DROP, 0);
     fire_shot(&mut w, UNIT);
-    assert_eq!(
-        w.ops(),
-        vec![
-            EE_COMBAT_W_FIND_DROP,
-            EE_COMBAT_W_SPECIAL_EFFECT,
-            APPLY_HIT,
-            EE_COMBAT_W_CAN_ATTACK_CLASS,
-            EE_COMBAT_W_START_ACTION,
-            EE_COMBAT_W_SPECIAL_OFF,
-        ]
-    );
-    assert_eq!(w.first(EE_COMBAT_W_START_ACTION).3[0], W_ACTION_IDLE);
+    assert_eq!(w.log, vec![Drop, Special, Hit(w.drop_target), CanAttack, Idle, EndSpecial,]);
     // the last tag point (2) set; the mock keeps the read at 0, so the next is (0 + 1) % 3 = 1
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 2), Effect::WeaponTag(UNIT, 1)]);
     // a capital ship skips its last (special) tag point in the turn
-    let mut w = shot_world(EE_COMBAT_SHOT_CLASS_PROJECTILE);
+    let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
     w.set(Field::UnitType, UNIT, W_TYPE_CAPITAL_SHIP_YAMATO).set(Field::WeaponTag, UNIT, 1);
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, APPLY_HIT]);
+    assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 0)]);
 }
 
 #[test]
 fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
-    let all = EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH | EE_COMBAT_SHOT_CLASS_SHOT_EFFECT;
+    let all = ShotClass { muzzle_flash: true, shot_effect: true, ..Default::default() };
     let mut w = shot_world(all);
     w.real(Field::Range, UNIT, 1.0);
     fire_shot(&mut w, UNIT);
-    assert_eq!(&w.ops()[2..], &[EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SHOT_EFFECT_BETWEEN]);
-    w.answer(EE_COMBAT_W_FIND_DROP, UNIT, 0, 0);
+    assert_eq!(&w.log[2..], &[Flash, Between]);
+    w.drop_target = 0;
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(&w.ops()[2..], &[EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SHOT_EFFECT_AT]);
+    assert_eq!(&w.log[2..], &[Flash, At]);
     w.set(Field::Category, UNIT, W_CATEGORY_LAND_CITIZEN);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(&w.ops()[2..], &[EE_COMBAT_W_MUZZLE_FLASH]);
+    assert_eq!(&w.log[2..], &[Flash]);
     w.set(Field::HighTechTools, UNIT, 1);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(&w.ops()[2..], &[EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SHOT_EFFECT_AT]);
+    assert_eq!(&w.log[2..], &[Flash, At]);
     // no tag points: no effect and the weapon tag point stays 0
     w.set(Field::TagCount, UNIT, 0);
     w.log.clear();
     w.acts.clear();
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, APPLY_HIT]);
+    assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert!(w.acts.is_empty());
 }
 
 #[test]
 fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
-    let mut w = shot_world(EE_COMBAT_SHOT_CLASS_AMMUNITION);
+    let mut w = shot_world(ShotClass { ammunition: true, ..Default::default() });
     w.set(Field::Ammunition, UNIT, 4);
     fire_shot(&mut w, UNIT);
-    assert_eq!(w.log.last().map(|l| (l.0, l.3[0])), Some((EE_COMBAT_W_SET_AMMUNITION, 3)));
+    assert_eq!(w.log.last(), Some(&Ammo(3)));
     w.set(Field::Ammunition, UNIT, 1);
     w.log.clear();
     fire_shot(&mut w, UNIT);
-    let tail: Vec<(i32, i64)> = w.log.iter().rev().take(2).map(|l| (l.0, l.3[0])).collect();
-    assert_eq!(tail, vec![(EE_COMBAT_W_SET_FLIGHT_TIME, 0), (EE_COMBAT_W_SET_AMMUNITION, 0)]);
+    assert!(w.log.ends_with(&[Ammo(0), EndFlight]));
 }
 
 #[test]
@@ -775,19 +805,9 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
     fn footprint(_: Option<&RefCell<QueryContext>>, _: u64) -> [i32; 2] {
         [0, 0]
     }
-    fn op(
-        ctx: Option<&RefCell<QueryContext>>,
-        code: i32,
-        object: u64,
-        other: u64,
-        args: &mut EeCombatWorldArgs,
-    ) -> u64 {
-        WorldHost::op(&mut *fixture(ctx), code, object, other, args)
-    }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
     let host = EeCombatWorldHost {
         query: EeCombatQueryHost { ctx: Some(&ctx), location, intersects, footprint_tile: footprint },
-        op,
         class: 0,
     };
     let mut tile = [7, 7];
