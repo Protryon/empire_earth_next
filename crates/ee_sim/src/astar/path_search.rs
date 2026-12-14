@@ -785,31 +785,34 @@ pub fn intercept(op: i32, io: &mut EePathIo, raw: &mut Raw) -> Option<i64> {
             crate::astar::pm::PathPayload::SavedMachine(b) => i64::from(s.load(raw, &b.0, &b.1, h[3])),
             _ => 0,
         }),
-        EE_PATH_BOUNDED_FREE => {
-            let bh = write_world(|world| std::mem::take(&mut world.tile_searches.bounded));
-            if let Some(mut s) = take_search(bh) {
+        // the storages' node pools: each search frees its nodes with itself
+        EE_PATH_FREE_POOLS => 0,
+        EE_PATH_BOUNDED_FREE | EE_PATH_BM_PREPARE => {
+            let map = h[1];
+            let free = op == EE_PATH_BOUNDED_FREE;
+            // A repeated prepare on the same map only inspects the machine.
+            // On replacement the old handle stays visible during cleanup,
+            // whereas freeing clears the handle before the callbacks run.
+            let (reuse, old) = write_world(|world| {
+                let searches = &mut world.tile_searches;
+                let current = searches.bounded;
+                if free {
+                    searches.bounded = 0;
+                } else if searches.machines.get(&current).is_some_and(|s| s.map == map) {
+                    return (current, None);
+                }
+                (0, searches.machines.remove(&current))
+            });
+            if let Some(mut s) = old {
                 s.reset(raw);
                 s.destroy(raw);
             }
-            0
-        }
-        // the storages' node pools: each search frees its nodes with itself
-        EE_PATH_FREE_POOLS => 0,
-        EE_PATH_BM_PREPARE => {
-            // PrepareBoundedMachine: the bounded machine of the map h1 (made again, corner checks on, for another)
-            let map = h[1];
-            let bh = bounded_handle();
-            let same = bh != 0 && try_with_search(bh, |s| s.map == map).unwrap_or(false);
-            if !same {
-                if let Some(mut s) = take_search(bh) {
-                    s.reset(raw);
-                    s.destroy(raw);
-                }
+            if free || reuse != 0 {
+                reuse as i64
+            } else {
                 let mut s = PathSearch::new(true, TYPE_BOUNDED, map);
                 s.m.check_corners = true;
                 insert_search(s) as i64
-            } else {
-                bh as i64
             }
         }
         EE_PATH_BM_MODIFIER..=EE_PATH_BM_GOAL_POINTS => {
