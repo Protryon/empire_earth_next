@@ -123,6 +123,11 @@ pub struct Mock {
     pub projectile: u64,
     pub projections_to_tile: Vec<[f32; 3]>,
     pub turret_reads: Vec<usize>,
+    pub turret_angles: Vec<f32>,
+    pub turret_rate: f32,
+    pub turret_models: Vec<u64>,
+    pub attack_frame: u32,
+    pub fired_shots: Vec<(u64, u64)>,
     pub restored: Vec<u64>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
@@ -362,10 +367,18 @@ impl Mock {
 }
 
 impl UcHost for Mock {
-    fn unit_is_wall(&mut self, _: u64) -> bool { self.wall }
-    fn computer_controlled(&mut self, _: u64) -> bool { self.computer }
-    fn unit_can_fly(&mut self, _: u64) -> bool { self.flying.is_some() }
-    fn flight_height(&mut self, _: u64) -> f32 { self.flying.unwrap() }
+    fn unit_is_wall(&mut self, _: u64) -> bool {
+        self.wall
+    }
+    fn computer_controlled(&mut self, _: u64) -> bool {
+        self.computer
+    }
+    fn unit_can_fly(&mut self, _: u64) -> bool {
+        self.flying.is_some()
+    }
+    fn flight_height(&mut self, _: u64) -> f32 {
+        self.flying.unwrap()
+    }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
@@ -476,7 +489,23 @@ impl UcHost for Mock {
     }
     fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
         self.turret_reads.push(index);
-        0.
+        self.turret_angles.get(index).copied().unwrap_or_default()
+    }
+    fn turret_motion(&mut self, _: u64) -> (f32, f32) {
+        (0., self.turret_rate)
+    }
+    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+        self.turret_models.push(unit);
+        self.turret_angles
+            .iter()
+            .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
+            .collect()
+    }
+    fn attack_frame_set(&mut self, _: u64) -> u32 {
+        self.attack_frame
+    }
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        self.fired_shots.push((class, unit));
     }
     fn restore_health(&mut self, unit: u64) {
         self.restored.push(unit);

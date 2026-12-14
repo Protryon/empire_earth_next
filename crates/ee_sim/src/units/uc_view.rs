@@ -115,9 +115,6 @@ pub(crate) fn uc_view(
 ) -> Option<i64> {
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(&x, op, b) {
-            return Some(v);
-        }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, f) {
             return Some(v);
         }
@@ -154,8 +151,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // round 9's bodies'
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         // the per-tick bodies'
-        EE_UNITS_UC_TURRET_RATE => {
-            f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0
         }
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),

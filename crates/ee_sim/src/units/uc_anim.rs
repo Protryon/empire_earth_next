@@ -7,25 +7,13 @@
 
 use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
-use crate::units::turret::{turn_turrets as turn, EeUnitsTurretPart, EeUnitsTurretsIn};
+use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
 
-/// `EEGetAttackFrameSet(unit)`
-pub const EE_UNITS_UC_ATTACK_FRAME_SET: i32 = 461;
-/// `class->FireShot(unit)`
-pub const EE_UNITS_UC_FIRE_SHOT: i32 = 462;
-/// `f[0] = unit->mStats->mTurretMaxAngularVelocity`
-pub const EE_UNITS_UC_TURRET_RATE: i32 = 463;
-/// `unit->GetModel()->mTurretParts.size()`
-pub const EE_UNITS_UC_TURRET_PART_COUNT: i32 = 465;
-/// `f[0..3] = unit->GetModel()->mTurretParts[b]->mPosition`
-pub const EE_UNITS_UC_TURRET_PART_POSITION: i32 = 466;
-/// Copy the transformation of the turret part at b.
-pub const EE_UNITS_UC_TURRET_PART_TRANSFORM: i32 = 467;
 /// `unit->mTrailEffectTimer`
 pub const EE_UNITS_UC_TRAIL_TIMER: i32 = 469;
 /// `gEffectManager->CreateUnitEffect(unit, class->mTrailEffect, NULL, 0, 0, 0)`
@@ -261,74 +249,61 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
 /// `FireOnAttackFrame(unit, arg, frame)`: a shot fired when an attacking unit's animation steps across one of its
 /// attack set's sound frames.
 pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, arg: i64, frame: i64) {
-    let mut s = S { h, class, unit };
-    let index = s.s(EE_UNITS_UC_ATTACK_FRAME_SET);
-    let mut frames = EeUnitsAnimateIn { state: index as u32, ..Default::default() };
-    s.h.animation_model(unit, &mut frames);
+    let index = h.attack_frame_set(unit);
+    let mut frames = EeUnitsAnimateIn { state: index, ..Default::default() };
+    h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = s.h.animation_frame(s.unit) as u32;
+    let old = h.animation_frame(unit) as u32;
     let frame = frame as u32;
-    if s.s(EE_UNITS_UC_ANIMATION) as u32 == index as u32
+    if h.animation_state(unit) == index
         && arg != 0
-        && s.s(EE_UNITS_UC_PAUSED) == 0
+        && !h.animation_paused(unit)
         && ((first > frame && (old >= first || old <= frame))
             || (frame > first && (old <= frame && old >= first))
             || (last > frame && (old >= last || old <= frame))
             || (frame > last && (old <= frame && old >= last)))
     {
-        s.s(EE_UNITS_UC_FIRE_SHOT);
+        h.fire_shot(class, unit);
     }
 }
 
 /// The turrets' turn for one tick (turret.rs): aim at (`x`, `y`) or turn back; each angle stored back where it
 /// differs.
-fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim: bool, x: f32, y: f32) {
-    let mut s = S { h, class, unit };
-    let mut i = EeUnitsTurretsIn {
-        aim,
-        alive: s.h.living(unit),
-        turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
-        tick_seconds: s.h.tick_seconds(),
-        scale: s.h.unit_stats_scale(s.unit),
-        ..Default::default()
-    };
-    s.h.read_transform(unit, &mut i.location);
-    i.target_x = x;
-    i.target_y = y;
-    let count = s.s(EE_UNITS_UC_TURRET_PART_COUNT) as u32 as usize;
-    if count == 0 || (!aim && !i.alive) {
+fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f32, y: f32) {
+    let alive = h.living(unit);
+    if !aim && !alive {
         return;
     }
-    let mut parts = vec![EeUnitsTurretPart::default(); count];
-    for (k, part) in parts.iter_mut().enumerate() {
-        let k = k as i64;
-        s.point(EE_UNITS_UC_TURRET_PART_POSITION, 0, k, 0, &mut part.position);
-        s.h.uc_typed(UcTypedOp::TurretTransform {
-            class: s.class,
-            unit: s.unit,
-            index: k as usize,
-            out: &mut part.transform,
-        });
-        part.angle = s.h.turret_yaw(s.unit, k as usize);
-    }
-    turn(&i, &mut parts);
-    for (k, part) in parts.iter().enumerate() {
-        if s.h.turret_yaw(s.unit, k as usize) != part.angle {
-            s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
+    let (scale, turn_rate) = h.turret_motion(unit);
+    let mut input = EeUnitsTurretsIn {
+        aim,
+        alive,
+        turn_rate,
+        tick_seconds: h.tick_seconds(),
+        scale,
+        target_x: x,
+        target_y: y,
+        ..Default::default()
+    };
+    h.read_transform(unit, &mut input.location);
+    let mut parts = h.turret_parts(unit);
+    turn(&input, &mut parts);
+    for (index, part) in parts.iter().enumerate() {
+        if h.turret_yaw(unit, index) != part.angle {
+            h.edit_unit(unit, UnitEdit::TurretAngle(index, part.angle));
         }
     }
 }
 
 /// `TurnTurretsBack(unit)`: each turret of a living unit turned back toward straight ahead.
-pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    turn_turrets_toward(h, class, unit, false, 0.0, 0.0);
+pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    turn_turrets_toward(h, unit, false, 0.0, 0.0);
 }
 
 /// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
 pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h: &mut *h, class, unit };
-    let goal = s.h.current_goal(s.unit);
-    let kind = if goal != 0 { s.h.goal_type(goal) } else { 0 };
+    let goal = h.current_goal(unit);
+    let kind = if goal != 0 { h.goal_type(goal) } else { 0 };
     if goal == 0
         || (kind != GOAL_ATTACK_UNIT
             && kind != GOAL_ATTACK_GROUND
@@ -340,19 +315,19 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let mut target = [0.0f32; 3];
     if kind == GOAL_ATTACK_UNIT {
-        let attacked = s.h.attack_unit_target(goal);
-        let complex = s.h.complex_handle(attacked);
+        let attacked = h.attack_unit_target(goal);
+        let complex = h.complex_handle(attacked);
         if complex != 0 {
-            target = s.h.physical_position(complex);
+            target = h.physical_position(complex);
         } else {
-            let [x, y] = s.h.tile_coords(attacked);
+            let [x, y] = h.tile_coords(attacked);
             target[0] = x as f32;
             target[1] = y as f32;
         }
     } else {
-        s.h.read_goal_location(goal, &mut target);
+        h.read_goal_location(goal, &mut target);
     }
-    turn_turrets_toward(h, class, unit, true, target[0], target[1]);
+    turn_turrets_toward(h, unit, true, target[0], target[1]);
 }
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.

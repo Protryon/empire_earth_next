@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    attack_frame_reads: Vec<(u64, usize)>,
+    animation_models: Vec<(u64, u32)>,
+
     next_parts: BTreeMap<u64, u64>,
     pub assigned: Vec<(u64, u64)>,
     pub owners: Vec<(u64, u64)>,
@@ -220,6 +223,19 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         false
     }
+    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+        self.attack_frame_reads.push((unit, self.animation_models.len()));
+        3
+    }
+    fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.animation_models.push((unit, model.state));
+    }
+    fn animation_state(&mut self, _: u64) -> u32 {
+        0
+    }
+    fn animation_paused(&mut self, _: u64) -> bool {
+        false
+    }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }
@@ -400,12 +416,9 @@ fn an_animal_fires_on_its_attack_frames() {
     h.frame = 12;
     h.physics = true;
     update_animal(&mut h, 100, 1);
-    // the animation (uc_anim.rs), then the attack frame's test, in place
-    assert_eq!(h.count(crate::units::uc_anim::EE_UNITS_UC_ATTACK_FRAME_SET), 1);
-    assert!(
-        h.log.iter().position(|e| e.0 == crate::units::uc_anim::EE_UNITS_UC_PAUSED)
-            < h.log.iter().position(|e| e.0 == crate::units::uc_anim::EE_UNITS_UC_ATTACK_FRAME_SET)
-    );
+    // The animation clock sees its model before the attack set is chosen and read.
+    assert_eq!(h.attack_frame_reads, [(1, 1)]);
+    assert_eq!(h.animation_models, [(1, 0), (1, 3)]);
     assert_eq!(h.ticks, [TickCall::Effects(100, 1), TickCall::CombatTimers(1)], "off-map animal skips physics");
 }
 
