@@ -55,8 +55,6 @@ pub const EE_UNITS_CU_CAMOUFLAGE_POWER_SET: i32 = 534;
 pub const EE_UNITS_CU_SET_CONTAINS_UNIT: i32 = 535;
 /// `UpdateCamouflage(mCommand != NULL ? mCommand->mType : 0)`
 pub const EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND: i32 = 537;
-/// `EEMovePassengers(this, a, a->GetPlayer() != GetPlayer())`
-pub const EE_UNITS_CU_MOVE_PASSENGERS: i32 = 541;
 /// `EETakeOverLoad(this, a)`
 pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
 /// unit `a`'s `mGoalQueues.size()`
@@ -349,7 +347,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 }
 
 // ---- the bodies (`ee_units_cu_body`'s `what`)
-pub const EE_UNITS_CU_DO_COPY_FROM: i32 = 60;
 pub const EE_UNITS_CU_DO_RESET: i32 = 61;
 pub const EE_UNITS_CU_DO_FREE_NODE: i32 = 63;
 pub const EE_UNITS_CU_DO_SWAP_GRAPHIC: i32 = 64;
@@ -423,7 +420,13 @@ fn bits(v: f32) -> i64 {
 
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
-pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64) {
+pub fn copy_from<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    other: u64,
+    rts: u64,
+    transfer_passengers: impl FnOnce(&mut H),
+) {
     let s = &mut S { h, unit };
     let pair = [unit, other];
     s.h.copy_step(pair, CopyStep::ProjectileStart);
@@ -478,7 +481,7 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
     s.h.copy_step(pair, CopyStep::Scaled(input));
     s.q(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND);
     s.h.copy_step(pair, CopyStep::Movement);
-    s.qa(EE_UNITS_CU_MOVE_PASSENGERS, other);
+    transfer_passengers(s.h);
     s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
     let mut i = 0;
     while i < s.qa(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT, other) && i < s.qa(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT, unit) {
@@ -898,11 +901,6 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
 /// Runs body `what` (`EE_UNITS_CU_DO_*` of this module) on `unit`; None for another module's.
 pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, _c: i64) -> Option<i64> {
     Some(match what {
-        // a: the other unit as an EEComplexUnit*, b: as the RTSUnit*
-        EE_UNITS_CU_DO_COPY_FROM => {
-            copy_from(h, unit, a as u64, b as u64);
-            0
-        }
         // a: the goal queue count, b: the random heading
         EE_UNITS_CU_DO_RESET => {
             reset(h, unit, a, b != 0);

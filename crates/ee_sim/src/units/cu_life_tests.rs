@@ -112,7 +112,9 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(EE_UNITS_CU_GOAL_CLONE, 40, 0, 41)
         .answer(EE_UNITS_CU_CONTAINER, 0, 0, 90)
         .answer(EE_UNITS_CU_BEHAVIOR, 0, 0, 5);
-    copy_from(&mut h, 1, other, 8);
+    let mut transferred = None;
+    copy_from(&mut h, 1, other, 8, |h| transferred = Some(h.log.len()));
+    let transfer = transferred.expect("transfer called after movement");
     assert_eq!(h.count(EE_UNITS_CU_COPY_LOCATION), 1);
     assert_eq!(h.copies[1], (h.at(EE_UNITS_CU_COPY_LOCATION) + 1, CopyStep::State { same_size: true }));
     assert!(h.asked(EE_UNITS_CU_SET_UNLOAD_TRANSPORT, 40, 0));
@@ -120,9 +122,10 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     assert!(h.asked(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER, 41, 0));
     assert!(h.asked(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS, 90, other as i64));
     assert_eq!(h.copies[3], (h.at(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND), CopyStep::Scaled(Default::default())));
-    assert_eq!(h.copies[4], (h.at(EE_UNITS_CU_MOVE_PASSENGERS), CopyStep::Movement));
+    assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[6], (h.at(EE_UNITS_CU_HOME_BASE), CopyStep::Production));
-    assert!(h.at(EE_UNITS_CU_MOVE_PASSENGERS) < h.at(EE_UNITS_CU_GOAL_CLONE));
+    assert_eq!(transfer, h.at(EE_UNITS_CU_TAKE_OVER_LOAD));
+    assert!(transfer < h.at(EE_UNITS_CU_GOAL_CLONE));
     assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((EE_UNITS_CU_UNIT_COPY_FROM, 8)));
     // no human: the behaviour is not tested against the table
     assert_eq!(h.count(EE_UNITS_CU_BEHAVIOR_IS), 0);
@@ -140,7 +143,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
     h.source.mHomeBase = Some(crate::ids::UnitId::from_parts(7, 1));
     h.source.mU0DC.x = 123.5;
     h.source.mIsDisabled = true;
-    copy_from(&mut h, 1, 7, 8);
+    copy_from(&mut h, 1, 7, 8, |_| {});
     let dst = &h.record;
     assert_eq!((dst.mLastHitPoints, dst.mPower, dst.mFlightTime, dst.mReloadTimer), (75, 20, 20, 25));
     assert_eq!(dst.mHomeBase, h.source.mHomeBase);
@@ -151,7 +154,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
 #[test]
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let mut h = Mock::default();
-    copy_from(&mut h, 1, 7, 8);
+    copy_from(&mut h, 1, 7, 8, |_| {});
     assert_eq!(h.copies[1].1, CopyStep::State { same_size: false });
     let ops: Vec<_> = h
         .log
@@ -170,7 +173,7 @@ fn a_humans_copy_drops_harass() {
         .answer(EE_UNITS_CU_HAS_CLASS, 0, 0, 1)
         .answer(EE_UNITS_CU_CLASS_BEHAVIOR, 0, 0, 33)
         .sequence(EE_UNITS_CU_BEHAVIOR, 0, 0, &[0, 33]);
-    copy_from(&mut h, 1, 7, 7);
+    copy_from(&mut h, 1, 7, 7, |_| {});
     assert!(h.asked(EE_UNITS_CU_SET_BEHAVIOR, 0, 0));
     assert!(h.asked(EE_UNITS_CU_SET_BEHAVIOR, 33, 0));
     assert_eq!(h.count(EE_UNITS_CU_BEHAVIOR_IS), 1);

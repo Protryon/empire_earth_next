@@ -408,7 +408,6 @@ pub const EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD: i32 = 9;
 pub const EE_UNITS_UB_DO_WAITING_GATHERER: i32 = 12;
 pub const EE_UNITS_UB_DO_UPGRADE_HIT_POINTS: i32 = 13;
 pub const EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS: i32 = 15;
-pub const EE_UNITS_UB_DO_MOVE_PASSENGERS: i32 = 17;
 pub const EE_UNITS_UB_DO_TAKE_OVER_LOAD: i32 = 18;
 pub const EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC: i32 = 19;
 pub const EE_UNITS_UB_DO_FIND_TARGET_NEAR: i32 = 20;
@@ -1428,10 +1427,6 @@ pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
             recompute_area_effects(h, a);
             0
         }
-        EE_UNITS_UB_DO_MOVE_PASSENGERS => {
-            move_passengers(h, a, b, c_bool(c));
-            0
-        }
         EE_UNITS_UB_DO_TAKE_OVER_LOAD => {
             take_over_load(h, a, b);
             0
@@ -1689,6 +1684,15 @@ pub mod game {
                         let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &self.message);
                         crate::world::game_hooks::shared().ui.post_chat(message);
                     }
+                    0
+                }
+                EE_UNITS_UB_COPY_FROM => {
+                    crate::units::unit_calls::game::copy_from(a, b, |other, conversion| {
+                        // Preserve the outer adaptation's text and scratch arrays during
+                        // recursive cargo conversion. Only the input stream is shared.
+                        let commands: &mut dyn FnMut(UnitAction) = &mut self.commands;
+                        move_passengers(&mut Game::new(commands), a, other, conversion);
+                    });
                     0
                 }
                 EE_UNITS_UB_GATE_REPLACED => {
