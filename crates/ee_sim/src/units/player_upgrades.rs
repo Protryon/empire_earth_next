@@ -65,10 +65,7 @@ pub fn body(op: i32, p: u64, b: i64) -> Option<i64> {
     use crate::units::player_body::{
         EE_UNITS_PLAYER_BODY_CLASS_STATS, EE_UNITS_PLAYER_BODY_UPGRADES_CLEAR, EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE,
     };
-    use crate::units::player_rest::{EE_UNITS_PLAYER_BODY_UPGRADE_AT, EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS};
     Some(match op {
-        EE_UNITS_PLAYER_BODY_UPGRADE_SLOTS => slots(p) as i64,
-        EE_UNITS_PLAYER_BODY_UPGRADE_AT => at(p, b as usize) as i64,
         EE_UNITS_PLAYER_BODY_UPGRADES_RESIZE => {
             resize(p, b as usize);
             0
