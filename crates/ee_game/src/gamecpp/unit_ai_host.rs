@@ -108,6 +108,12 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
             eff.mNewUnitClass as i64
         }
+        // The worker's FinishBuilding transaction may submit a local replant
+        // before loading buttons or advancing to the next building part.
+        EE_UNITS_GOAL_HOST_X_SET_BUILT => {
+            ee_sim::units::cu_body::game::set_built_with_input(a, true, true, true, replant);
+            0
+        }
         EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
         EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
             crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);

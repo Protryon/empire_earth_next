@@ -106,7 +106,6 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             EE_UNITS_GOAL_HOST_GARRISON_UNIT => {
                 i64::from(ee_units_cu_body(EE_UNITS_CU_DO_GARRISON_UNIT, p(a), b as i64, 0, 0) != 0)
             }
-            EE_UNITS_GOAL_HOST_X_SET_BUILT => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(a), 1, 1, 1)),
             EE_UNITS_GOAL_HOST_PLAY_EFFECT => done(ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, p(a), long(i0), 0, 0)),
             EE_UNITS_GOAL_HOST_X_KILL => done(ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0)),
             EE_UNITS_GOAL_HOST_SET_HIT_POINTS => set_hit_points(a, long(i0)),
