@@ -1108,7 +1108,7 @@ impl PlayerSaveHost for PlayerFile<'_> {
                 let unit = if reading { item } else { self.unit };
                 let kind =
                     crate::units::rec::with_unit(unit, |u| i32::from(u.rts.mObjectKind.mValue)).expect("unit file");
-                return crate::units::unit_file::ee_units_unit_file(reading, unit, kind, major, minor, file.as_ptr());
+                return crate::units::unit_file::ee_units_unit_file(reading, unit, kind, major, minor, file);
             }
             EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => crate::units::player_units::kill_unit(self.player, item, true),
             EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
