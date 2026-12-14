@@ -153,3 +153,38 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
     world.unit_classes_mut().set_slot(id, 0);
     assert_eq!(apply_unit_sets(&mut world, handle), None);
 }
+
+#[test]
+fn class_construction_keeps_research_and_names_through_registration() {
+    let mut row = ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]);
+    row.0[..6].copy_from_slice(b"Gold\0?");
+    let script = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAIScriptName);
+    row.0[script..script + 3].copy_from_slice(b"abc");
+    let last = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAttributes) + 199 * 4;
+    row.0[last..last + 4].copy_from_slice(&1337_i32.to_le_bytes());
+    let tech = core::mem::offset_of!(ee_data::tables::DbUnitClass, mTechnology);
+    row.0[tech..tech + 4].copy_from_slice(&42_i32.to_le_bytes());
+    assert_eq!(row.technology(), 42);
+    assert_eq!(row.research(200), None);
+    assert_eq!(row.research(usize::MAX), None);
+    let mut table = crate::world::UnitClassTable::default();
+    ClassOp::Assign(1).apply(&mut table, 0);
+    let handle = ClassOp::Allocate.apply(&mut table, 0).unwrap() as u64;
+    ClassOp::Name(row.name()).apply(&mut table, handle);
+    ClassOp::ScriptName(row.script()).apply(&mut table, handle);
+    ClassOp::Resize(1).apply(&mut table, handle);
+    ClassOp::Research(0, row.research(199).unwrap()).apply(&mut table, handle);
+    assert_eq!(ClassOp::ScriptLength.apply(&mut table, handle), Some(3));
+    ClassOp::Register(ClassId::new(0), handle).apply(&mut table, 0);
+    ClassOp::Script(123).apply(&mut table, handle);
+    ClassOp::MediaLoaded(true).apply(&mut table, handle);
+    ClassOp::LandBuilding(true).apply(&mut table, handle);
+    let class = table.by_handle(handle).unwrap();
+    assert!(class.is_media_loaded && class.fields.mIsLandBuildingClass);
+    assert_eq!(class.links.mAIScript, crate::world::unit_class_fields::AiScriptHandle::from_raw(123));
+    assert_eq!(table.by_handle(handle).unwrap().name_str(), "Gold");
+    assert_eq!(ClassOp::Technology(0).apply(&mut table, handle), Some(1337));
+    assert_eq!(ClassOp::Technology(1).apply(&mut table, handle), None);
+    table.clear();
+    assert_eq!(ClassOp::Count.apply(&mut table, handle), None);
+}

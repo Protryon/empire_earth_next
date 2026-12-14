@@ -26,7 +26,7 @@ mod runtime {
     use ee_sim::world::unit_arrays::free as ee_units_cu_arrays_free;
 
     use ee_sim::units::eu_more::{
-        EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY, EE_UNITS_EUM_DO_INIT_AT,
+        EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY,
     };
     use ee_sim::units::unit_calls::EE_UNITS_VC_FREE_NODE;
 
@@ -113,13 +113,6 @@ mod runtime {
 
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
 
-    pub(crate) fn unit_create(cls: *mut c_void, x: i32, y: i32, player: *mut c_void) -> u64 {
-        let u = ee_sim::units::eu_more::game::new_unit() as usize as *mut c_void;
-        let xy = ((x as u32) as i64) | (((y as u32) as u64) << 32) as i64;
-        ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, u, cls, xy, player as usize as i64);
-        u as usize as u64
-    }
-
     pub(crate) fn release_pool() {
         let mut entries = crate::gamecpp::records::with_units_mut(|units| units.drain_all());
         // Release the arena borrow before destructors re-enter simulation code.
@@ -132,7 +125,7 @@ mod runtime {
         }
     }
 
-    pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64, c: i64) -> i64 {
+    pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64) -> i64 {
         use ee_sim::units::cu_life::*;
         use ee_sim::units::cu_small::*;
         use ee_sim::units::u12a_small::*;

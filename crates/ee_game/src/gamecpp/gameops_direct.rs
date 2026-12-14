@@ -578,7 +578,6 @@ mod imp {
     use super::super::records as rec;
     use super::super::{map, rast, P};
 
-    use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
     use ee_base::fs::{CppFile, FsFile};
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
@@ -898,16 +897,7 @@ mod imp {
 
     /// `EEUnit::Create(class, x, y, player)`: a new simple unit (`new EEUnit`, then its Init; the class host's case).
     pub(crate) fn pw_unit_create(class: P, x: i64, y: i64, player: P) -> P {
-        let mut f = [0.0f32; 4];
-        ee_units_uc_host(
-            ee_sim::units::uc_create::EE_UNITS_UC_SIMPLE_CREATE,
-            class as u64,
-            0,
-            player as u64,
-            x,
-            y,
-            Some(&mut f),
-        ) as P
+        ee_sim::units::eu_more::game::create_unit(class as u64, [x as i32, y as i32], player as u64) as P
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
