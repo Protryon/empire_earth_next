@@ -266,6 +266,17 @@ impl UnitClassTable {
         handle
     }
 
+    /// A newly constructed class only exists in the pending list. Read its
+    /// type before moving the box into the indexed table and publishing it.
+    pub(crate) fn register_pending(&mut self, handle: u64) {
+        let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
+        let id = ClassId::new(class.fields.mUnitType as u16);
+        if id.index() < self.slots.len() {
+            self.set_slot(id, handle);
+            self.push_sorted_type(id);
+        }
+    }
+
     /// Registers a class (previously allocated via [`alloc_pending`]) into slot `id`, or
     /// releases slot `id` when `handle == 0`.
     pub fn set_slot(&mut self, id: ClassId, handle: u64) {
