@@ -14,7 +14,7 @@ use crate::astar::continent_grid::EePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::modifier_obj::{self, Kind};
-use crate::astar::path_search::Raw;
+type Raw<'a> = dyn FnMut(i32, &mut EePathIo) -> i64 + 'a;
 use crate::astar::pm::*;
 use crate::astar::search_note::*;
 use crate::astar::world_view::{read_world, write_world};

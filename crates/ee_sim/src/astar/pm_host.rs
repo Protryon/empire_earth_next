@@ -10,9 +10,7 @@ use crate::astar::graph_search::{
     EE_PATH_GRAPH_ENDS, EE_PATH_GRAPH_OBJECT, EE_PATH_GRAPH_REVS_WORLD, EE_PATH_SS_INFO, EE_PATH_SS_IS_NEIGHBOR,
     EE_PATH_SS_NEIGHBOR,
 };
-use crate::astar::path_search::{
-    EE_PATH_BLOCKED_TILES, EE_PATH_GOAL_UNIT, EE_PATH_UNIT_TILES, EE_PATH_VIEW_FREE, EE_PATH_VIEW_NEW,
-};
+use crate::astar::path_search::TileWorld;
 use crate::astar::pm::*;
 use crate::astar::pm_bounded::{
     EE_PATH_CAPTURE_ACTIVE, EE_PATH_CAPTURE_COMMIT, EE_PATH_MAP_SIZE, EE_PATH_UNIT_LOCATION, EE_PATH_UNIT_TILE,
@@ -123,8 +121,56 @@ fn unit_tiles(_unit: u64, _margin: f32) -> Vec<(i64, i64)> {
     Vec::new()
 }
 
-fn tiles_payload(tiles: &[(i64, i64)]) -> crate::astar::pm::PathPayload {
-    crate::astar::pm::PathPayload::Tiles(tiles.iter().map(|&(x, y)| EePoint { x: x as i32, y: y as i32 }).collect())
+fn points(tiles: Vec<(i64, i64)>) -> Vec<EePoint> {
+    tiles.into_iter().map(|(x, y)| EePoint { x: x as i32, y: y as i32 }).collect()
+}
+
+impl TileWorld for PathServices {
+    fn map(&self) -> u64 {
+        read_world(|w| w.map().map_or(0, |m| m.as_handle()))
+    }
+    fn map_size(&self, map: u64) -> i32 {
+        if map == 0 {
+            return 0;
+        }
+        read_world(|w| w.map().map_or(0, |m| m.size() as i32))
+    }
+    fn new_view(&mut self, map: u64) -> crate::astar::ffi::EeAStarViewCallbacks {
+        let view = crate::astar::world_view::EeAStarWorldView { map, quiet: false, ..Default::default() };
+        crate::astar::world_view::world_view_callbacks(view)
+    }
+    fn reference(&mut self, unit: u64, add: bool) {
+        reference(unit, add)
+    }
+    fn goal_unit(&self, unit: u64) -> (u16, bool) {
+        let Some(((x, y), allowed)) = read_world(|w| {
+            let u = UnitView::from_world_handle(w, unit)?;
+            let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
+            let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
+            Some((u.tile_xy(), !computer || transport))
+        }) else {
+            return (0, false);
+        };
+        let continent = crate::astar::world_view::cm()
+            .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
+            .map_or(0, |r| r.continent_id_at(x as i32, y as i32));
+        (continent, allowed)
+    }
+    fn unit_tiles(&self, unit: u64) -> Vec<EePoint> {
+        let sea = read_world(|w| {
+            UnitView::from_world_handle(w, unit)
+                .and_then(|u| u.class_in(w))
+                .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
+        });
+        if sea {
+            points(unit_tiles(unit, 0.0))
+        } else {
+            Vec::new()
+        }
+    }
+    fn blocked_tiles(&self, unit: u64, goal: EePoint, wide: bool) -> Vec<EePoint> {
+        points(blocked_tiles(unit, (goal.x.into(), goal.y.into()), wide, self.clock().time).unwrap_or_default())
+    }
 }
 
 /// Filter the walker's contacts in one World snapshot, preserving contact
@@ -193,8 +239,6 @@ fn sub_sector(id: i64) -> u64 {
 /// Pure map and unit queries. The caller borrows the world once per query.
 /// No callbacks, changes to path queues or capture writes are allowed here.
 enum Query {
-    Map,
-    MapSize,
     Location,
     Tile,
     Player,
@@ -215,8 +259,6 @@ impl Query {
         let unit = || UnitView::from_world_handle(world, h);
         let areas = world.areas();
         match self {
-            Query::Map => return Some(world.map().map_or(0, |m| m.as_handle() as i64)),
-            Query::MapSize => return Some(if io.h[1] == 0 { 0 } else { world.map().map_or(0, |m| m.size()) }),
             Query::Location => {
                 let p = unit()?.location_in(world);
                 io.i[0] = i64::from(p[0].to_bits());
@@ -383,36 +425,13 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
         | EE_PATH_QUEUE_RESOLVE => request_op(op, io),
         EE_PATH_REBUILD => {
             // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
-            let map = read_world(|w| w.map().map_or(0, |m| m.as_handle()));
+            let map = services.map();
             let region = crate::astar::modifier_obj::influence_region_size();
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
             i64::from(crate::astar::cm_passes::rebuild(map, region))
         }
         EE_PATH_SUB_SECTORS => cm_table(EeAStarCmTable::PathSubSectors).len() as i64,
         EE_PATH_SUB_SECTOR => i64::from(sub_sector(io.i[0]) != 0),
-        EE_PATH_VIEW_NEW => {
-            let view = crate::astar::world_view::EeAStarWorldView { map: io.h[1], quiet: false, ..Default::default() };
-            io.payload = crate::astar::pm::PathPayload::ViewCallbacks(Some(Box::new(
-                crate::astar::world_view::world_view_callbacks(view),
-            )));
-            1
-        }
-        EE_PATH_VIEW_FREE => 0,
-        EE_PATH_BLOCKED_TILES => {
-            let tiles = blocked_tiles(h, (io.i[0], io.i[1]), io.i[2] != 0, services.clock().time)?;
-            io.payload = tiles_payload(&tiles);
-            0
-        }
-        EE_PATH_UNIT_TILES => {
-            let sea = read_world(|w| {
-                UnitView::from_world_handle(w, h)
-                    .map(|u| u.class_in(w).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0))
-            })?;
-            if sea {
-                io.payload = tiles_payload(&unit_tiles(h, 0.0));
-            }
-            0
-        }
         EE_PATH_GRAPH_OBJECT => sub_sector(io.i[0]) as i64,
         EE_PATH_CAPTURE_ACTIVE => i64::from(crate::app::capture_record::active()),
         EE_PATH_CAPTURE_COMMIT => {
@@ -423,8 +442,8 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
         }
         _ => {
             let query = match op {
-                EE_PATH_MAP => Query::Map,
-                EE_PATH_MAP_SIZE => Query::MapSize,
+                EE_PATH_MAP => return Some(services.map() as i64),
+                EE_PATH_MAP_SIZE => return Some(services.map_size(io.h[1]).into()),
                 EE_PATH_UNIT_LOCATION => Query::Location,
                 EE_PATH_UNIT_TILE => Query::Tile,
                 EE_PATH_UNIT_PLAYER => Query::Player,
@@ -443,19 +462,6 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
                     crate::astar::world_view::cm()
                         .is_none_or(|r| continent_at(r, io.i[0], io.i[1]) == continent_at(r, io.i[2], io.i[3])),
                 ),
-                EE_PATH_GOAL_UNIT => {
-                    let ((x, y), allowed) = read_world(|w| {
-                        let u = UnitView::from_world_handle(w, h)?;
-                        let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
-                        let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
-                        Some((u.tile_xy(), !computer || transport))
-                    })?;
-                    io.i[0] = crate::astar::world_view::cm()
-                        .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
-                        .map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32)));
-                    io.i[1] = i64::from(allowed);
-                    return Some(0);
-                }
                 EE_PATH_UNIT_WAYPOINTS => Query::Waypoints,
                 crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS => Query::WaypointPoints,
                 EE_PATH_UNIT_GOAL_TILE => Query::GoalTile,
