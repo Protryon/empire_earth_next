@@ -18,6 +18,7 @@ pub struct SharedWorld {
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
+    pub graphic_effects: super::graphic_effects::GraphicEffects,
     pub graphics: crate::geom::graphic_store::GraphicLibrary,
     pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,
@@ -94,8 +95,6 @@ pub struct GameHooks {
     pub physics_generate: fn() -> f32,
     /// `gEffectDetail` preference value.
     pub effect_detail: fn() -> u32,
-    /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*`.
-    pub graphic_effect_fields: fn(u64) -> *const ee_data::tables::EeDataGraphicEffectFields,
 }
 
 // The registration stores only immutable dispatch and whether capture is enabled.
@@ -401,11 +400,6 @@ pub fn physics_generate() -> f32 {
 /// `gEffectDetail` preference value (0 if unregistered).
 pub fn effect_detail() -> u32 {
     hooks().map_or(0, |h| (h.effect_detail)())
-}
-
-/// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*` (null if unregistered).
-pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).

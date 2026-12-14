@@ -327,7 +327,7 @@ pub(crate) fn ae_graphic_effect_get(id: i32) -> usize {
 }
 
 pub(crate) fn ae_graphic_effect_reference(effect: usize) {
-    crate::gamecpp::reference_counted(effect);
+    crate::sim_world::shared().graphic_effects.retain(effect);
 }
 
 /// `EEMedia::Get(id)` (NULL past the table).

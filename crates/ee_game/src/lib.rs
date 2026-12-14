@@ -172,11 +172,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         },
         physics_generate: physics::random_generate,
         effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
-        graphic_effect_fields: |fx| {
-            core::ptr::with_exposed_provenance(
-                fx as usize + core::mem::offset_of!(preload_media::EeGameGraphicEffect, fields),
-            )
-        },
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {

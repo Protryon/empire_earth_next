@@ -756,7 +756,7 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
             let e = fx[(step - cc::EE_CALAMITY_STEP_EFFECT1) as usize];
             if list == cc::EE_CALAMITY_MEDIA_DESTROY {
                 if e != 0 {
-                    super::release_counted(e);
+                    crate::sim_world::shared().graphic_effects.release(e);
                 }
             } else if e != 0 && load {
                 crate::preload_media::effect_load(e, on_demand);
@@ -850,7 +850,7 @@ fn calamity_class_initialize(kl: P, data: &EeCalamityData) {
             *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
                 e as *mut _;
             if e != 0 {
-                super::reference_counted(e);
+                crate::sim_world::shared().graphic_effects.retain(e);
             }
         } else if i == 4 {
             klass(kl).mSound =
@@ -1059,7 +1059,7 @@ fn functor_new(kl: P, kind: u32) -> P {
     let k = klass(kl);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         fobj(fu).effects[0] = k.mGraphicEffect2 as P;
-        super::reference_counted(fobj(fu).effects[0]);
+        crate::sim_world::shared().graphic_effects.retain(fobj(fu).effects[0]);
     } else if kind == cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL {
         fobj(fu).effects[0] = k.mGraphicEffect3 as P;
     } else if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
@@ -1075,7 +1075,7 @@ fn functor_delete(fu: P) {
         return;
     }
     if functor(fu).mKind == cc::EE_CALAMITY_FUNCTOR_FIRE {
-        super::release_counted(functor_effect(fu, 0));
+        crate::sim_world::shared().graphic_effects.release(functor_effect(fu, 0));
     }
     // SAFETY: made by `functor_new`, deleted once (the class's media list clears its pointer)
     drop(super::take_boxed::<ContagionFunctor>(fu));

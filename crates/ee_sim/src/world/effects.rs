@@ -140,6 +140,18 @@ impl Provider {
     }
 }
 
+/// Load the unit's graphic effect and its linked media.
+pub fn load_media(effect: usize, load: bool) {
+    let shared = super::game_hooks::shared();
+    shared.graphic_effects.load(&shared.graphics, effect, load, false);
+}
+pub fn release_media(effect: usize) {
+    super::game_hooks::shared().graphic_effects.release(effect);
+}
+pub fn retain_media(effect: usize) {
+    super::game_hooks::shared().graphic_effects.retain(effect);
+}
+
 /// The registered effects, else [`NoEffects`].
 pub fn effects() -> &'static dyn Effects {
     super::game_hooks::hooks().map_or(&NoEffects as &dyn Effects, |hooks| hooks.effects.0)

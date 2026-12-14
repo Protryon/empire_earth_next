@@ -60,10 +60,10 @@ fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
 fn graphic_effect_reference(e: u64) {
-    super::reference_counted(e as P);
+    crate::sim_world::shared().graphic_effects.retain(e as P);
 }
 fn graphic_effect_release(e: u64) {
-    super::release_counted(e as P);
+    crate::sim_world::shared().graphic_effects.release(e as P);
 }
 fn graphic_effect_load(e: u64, on_demand: bool) {
     crate::preload_media::effect_load(e as P, on_demand);

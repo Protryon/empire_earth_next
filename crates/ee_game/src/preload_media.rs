@@ -29,8 +29,6 @@ type P = usize;
 
 // ---- Rust-allocated EEGraphicObject, EEGraphicEffect, EEMusicObject
 
-pub use ee_render::gfx::geffect_table::GraphicEffectRecord as EeGameGraphicEffect;
-
 pub use ee_sim::geom::graphic_store::EeGameGraphicObject;
 #[cfg(test)]
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart};
@@ -91,12 +89,6 @@ fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
     let record =
         EeGameGraphicObject { file_name_hash: ee_render::gfx::rfil::text32(Some(&names[0])), ..Default::default() };
     GraphicAllocation { record, names, parts: GraphicParts::default() }
-}
-
-/// The last reference may belong to a unit or a rendered effect after the
-/// database has already detached its table.
-fn effect_free(p: *mut c_void) {
-    table::release_effect(p as usize);
 }
 
 impl EeGameMusicObject {
@@ -548,7 +540,7 @@ pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) 
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
 pub fn dump_effect_ids(file: P) {
-    let ids = table::ee_gfx_geffect_ids();
+    let ids = crate::sim_world::shared().graphic_effects.ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
         let Some(fields) = table::geffect_fields(id) else { continue };
@@ -565,7 +557,7 @@ pub fn dump_effect_ids(file: P) {
 }
 
 pub fn unload_effects() {
-    table::clear_effects(crate::gamecpp::release_counted);
+    crate::sim_world::shared().graphic_effects.replace(Vec::new());
 }
 
 /// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
@@ -816,19 +808,14 @@ pub fn load_effects(file: P) -> i32 {
             let mut fields = EeDataGraphicEffectFields::default();
             let mut link = EeDataGraphicEffectLinks::default();
             let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, &mut link);
-            rows.push(is_effect.then(|| table::EffectRow {
+            rows.push(is_effect.then(|| ee_sim::world::graphic_effects::EffectRow {
                 fields,
                 object: media_get(link.media as u64),
                 linked: link.linked,
             }));
         },
     );
-    // SAFETY: the renderer owns the registered graphic effect records, with
-    // the UReferenceCounter prefix. Only its last release removes a record.
-    let kind = unsafe {
-        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free)
-    };
-    table::replace_effects(rows, kind, EE_MEDIA_KIND_EFFECT, crate::gamecpp::release_counted);
+    crate::sim_world::shared().graphic_effects.replace(rows);
     result
 }
 
@@ -954,8 +941,6 @@ pub(crate) fn load_music_file(file: *mut c_void) -> i32 {
 
 /// `EEMusicObject`.
 pub const EE_MEDIA_KIND_MUSIC: usize = 2;
-/// `EEGraphicEffect`.
-pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 
 /// Ignore cleared or stale selections in the debug sound controls.
 pub(crate) fn sound_set_volume(sound: usize, volume: f32) {
@@ -1028,26 +1013,13 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     0
 }
 
-const GEFFECT_HOST: table::EeGfxGeffectHost = table::EeGfxGeffectHost {
-    media_count: |object| graphic_row(object).map(|row| row.usage.count()),
-    media_load: |object| {
-        if media().contains(object as u64) {
-            graphic_load_media(object);
-        }
-    },
-    media_unload: |object| {
-        if media().contains(object as u64) {
-            graphic_unload_media(object);
-        }
-    },
-};
-
 pub fn effect_load(effect: P, on_demand: bool) {
-    table::ee_gfx_geffect_load(effect, on_demand, &GEFFECT_HOST);
+    let shared = crate::sim_world::shared();
+    shared.graphic_effects.load(&shared.graphics, effect, true, on_demand);
 }
-
 pub fn effect_unload(effect: P) {
-    table::ee_gfx_geffect_unload(effect, &GEFFECT_HOST);
+    let shared = crate::sim_world::shared();
+    shared.graphic_effects.load(&shared.graphics, effect, false, false);
 }
 
 #[cfg(test)]
