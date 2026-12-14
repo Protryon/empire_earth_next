@@ -100,8 +100,6 @@ pub const EE_SCENARIO_EN_AREA_INDEX: u32 = 28;
 /// `gPhysics->mCurrentTick`.
 pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
 
-/// `manager->mPendingEffects.clear()`.
-pub const EE_SCENARIO_EN_PENDING_CLEAR: u32 = 41;
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -301,14 +299,6 @@ pub mod game {
                     })
                 })
                 .unwrap_or(0),
-            EE_SCENARIO_EN_PENDING_CLEAR => {
-                if let Some(mid) = opt_mgr_id(p) {
-                    crate::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
-                    });
-                }
-                0
-            }
             EE_SCENARIO_EN_PHYSICS_TICK | EE_SCENARIO_EN_MANAGER => crate::scenario::world_views::with_read(|t| {
                 let Some(world) = WorldView::global(t) else {
                     return 0;
@@ -989,11 +979,11 @@ pub mod game {
 
     /// The list host over `manager` (`names` the name list out, `None` for none).
     fn with_lists<R>(
-        manager: *mut c_void,
+        manager: crate::ids::ScenarioManagerId,
         names: Option<&mut EeScenarioNames>,
         f: impl FnOnce(&EeScenarioListHost<'_>) -> R,
     ) -> R {
-        let host = EeScenarioListHost { manager: mgr_id(manager), names: std::cell::RefCell::new(names), op: list_op };
+        let host = EeScenarioListHost { manager, names: std::cell::RefCell::new(names), op: list_op };
         f(&host)
     }
 
@@ -1901,12 +1891,13 @@ pub mod game {
     }
 
     pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
-        let m = mid.to_raw() as usize as *mut _;
         crate::scenario::store::with_manager_mut(mid, |mgr| {
             crate::scenario::manager::reset(&mut mgr.fields, &mut mgr.timed);
         });
-        ee_scenario_en_list(m, EE_SCENARIO_LS_RESET, 0, 0, 0, null());
-        en(EE_SCENARIO_EN_PENDING_CLEAR, m, 0);
+        with_lists(mid, None, lists::host_reset);
+        crate::scenario::store::with_manager_mut(mid, |mgr| {
+            mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
+        });
     }
 
     /// `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
@@ -1917,7 +1908,7 @@ pub mod game {
             EE_SCENARIO_MN_RESET => reset_manager(mgr_id(m)),
             EE_SCENARIO_MN_PREPARE => {
                 cinematic::ee_scenario_unload_media(h, true);
-                with_lists(m, None, |l| {
+                with_lists(mgr_id(m), None, |l| {
                     let mut ctx = EeScenarioHostContext::default();
                     let mut sh = host::<G>(&mut ctx);
                     lists::host_prepare_media(l, &mut sh);
@@ -1930,7 +1921,7 @@ pub mod game {
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn ee_scenario_en_text(m: *mut c_void, file: *mut c_void, export: bool, kind: u32, validate: bool) -> i32 {
         let mut ctx = EeScenarioTextContext { manager: m, file };
-        with_lists(m, None, |l| {
+        with_lists(mgr_id(m), None, |l| {
             let mut op =
                 |op, slot, value, element, text: &std::ffi::CStr, text2: &std::ffi::CStr, out: &mut Vec<u8>| {
                     text_op(&mut ctx, op, slot, value, element, text, text2, out)
@@ -1946,14 +1937,14 @@ pub mod game {
 
     /// `EEScenarioManager::Get*Names` into `out`.
     pub fn ee_scenario_en_list_names(m: *mut c_void, list: u32, out: &mut EeScenarioNames) {
-        with_lists(m, Some(out), |l| lists::host_names(l, list));
+        with_lists(mgr_id(m), Some(out), |l| lists::host_names(l, list));
     }
 
     /// The manager's list entries (`EE_SCENARIO_LS_*`; `Reset`'s lists, `SortList`, `NewEntry`, `MoveEntry`,
     /// `DeleteEntry`, `DuplicateEntry`, the `Find*ByID`s, `GetObjectIndex`, `ObjectChanged`): an
     /// element's address, a bool or an index.
     pub fn ee_scenario_en_list(m: *mut c_void, op: u32, list: u32, a: i64, b: i64, p: *mut c_void) -> i64 {
-        with_lists(m, None, |l| match op {
+        with_lists(mgr_id(m), None, |l| match op {
             EE_SCENARIO_LS_RESET => {
                 lists::host_reset(l);
                 0
