@@ -20,7 +20,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::collections::VecDeque;
-use std::ffi::c_void;
 
 use crate::world::unit_class_fields::SoundObjectHandle;
 use crate::world::unit_fields::EeCxxSoundInstance;
@@ -29,11 +28,7 @@ use crate::units::player_events_split::{
     EE_UNITS_EVENTS_SOUNDS, EE_UNITS_EVENTS_X_CURRENT_SET, EE_UNITS_EVENTS_X_HAS_CURRENT, EE_UNITS_EVENTS_X_HAS_PLAYED,
     EE_UNITS_EVENTS_X_HAS_SOUND,
 };
-use crate::units::player_save::{
-    EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-    EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::SaveIo;
 
 /// One event (`EEPPlayerEvent`'s members).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -379,59 +374,49 @@ impl EeUnitsPlayerEvents {
 }
 
 /// `EEPPlayerEvent::Load`: the source, type, time, flag, location and text, each read stopping at the first error.
-fn load_event<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(e: &mut EeUnitsPlayerEvent, prim: &mut F) -> i32 {
-    let long = |v: &mut i32, prim: &mut F| {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = prim(EE_UNITS_PLAYER_SAVE_READ_LONG, &mut io);
-        *v = io.i as i32;
-        r
-    };
+fn load_event(e: &mut EeUnitsPlayerEvent, prim: &mut impl SaveIo) -> i32 {
     let (mut x, mut y): (i32, i32) = (0, 0);
-    let mut r = long(&mut x, prim);
+    let mut r = prim.read_long(&mut x);
     if r != 0 {
         return r;
     }
-    r = long(&mut y, prim);
+    r = prim.read_long(&mut y);
     (e.source_x, e.source_y) = (x, y);
     if r != 0 {
         return r;
     }
-    r = long(&mut e.kind, prim);
+    r = prim.read_long(&mut e.kind);
     if r != 0 {
         return r;
     }
-    let mut io = EeUnitsPlayerSaveIo { f: e.time, ..Default::default() };
-    r = prim(EE_UNITS_PLAYER_SAVE_READ_FLOAT, &mut io);
-    e.time = io.f;
+    r = prim.read_float(&mut e.time);
     if r != 0 {
         return r;
     }
-    let mut io = EeUnitsPlayerSaveIo { b: u8::from(e.active), ..Default::default() };
-    r = prim(EE_UNITS_PLAYER_SAVE_READ_BOOL, &mut io);
-    e.active = io.b != 0;
+    r = prim.read_bool(&mut e.active);
     if r != 0 {
         return r;
     }
-    r = long(&mut x, prim);
+    r = prim.read_long(&mut x);
     if r != 0 {
         return r;
     }
-    r = long(&mut y, prim);
+    r = prim.read_long(&mut y);
     (e.x, e.y) = (x, y);
     if r == 0 {
-        r = long(&mut e.text, prim);
+        r = prim.read_long(&mut e.text);
     }
     r
 }
 
 /// `EEPPlayerEventList::Load`: the count, then each event (pushed at the back whatever its load gave).
-pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &mut EeUnitsPlayerEvents, mut prim: F) -> i32 {
-    let mut io = EeUnitsPlayerSaveIo::default();
-    let r = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut io);
+pub fn load(list: &mut EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
+    let mut count = 0;
+    let r = prim.read_ulong(&mut count);
     if r == 0 {
-        for _ in 0..io.i as u32 {
+        for _ in 0..count {
             let mut e = EeUnitsPlayerEvent::default();
-            load_event(&mut e, &mut prim);
+            load_event(&mut e, prim);
             list.serial += 1;
             list.events.push_back((list.serial, e));
         }
@@ -440,42 +425,33 @@ pub fn load<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &mut EeUnitsPl
 }
 
 /// `EEPPlayerEventList::Save`: the count, then each event's words until a write fails.
-pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &EeUnitsPlayerEvents, mut prim: F) -> i32 {
-    let long = |v: i32, prim: &mut F| {
-        prim(EE_UNITS_PLAYER_SAVE_WRITE_LONG, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    };
-    let mut r = prim(
-        EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-        &mut EeUnitsPlayerSaveIo { i: list.events.len() as i64, ..Default::default() },
-    );
+pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
+    let mut r = prim.write_ulong(list.events.len() as u32);
     for (_, e) in &list.events {
         if r != 0 {
             break;
         }
-        r = long(e.source_x, &mut prim);
+        r = prim.write_long(e.source_x);
         if r == 0 {
-            r = long(e.source_y, &mut prim);
+            r = prim.write_long(e.source_y);
         }
         if r == 0 {
-            r = long(e.kind, &mut prim);
+            r = prim.write_long(e.kind);
         }
         if r == 0 {
-            r = prim(EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, &mut EeUnitsPlayerSaveIo { f: e.time, ..Default::default() });
+            r = prim.write_float(e.time);
         }
         if r == 0 {
-            r = prim(
-                EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-                &mut EeUnitsPlayerSaveIo { b: u8::from(e.active), ..Default::default() },
-            );
+            r = prim.write_bool(e.active);
         }
         if r == 0 {
-            r = long(e.x, &mut prim);
+            r = prim.write_long(e.x);
         }
         if r == 0 {
-            r = long(e.y, &mut prim);
+            r = prim.write_long(e.y);
         }
         if r == 0 {
-            r = long(e.text, &mut prim);
+            r = prim.write_long(e.text);
         }
     }
     r
@@ -750,14 +726,7 @@ pub fn ee_units_events_next(events: &mut EeUnitsPlayerEvents) -> Option<(i32, i3
     events.next_event().map(|e| (e.source_x, e.source_y))
 }
 
-/// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
-pub fn ee_units_events_file(
-    list: &mut EeUnitsPlayerEventList,
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    save_it: bool,
-) -> i32 {
-    let prim = move |op, io: &mut EeUnitsPlayerSaveIo| f(crate::units::player_save::SaveCtx::from_ptr(ctx), op, 0, io);
+pub fn ee_units_events_file(list: &mut EeUnitsPlayerEventList, prim: &mut impl SaveIo, save_it: bool) -> i32 {
     list.events.as_deref_mut().map_or(0, |events| if save_it { save(events, prim) } else { load(events, prim) })
 }
 

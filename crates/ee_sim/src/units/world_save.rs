@@ -18,7 +18,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::player_save::PlayerSaveHost;
+use crate::units::save_prim::SaveIo;
 
 const OK: i32 = 0;
 
@@ -60,7 +60,7 @@ pub enum WorldPart {
 
 /// A save stream and the world records it can read or restore. Handles in
 /// ordered lists can include null entries. No list borrows a live arena.
-pub trait WorldHost: PlayerSaveHost {
+pub trait WorldHost: SaveIo {
     fn has(&self, feature: SaveFeature) -> bool;
     fn load_part(&mut self, part: WorldPart, town_areas: bool) -> i32;
     fn save_part(&mut self, part: WorldPart);
@@ -149,7 +149,7 @@ pub(crate) struct Ghosts {
 // ---- the load
 
 /// `count` ids after a count: the ids read until the first failure.
-fn read_ids<F: PlayerSaveHost + ?Sized>(h: &mut F, result: &mut i32, into: &mut Vec<u32>) {
+fn read_ids<F: SaveIo + ?Sized>(h: &mut F, result: &mut i32, into: &mut Vec<u32>) {
     let mut count: u32 = 0;
     *result = h.read_ulong(&mut count);
     let mut i: u32 = 0;
@@ -392,7 +392,7 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
 // ---- the save
 
 /// `count` ids after their count, until the first failed write.
-fn write_ids<F: PlayerSaveHost + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
+fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
     let mut result = h.write_ulong(ids.len() as u32);
     for &id in ids {
         if result != OK {

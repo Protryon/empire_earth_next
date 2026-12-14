@@ -72,60 +72,61 @@ impl Mock {
 }
 
 impl PlayerSaveHost for Mock {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            // `long` and `unsigned long` are the same 4 bytes in the file (the save writes mNumCapitols as a long,
-            // the load reads it as an unsigned long)
-            EE_UNITS_PLAYER_SAVE_READ_ULONG => match self.read() {
-                Some(Tok::U(v) | Tok::L(v)) => {
-                    io.i = v;
-                    0
-                }
-                Some(t) => panic!("ulong: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_LONG => match self.read() {
-                Some(Tok::L(v) | Tok::U(v)) => {
-                    io.i = v;
-                    0
-                }
-                Some(t) => panic!("long: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_FLOAT => match self.read() {
-                Some(Tok::F(v)) => {
-                    io.f = f32::from_bits(v);
-                    0
-                }
-                Some(t) => panic!("float: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_READ_BOOL => match self.read() {
-                Some(Tok::B(v)) => {
-                    io.b = u8::from(v);
-                    0
-                }
-                Some(t) => panic!("bool: read {t:?}"),
-                None => 5,
-            },
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG => {
-                self.out.push(Tok::U(io.i));
-                0
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        match self.read() {
+            Some(Tok::U(x) | Tok::L(x)) => {
+                *v = x as u32;
+                OK
             }
-            EE_UNITS_PLAYER_SAVE_WRITE_LONG => {
-                self.out.push(Tok::L(io.i));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => {
-                self.out.push(Tok::F(io.f.to_bits()));
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                self.out.push(Tok::B(io.b != 0));
-                0
-            }
-            _ => panic!("unexpected primitive {op}"),
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
         }
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        self.out.push(Tok::U(i64::from(v)));
+        OK
+    }
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        match self.read() {
+            Some(Tok::U(x) | Tok::L(x)) => {
+                *v = x as i32;
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        self.out.push(Tok::L(i64::from(v)));
+        OK
+    }
+    fn read_float(&mut self, v: &mut f32) -> i32 {
+        match self.read() {
+            Some(Tok::F(x)) => {
+                *v = f32::from_bits(x);
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_float(&mut self, v: f32) -> i32 {
+        self.out.push(Tok::F(v.to_bits()));
+        OK
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        match self.read() {
+            Some(Tok::B(x)) => {
+                *v = x;
+                OK
+            }
+            Some(t) => panic!("wrong token {t:?}"),
+            None => 5,
+        }
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        self.out.push(Tok::B(v));
+        OK
     }
 }
 impl PlayerArchive for Mock {
@@ -567,27 +568,39 @@ struct UnitIo {
 }
 
 impl PlayerSaveHost for UnitIo {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
-                let Some(w) = self.words.pop_front() else { return 5 };
-                if op == EE_UNITS_PLAYER_SAVE_READ_ULONG {
-                    io.i = w;
-                } else {
-                    io.b = w as u8;
-                }
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG => {
-                self.out.push(io.i);
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => {
-                self.out.push(i64::from(io.b));
-                0
-            }
-            _ => panic!("unexpected primitive {op}"),
-        }
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        let Some(x) = self.words.pop_front() else {
+            return 5;
+        };
+        *v = x as u32;
+        OK
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        self.out.push(i64::from(v));
+        OK
+    }
+    fn read_long(&mut self, _v: &mut i32) -> i32 {
+        unreachable!()
+    }
+    fn write_long(&mut self, _v: i32) -> i32 {
+        unreachable!()
+    }
+    fn read_float(&mut self, _v: &mut f32) -> i32 {
+        unreachable!()
+    }
+    fn write_float(&mut self, _v: f32) -> i32 {
+        unreachable!()
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        let Some(x) = self.words.pop_front() else {
+            return 5;
+        };
+        *v = x != 0;
+        OK
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        self.out.push(i64::from(v));
+        OK
     }
 }
 impl UnitArchive for UnitIo {

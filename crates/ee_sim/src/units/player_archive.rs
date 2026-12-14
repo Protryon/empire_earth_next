@@ -42,14 +42,13 @@ impl PlayerFile<'_> {
             lists.off_map_file(
                 OffMapFile::Load(index),
                 SaveCtx(self.file.file).as_ptr(),
-                members::file_primitive,
                 &mut EeUnitsPlayerSaveIo::default(),
             )
         })
     }
     fn save_off_map(&self, index: u32) -> i32 {
         let record = with_player_lists(self.player, |lists| lists.off_map.get(index as usize).map(|r| **r)).flatten();
-        record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr(), members::file_primitive))
+        record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr()))
     }
     fn unit_file(&self, unit: u64, reading: bool) -> i32 {
         let kind = crate::units::rec::with_unit(unit, |u| i32::from(u.rts.mObjectKind.mValue)).expect("unit file");
@@ -271,7 +270,7 @@ impl PlayerArchive for PlayerFile<'_> {
         if status != OK {
             return status;
         }
-        load_list(&mut entry.1, |op, io| members::file_primitive(file, op, 0, io))
+        load_list(&mut entry.1, &mut SaveCtx(file.0))
     }
     fn queue_len(&mut self) -> u32 {
         self.queue().map.len() as u32
@@ -283,7 +282,7 @@ impl PlayerArchive for PlayerFile<'_> {
     fn save_queue_list(&mut self, index: u32) -> i32 {
         let file = SaveCtx(self.file.file);
         let (_, entry) = self.queue().map.iter().nth(index as usize).expect("queued item");
-        save_list(&entry.1, |op, io| members::file_primitive(file, op, 0, io))
+        save_list(&entry.1, &mut SaveCtx(file.0))
     }
 }
 

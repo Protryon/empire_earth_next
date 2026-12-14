@@ -37,10 +37,8 @@ pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
 #[cfg(test)]
 use crate::units::player_save::EeUnitsPlayerSaved;
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
 use crate::units::player_stats::EeUnitsPlayerStats;
+use crate::units::save_prim::SaveIo;
 
 /// `kTributeFee`
 pub const EE_UNITS_PLAYER_TRIBUTE_FEE: f32 = 0.4;
@@ -840,27 +838,25 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
 // ---- the saved game's queue (player_save.rs's QUEUED operations) and the tick's walk
 /// `FSLoadVector<unsigned long>` into `list`: the size, then each element read into the last one's value.
-pub fn load_list<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &mut Vec<u32>, mut prim: F) -> i32 {
-    let mut io = EeUnitsPlayerSaveIo::default();
-    let mut result = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut io);
-    let size = io.i as u32;
-    let mut element = EeUnitsPlayerSaveIo::default();
+pub fn load_list(list: &mut Vec<u32>, file: &mut impl SaveIo) -> i32 {
+    let mut size = 0;
+    let mut result = file.read_ulong(&mut size);
+    let mut element = 0;
     for _ in 0..size {
-        result = prim(EE_UNITS_PLAYER_SAVE_READ_ULONG, &mut element);
-        list.push(element.i as u32);
+        result = file.read_ulong(&mut element);
+        list.push(element);
     }
     result
 }
 
 /// `FSSaveVector<unsigned long>`: the size, then each element until a write fails.
-pub fn save_list<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &[u32], mut prim: F) -> i32 {
-    let mut result =
-        prim(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, &mut EeUnitsPlayerSaveIo { i: list.len() as i64, ..Default::default() });
+pub fn save_list(list: &[u32], file: &mut impl SaveIo) -> i32 {
+    let mut result = file.write_ulong(list.len() as u32);
     for &x in list {
         if result != 0 {
             break;
         }
-        result = prim(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, &mut EeUnitsPlayerSaveIo { i: x as i64, ..Default::default() });
+        result = file.write_ulong(x);
     }
     result
 }

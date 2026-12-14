@@ -31,7 +31,7 @@ fn unit_id(unit: *mut c_void) -> u32 {
 pub fn ee_units_statistics_file(
     s: &mut crate::units::player_stats::EeUnitsPlayerStatistics,
     stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
-    file: crate::units::player_save::SaveCtx,
+    mut file: crate::units::player_save::SaveCtx,
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
@@ -40,9 +40,9 @@ pub fn ee_units_statistics_file(
     if r != 0 {
         r
     } else if save {
-        crate::units::player_stats::save(stats, s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::save(stats, s.mEndTime, &mut file)
     } else {
-        crate::units::player_stats::load(stats, &mut s.mEndTime, |op, io| file_primitive(file, op, 0, io))
+        crate::units::player_stats::load(stats, &mut s.mEndTime, &mut file)
     }
 }
 
@@ -69,10 +69,14 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
             let id = with_player(p, |pl| pl.objects.mAirTraffic[index as usize]).flatten().expect("player air traffic");
             if save {
                 let snapshot = crate::units::atc::with_atc(id, Clone::clone).expect("live air traffic");
-                crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
+                crate::units::atc_save::save(
+                    &snapshot,
+                    &mut crate::units::player_save::SaveCtx(file.file),
+                    &mut unit_id,
+                )
             } else {
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
-                let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
+                let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
                 crate::units::atc::AtcRef::new(id).with(|atc| *atc = loaded);
                 rc
             }
@@ -94,7 +98,7 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
                 }
             })
             .expect("group owner");
-            crate::units::group_host::ee_units_group_file(g, save, f, file_primitive)
+            crate::units::group_host::ee_units_group_file(g, save, f)
         }
         _ => with_player_mut(p, |pl| match section {
             Section::Statistics => {
@@ -110,9 +114,11 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
             Section::Civilization => pl.civilization.load(major, minor, &mut ee_base::fs::CppFile(f)),
             Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
             Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
-            Section::Events => {
-                crate::units::player_events::ee_units_events_file(&mut pl.events, f, file_primitive, save)
-            }
+            Section::Events => crate::units::player_events::ee_units_events_file(
+                &mut pl.events,
+                &mut crate::units::player_save::SaveCtx(file.file),
+                save,
+            ),
             _ => unreachable!(),
         })
         .unwrap_or(0),

@@ -722,13 +722,17 @@ struct SaveFile {
     file: ee_sim::units::player_save::SaveCtx,
 }
 
-impl ee_sim::units::player_save::PlayerSaveHost for SaveFile {
-    fn call(&mut self, op: i32, _: u32, io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(self.physics, self.file.0),
-            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(self.physics, self.file.0),
-            _ => ee_sim::units::save_prim::game::ee_units_save_primitive(self.file, op, io),
-        }
+impl ee_sim::units::save_prim::SaveIo for SaveFile {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+        self.file.transfer(field)
+    }
+}
+impl ee_sim::units::physics_save::PhysicsSave for SaveFile {
+    fn load_rts(&mut self) -> i32 {
+        sys::physics_load(self.physics, self.file.0)
+    }
+    fn save_rts(&mut self) -> i32 {
+        sys::physics_save(self.physics, self.file.0)
     }
 }
 

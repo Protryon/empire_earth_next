@@ -183,59 +183,14 @@ pub trait UnitArchive: PlayerSaveHost {
 
 /// File primitives shared by the save readers and writers.
 pub trait PlayerSaveHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32;
-
-    fn op(&mut self, op: i32) -> i32 {
-        self.call(op, 0, &mut EeUnitsPlayerSaveIo::default())
-    }
-    fn op_at(&mut self, op: i32, index: u32) -> i32 {
-        self.call(op, index, &mut EeUnitsPlayerSaveIo::default())
-    }
-    fn op_with(&mut self, op: i32, value: i64) -> i32 {
-        self.call(op, 0, &mut EeUnitsPlayerSaveIo { i: value, ..Default::default() })
-    }
-    /// A query's `io` after the call.
-    fn query(&mut self, op: i32, index: u32) -> EeUnitsPlayerSaveIo {
-        let mut io = EeUnitsPlayerSaveIo::default();
-        self.call(op, index, &mut io);
-        io
-    }
-    fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, &mut io);
-        *v = io.i as u32;
-        r
-    }
-    fn read_long(&mut self, v: &mut i32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, &mut io);
-        *v = io.i as i32;
-        r
-    }
-    fn read_float(&mut self, v: &mut f32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { f: *v, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_FLOAT, 0, &mut io);
-        *v = io.f;
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { b: u8::from(*v), ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_BOOL, 0, &mut io);
-        *v = io.b != 0;
-        r
-    }
-    fn write_ulong(&mut self, v: u32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_long(&mut self, v: i32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_LONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_float(&mut self, v: f32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, 0, &mut EeUnitsPlayerSaveIo { f: v, ..Default::default() })
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_BOOL, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(v), ..Default::default() })
-    }
+    fn read_ulong(&mut self, v: &mut u32) -> i32;
+    fn write_ulong(&mut self, v: u32) -> i32;
+    fn read_long(&mut self, v: &mut i32) -> i32;
+    fn write_long(&mut self, v: i32) -> i32;
+    fn read_float(&mut self, v: &mut f32) -> i32;
+    fn write_float(&mut self, v: f32) -> i32;
+    fn read_bool(&mut self, v: &mut bool) -> i32;
+    fn write_bool(&mut self, v: bool) -> i32;
 }
 
 /// Access to a player's `EeUnitsPlayerSaved` record: either via `World` by player handle (game path, releasing the
@@ -880,8 +835,29 @@ struct PlayerFile<'a> {
 
 #[cfg(not(test))]
 impl PlayerSaveHost for PlayerFile<'_> {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        crate::units::save_prim::game::ee_units_save_primitive(SaveCtx(self.file.file), op, io)
+    fn read_ulong(&mut self, v: &mut u32) -> i32 {
+        crate::units::save_prim::SaveIo::read_ulong(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_ulong(&mut self, v: u32) -> i32 {
+        crate::units::save_prim::SaveIo::write_ulong(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_long(&mut self, v: &mut i32) -> i32 {
+        crate::units::save_prim::SaveIo::read_long(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_long(&mut self, v: i32) -> i32 {
+        crate::units::save_prim::SaveIo::write_long(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_float(&mut self, v: &mut f32) -> i32 {
+        crate::units::save_prim::SaveIo::read_float(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_float(&mut self, v: f32) -> i32 {
+        crate::units::save_prim::SaveIo::write_float(&mut SaveCtx(self.file.file), v)
+    }
+    fn read_bool(&mut self, v: &mut bool) -> i32 {
+        crate::units::save_prim::SaveIo::read_bool(&mut SaveCtx(self.file.file), v)
+    }
+    fn write_bool(&mut self, v: bool) -> i32 {
+        crate::units::save_prim::SaveIo::write_bool(&mut SaveCtx(self.file.file), v)
     }
 }
 #[cfg(not(test))]
