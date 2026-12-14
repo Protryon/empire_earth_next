@@ -169,12 +169,14 @@ pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::objects::{area_kind_of, AreaKind};
     let h = area as u64;
-    let p = match area_kind_of(h) {
+    use crate::astar::cm_world::{ee_astar_area_random_point, AreaPick};
+    let pick = match area_kind_of(h) {
         Some(AreaKind::Town) => return town_random_point(h),
         Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
-        Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
-        _ => crate::astar::cm_world::ee_astar_area_random_point(h),
+        Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => AreaPick::OnMap,
+        _ => AreaPick::Any,
     };
+    let p = ee_astar_area_random_point(h, pick);
     EeHerdPoint { mX: p.x as _, mY: p.y as _ }
 }
 

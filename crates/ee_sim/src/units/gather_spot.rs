@@ -186,7 +186,7 @@ mod game {
     impl SpotWorld for World<'_> {
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::unit_tiles(1, resource, &mut tiles);
+            crate::units::uu_ffi::resource_spots(resource, &mut tiles);
             tiles
         }
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {

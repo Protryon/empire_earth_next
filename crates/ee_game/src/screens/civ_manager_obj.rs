@@ -10,22 +10,8 @@
 // the forwards are the FFI module's (absent from a test binary)
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_sim::tech::civ_apply::{CivHost, EeTechCivCall, EeTechCivReply};
-
+use super::civ_manager_calls::Host;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
-
-/// The simulation's world calls (`EECivHostCall`'s, now Rust's): the civilization host's cases.
-pub(crate) struct Host<'a, C: Cpp + ?Sized> {
-    pub c: &'a mut C,
-}
-
-impl<C: Cpp + ?Sized> CivHost for Host<'_, C> {
-    fn call(&mut self, call: &EeTechCivCall) -> EeTechCivReply {
-        let mut reply = EeTechCivReply::default();
-        crate::screens::civ_manager_calls::host(self.c, call, &mut reply);
-        reply
-    }
-}
 
 /// `EECivReadAll(file)`: the file's bytes (whole chunks of 0x1000 while a chunk reads, then byte by byte); None
 /// when it does not open. The file is closed either way.
@@ -65,7 +51,7 @@ pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i3
     let commit = &mut ee_sim::app::capture::commit;
     let capture =
         crate::screens::civ_capture::apply_begin(c, upgrade, player, &crate::screens::civ_capture::MANAGER, commit);
-    let result = ee_sim::tech::civ_apply::apply_upgrade(&mut Host { c: &mut *c }, upgrade, player as i32);
+    let result = ee_sim::tech::civ_apply::apply_upgrade(&mut Host::new(c), upgrade, player as i32);
     if let Some(a) = capture {
         crate::screens::civ_capture::apply_end(c, *a, result, commit);
     }

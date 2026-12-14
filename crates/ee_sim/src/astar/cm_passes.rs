@@ -19,7 +19,7 @@ use std::ptr::NonNull;
 
 use crate::astar::area_ops;
 use crate::astar::cm::{EeAStarCmGrid, EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::cm_io::{self, EeAStarCmIo};
+use crate::astar::cm_io;
 use crate::astar::cm_queries;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, EePoint};
@@ -680,12 +680,6 @@ fn sector_rect(s: u64) -> AStarRect {
     AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
 
-/// The region size global (`gEEAIRegionSize`, the C++'s).
-fn set_region_size(v: i32) {
-    let mut io = EeAStarCmIo { h: [0, 0], i: [v as i64, 0, 0, 0] };
-    cm_io::call_host(cm_io::EE_ASTAR_CM_SET_REGION_SIZE, &mut io);
-}
-
 impl Cm {
     /// `CreatePathSectors(map, areas)`: `areas` the path area fill (its id grid).
     fn create_path_sectors(&mut self, p: &Pass, areas: std::sync::Arc<EeAStarFlood>) {
@@ -694,7 +688,7 @@ impl Cm {
         let mut id: u16 = 1;
         self.rec_mut().delete_path_sectors();
         let sizes = crate::astar::sectors::sector_sizes(p.size_class());
-        set_region_size(sizes.region_size as i32);
+        self.rec_mut().set_archive_region_size(sizes.region_size as i32);
         fill.init(p.size, p.size);
         self.rec_mut().init_sectors(p.size as i32, sizes.sector_size as i32);
         let (sx, sy, sector_size) = (self.rec().sectors_x, self.rec().sectors_y, self.rec().sector_size);

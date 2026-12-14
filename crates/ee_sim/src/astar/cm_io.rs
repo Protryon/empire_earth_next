@@ -4,10 +4,7 @@
 //! FNV-1a 64 (`EEAIContinentFill`, `EEAIContinentDigest`, TEST ONLY). The tile lookups they need
 //! (`GetContinentID`, `GetPathSubSectorID` with their searches through the sectors once a grid is freed) are here too.
 //!
-//! The objects are Rust's (objects.rs): the record of an object is found from its address by their layout
-//! (`EeAStarCmLayout`: each record's offset in its object); what only the C++ can answer goes through the host
-//! (`EeAStarCmHostFn`): an area's `Contains` (its hull test writes the HULL capture records), the owner of a town or
-//! herd, the region size global, the map tiles' AI values.
+//! Area containment emits HULL captures during point lookup.
 //!
 //! RUST_PLAN 2.1: the C++'s orders (tables by index, lists as stored, the sub sectors numbered as the writer met
 //! them), its widths (`U16` written as 4 bytes, a flag as 1), and its bounds checks on a damaged block.
@@ -43,60 +40,6 @@ pub struct EeAStarCmLayout {
     pub sub_sector: usize,
     /// `EEAIPathSubSector::mTiles`
     pub sub_tiles: usize,
-}
-
-/// One host call's values.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeAStarCmIo {
-    pub h: [u64; 2],
-    pub i: [i64; 4],
-}
-
-/// The host: `op` with `io`; the answer.
-pub type EeAStarCmHostFn = fn(op: i32, io: &mut EeAStarCmIo) -> i64;
-
-/// `h0` an `EEAIArea*`, `i0`/`i1` a tile: `Contains` (1/0)
-pub const EE_ASTAR_CM_CONTAINS: i32 = 1;
-/// `h0` an `EEAIArea*` of no table: a town (`i0` 7, `i1` its town id, `i2` its player) or a herd (8), else `i0` 0
-pub const EE_ASTAR_CM_OWNER: i32 = 2;
-/// `gEEAIRegionSize`
-pub const EE_ASTAR_CM_REGION_SIZE: i32 = 3;
-/// `gEEAIRegionSize = i0`
-pub const EE_ASTAR_CM_SET_REGION_SIZE: i32 = 4;
-/// the map's size, -1 without a map
-pub const EE_ASTAR_CM_MAP_SIZE: i32 = 5;
-/// tile (`i0`, `i1`)'s `mAIValue`, 0 off the map
-pub const EE_ASTAR_CM_AI_VALUE: i32 = 6;
-/// tile (`i0`, `i1`)'s `mAIValue = i2` (nothing off the map)
-pub const EE_ASTAR_CM_SET_AI_VALUE: i32 = 7;
-
-static HOST_FN: std::sync::OnceLock<EeAStarCmHostFn> = std::sync::OnceLock::new();
-
-/// The host the state's readers and writers call.
-pub fn ee_astar_cm_set_host(f: EeAStarCmHostFn) {
-    let _ = HOST_FN.set(f);
-}
-
-/// A host call (the other modules' questions to the C++).
-pub(crate) fn call_host(op: i32, io: &mut EeAStarCmIo) -> i64 {
-    host(op, io)
-}
-
-fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
-    let Some(&f) = HOST_FN.get() else {
-        return 0;
-    };
-    if let Some(v) = crate::astar::cm_host::answer(op, io) {
-        return v;
-    }
-    f(op, io)
-}
-
-fn host1(op: i32, h: u64, i: [i64; 4]) -> (i64, EeAStarCmIo) {
-    let mut io = EeAStarCmIo { h: [h, 0], i };
-    let r = host(op, &mut io);
-    (r, io)
 }
 
 // ---- the tile helpers over the safe `astar::objects` table
@@ -142,7 +85,7 @@ pub fn forests() -> Vec<u64> {
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
 pub(crate) fn contains(h: u64, x: i32, y: i32) -> bool {
-    host1(EE_ASTAR_CM_CONTAINS, h, [x as i64, y as i64, 0, 0]).0 != 0
+    crate::astar::cm_host::contains(h, x, y)
 }
 
 // ---- the tile lookups
@@ -374,8 +317,14 @@ fn area_owner(r: &EeAStarCmRecord, h: u64) -> (i32, i32, i32) {
             return (owner, i as i32, -1);
         }
     }
-    let (_, io) = host1(EE_ASTAR_CM_OWNER, h, [0, -1, -1, 0]);
-    (io.i[0] as i32, io.i[1] as i32, io.i[2] as i32)
+    #[cfg(not(test))]
+    {
+        crate::astar::cm_restore::owner(h)
+    }
+    #[cfg(test)]
+    {
+        (0, -1, -1)
+    }
 }
 
 const REGIONS_MAGIC: u32 = 0x4752_4d43; // "CMRG"
@@ -408,7 +357,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
     for v in [r.sector_size, r.sector_area, r.sectors_x, r.sectors_y] {
         o.long(v);
     }
-    o.i32(host1(EE_ASTAR_CM_REGION_SIZE, 0, [0; 4]).0 as i32);
+    o.i32(r.archive_region_size());
     // the grids
     let tiles = (r.width as usize).wrapping_mul(r.height as usize);
     o.flag(r.tile_values.is_some());
@@ -425,12 +374,14 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
     let fw = r.flags_width as usize;
     write_grid(&mut o, flags.as_deref(), fw.wrapping_mul(fw));
     // the map tiles' AI values
-    for x in 0..r.width as i64 {
-        for y in 0..r.height as i64 {
-            let v = host1(EE_ASTAR_CM_AI_VALUE, 0, [x, y, 0, 0]).0 as i8;
-            o.bytes.push(v as u8);
+    crate::astar::world_view::read_world(|w| {
+        for x in 0..r.width as i64 {
+            for y in 0..r.height as i64 {
+                let v = crate::astar::cm_host::ai_value(w, x as i32, y as i32);
+                o.bytes.push(v as u8);
+            }
         }
-    }
+    });
     // the continents
     let continents = r.table(EeAStarCmTable::Continents);
     o.u32(continents.len() as u32);
@@ -1195,13 +1146,13 @@ pub fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
         Some(())
     })();
     let region = i.long();
-    let map = host1(EE_ASTAR_CM_MAP_SIZE, 0, [0; 4]).0;
+    let map = crate::astar::cm_host::map_size();
     ok?;
     let region = region?;
     if map < 0 || r.width != map as u32 || r.height != map as u32 {
         return None;
     }
-    host1(EE_ASTAR_CM_SET_REGION_SIZE, 0, [region as i64, 0, 0, 0]);
+    r.set_archive_region_size(region as i32);
     loaded.last_serial = r.last_serial;
     let tiles = (r.width as usize).wrapping_mul(r.height as usize);
     r.set_grid(EeAStarCmGrid::TileValues, None);
@@ -1245,12 +1196,15 @@ pub fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
             }
         }
     }
-    for x in 0..r.width as i64 {
-        for y in 0..r.height as i64 {
-            let v = i.take(1)?[0] as i8;
-            host1(EE_ASTAR_CM_SET_AI_VALUE, 0, [x, y, v as i64, 0]);
+    crate::astar::world_view::write_world(|w| {
+        for x in 0..r.width as i64 {
+            for y in 0..r.height as i64 {
+                let v = i.take(1)?[0] as i8;
+                crate::astar::cm_host::set_ai_value(w, x as i32, y as i32, v);
+            }
         }
-    }
+        Some(())
+    })?;
     // the continents first (the other parts name them by index); their neighbours once all are made
     let n = i.count()?;
     keep_table(r, EeAStarCmTable::Continents, n);

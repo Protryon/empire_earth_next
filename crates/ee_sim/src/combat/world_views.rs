@@ -6,14 +6,11 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::damage::{
-    EE_COMBAT_W_EXPERIENCE, EE_COMBAT_W_HIT_CAPTURE, EE_COMBAT_W_SET_RESOURCE, EE_COMBAT_W_UNIT_COMPLEX,
-};
 use crate::combat::leaves::{EE_COMBAT_W_POSITION, EE_COMBAT_W_SEES_MAP, EE_COMBAT_W_TILE_AT, EE_COMBAT_W_TILE_HEIGHT};
 use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_CORNER_BLOCKED, EE_COMBAT_W_LAST_ATTACKER, EE_COMBAT_W_MUZZLE_FLASH,
-    EE_COMBAT_W_SET_AMMUNITION, EE_COMBAT_W_SET_FLIGHT_TIME, EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT,
-    EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
+    EeCombatWorldArgs, EE_COMBAT_W_MUZZLE_FLASH, EE_COMBAT_W_SET_AMMUNITION, EE_COMBAT_W_SET_FLIGHT_TIME,
+    EE_COMBAT_W_SHOT_EFFECT_BETWEEN, EE_COMBAT_W_SPARKS_AT, EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT,
+    EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
@@ -41,7 +38,6 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
 }
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
-#[cfg(not(test))]
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
     crate::scenario::world_views::read_unit(handle, f)
 }
@@ -82,107 +78,42 @@ pub fn answers(code: i32) -> bool {
             | EE_COMBAT_W_SPECIAL_EFFECT
             | EE_COMBAT_W_MUZZLE_FLASH
             | EE_COMBAT_W_SHOT_EFFECT_BETWEEN
-            | EE_COMBAT_W_EXPERIENCE
-            | EE_COMBAT_W_SET_RESOURCE
             | EE_COMBAT_W_SPECIAL_OFF
             | EE_COMBAT_W_SET_AMMUNITION
             | EE_COMBAT_W_SET_FLIGHT_TIME
-            | EE_COMBAT_W_UNIT_COMPLEX
-            | EE_COMBAT_W_LAST_ATTACKER
             | EE_COMBAT_W_SEES_MAP
             | EE_COMBAT_W_TILE_HEIGHT
             | EE_COMBAT_W_POSITION
             | EE_COMBAT_W_TILE_AT
-            | EE_COMBAT_W_CORNER_BLOCKED
-            | EE_COMBAT_W_HIT_CAPTURE
-    ) || cfg!(not(test))
-        && matches!(
-            code,
-            crate::combat::world::EE_COMBAT_W_CAN_GET_TO_UNIT
-                | crate::combat::world::EE_COMBAT_W_CONTINENT_AT
-                | crate::combat::world::EE_COMBAT_W_CONTINENT_LINK
-                | crate::combat::world::EE_COMBAT_W_CONNECTED_FOR_UNIT
-                | crate::combat::world::EE_COMBAT_W_FIND_PATH
-        )
-}
-
-/// The reach tests' continent manager queries (the paths lane's round 1: ee_sim::astar cm_unit.rs and the manager's
-/// record): `CanGetToUnit`, `GetContinentAt(unit)`, `AreAdjacent` of two continents' ids, `AreConnectedForUnit`.
-#[cfg(not(test))]
-fn reach_op(code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
-    use crate::astar::cm::EeAStarCmTable;
-    use crate::combat::world::{
-        EE_COMBAT_W_CAN_GET_TO_UNIT, EE_COMBAT_W_CONNECTED_FOR_UNIT, EE_COMBAT_W_CONTINENT_AT,
-        EE_COMBAT_W_CONTINENT_LINK, EE_COMBAT_W_FIND_PATH,
-    };
-    let r = crate::astar::world_view::cm();
-    Some(match code {
-        EE_COMBAT_W_CAN_GET_TO_UNIT => {
-            let (x, y) = read_unit(other, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            u64::from(crate::astar::cm_unit::can_get_to_unit_safe(object, (x, y)))
-        }
-        EE_COMBAT_W_CONTINENT_AT => {
-            let (x, y) = read_unit(object, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            let r = r?;
-            if (x as u32) >= r.width || (y as u32) >= r.height {
-                return Some(0);
-            }
-            match r.continent_id_at(x, y) {
-                0 => 0,
-                id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
-            }
-        }
-        EE_COMBAT_W_CONTINENT_LINK => {
-            let r = r?;
-            let from = crate::astar::objects::with_continent(object, |c| c.id).unwrap_or(0);
-            let to = crate::astar::objects::with_continent(other, |c| c.id).unwrap_or(0);
-            u64::from(r.adjacent(from as usize, to as usize))
-        }
-        EE_COMBAT_W_FIND_PATH => {
-            // FindPath(object, the map, a0 a1, a2 a3, the window a4..a7, kind 0xb, revs a8, an attackable modifier):
-            // the first tile into a0 a1, the path's length
-            let map = read_world(|w| w.map().map_or(0, |m| m.as_handle()));
-            let modifier = crate::astar::modifier_obj::new_attackable(object, other);
-            let window = crate::astar::pm_entry::EePathWindow {
-                top: a[4] as i32 as i32,
-                left: a[5] as i32 as i32,
-                bottom: a[6] as i32 as i32,
-                right: a[7] as i32 as i32,
-            };
-            let (from, to) = ((a[0] as i32 as i32, a[1] as i32 as i32), (a[2] as i32 as i32, a[3] as i32 as i32));
-            let path = crate::astar::pm_entry::find_path_visited(
-                object,
-                map,
-                from,
-                to,
-                window,
-                0xb,
-                a[8] as i32,
-                crate::astar::modifier_obj::handle(&modifier),
-                false,
-            )
-            .0;
-            if let Some(p) = path.first() {
-                a[0] = i64::from(p.x);
-                a[1] = i64::from(p.y);
-            }
-            drop(modifier);
-            path.len() as u64
-        }
-        EE_COMBAT_W_CONNECTED_FOR_UNIT => {
-            u64::from(crate::astar::cm_unit::connected_for_unit_safe(a[0] as u64, (object, other)))
-        }
-        _ => return None,
-    })
-}
-
-#[cfg(test)]
-fn reach_op(_code: i32, _object: u64, _other: u64, _a: &mut EeCombatWorldArgs) -> Option<u64> {
-    None
+    )
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
+#[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
+#[cfg(not(test))]
+pub(super) fn last_attacker(unit: u64) -> u64 {
+    read_world(|w| {
+        UnitView::from_world_handle(w, unit)
+            .and_then(|u| u.last_attacker_id())
+            .and_then(|id| w.units().handle_of(id))
+            .unwrap_or(0)
+    })
+}
+#[cfg(not(test))]
+pub(super) fn release_attacker(unit: u64) {
+    let previous = read_world(|w| {
+        w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
+    });
+    if let Some(previous) = previous {
+        crate::units::cu_fwd_view::unit_dereference(previous);
+    }
+    write_unit(unit, |u| u.complex.mLastAttacker = None);
+}
+#[cfg(not(test))]
+pub(super) fn capture_hit(unit: u64, target: u64) {
+    x_action(XA_APPLY_HIT, unit, target, 0);
+}
 const XA_AREA_DAMAGE: u32 = 4;
 
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
@@ -262,9 +193,6 @@ fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
 /// `code` on `object` and `other` (their handles as the C++ host takes them; `class` the host's `mClass`); None for
 /// an operation the C++ host does (or one whose object is missing: the C++ statement's own outcome).
 pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
-    if let Some(v) = reach_op(code, object, other, a) {
-        return Some(v);
-    }
     if !answers(code) {
         return None;
     }
@@ -299,31 +227,12 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
         EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class_effect(CLASS_EFFECT_SPECIAL_ATTACK)?),
         EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class_effect(CLASS_EFFECT_MUZZLE_FLASH)?),
         EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class_effect(CLASS_EFFECT_SHOT)?),
-        EE_COMBAT_W_EXPERIENCE
-        | EE_COMBAT_W_SET_RESOURCE
-        | EE_COMBAT_W_SPECIAL_OFF
-        | EE_COMBAT_W_SET_AMMUNITION
-        | EE_COMBAT_W_SET_FLIGHT_TIME => {
+        EE_COMBAT_W_SPECIAL_OFF | EE_COMBAT_W_SET_AMMUNITION | EE_COMBAT_W_SET_FLIGHT_TIME => {
             write_unit(object, |u| match code {
-                EE_COMBAT_W_EXPERIENCE => u.complex.mExperience = u.complex.mExperience.wrapping_add(1),
-                EE_COMBAT_W_SET_RESOURCE => u.unit.mResourceAmount = a[0] as i32,
                 EE_COMBAT_W_SPECIAL_OFF => u.complex.mIsSpecialAttack = false,
                 EE_COMBAT_W_SET_AMMUNITION => u.complex.mAmmunition = a[0] as u32,
                 _ => u.complex.mFlightTime = a[0] as i32,
             })?;
-        }
-        EE_COMBAT_W_UNIT_COMPLEX => {
-            return read_world(|w| Some(UnitView::from_world_handle(w, object)?.complex_unit_handle_in(w)));
-        }
-        EE_COMBAT_W_LAST_ATTACKER => {
-            return read_world(|w| {
-                Some(
-                    UnitView::from_world_handle(w, object)?
-                        .last_attacker_id()
-                        .and_then(|id| w.units().handle_of(id))
-                        .unwrap_or(0),
-                )
-            })
         }
         EE_COMBAT_W_SEES_MAP => {
             return read_world(|w| {
@@ -356,17 +265,6 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
             return read_world(|w| Some(u64::from(w.map()?.tile(x, y).is_some())));
         }
-        EE_COMBAT_W_CORNER_BLOCKED => {
-            #[cfg(not(test))]
-            return Some(u64::from(
-                crate::units::uu_ffi::ee_units_uu_is_corner_blocked(a[0] as i32, a[1] as i32, a[2] as i32, a[3] as i32)
-                    != 0,
-            ));
-            #[cfg(test)]
-            return None;
-        }
-        // TEST ONLY: CBXA of ApplyHit
-        EE_COMBAT_W_HIT_CAPTURE => x_action(XA_APPLY_HIT, object, other, 0),
         _ => return None,
     }
     Some(0)
@@ -378,9 +276,7 @@ mod tests {
 
     #[test]
     fn the_answered_operations() {
-        assert!(
-            answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION) && answers(EE_COMBAT_W_UNIT_COMPLEX)
-        );
+        assert!(answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION));
         assert!(!answers(crate::combat::world::EE_COMBAT_W_LAUNCH_SHOT));
     }
 
@@ -394,7 +290,6 @@ mod tests {
     #[test]
     fn missing_unit_and_unhandled_operations_return_none() {
         let mut a = [0i64; 12];
-        assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
         assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
     }
 }

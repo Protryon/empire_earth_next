@@ -202,7 +202,8 @@ pub mod game {
             objects::with_area(self.herd, |a, _| crate::astar::area_ops::hull_contains(a, p)).unwrap_or(false)
         }
         fn base_point(&mut self) -> EeHerdPoint {
-            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd);
+            let p =
+                crate::astar::cm_world::ee_astar_area_random_point(self.herd, crate::astar::cm_world::AreaPick::Any);
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
@@ -282,10 +283,7 @@ pub mod game {
             crate::astar::world_view::cm().map_or(0, |r| r.tables().area(id))
         }
         fn map_edge(&mut self) -> u64 {
-            let mut cm_io = crate::astar::cm_io::EeAStarCmIo::default();
-            let random =
-                crate::astar::cm_io::call_host(crate::astar::cm_world::EE_ASTAR_CM_PHYSICS_RANDOM, &mut cm_io) as u64;
-            crate::astar::world_view::registered().random_continent(5, random)
+            crate::astar::world_view::registered().random_continent(5)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
             let points: Vec<_> =

@@ -8,6 +8,7 @@
 //! operations, the C++ the elements' typed ones), and holds no reference to an element across a call (an element
 //! is an opaque pointer, its numbers a record borrowed for one statement).
 
+use crate::scenario::host::ScenarioRead;
 use std::ffi::{c_void, CStr};
 
 use crate::scenario::condition::choose_player_recorded;
@@ -15,7 +16,7 @@ use crate::scenario::fields::{
     self, EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EE_SCENARIO_RENUMBER_AREAS,
     EE_SCENARIO_RENUMBER_OBJECTS, EE_SCENARIO_RENUMBER_TRIGGERS,
 };
-use crate::scenario::host::{Host, EE_SCENARIO_READ_CLASS_EXISTS};
+use crate::scenario::host::Host;
 use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// The lists, by the manager's member: `mTriggers`, `mConditions`, `mEffects`, `mObjects`, `mAreas`,
@@ -957,7 +958,7 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
                 continue;
             }
             let (_, players) = choose_player_recorded(h, o.mOwner as i32, false, true);
-            if players.len() == 1 && o.mClass != 0 && h.read(EE_SCENARIO_READ_CLASS_EXISTS, o.mClass as i32, 0) != 0 {
+            if players.len() == 1 && o.mClass != 0 && h.read(ScenarioRead::ClassExists(o.mClass as i32)) != 0 {
                 l.load_media(players[0], o.mClass);
             }
         }
@@ -1182,12 +1183,12 @@ mod tests {
     struct Players;
 
     impl Host for Players {
-        fn read4(&mut self, op: u32, a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
+        fn read(&mut self, op: ScenarioRead) -> i64 {
             match op {
-                crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED => -1,
-                crate::scenario::host::EE_SCENARIO_READ_NUM_PLAYERS => 4,
-                crate::scenario::host::EE_SCENARIO_READ_PLAYER_EXISTS => (0..4).contains(&a) as i64,
-                EE_SCENARIO_READ_CLASS_EXISTS => (a < 50) as i64,
+                ScenarioRead::CaptureSeed => -1,
+                ScenarioRead::NumPlayers => 4,
+                ScenarioRead::PlayerExists(a) => (0..4).contains(&a) as i64,
+                ScenarioRead::ClassExists(a) => (a < 50) as i64,
                 _ => 0,
             }
         }

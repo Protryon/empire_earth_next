@@ -535,7 +535,7 @@ pub(crate) fn disp_game_size(
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved() {
     // SAFETY: live current player
-    ee_sim::units::player_stats::player_record(es_direct::current_player() as u64, 1, 0x14, 1);
+    ee_sim::units::player_stats::series(es_direct::current_player() as u64, 0x14).raise(1);
 }
 
 /// `MGF(form)->SetUIState(state)`.
@@ -1347,7 +1347,7 @@ pub(crate) fn md_preview(call: &FormCallHead) {
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox
 
-/// `ee_units_stats_value(gWorld.GetCurrentPlayer()->mSavedGroups.mStats, 5, 1)`.
+/// Latest value of the local player’s statistics series 5.
 pub(crate) fn group_conversions() -> i32 {
     crate::gamecpp::world_stats::player_last(es_direct::current_player(), 5) as i32
 }

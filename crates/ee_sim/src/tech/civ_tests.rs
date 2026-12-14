@@ -288,10 +288,29 @@ fn powers_by_id() {
 
 // ------------------------------------------------------------------------------------------------ the simulation
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Event {
+    HitPoints(i64, f32),
+    Sight(i64, bool),
+    ReadBonus,
+    SetBonus(i32),
+    Population,
+    AreaEffects,
+    Research(i64),
+    Check(i64),
+    Node(i64),
+    Sound(i64),
+    Effect(i64),
+    Pulse(i64, f32),
+    Mining(i32),
+    Camouflage,
+    Allow(i64, bool),
+}
+
 /// A test world: one player, unit types 1..=4 with stats; the set 5 holds types 2 and 3.
 struct World {
     stats: Vec<EeTechCivStats>,
-    log: Vec<(u32, i64, i64, f32)>,
+    log: Vec<Event>,
     conversion: f32,
     high_ground: f32,
     share_bonus: i32,
@@ -341,50 +360,123 @@ impl World {
 }
 
 impl CivHost for World {
-    fn call(&mut self, c: &EeTechCivCall) -> EeTechCivReply {
-        assert_eq!(c.player, 1);
-        let mut r = EeTechCivReply::default();
-        match c.op {
-            EE_TECH_CIV_OP_CLASS_COUNT => r.value = 5,
-            EE_TECH_CIV_OP_SET_EXISTS => r.value = (c.a == 5) as i64,
-            EE_TECH_CIV_OP_SET_CONTAINS => r.value = (c.a == 5 && (c.b == 2 || c.b == 3)) as i64,
-            EE_TECH_CIV_OP_CLASS => {
-                if (1..5).contains(&c.a) {
-                    r.value = 1;
-                    r.stats = self.stats[c.a as usize];
-                }
-                return r;
-            }
-            EE_TECH_CIV_OP_PUT => {
-                // the class's values never change; the whole view stands for the stat written
-                self.stats[c.a as usize] = c.stats;
-            }
-            EE_TECH_CIV_OP_VARIANT_FACTOR => r.real = 0.5,
-            EE_TECH_CIV_OP_GET_FIELD => match c.a as i32 {
-                EE_TECH_CIV_FIELD_CONVERSION => r.real = self.conversion,
-                EE_TECH_CIV_FIELD_HIGH_GROUND => r.real = self.high_ground,
-                _ => r.value = self.share_bonus as i64,
-            },
-            EE_TECH_CIV_OP_SET_FIELD => match c.a as i32 {
-                EE_TECH_CIV_FIELD_CONVERSION => self.conversion = c.real,
-                EE_TECH_CIV_FIELD_HIGH_GROUND => self.high_ground = c.real,
-                _ => self.share_bonus = c.b as i32,
-            },
-            EE_TECH_CIV_OP_POPULATION_LIMIT => r.value = self.population as i64,
-            EE_TECH_CIV_OP_NODE_RESEARCHED => r.value = self.researched as i64,
-            _ => {}
+    fn set_exists(&mut self, set: i64) -> bool {
+        set == 5
+    }
+    fn class_count(&mut self) -> i64 {
+        5
+    }
+    fn set_contains(&mut self, set: i64, unit: i64) -> bool {
+        set == 5 && matches!(unit, 2 | 3)
+    }
+    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
+        assert_eq!(player, 1);
+        (1..5).contains(&unit).then(|| self.stats[unit as usize])
+    }
+    fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
+        assert_eq!(player, 1);
+        let s = &mut self.stats[unit as usize];
+        match stat {
+            UpgradeChange::Attack(v) => s.up_attack = v,
+            UpgradeChange::ReloadTime(v) => s.up_reload_time = v,
+            UpgradeChange::Armor(v) => s.up_armor = v,
+            UpgradeChange::Range(v) => s.up_range = v,
+            UpgradeChange::LineOfSight(v) => s.up_line_of_sight = v,
+            UpgradeChange::Speed(v) => s.up_max_velocity = v,
+            UpgradeChange::FlightTime(v) => s.up_flight_time = v,
+            UpgradeChange::AreaEffect(v) => s.up_area_effect = v,
+            UpgradeChange::GatherTimes(v) => s.up_gather_times = v,
+            UpgradeChange::BuildTime(v) => s.up_build_time_scale = v,
+            UpgradeChange::RepairRate(v) => s.up_repair_rate = v,
+            UpgradeChange::AreaEffectScale(v) => s.up_area_effect_scale = v,
+            UpgradeChange::Cost(v) => s.up_cost_scale = v,
         }
-        if c.op != EE_TECH_CIV_OP_PUT {
-            self.log.push((c.op, c.a, c.b, c.real));
-        }
-        r
+    }
+    fn variant_factor(&mut self, unit: i64) -> f32 {
+        let _ = unit;
+        0.5
+    }
+    fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::HitPoints(unit, value))
+    }
+    fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Sight(unit, enabled))
+    }
+    fn conversion(&mut self, player: i32) -> f32 {
+        assert_eq!(player, 1);
+        self.conversion
+    }
+    fn set_conversion(&mut self, player: i32, value: f32) {
+        assert_eq!(player, 1);
+        self.conversion = value
+    }
+    fn high_ground(&mut self, player: i32) -> f32 {
+        assert_eq!(player, 1);
+        self.high_ground
+    }
+    fn set_high_ground(&mut self, player: i32, value: f32) {
+        assert_eq!(player, 1);
+        self.high_ground = value
+    }
+    fn share_bonus(&mut self, player: i32) -> i32 {
+        assert_eq!(player, 1);
+        self.log.push(Event::ReadBonus);
+        self.share_bonus
+    }
+    fn set_share_bonus(&mut self, player: i32, value: i32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::SetBonus(value));
+        self.share_bonus = value
+    }
+    fn population_limit(&mut self, player: i32) -> i32 {
+        assert_eq!(player, 1);
+        self.log.push(Event::Population);
+        self.population
+    }
+    fn area_effects(&mut self, player: i32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::AreaEffects)
+    }
+    fn research(&mut self, player: i32, tech: i64) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Research(tech))
+    }
+    fn researched(&mut self, player: i32, tech: i64) -> Option<bool> {
+        assert_eq!(player, 1);
+        self.log.push(Event::Check(tech));
+        Some(self.researched)
+    }
+    fn research_node(&mut self, player: i32, tech: i64) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Node(tech))
+    }
+    fn load_sound(&mut self, player: i32, id: i64) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Sound(id))
+    }
+    fn load_effect(&mut self, player: i32, id: i64) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Effect(id))
+    }
+    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Pulse(unit, radius))
+    }
+    fn mining_limit(&mut self, player: i32, value: i32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Mining(value))
+    }
+    fn camouflage(&mut self, player: i32) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Camouflage)
+    }
+    fn allow_tech(&mut self, player: i32, tech: i64, allow: bool) {
+        assert_eq!(player, 1);
+        self.log.push(Event::Allow(tech, allow))
     }
 }
-
-fn ops(w: &World) -> Vec<u32> {
-    w.log.iter().map(|l| l.0).collect()
-}
-
 #[test]
 fn an_upgrade_walks_its_category_set() {
     let _fixture = CivFixture::empty();
@@ -407,9 +499,7 @@ fn hit_points_scale_by_the_game_variant() {
     load_standard();
     let mut w = World::new();
     assert!(apply_upgrade(&mut w, make_upgrade(0, 2), 1));
-    let hits: Vec<_> = w.log.iter().filter(|l| l.0 == EE_TECH_CIV_OP_HIT_POINTS).map(|l| (l.1, l.3)).collect();
-    // (0.5 + 1) * 0.2
-    assert_eq!(hits, vec![(2, 1.5f32 * 0.2f32), (3, 1.5f32 * 0.2f32)]);
+    assert_eq!(w.log, [Event::HitPoints(2, 1.5f32 * 0.2), Event::HitPoints(3, 1.5f32 * 0.2)]);
 }
 
 #[test]
@@ -417,8 +507,7 @@ fn range_takes_the_sight_off_around_it() {
     let _fixture = CivFixture::empty();
     let mut w = World::new();
     apply_upgrade_level(&mut w, 5, 2, 0.1, 1);
-    assert_eq!(ops(&w), vec![EE_TECH_CIV_OP_SIGHT, EE_TECH_CIV_OP_SIGHT]);
-    assert_eq!((w.log[0].2, w.log[1].2), (0, 1));
+    assert_eq!(w.log, [Event::Sight(2, false), Event::Sight(2, true)]);
     // range: 0.5 + max(0.05, 1) (through SetRange); line of sight 8 + max(0.8, 1)
     assert_eq!(w.stats[2].up_range, 1.5);
     assert_eq!(w.stats[2].up_line_of_sight, 9.0);
@@ -454,22 +543,13 @@ fn share_rules_per_stat() {
     w.log.clear();
     apply_upgrade_level(&mut w, 19, 1, 0.1, 1); // area effect scale: + max(0.4, 1), then the area effects
     assert_eq!(w.stats[1].up_area_effect_scale, 5.0);
-    assert_eq!(ops(&w), vec![EE_TECH_CIV_OP_AREA_EFFECTS]);
+    assert_eq!(w.log, [Event::AreaEffects]);
     apply_upgrade_level(&mut w, 20, 1, 0.5, 1); // high ground: + 0.5
     assert_eq!(w.high_ground, 0.75);
     w.log.clear();
     apply_upgrade_level(&mut w, 21, 1, 0.1, 1); // population: + (long)(75 * 0.1 + 0.5)
     assert_eq!(w.share_bonus, 18);
-    assert_eq!(
-        ops(&w),
-        vec![
-            EE_TECH_CIV_OP_POPULATION_LIMIT,
-            EE_TECH_CIV_OP_POPULATION_LIMIT,
-            EE_TECH_CIV_OP_GET_FIELD,
-            EE_TECH_CIV_OP_SET_FIELD,
-            EE_TECH_CIV_OP_POPULATION_LIMIT
-        ]
-    );
+    assert_eq!(w.log, [Event::Population, Event::Population, Event::ReadBonus, Event::SetBonus(18), Event::Population]);
     apply_upgrade_level(&mut w, 23, 1, 0.25, 1); // cost: x (1 - 0.25)
     assert_eq!(w.stats[1].up_cost_scale, 0.75);
     apply_upgrade_level(&mut w, 1, 1, 0.01, 1); // attack: a share below 1 adds 1
@@ -503,16 +583,18 @@ fn a_power_level_applies_only_its_power() {
     let mut w = World::new();
     // flaming arrows (0x26): its technology, then each upgrade whose tech is researched
     apply_upgrade_level(&mut w, 38, 2, 1.0, 1);
-    let expected: Vec<(u32, i64)> = vec![
-        (EE_TECH_CIV_OP_RESEARCH, 7038),
-        (EE_TECH_CIV_OP_NODE_RESEARCHED, 3060),
-        (EE_TECH_CIV_OP_RESEARCH_NODE, 3059),
-        (EE_TECH_CIV_OP_NODE_RESEARCHED, 5080),
-        (EE_TECH_CIV_OP_RESEARCH_NODE, 5081),
-        (EE_TECH_CIV_OP_NODE_RESEARCHED, 6080),
-        (EE_TECH_CIV_OP_RESEARCH_NODE, 6078),
-    ];
-    assert_eq!(w.log.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), expected);
+    assert_eq!(
+        w.log,
+        [
+            Event::Research(7038),
+            Event::Check(3060),
+            Event::Node(3059),
+            Event::Check(5080),
+            Event::Node(5081),
+            Event::Check(6080),
+            Event::Node(6078)
+        ]
+    );
     w.log.clear();
     w.researched = false;
     apply_power(&mut w, 1, 0x26);
@@ -520,27 +602,21 @@ fn a_power_level_applies_only_its_power() {
     // exploration: a pulse of the power's amount per unit type; advanced mining: its limit; camouflage
     w.log.clear();
     apply_power(&mut w, 1, 0x2c);
-    assert_eq!(
-        w.log[1..].to_vec(),
-        vec![(EE_TECH_CIV_OP_PULSE_SIGHT, 35, 0, 12.5), (EE_TECH_CIV_OP_PULSE_SIGHT, 41, 0, 12.5)]
-    );
+    assert_eq!(w.log[1..], [Event::Pulse(35, 12.5), Event::Pulse(41, 12.5)]);
     w.log.clear();
     apply_power(&mut w, 1, 0x2f);
-    assert_eq!(w.log[1], (EE_TECH_CIV_OP_MINING_LIMIT, 4, 0, 0.0));
+    assert_eq!(w.log[1], Event::Mining(4));
     w.log.clear();
     apply_power(&mut w, 1, 0x31);
-    assert_eq!(w.log[1].0, EE_TECH_CIV_OP_CAMOUFLAGE);
+    assert_eq!(w.log[1], Event::Camouflage);
     // expansionism: disallow, then allow
     w.log.clear();
     apply_power(&mut w, 1, 0x3a);
-    assert_eq!(
-        w.log[1..].to_vec(),
-        vec![(EE_TECH_CIV_OP_ALLOW_TECH, 1028, 0, 0.0), (EE_TECH_CIV_OP_ALLOW_TECH, 1025, 1, 0.0)]
-    );
+    assert_eq!(w.log[1..], [Event::Allow(1028, false), Event::Allow(1025, true)]);
     // a power without a rule: only its technology; an unknown power: nothing
     w.log.clear();
     apply_power(&mut w, 1, 0x27 + 3);
-    assert_eq!(ops(&w)[0], EE_TECH_CIV_OP_RESEARCH);
+    assert_eq!(w.log[0], Event::Research(7042));
     w.log.clear();
     apply_power(&mut w, 1, 0x70);
     assert!(w.log.is_empty());
@@ -608,37 +684,85 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     });
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Load(bool),
+    State,
+    Name(i32),
+    Reset,
+    Buy(u32),
+    Finish,
+    CanBuy,
+    Purchased,
+    AcceptsCustom,
+    Afford,
+    Grant(i32),
+    Refuse,
+}
+
 /// A test file host: its name and upgrades, its loads' results, the steps logged.
 struct Files {
     name: Vec<u8>,
     upgrades: Vec<u32>,
     loads: Vec<(i64, Vec<u32>)>,
-    log: Vec<(u32, i64)>,
+    log: Vec<Step>,
     flags: [bool; 4],
 }
 
 impl CivFileHost for Files {
-    fn call(&mut self, op: u32, a: i64) -> EeTechCivFileReply {
-        self.log.push((op, a));
-        let mut r = EeTechCivFileReply::default();
-        match op {
-            EE_TECH_CIVF_OP_LOAD => {
-                let (result, ids) = self.loads.remove(0);
-                self.upgrades.extend(ids);
-                r.value = result;
-            }
-            EE_TECH_CIVF_OP_STATE => {
-                r.text = self.name.clone();
-                r.characters = self.name.len() as u32 - 1;
-                r.upgrades = self.upgrades.clone();
-            }
-            EE_TECH_CIVF_OP_CAN_BUY => r.value = self.flags[0] as i64,
-            EE_TECH_CIVF_OP_PURCHASED => r.value = self.flags[1] as i64,
-            EE_TECH_CIVF_OP_ANY_CIV => r.value = self.flags[2] as i64,
-            EE_TECH_CIVF_OP_CAN_AFFORD_ALL => r.value = self.flags[3] as i64,
-            _ => {}
+    fn load(&mut self, user: bool) -> i32 {
+        self.log.push(Step::Load(user));
+        let (result, ids) = self.loads.remove(0);
+        self.upgrades.extend(ids);
+        result as i32
+    }
+    fn state(&mut self) -> CivFileState {
+        self.log.push(Step::State);
+        CivFileState {
+            text: self.name.clone(),
+            characters: self.name.len() as u32 - 1,
+            upgrades: self.upgrades.clone(),
         }
-        r
+    }
+    fn localize_name(&mut self, id: i32) {
+        self.log.push(Step::Name(id))
+    }
+    fn reset(&mut self) {
+        self.log.push(Step::Reset)
+    }
+    fn buy_free(&mut self, u: u32) {
+        self.log.push(Step::Buy(u))
+    }
+    fn finish(&mut self) {
+        self.log.push(Step::Finish)
+    }
+}
+
+impl UpgradeRequest for Files {
+    fn can_buy(&mut self) -> bool {
+        self.log.push(Step::CanBuy);
+        self.flags[0]
+    }
+    fn purchased(&mut self) -> bool {
+        self.log.push(Step::Purchased);
+        self.flags[1]
+    }
+    fn accepts_custom(&mut self) -> bool {
+        self.log.push(Step::AcceptsCustom);
+        self.flags[2]
+    }
+    fn details(&self) -> (&[u8], u32, &[u32]) {
+        (&self.name, self.name.len() as u32 - 1, &self.upgrades)
+    }
+    fn can_afford_all(&mut self) -> bool {
+        self.log.push(Step::Afford);
+        self.flags[3]
+    }
+    fn grant(&mut self, id: i32) {
+        self.log.push(Step::Grant(id))
+    }
+    fn refuse(&mut self) {
+        self.log.push(Step::Refuse)
     }
 }
 
@@ -663,21 +787,21 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     assert_eq!(
         h.log,
         vec![
-            (EE_TECH_CIVF_OP_LOAD, 0),
-            (EE_TECH_CIVF_OP_STATE, 0),
-            (EE_TECH_CIVF_OP_NAME_STRING, 44),
-            (EE_TECH_CIVF_OP_CIV_RESET, 0),
-            (EE_TECH_CIVF_OP_STATE, 0),
-            (EE_TECH_CIVF_OP_CIV_BUY_FREE, 3),
-            (EE_TECH_CIVF_OP_CIV_BUY_FREE, 4),
-            (EE_TECH_CIVF_OP_CIV_DONE, 0)
+            Step::Load(false),
+            Step::State,
+            Step::Name(44),
+            Step::Reset,
+            Step::State,
+            Step::Buy(3),
+            Step::Buy(4),
+            Step::Finish
         ]
     );
     // the user's file after the game's failed (what the first load read is kept)
     let mut h = files(vec![(5, vec![9]), (0, vec![3])]);
     assert_eq!(apply_file(&mut h, b"Mine"), 0);
-    assert_eq!(h.log[1], (EE_TECH_CIVF_OP_LOAD, 1));
-    assert_eq!(h.log.iter().filter(|l| l.0 == EE_TECH_CIVF_OP_CIV_BUY_FREE).count(), 2);
+    assert_eq!(h.log[1], Step::Load(true));
+    assert!(h.log.ends_with(&[Step::Buy(9), Step::Buy(3), Step::Finish]));
     // neither: nothing changes
     let mut h = files(vec![(5, vec![]), (6, vec![])]);
     assert_eq!(apply_file(&mut h, b"None"), 6);
@@ -685,7 +809,7 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
     // a game file that is not premade: no string
     let mut h = files(vec![(0, vec![])]);
     apply_file(&mut h, b"Other");
-    assert!(!h.log.iter().any(|l| l.0 == EE_TECH_CIVF_OP_NAME_STRING));
+    assert!(!h.log.iter().any(|l| matches!(l, Step::Name(_))));
 }
 
 #[test]
@@ -707,14 +831,14 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         (granted, h.log.last().copied().unwrap())
     };
     // premade and matching: granted with its name id
-    assert_eq!(grant([false, false, false, true], vec![7]), (true, (EE_TECH_CIVF_OP_GRANT, 55)));
+    assert_eq!(grant([false, false, false, true], vec![7]), (true, Step::Grant(55)));
     // not matching
-    assert_eq!(grant([false, false, false, true], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
+    assert_eq!(grant([false, false, false, true], vec![8]), (false, Step::Refuse));
     // any civilization: name id 0
-    assert_eq!(grant([false, false, true, true], vec![8]), (true, (EE_TECH_CIVF_OP_GRANT, 0)));
+    assert_eq!(grant([false, false, true, true], vec![8]), (true, Step::Grant(0)));
     // one purchase and done already
-    assert_eq!(grant([true, true, true, true], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
-    assert_eq!(grant([true, false, true, true], vec![8]), (true, (EE_TECH_CIVF_OP_GRANT, 0)));
+    assert_eq!(grant([true, true, true, true], vec![8]), (false, Step::Refuse));
+    assert_eq!(grant([true, false, true, true], vec![8]), (true, Step::Grant(0)));
     // not affordable
-    assert_eq!(grant([false, false, true, false], vec![8]), (false, (EE_TECH_CIVF_OP_REFUSE, 0)));
+    assert_eq!(grant([false, false, true, false], vec![8]), (false, Step::Refuse));
 }

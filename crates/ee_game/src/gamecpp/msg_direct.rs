@@ -225,10 +225,12 @@ pub(crate) fn saved_group(pl: P, i: i64) -> P {
     super::pobj(pl).mGroups[i as usize].raw()
 }
 
-/// `pl->mSavedGroups.Record(op, series, value)` (EEPlayerStatistics::Record, EEPlayer.cpp: op 0 Set, 1 raised, 2
-/// lowered; nothing while shutting down, loading a saved game, or in the scenario editor outside the game screen;
-/// at the physics' game time).
-pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
+/// The game samples its own clock and editor state for message and end-game writes.
+/// The player can still be staged, so use the statistics record it owns.
+pub(crate) fn with_statistics(
+    pl: P,
+    write: impl FnOnce(&mut ee_sim::units::player_stats::EeUnitsPlayerStats, u32, u32),
+) {
     use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
     let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
     let w = records::g_fields();
@@ -243,7 +245,7 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     };
     let st = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64));
     let stats = super::records::ref_mut(st.mStats.as_ptr());
-    ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
+    write(stats, time, flags);
 }
 
 /// Message replay tests run without a live simulation player.

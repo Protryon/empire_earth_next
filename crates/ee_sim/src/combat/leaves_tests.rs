@@ -1,4 +1,6 @@
 use super::*;
+use crate::combat::query_views::{Field, FixtureReads};
+use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::world::EeCombatWorldArgs;
 use ee_base::math::types::Ge3DLine;
@@ -8,8 +10,8 @@ use std::collections::HashMap;
 /// object (translation only).
 #[derive(Default)]
 struct World {
-    reads: HashMap<(i32, u64), u32>,
-    handles: HashMap<(i32, u64), u64>,
+    reads: HashMap<(Field, u64), u32>,
+    handles: HashMap<(Link, u64), u64>,
     answers: HashMap<i32, u64>,
     locations: HashMap<u64, [f32; 3]>,
     path_start: [f32; 3],
@@ -20,11 +22,11 @@ struct World {
 }
 
 impl World {
-    fn set(&mut self, code: i32, object: u64, value: u32) -> &mut Self {
+    fn set(&mut self, code: Field, object: u64, value: u32) -> &mut Self {
         self.reads.insert((code, object), value);
         self
     }
-    fn real(&mut self, code: i32, object: u64, value: f32) -> &mut Self {
+    fn real(&mut self, code: Field, object: u64, value: f32) -> &mut Self {
         self.set(code, object, value.to_bits())
     }
     fn ops(&self) -> Vec<i32> {
@@ -32,14 +34,42 @@ impl World {
     }
 }
 
-impl QueryHost for World {
-    fn read(&mut self, code: i32, object: EeCombatHandle, _arg: i32) -> u32 {
+impl FixtureReads for World {
+    fn sample(&mut self, code: Field, object: EeCombatHandle, _arg: i32) -> u32 {
         self.reads.get(&(code, object)).copied().unwrap_or(0)
     }
-    fn handle(&mut self, code: i32, object: EeCombatHandle, _arg: i32) -> EeCombatHandle {
-        self.handles.get(&(code, object)).copied().unwrap_or(0)
+}
+impl QueryHost for World {
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
-    fn act(&mut self, _code: i32, _object: EeCombatHandle, _arg: i32) {}
+    fn previous_part(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
+    }
+    fn previous_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn next_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn attack_target(&mut self) -> u64 {
+        0
+    }
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn mark_firing_high(&mut self, _object: u64) {}
+    fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
+    fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         let mut t = GeTransformation::IDENTITY;
         let p = self.locations.get(&object).copied().unwrap_or_default();
@@ -87,7 +117,7 @@ const TARGET: u64 = 0x20;
 
 fn ranged() -> World {
     let mut w = World::default();
-    w.real(EE_COMBAT_Q_RANGE, UNIT, 5.0).real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 16.0);
+    w.real(Field::Range, UNIT, 5.0).real(Field::HitDistanceSquared, TARGET, 16.0);
     w
 }
 
@@ -102,15 +132,15 @@ fn in_range_to_hit_tests_range_continent_and_line_in_order() {
     assert_eq!(&w.captures[0].1[24..], &1i32.to_le_bytes());
     // out of range: nothing after the capture
     let mut w = ranged();
-    w.real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 26.0);
+    w.real(Field::HitDistanceSquared, TARGET, 26.0);
     assert!(!in_range_to_hit(&mut w, UNIT, TARGET));
     assert_eq!(w.ops(), [EE_COMBAT_W_CAPTURE]);
     // a land building's half inner sphere comes off the distance
-    w.set(EE_COMBAT_Q_LAND_BUILDING, TARGET, 1).real(EE_COMBAT_Q_INNER_SPHERE, TARGET, 4.0);
+    w.set(Field::LandBuilding, TARGET, 1).real(Field::InnerSphere, TARGET, 4.0);
     assert!(in_range_to_hit(&mut w, UNIT, TARGET));
     // a crusader's heal range
     let mut w = ranged();
-    w.set(EE_COMBAT_Q_CRUSADER, UNIT, 1).real(EE_COMBAT_Q_HEAL_RANGE, UNIT, 3.0);
+    w.set(Field::Crusader, UNIT, 1).real(Field::HealRange, UNIT, 3.0);
     assert!(!in_range_to_hit(&mut w, UNIT, TARGET));
     // another continent; a blocked line; shooting high skips the line
     let mut w = ranged();
@@ -120,27 +150,27 @@ fn in_range_to_hit_tests_range_continent_and_line_in_order() {
     let mut w = ranged();
     w.answers.insert(EE_COMBAT_W_LINE_BLOCKED, 1);
     assert!(!in_range_to_hit(&mut w, UNIT, TARGET));
-    w.set(EE_COMBAT_Q_SHOOTS_HIGH, UNIT, 1);
+    w.set(Field::ShootsHigh, UNIT, 1);
     assert!(in_range_to_hit(&mut w, UNIT, TARGET));
     let mut w = ranged();
     w.answers.insert(EE_COMBAT_W_LINE_BLOCKED, 1);
-    w.set(EE_COMBAT_Q_FIRE_OVER_WALLS, UNIT, 1);
+    w.set(Field::FireOverWalls, UNIT, 1);
     assert!(in_range_to_hit(&mut w, UNIT, TARGET));
 }
 
 #[test]
 fn contact_range_reads_the_hit_distance_only_when_negative_and_walls_count_as_one() {
     let mut w = World::default();
-    w.real(EE_COMBAT_Q_INNER_SPHERE, UNIT, 1.0).real(EE_COMBAT_Q_INNER_SPHERE, TARGET, 3.0);
+    w.real(Field::InnerSphere, UNIT, 1.0).real(Field::InnerSphere, TARGET, 3.0);
     // reach (1.42 * 0.05 + 1 + 3) * 1.42 = 5.781; d * 4 < reach^2 (33.42): d 8.3 in, 8.4 out
     assert!(in_contact_range(&mut w, UNIT, TARGET, 8.3));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 8.4));
     // a wall: (0.071 + 2) * 1.42 = 2.941; 2.941^2 / 4 = 2.162
-    w.set(EE_COMBAT_Q_CLASS_FLAGS, TARGET, EE_COMBAT_CLASS_WALL);
+    w.set(Field::ClassFlags, TARGET, EE_COMBAT_CLASS_WALL);
     assert!(in_contact_range(&mut w, UNIT, TARGET, 2.1));
     assert!(!in_contact_range(&mut w, UNIT, TARGET, 2.2));
     // negative: the hit distance
-    w.real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 2.0);
+    w.real(Field::HitDistanceSquared, TARGET, 2.0);
     assert!(in_contact_range(&mut w, UNIT, TARGET, -1.0));
     assert!(w.captures.iter().all(|c| c.0 == u32::from_le_bytes(*b"CBRC")));
     let last = &w.captures.last().unwrap().1;
@@ -153,25 +183,25 @@ fn attacked_by_needs_the_targets_attack_goal_on_the_unit() {
     const COMPLEX: u64 = 0x30;
     let mut w = World::default();
     assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), COMPLEX);
-    w.set(EE_COMBAT_Q_GOAL_KIND, COMPLEX, 2).set(EE_COMBAT_Q_ATTACK_GOAL, COMPLEX, 1);
-    w.handles.insert((EE_COMBAT_H_GOAL_TARGET, COMPLEX), UNIT);
+    w.handles.insert((Link::Complex, TARGET), COMPLEX);
+    w.set(Field::GoalKind, COMPLEX, 2).set(Field::AttackGoal, COMPLEX, 1);
+    w.handles.insert((Link::GoalTarget, COMPLEX), UNIT);
     assert!(is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(EE_COMBAT_Q_TOWER, UNIT, 1);
+    w.set(Field::Tower, UNIT, 1);
     assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(EE_COMBAT_Q_TOWER, UNIT, 0).set(EE_COMBAT_Q_GOAL_KIND, COMPLEX, u32::MAX);
+    w.set(Field::Tower, UNIT, 0).set(Field::GoalKind, COMPLEX, u32::MAX);
     assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(EE_COMBAT_Q_GOAL_KIND, COMPLEX, 2).set(EE_COMBAT_Q_ATTACK_GOAL, COMPLEX, 0);
+    w.set(Field::GoalKind, COMPLEX, 2).set(Field::AttackGoal, COMPLEX, 0);
     assert!(!is_attacked_by(&mut w, UNIT, TARGET));
 }
 
 fn moving() -> World {
     let mut w = World::default();
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), TARGET);
+    w.handles.insert((Link::Complex, TARGET), TARGET);
     w.locations.insert(UNIT, [0.0, 0.0, 0.0]);
     w.locations.insert(TARGET, [10.0, 0.0, 0.0]);
-    w.set(EE_COMBAT_Q_WAYPOINTS, TARGET, 2);
-    w.real(EE_COMBAT_Q_MAX_VELOCITY, UNIT, 2.0).real(EE_COMBAT_Q_MAX_VELOCITY, TARGET, 1.0);
+    w.set(Field::Waypoints, TARGET, 2);
+    w.real(Field::MaxVelocity, UNIT, 2.0).real(Field::MaxVelocity, TARGET, 1.0);
     w.answers.insert(EE_COMBAT_W_TILE_AT, 1);
     w
 }
@@ -193,7 +223,7 @@ fn lead_position_intercepts_a_moving_target() {
     assert_eq!(out, Ge3DPoint { x: 10.0, y: 0.0, z: 0.0 });
     // one waypoint: no path read, the location
     let mut w = moving();
-    w.set(EE_COMBAT_Q_WAYPOINTS, TARGET, 1);
+    w.set(Field::Waypoints, TARGET, 1);
     let mut out = Ge3DPoint::default();
     lead_position(&mut w, UNIT, TARGET, &mut out);
     assert_eq!(out, Ge3DPoint { x: 10.0, y: 0.0, z: 0.0 });
@@ -204,7 +234,7 @@ fn lead_position_intercepts_a_moving_target() {
 fn lead_position_falls_back_when_no_root_is_ahead() {
     // the target runs away along +x at the attacker's speed: a = 0, b > 0, root -c / b < 0
     let mut w = moving();
-    w.real(EE_COMBAT_Q_MAX_VELOCITY, TARGET, 2.0);
+    w.real(Field::MaxVelocity, TARGET, 2.0);
     w.path_start = [20.0, 0.0, 0.0];
     let mut out = Ge3DPoint::default();
     lead_position(&mut w, UNIT, TARGET, &mut out);
@@ -272,9 +302,9 @@ fn firing_position_stays_put_when_in_reach() {
     // a launcher of projectiles: the ballistic reach (inner sphere + range)^2 and the ballistic test
     let mut w = World::default();
     w.locations.insert(UNIT, [1.0, 2.0, 3.0]);
-    w.set(EE_COMBAT_Q_PROJECTILE_CATEGORY, UNIT, 9).real(EE_COMBAT_Q_RANGE, UNIT, 4.0);
-    w.real(EE_COMBAT_Q_INNER_SPHERE, UNIT, 1.0).real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 25.0);
-    w.set(EE_COMBAT_Q_BALLISTIC_HIT, TARGET, 1);
+    w.set(Field::ProjectileCategory, UNIT, 9).real(Field::Range, UNIT, 4.0);
+    w.real(Field::InnerSphere, UNIT, 1.0).real(Field::HitDistanceSquared, TARGET, 25.0);
+    w.set(Field::BallisticHit, TARGET, 1);
     let mut out = Ge3DPoint::default();
     firing_position(&mut w, UNIT, TARGET, &mut out);
     assert_eq!(out, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
@@ -285,10 +315,10 @@ fn firing_position_stays_put_when_in_reach() {
 fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     const COMPLEX: u64 = 0x30;
     let mut w = World::default();
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), COMPLEX);
-    w.set(EE_COMBAT_Q_CLASS_FLAGS, UNIT, EE_COMBAT_CLASS_MELEE);
-    w.real(EE_COMBAT_Q_INNER_SPHERE, UNIT, 1.0).real(EE_COMBAT_Q_INNER_SPHERE, TARGET, 1.0);
-    w.real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 100.0);
+    w.handles.insert((Link::Complex, TARGET), COMPLEX);
+    w.set(Field::ClassFlags, UNIT, EE_COMBAT_CLASS_MELEE);
+    w.real(Field::InnerSphere, UNIT, 1.0).real(Field::InnerSphere, TARGET, 1.0);
+    w.real(Field::HitDistanceSquared, TARGET, 100.0);
     // out of contact, no wall spot: the point back as the host left it, then a new target near the old one
     let mut out = Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 };
     firing_position(&mut w, UNIT, TARGET, &mut out);
@@ -302,7 +332,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     assert_eq!(w.ops(), [EE_COMBAT_W_CAPTURE, EE_COMBAT_W_WALL_SPOT]);
     // the Roman legionnaire's special attack is no melee: it goes on to the range test
     w.log.clear();
-    w.set(EE_COMBAT_Q_UNIT_TYPE, UNIT, TYPE_ROMAN_LEGIONNAIRE).set(EE_COMBAT_Q_SPECIAL_ATTACK, UNIT, 1);
+    w.set(Field::UnitType, UNIT, TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
     firing_position(&mut w, UNIT, TARGET, &mut out);
     assert_eq!(w.ops()[..2], [EE_COMBAT_W_CAPTURE, EE_COMBAT_W_FIRING_RING]);
 }
@@ -311,9 +341,9 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
 fn firing_position_ring_at_half_the_range_then_the_target() {
     const COMPLEX: u64 = 0x30;
     let mut w = World::default();
-    w.real(EE_COMBAT_Q_RANGE, UNIT, 7.9).set(EE_COMBAT_Q_TILE_SIZE, TARGET, 2);
-    w.real(EE_COMBAT_Q_HIT_DISTANCE_SQUARED, TARGET, 1000.0);
-    w.set(EE_COMBAT_Q_TILE_X, TARGET, 12).set(EE_COMBAT_Q_TILE_Y, TARGET, 20);
+    w.real(Field::Range, UNIT, 7.9).set(Field::TileSize, TARGET, 2);
+    w.real(Field::HitDistanceSquared, TARGET, 1000.0);
+    w.set(Field::TileX, TARGET, 12).set(Field::TileY, TARGET, 20);
     // no ring tile, no complex unit: the tile's centre, z as it was
     let mut out = Ge3DPoint { x: 0.0, y: 0.0, z: 4.0 };
     firing_position(&mut w, UNIT, TARGET, &mut out);
@@ -322,13 +352,13 @@ fn firing_position_ring_at_half_the_range_then_the_target() {
     assert_eq!(ring.3[0], 2);
     assert_eq!(out, Ge3DPoint { x: 12.5, y: 20.5, z: 4.0 });
     // a complex target: its position
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), COMPLEX);
+    w.handles.insert((Link::Complex, TARGET), COMPLEX);
     w.locations.insert(COMPLEX, [3.0, 4.0, 5.0]);
     firing_position(&mut w, UNIT, TARGET, &mut out);
     assert_eq!(out, Ge3DPoint { x: 3.0, y: 4.0, z: 5.0 });
     // a range under the tile size: 0
     w.log.clear();
-    w.real(EE_COMBAT_Q_RANGE, UNIT, 1.0);
+    w.real(Field::Range, UNIT, 1.0);
     w.answers.insert(EE_COMBAT_W_FIRING_RING, 1);
     let before = out;
     firing_position(&mut w, UNIT, TARGET, &mut out);
@@ -350,13 +380,13 @@ fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
     w.answers.insert(EE_COMBAT_W_TILE_SEEN, 1);
     assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
     // a cloaked enemy: never; a cloaked ally: its tile
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), COMPLEX);
-    w.handles.insert((EE_COMBAT_H_PLAYER, TARGET), OWNER);
-    w.set(EE_COMBAT_Q_CLOAKABLE, COMPLEX, 1).set(EE_COMBAT_Q_CLOAKED, COMPLEX, 1);
-    w.set(EE_COMBAT_Q_PLAYER_ID, OWNER, 3).set(EE_COMBAT_Q_ENEMY, PLAYER, 1);
+    w.handles.insert((Link::Complex, TARGET), COMPLEX);
+    w.handles.insert((Link::Player, TARGET), OWNER);
+    w.set(Field::Cloakable, COMPLEX, 1).set(Field::Cloaked, COMPLEX, 1);
+    w.set(Field::PlayerId, OWNER, 3).set(Field::Enemy, PLAYER, 1);
     assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
-    w.set(EE_COMBAT_Q_ENEMY, PLAYER, 0);
-    w.set(EE_COMBAT_Q_TILE_X, TARGET, 7).set(EE_COMBAT_Q_TILE_Y, TARGET, 9);
+    w.set(Field::Enemy, PLAYER, 0);
+    w.set(Field::TileX, TARGET, 7).set(Field::TileY, TARGET, 9);
     w.log.clear();
     assert!(is_seen_by(&mut w, TARGET, PLAYER, false));
     let seen = w.log.iter().find(|l| l.0 == EE_COMBAT_W_TILE_SEEN).unwrap();
@@ -371,8 +401,8 @@ fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     const PLAYER: u64 = 0x100;
     let mut w = World::default();
     w.answers.insert(EE_COMBAT_W_SEES_MAP, 1);
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), COMPLEX);
-    w.set(EE_COMBAT_Q_TILE_SIZE, TARGET, 2);
+    w.handles.insert((Link::Complex, TARGET), COMPLEX);
+    w.set(Field::TileSize, TARGET, 2);
     w.answers.insert(EE_COMBAT_W_FOOTPRINT, 4);
     w.answers.insert(EE_COMBAT_W_TILE_SEEN, 1);
     assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
@@ -385,7 +415,7 @@ fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     // none seen: every tile asked; a gate's footprint too
     w.log.clear();
     w.answers.insert(EE_COMBAT_W_TILE_SEEN, 0);
-    w.set(EE_COMBAT_Q_TILE_SIZE, TARGET, 1).set(EE_COMBAT_Q_CATEGORY, TARGET, 0x19);
+    w.set(Field::TileSize, TARGET, 1).set(Field::Category, TARGET, 0x19);
     assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
     assert_eq!(w.ops().iter().filter(|&&c| c == EE_COMBAT_W_TILE_SEEN).count(), 4);
 }
@@ -394,12 +424,12 @@ const DROP_COMPLEX: u64 = 0x40;
 
 fn dropping() -> World {
     let mut w = World::default();
-    w.handles.insert((EE_COMBAT_H_COMPLEX, TARGET), DROP_COMPLEX);
+    w.handles.insert((Link::Complex, TARGET), DROP_COMPLEX);
     w.answers.insert(EE_COMBAT_W_DROP_MODEL, 1);
     w.points.insert(EE_COMBAT_W_DROP_MODEL, [1.0, 2.0, 4.0]);
-    w.real(EE_COMBAT_Q_SCALE, DROP_COMPLEX, 2.0).set(EE_COMBAT_Q_BUILT, DROP_COMPLEX, 1);
-    w.set(EE_COMBAT_Q_HIT_POINTS, TARGET, 50).set(EE_COMBAT_Q_MAX_HIT_POINTS, TARGET, 100);
-    w.set(EE_COMBAT_Q_ID, TARGET, 77);
+    w.real(Field::Scale, DROP_COMPLEX, 2.0).set(Field::Built, DROP_COMPLEX, 1);
+    w.set(Field::HitPoints, TARGET, 50).set(Field::MaxHitPoints, TARGET, 100);
+    w.set(Field::Id, TARGET, 77);
     w.locations.insert(DROP_COMPLEX, [10.0, 20.0, 30.0]);
     w
 }
@@ -435,7 +465,7 @@ fn the_drop_location_is_the_models_drop_point_through_its_location() {
     assert_eq!((out, id), ([p.x, p.y, p.z], 77));
     // an unbuilt unit's point is lowered by its health
     let mut w = dropping();
-    w.set(EE_COMBAT_Q_BUILT, DROP_COMPLEX, 0);
+    w.set(Field::Built, DROP_COMPLEX, 0);
     let (_, q) = find_drop_location(&mut w, UNIT, TARGET);
     assert_eq!(drop_record(&w).0.built, 0);
     assert!(q.z != p.z);
@@ -448,7 +478,7 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
     w.answers.insert(EE_COMBAT_W_DROP_MODEL, 0);
     w.answers.insert(EE_COMBAT_W_TILE_HEIGHT, 1);
     w.points.insert(EE_COMBAT_W_TILE_HEIGHT, [3.5, 0.0, 0.0]);
-    w.set(EE_COMBAT_Q_TILE_X, TARGET, 4).set(EE_COMBAT_Q_TILE_Y, TARGET, 6);
+    w.set(Field::TileX, TARGET, 4).set(Field::TileY, TARGET, 6);
     let (target, p) = find_drop_location(&mut w, UNIT, TARGET);
     assert_eq!((target, p.x, p.y, p.z), (TARGET, 4.5, 6.5, 3.5));
     assert_eq!(drop_record(&w).0.kind, DROP_KIND_TILE);
@@ -471,14 +501,14 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
 fn the_drop_location_without_a_target_asks_the_active_goal() {
     // an attack goal: its target
     let mut w = dropping();
-    w.set(EE_COMBAT_Q_ACTIVE_GOAL_KIND, UNIT, 2);
-    w.handles.insert((EE_COMBAT_H_ACTIVE_GOAL_TARGET, UNIT), TARGET);
+    w.set(Field::ActiveGoalKind, UNIT, 2);
+    w.handles.insert((Link::ActiveGoalTarget, UNIT), TARGET);
     let (target, _) = find_drop_location(&mut w, UNIT, 0);
     assert_eq!(target, TARGET);
     assert!(!w.ops().contains(&EE_COMBAT_W_GOAL_LOCATION));
     // another goal: its location, no target, a record of kind 0 and id -1
     let mut w = dropping();
-    w.set(EE_COMBAT_Q_ACTIVE_GOAL_KIND, UNIT, 1);
+    w.set(Field::ActiveGoalKind, UNIT, 1);
     w.points.insert(EE_COMBAT_W_GOAL_LOCATION, [5.0, 6.0, 7.0]);
     let (target, p) = find_drop_location(&mut w, UNIT, 0);
     assert_eq!((target, p.x, p.y, p.z), (0, 5.0, 6.0, 7.0));
@@ -487,7 +517,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     assert_eq!((input, out, id), (EeCombatDropIn::default(), [5.0, 6.0, 7.0], -1));
     // a given target: the goal is not read
     let mut w = dropping();
-    w.set(EE_COMBAT_Q_ACTIVE_GOAL_KIND, UNIT, 1);
+    w.set(Field::ActiveGoalKind, UNIT, 1);
     assert_eq!(find_drop_location(&mut w, UNIT, TARGET).0, TARGET);
 }
 
@@ -506,7 +536,7 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     assert_eq!(tags, [u32::from_le_bytes(*b"CBDP"), u32::from_le_bytes(*b"CBHD")]);
     // melee: the target's position (the virtual), no drop record; a given point replaces the unit's
     let mut w = dropping();
-    w.set(EE_COMBAT_Q_CLASS_FLAGS, UNIT, EE_COMBAT_CLASS_MELEE);
+    w.set(Field::ClassFlags, UNIT, EE_COMBAT_CLASS_MELEE);
     w.points.insert(EE_COMBAT_W_POSITION, [3.0, 4.0, 100.0]);
     assert_eq!(hit_distance_squared(&mut w, UNIT, TARGET, -10000.0, -10000.0), 25.0);
     assert_eq!(hit_distance_squared(&mut w, UNIT, TARGET, 3.0, 0.0), 16.0);
