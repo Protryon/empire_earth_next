@@ -116,7 +116,7 @@ pub fn run_ordered_units(update_player: &mut dyn FnMut(u32), step: &mut dyn FnMu
     for i in 0..num_players {
         update_player(i);
     }
-    let n = crate::units::order::with_order(|o| o.len());
+    let n = crate::world::game_hooks::with_world(|world| world.update_order.len());
     for j in (0..n).rev() {
         let (id, address) = crate::world::game_hooks::with_world(|world| step_target(world, j));
         step(id, address);
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn scheduled_units_resolve_after_player_updates_and_each_step() {
-        use crate::units::ffi::{ee_units_register, ee_units_unregister, order_reset};
+        use crate::units::ffi::{ee_units_register, ee_units_unregister};
         use crate::world::game_hooks::with_world_mut;
         let mut objects = [0u8; 3];
         let [a, b, replacement] = objects.each_mut().map(|p| std::ptr::from_mut(p).cast());
@@ -137,11 +137,13 @@ mod tests {
         let second = 0xf1000002;
         ee_units_register(first, a);
         ee_units_register(second, b);
-        order_reset(&[first]);
-        with_world_mut(|world| begin_unit_tick(world, 1));
+        with_world_mut(|world| {
+            world.update_order.reset(&[first]);
+            begin_unit_tick(world, 1);
+        });
         let mut seen = Vec::new();
         run_ordered_units(
-            &mut |_| order_reset(&[first, second]),
+            &mut |_| with_world_mut(|world| world.update_order.reset(&[first, second])),
             &mut |id, address| {
                 seen.push((id, address));
                 if id == second {
@@ -155,9 +157,9 @@ mod tests {
             begin_unit_tick(world, 1);
             assert_eq!(world.collision_period, 2);
             world.collision_period = 1;
+            world.update_order.clear();
         });
         assert_eq!(seen, [(second, b as usize), (first, replacement as usize)]);
-        order_reset(&[]);
         for (id, address) in [(first, a), (first, replacement), (second, b)] {
             ee_units_unregister(id, address);
             ee_units_unregister(id, address);

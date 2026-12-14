@@ -636,9 +636,8 @@ pub(crate) fn after_load_world_rust(fixup: Box<dyn FnOnce(&mut ee_sim::World) + 
     queue_fixup(false, Fixup::World(fixup));
 }
 
-/// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
-/// after the first list (R5b.4: as a fixup ordered them). A Rust fixup is freed when it ran (its captures: only
-/// memory).
+/// Run both batches in order. Restoring the active list updates the tick's
+/// World order directly. Reentrant fixups for the current batch wait for the next tick.
 fn run_after_load() {
     for last in [false, true] {
         let fixups = {
@@ -654,9 +653,6 @@ fn run_after_load() {
                 Fixup::Rust(f) => f(),
                 Fixup::World(f) => crate::sim_world::with_world_mut(f),
             }
-        }
-        if !last {
-            ee_sim::units::us_fill::game::ee_units_order_reset_world();
         }
     }
 }

@@ -131,9 +131,6 @@ pub mod game {
         crate::units::ffi::ee_units_store_clear_player(player);
         crate::units::players::drop_player(player);
     }
-    pub fn ee_units_order_reset_world() {
-        crate::units::ffi::order_reset(&crate::app::active_ffi::active_list(crate::app::active::StepList::Update));
-    }
     pub fn ee_units_store_player_table(player: u64) {
         let table = crate::units::player::with_player(player, Roster::read);
         let (id, enemies) = table.map_or((0, [0; EE_UNITS_PLAYER_COUNT]), |r| (r.owner, r.enemies));
