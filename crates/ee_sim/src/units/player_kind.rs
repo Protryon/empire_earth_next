@@ -362,7 +362,7 @@ pub fn unit_goal_done(p: u64, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
         _ => {
-            crate::units::player_rest::unit_goal_done(&mut crate::units::player_rest::game::Game, p, unit);
+            crate::units::player_rest::unit_goal_done(&mut crate::units::player_rest::game::Game, unit);
         }
     }
 }
