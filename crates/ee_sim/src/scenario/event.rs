@@ -11,6 +11,8 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::{StatsHandle, TechNodeId};
+use std::num::NonZeroUsize;
 use std::os::raw::c_uchar;
 
 use crate::app::capture_record::Record;
@@ -18,6 +20,7 @@ use crate::tech::effects::{
     self, EeTechAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk,
     EE_TECH_UNIT_BUILT, EE_TECH_UNIT_CARRIED, EE_TECH_UNIT_COMPLEX, EE_TECH_UNIT_ON_TILE,
 };
+use crate::units::upgrade_media::MediaSlot;
 use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -104,21 +107,19 @@ impl EeScenarioEvEffect {
     }
 }
 
-use crate::units::upgrade_media::MediaSlot;
-
 /// Unit and linked complex-unit data used by a single effect or capture step.
 #[derive(Default)]
 pub struct EventUnit {
     pub id: u32,
-    pub class: i64,
-    pub complex: i64,
-    pub next: i64,
+    pub class: u64,
+    pub complex: u64,
+    pub next: u64,
     pub view: EeTechUnitView,
 }
 
 impl EventUnit {
-    pub(super) fn read(w: &crate::World, handle: i64) -> Self {
-        let Some(unit) = crate::world::UnitView::from_world_handle(w, handle as u64) else { return Self::default() };
+    pub(super) fn read(w: &crate::World, handle: u64) -> Self {
+        let Some(unit) = crate::world::UnitView::from_world_handle(w, handle) else { return Self::default() };
         let class = unit.class_in(w);
         let complex = unit.complex_unit_handle_in(w);
         let mut flags = 0;
@@ -140,9 +141,9 @@ impl EventUnit {
         }
         Self {
             id: unit.id(),
-            class: class.as_ref().map_or(0, |c| c.handle() as i64),
-            complex: complex as i64,
-            next: w.units().handle_of_opt(unit.next_id()) as i64,
+            class: class.as_ref().map_or(0, |c| c.handle()),
+            complex,
+            next: w.units().handle_of_opt(unit.next_id()),
             view: EeTechUnitView {
                 unit_type: class.map_or(0, |c| c.unit_type() as i32),
                 hit_points: unit.hit_points() as i32,
@@ -153,60 +154,70 @@ impl EventUnit {
     }
 }
 
+/// Class metadata needed by conversions and media changes. Keep only values,
+/// so subsequent effects can freely mutate the world.
+#[derive(Clone, Copy)]
+pub struct EventClass {
+    pub handle: u64,
+    pub unit_type: u32,
+    pub technology: i32,
+}
+
 /// A unit class in one player's upgrade table.
 #[derive(Clone, Copy)]
 pub struct ClassTarget {
-    pub player: i64,
+    pub player: u64,
     pub unit_type: u32,
 }
 
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
-    fn player(&mut self, index: i32) -> i64;
-    fn player_id(&mut self, player: i64) -> u32;
-    fn current_player(&mut self) -> i64;
-    fn class_info(&mut self, index: i64) -> Option<(i64, u32)>;
-    fn path_upgrade(&mut self, target: ClassTarget) -> i64;
-    fn upgrade(&mut self, player: i64, index: usize) -> i64;
-    fn upgrade_class(&mut self, upgrade: i64) -> i64;
-    fn unit_state(&mut self, unit: i64) -> EventUnit;
-    fn first_unit(&mut self, player: i64) -> i64;
-    fn pending(&mut self, player: i64, index: usize) -> Option<i64>;
-    fn tree_node(&mut self, player: i64, technology: i32) -> i64;
-    fn node_class(&mut self, node: i64) -> i64;
-    fn node_kind(&mut self, node: i64) -> i64;
-    fn delay(&mut self, node: i64);
-    fn research(&mut self, node: i64) -> i32;
-    fn tree_media(&mut self, player: i64, media: i32);
+    fn player(&mut self, index: i32) -> u64;
+    fn player_id(&mut self, player: u64) -> u32;
+    fn current_player(&mut self) -> u64;
+    fn class_info(&mut self, index: u32) -> Option<EventClass>;
+    /// A live slot validated against both the class table and the player upgrades.
+    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle>;
+    fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle>;
+    fn upgrade_class(&mut self, upgrade: Option<StatsHandle>) -> Option<EventClass>;
+    fn unit_state(&mut self, unit: u64) -> EventUnit;
+    fn first_unit(&mut self, player: u64) -> u64;
+    fn pending(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId>;
+    fn node_class(&mut self, node: TechNodeId) -> u32;
+    fn node_kind(&mut self, node: TechNodeId) -> i32;
+    fn delay(&mut self, node: TechNodeId);
+    fn research(&mut self, node: TechNodeId) -> i32;
+    fn tree_media(&mut self, player: u64, media: i32);
     fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool;
-    fn make_area_effects(&mut self, complex: i64);
-    fn sight(&mut self, unit: i64, on: bool);
-    fn set_flight(&mut self, unit: i64, value: i32);
-    fn set_hit_points(&mut self, unit: i64, value: i32);
-    fn set_button(&mut self, node: i64, button: u32);
-    fn button(&mut self, index: u32) -> i64;
-    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: i64);
-    fn group_first(&mut self, player: i64, index: usize) -> i64;
-    fn refresh_group(&mut self, group: i64);
+    fn make_area_effects(&mut self, complex: u64);
+    fn sight(&mut self, unit: u64, on: bool);
+    fn set_flight(&mut self, unit: u64, value: i32);
+    fn set_hit_points(&mut self, unit: u64, value: i32);
+    fn set_button(&mut self, node: TechNodeId, button: u32);
+    fn button(&mut self, index: u32) -> Option<NonZeroUsize>;
+    fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: NonZeroUsize);
+    fn group_starts_with(&mut self, player: u64, index: usize, class: u64) -> bool;
+    fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
-    fn model(&mut self, index: u32) -> i64;
-    fn upgrade_model(&mut self, upgrade: i64) -> i64;
-    fn swap_graphic(&mut self, unit: i64, old: i64, model: i64);
-    fn sound(&mut self, index: i32) -> i64;
-    fn play(&mut self, sound: i64);
-    fn obsolete(&mut self, player: i64, technology: i32);
-    fn prerequisite(&mut self, player: i64, technology: i32, id: i32);
+    fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
+    fn upgrade_model(&mut self, upgrade: StatsHandle) -> u64;
+    fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize);
+    fn sound(&mut self, index: i32) -> Option<NonZeroUsize>;
+    fn play(&mut self, sound: NonZeroUsize);
+    fn obsolete(&mut self, player: u64, technology: i32);
+    fn prerequisite(&mut self, player: u64, technology: i32, id: i32);
     fn set_contains(&mut self, set: u32, unit_type: u32) -> bool;
     fn variant_factor(&mut self, unit_type: u32) -> f32;
-    fn copy_levels(&mut self, from: i64, to: i64);
-    fn replace_queued(&mut self, player: i64, class: i64, technology: i32);
+    fn copy_levels(&mut self, from: Option<StatsHandle>, to: Option<StatsHandle>);
+    fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
     fn move_queued(&mut self, target: ClassTarget, to: u32);
-    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> i64;
-    fn restore_behavior(&mut self, unit: i64);
-    fn set_range(&mut self, upgrade: i64, value: f32);
-    fn set_velocity(&mut self, upgrade: i64, value: f32);
-    fn pathfinding(&mut self, set: u32, player: i64, effect: &EeScenarioEvEffect);
+    fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64;
+    fn restore_behavior(&mut self, unit: u64);
+    fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32);
+    fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32);
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32>;
 }
 
 /// EVUN headers distinguish before/after sight walks, rescaling,
@@ -245,17 +256,21 @@ pub trait EvHost: EventEffects {
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64>;
     /// Snapshot class handles in table order before applying any upgrades.
-    fn classes_in_set(&mut self, set: u32) -> Vec<i64>;
+    fn classes_in_set(&mut self, set: u32) -> Vec<u64>;
     fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool);
     fn event_count(&mut self, event: i32) -> Option<usize>;
     fn event_effect(&mut self, event: i32, index: usize) -> Option<i32>;
-    fn set_name(&mut self, upgrade: i64, resource: f32);
+    fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32);
     /// `class`'s `EeUnitsUnitClassFields`.
-    fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields;
+    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
     /// Mutates `player`'s `EeUnitsPlayerFields`.
-    fn with_player_fields(&mut self, player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields));
+    fn with_player_fields<R: Default>(&mut self, player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R;
     /// Mutates `upgrade`'s `EeUnitsUnitClassUpgradeFields`.
-    fn with_upgrade_fields(&mut self, upgrade: i64, f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields));
+    fn with_upgrade_fields<R: Default>(
+        &mut self,
+        upgrade: Option<StatsHandle>,
+        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
+    ) -> R;
 }
 
 fn tag(name: &[u8; 4]) -> u32 {
@@ -267,39 +282,22 @@ struct Ev<'a, H: EvHost + ?Sized> {
 }
 
 impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
-    fn player_or(&mut self, player: i64, index: i32) -> i64 {
+    fn player_or(&mut self, player: u64, index: i32) -> u64 {
         if player == 0 {
             self.h.player(index)
         } else {
             player
         }
     }
-    fn with_upgrade_fields<R: Default>(
-        &mut self,
-        upgrade: i64,
-        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
-    ) -> R {
-        let mut out = R::default();
-        let mut f = Some(f);
-        self.h.with_upgrade_fields(upgrade, &mut |u| {
-            if let Some(f) = f.take() {
-                out = f(u);
-            }
-        });
-        out
-    }
-    fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
-        self.h.class_fields(class)
-    }
     /// `EETechCaptureUnitStep` (the unit's values read only while capturing, as the C++ hook).
-    fn step(&mut self, unit: i64, applies: bool, value: i32) {
+    fn step(&mut self, unit: u64, applies: bool, value: i32) {
         if !self.h.capturing() {
             return;
         }
         let state = self.h.unit_state(unit);
         self.h.unit_step(state, applies, value);
     }
-    fn units(&mut self, player: i64) -> Vec<i64> {
+    fn units(&mut self, player: u64) -> Vec<u64> {
         let mut units = Vec::new();
         let mut u = self.h.first_unit(player);
         while u != 0 {
@@ -310,7 +308,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::Trigger`.
-    fn trigger(&mut self, event: i32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
+    fn trigger(&mut self, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         let mut result = 0;
         let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
         if let Some(count) = self.h.event_count(event) {
@@ -324,7 +322,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, k: u32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
+    fn run_effect(&mut self, k: u32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         if !self.h.capturing() {
             return self.run_uncaptured(k, index, id, player, unit);
         }
@@ -345,7 +343,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::RunEffectUncaptured`: the handler of the effect's kind.
-    fn run_uncaptured(&mut self, k: u32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
+    fn run_uncaptured(&mut self, k: u32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
         let (effect, enabled) = self.h.effect_state(k);
         let known = effect.is_some();
@@ -392,7 +390,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     return 9;
                 }
                 let node = self.h.tree_node(p, e.mTechnology);
-                if node != 0 {
+                if let Some(node) = node {
                     self.h.research(node)
                 } else {
                     0
@@ -400,10 +398,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
             EeTechEffectHandler::Button => self.button(&e, player_index, player),
             EeTechEffectHandler::Sound => {
-                let sound = self.h.sound(e.mSoundID);
-                if sound == 0 {
-                    return 9;
-                }
+                let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
                 self.h.play(sound);
                 0
             }
@@ -413,22 +408,19 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventButton`.
-    fn button(&mut self, e: &EeScenarioEvEffect, index: i32, player: i64) -> i32 {
+    fn button(&mut self, e: &EeScenarioEvEffect, index: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
         let node = self.h.tree_node(p, e.mTechnology);
         let button = self.h.button(e.mButton as u32);
-        if node == 0 || button == 0 {
-            return 9;
-        }
+        let (Some(node), Some(button)) = (node, button) else { return 9 };
         self.h.set_button(node, e.mButton as u32);
         let class_index = self.h.node_class(node);
-        if let Some((class, unit_type)) = self.h.class_info(class_index) {
-            self.h.class_media(ClassTarget { player: p, unit_type: unit_type as u32 }, MediaSlot::Button, button);
+        if let Some(EventClass { handle: class, unit_type, .. }) = self.h.class_info(class_index) {
+            self.h.class_media(ClassTarget { player: p, unit_type }, MediaSlot::Button, button);
             if !self.h.loading() && p == self.h.current_player() {
                 for i in 0..20 {
-                    let first = self.h.group_first(p, i);
-                    if first != 0 && self.h.unit_state(first).class == class {
-                        self.h.refresh_group(i as i64 + 1);
+                    if self.h.group_starts_with(p, i, class) {
+                        self.h.refresh_group(i + 1);
                     }
                 }
             }
@@ -437,30 +429,24 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitModel`.
-    fn unit_model(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: i64) -> i32 {
+    fn unit_model(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
-        let Some((class, unit_type)) = self.h.class_info(e.mUnitClass as i64) else {
+        let Some(EventClass { handle: class, unit_type, .. }) = self.h.class_info(e.mUnitClass as u32) else {
             return 9;
         };
-        if !self.h.latest(ClassTarget { player: p, unit_type: unit_type as u32 }, id, e.mKind) {
+        if !self.h.latest(ClassTarget { player: p, unit_type }, id, e.mKind) {
             return 9;
         }
-        let upgrade = self.h.upgrade(p, unit_type as usize);
-        if upgrade == 0 {
-            return 9;
-        }
-        let model = self.h.model(e.mMediaIndex as u32);
-        if model == 0 {
-            return 9;
-        }
+        let Some(upgrade) = self.h.upgrade(p, unit_type as usize) else { return 9 };
+        let Some(model) = self.h.model(e.mMediaIndex as u32) else { return 9 };
         let old = self.h.upgrade_model(upgrade);
-        self.h.class_media(ClassTarget { player: p, unit_type: unit_type as u32 }, MediaSlot::Model, model);
+        self.h.class_media(ClassTarget { player: p, unit_type }, MediaSlot::Model, model);
         let mut u = self.h.first_unit(p);
         while u != 0 {
             let complex = self.h.unit_state(u).complex;
             if complex != 0
                 && self.h.unit_state(complex).class == class
-                && self.with_upgrade_fields(upgrade, |f| f.mMediaCount) as u32 > 0
+                && self.h.with_upgrade_fields(Some(upgrade), |f| f.mMediaCount) as u32 > 0
             {
                 self.h.swap_graphic(complex, old, model);
             }
@@ -470,21 +456,18 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitSound`.
-    fn unit_sound(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: i64) -> i32 {
+    fn unit_sound(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
-        let Some((_, unit_type)) = self.h.class_info(e.mUnitClass as i64) else {
+        let Some(EventClass { unit_type, .. }) = self.h.class_info(e.mUnitClass as u32) else {
             return 9;
         };
-        if !self.h.latest(ClassTarget { player: p, unit_type: unit_type as u32 }, id, e.mKind) {
+        if !self.h.latest(ClassTarget { player: p, unit_type }, id, e.mKind) {
             return 9;
         }
-        if self.h.upgrade(p, unit_type as i32 as usize) == 0 {
+        if self.h.upgrade(p, unit_type as usize).is_none() {
             return 9;
         }
-        let sound = self.h.sound(e.mSoundID);
-        if sound == 0 {
-            return 9;
-        }
+        let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,
             0x10 => MediaSlot::Creation,
@@ -494,43 +477,39 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             0x15 => MediaSlot::SelectionSecond,
             _ => return 0,
         };
-        self.h.class_media(ClassTarget { player: p, unit_type: unit_type as u32 }, slot, sound);
+        self.h.class_media(ClassTarget { player: p, unit_type }, slot, sound);
         0
     }
 
     /// `ConvertEventUnits`.
-    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, id: i32, unit: i64) -> i32 {
+    fn convert(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, id: i32, unit: u64) -> i32 {
         let p = self.h.player(index);
         let mut from = e.mUnitClass as u32;
         let mut in_set = false;
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
-        if unit != 0 && p != 0 {
-            let node = self.h.tree_node(p, id);
-            if node != 0 && self.h.node_kind(node) == 3 {
-                from = self.h.unit_state(unit).view.unit_type as u32;
-                in_set = self.h.set_contains(e.mUnitSet as u32, from);
-            }
+        if unit != 0 && p != 0 && self.h.tree_node(p, id).is_some_and(|node| self.h.node_kind(node) == 3) {
+            from = self.h.unit_state(unit).view.unit_type as u32;
+            in_set = self.h.set_contains(e.mUnitSet as u32, from);
         }
         let conversion = effects::conversion(unit != 0, in_set, true, id as i32);
-        let units: Vec<i64> = if conversion.single {
+        let units = if conversion.single {
             vec![unit]
         } else {
             let to_upgrade = self.h.upgrade(p, to as usize);
             let from_upgrade = self.h.upgrade(p, from as usize);
             self.h.copy_levels(from_upgrade, to_upgrade);
-            let from_class = self.h.upgrade_class(from_upgrade);
-            let to_class = self.h.upgrade_class(to_upgrade);
-            let technology = self.class_fields(to_class).mTechnology;
-            self.h.replace_queued(p, from_class, technology as i32);
-            self.h.units_of_type(from as i32, index as i32).into_iter().map(|u| u as i64).collect()
+            let from_class = self.h.upgrade_class(from_upgrade).map_or(0, |c| c.handle);
+            let technology = self.h.upgrade_class(to_upgrade).map_or(0, |c| c.technology);
+            self.h.replace_queued(p, from_class, technology);
+            self.h.units_of_type(from as i32, index)
         };
         if !units.is_empty() {
-            let class = self.h.class_info(to as i64).map_or(0, |(handle, _)| handle);
-            if class != 0 && conversion.delay_new_class {
-                let technology = self.class_fields(class).mTechnology;
-                let node = self.h.tree_node(p, technology as i32);
-                if node != 0 {
+            let target = self.h.class_info(to);
+            let class = target.map_or(0, |c| c.handle);
+            if let Some(target) = target.filter(|c| c.handle != 0 && conversion.delay_new_class) {
+                let node = self.h.tree_node(p, target.technology);
+                if let Some(node) = node {
                     self.h.delay(node);
                 }
             }
@@ -549,9 +528,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 self.step(u, replace, (new != 0) as i32);
                 if replace {
                     new = self.h.replace_unit(crate::units::uu_body::Replacement {
-                        unit: u as u64,
+                        unit: u,
                         player: i64::from(index as u32),
-                        class: class as u64,
+                        class,
                     });
                 }
                 if conversion.set_behavior && new != 0 {
@@ -573,7 +552,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     #[allow(clippy::too_many_arguments)]
     fn rescale_unit(
         &mut self,
-        u: i64,
+        u: u64,
         flight: bool,
         walk: EeTechUnitWalk,
         class_type: u32,
@@ -601,7 +580,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
 
     /// `EERescaleUnits`: the player's units, then its pending units.
     #[allow(clippy::too_many_arguments)]
-    fn rescale_units(&mut self, p: i64, flight: bool, class_type: u32, old: u32, new: i32, capture: bool, k: i32) {
+    fn rescale_units(&mut self, p: u64, flight: bool, class_type: u32, old: u32, new: i32, capture: bool, k: i32) {
         let mut u = self.h.first_unit(p);
         while u != 0 {
             let walk = if flight { EeTechUnitWalk::FlightTime } else { EeTechUnitWalk::HitPoints };
@@ -633,36 +612,32 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EETechCapturePlayer`.
-    fn capture_player(&mut self, r: &mut Record, p: i64) {
+    fn capture_player(&mut self, r: &mut Record, p: u64) {
         if p == 0 {
             r.i32(-1);
             return;
         }
         r.i32(self.h.player_id(p) as i32);
-        let mut player_vals = (0i32, 0.0f32, false);
-        self.h.with_player_fields(p, &mut |f| {
-            player_vals = (f.mPopulationLimitBonus, f.mTributeFee, f.mBB44);
-        });
-        let (bonus, fee, flag) = player_vals;
+        let (bonus, fee, flag) = self.h.with_player_fields(p, |f| (f.mPopulationLimitBonus, f.mTributeFee, f.mBB44));
         r.i32(bonus);
         r.f32(fee);
         r.u32(flag as u32);
     }
 
     /// `EETechCaptureUpgrade`: the record's bytes up to `mIsInitialized`, the two media counts written as 0.
-    fn capture_upgrade(&mut self, r: &mut Record, upgrade: i64) {
-        if upgrade == 0 {
+    fn capture_upgrade(&mut self, r: &mut Record, upgrade: Option<StatsHandle>) {
+        if upgrade.is_none() {
             r.u32(0);
             return;
         }
-        let bytes = self.with_upgrade_fields(upgrade, |f| upgrade_bytes(f));
+        let bytes = self.h.with_upgrade_fields(upgrade, |f| upgrade_bytes(f));
         r.bytes(&bytes);
     }
 
     /// `ApplyEventAttribute` with its EVAT records.
-    fn attribute(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, player: i64) -> i32 {
+    fn attribute(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, player: u64) -> i32 {
         let p = self.player_or(player, index);
-        let mut classes: Vec<i64> = Vec::new();
+        let mut classes = Vec::new();
         let mut result: i32 = 0;
         let capture = self.h.capturing();
         let mut call = Record::new(tag(b"EVAT"));
@@ -678,7 +653,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if p != 0 {
             match op.op {
                 EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag => {
-                    self.h.with_player_fields(p, &mut |pf| match op.op {
+                    self.h.with_player_fields(p, |pf| match op.op {
                         EeTechAttributeOp::PopulationBonus => {
                             pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, &values);
                         }
@@ -689,7 +664,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 _ => {
                     let mut class = 0;
                     if e.mUnitClass != -1 {
-                        class = self.h.class_info(e.mUnitClass as i64).map_or(0, |(handle, _)| handle);
+                        class = self.h.class_info(e.mUnitClass as u32).map_or(0, |c| c.handle);
                         classes.push(class);
                     }
                     if class == 0 && e.mUnitSet != -1 {
@@ -698,7 +673,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
             }
             for &class in &classes {
-                let cf = self.class_fields(class);
+                let cf = self.h.class_fields(class);
                 let unit_type = cf.mUnitType;
                 let upgrade = self.h.upgrade(p, unit_type as usize);
                 let mut rec = Record::new(tag(b"EVAT"));
@@ -750,24 +725,24 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         v: &EeTechEffectValues,
         op: EeTechAttributeOp,
         i: usize,
-        p: i64,
+        p: u64,
         index: i32,
-        player: i64,
-        class: i64,
+        player: u64,
+        class: u64,
         cf: &EeUnitsUnitClassFields,
-        upgrade: i64,
+        upgrade: Option<StatsHandle>,
         capture: bool,
         result: i32,
     ) -> i32 {
         match op {
-            EeTechAttributeOp::Attack => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::Attack => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mAttack = effects::apply_f32(cf.mAttack as f32, u.mAttack, v);
             }),
-            EeTechAttributeOp::ReloadTime => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::ReloadTime => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mReloadTime = effects::apply_i32(cf.mReloadTime as i32, u.mReloadTime as i32, v) as i32;
             }),
             EeTechAttributeOp::Range => {
-                let range = self.with_upgrade_fields(upgrade, |u| effects::apply_f32(cf.mRange, u.mRange, v));
+                let range = self.h.with_upgrade_fields(upgrade, |u| effects::apply_f32(cf.mRange, u.mRange, v));
                 self.h.set_range(upgrade, range);
             }
             EeTechAttributeOp::LineOfSight => {
@@ -780,7 +755,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     }
                 }
                 self.h.unit_walk(WalkRecord::Sight { effect: k, unit_type: cf.mUnitType as i32, enabled: false });
-                self.with_upgrade_fields(upgrade, |u| {
+                self.h.with_upgrade_fields(upgrade, |u| {
                     u.mLineOfSight = effects::apply_f32(cf.mLineOfSight, u.mLineOfSight, v);
                 });
                 for u in self.units(p) {
@@ -793,27 +768,26 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
                 self.h.unit_walk(WalkRecord::Sight { effect: k, unit_type: cf.mUnitType as i32, enabled: true });
             }
-            EeTechAttributeOp::AreaEffect => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::AreaEffect => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mAreaEffect = effects::apply_f32(cf.mAreaEffect, u.mAreaEffect, v);
             }),
             EeTechAttributeOp::MaxHitPoints => {
-                let old = self.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints as u32);
-                let upgrade_class = self.h.upgrade_class(upgrade);
-                let upgrade_type = self.class_fields(upgrade_class).mUnitType;
-                let factor = self.h.variant_factor(upgrade_type as u32);
+                let old = self.h.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints as u32);
+                let upgrade_type = self.h.upgrade_class(upgrade).map_or(0, |c| c.unit_type);
+                let factor = self.h.variant_factor(upgrade_type);
                 let new = effects::max_hit_points(cf.mHitPoints as i32, factor, old as u32, v) as i32;
-                self.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints = new);
+                self.h.with_upgrade_fields(upgrade, |u| u.mMaxHitPoints = new);
                 if old != 0 && !self.h.loading() {
                     self.rescale_units(p, false, cf.mUnitType, old, new, capture, k);
                 }
             }
             EeTechAttributeOp::MaxVelocity => {
                 let velocity =
-                    self.with_upgrade_fields(upgrade, |u| effects::apply_f32(cf.mMaxVelocity, u.mMaxVelocity, v));
+                    self.h.with_upgrade_fields(upgrade, |u| effects::apply_f32(cf.mMaxVelocity, u.mMaxVelocity, v));
                 self.h.set_velocity(upgrade, velocity);
             }
             EeTechAttributeOp::FlightTime => {
-                let (old, new) = self.with_upgrade_fields(upgrade, |u| {
+                let (old, new) = self.h.with_upgrade_fields(upgrade, |u| {
                     let old = u.mFlightTime as u32;
                     let new = effects::apply_i32(cf.mFlightTime as i32, u.mFlightTime as i32, v) as i32;
                     u.mFlightTime = new;
@@ -823,44 +797,53 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     self.rescale_units(p, true, cf.mUnitType, old, new, capture, k);
                 }
             }
-            EeTechAttributeOp::Leadership => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::Leadership => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mLeadership = effects::apply_f32(cf.mLeadership as f32, u.mLeadership, v);
             }),
-            EeTechAttributeOp::Armor => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::Armor => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mArmor[i] = effects::apply_f32(cf.mArmor[i] as f32, u.mArmor[i], v);
             }),
             EeTechAttributeOp::Nothing => {}
             EeTechAttributeOp::GatherTime => {
                 // ApplyEventGatherRate
-                if upgrade != 0 {
-                    self.with_upgrade_fields(upgrade, |u| {
+                if upgrade.is_some() {
+                    self.h.with_upgrade_fields(upgrade, |u| {
                         u.mGatherTimes[i] =
                             effects::gather_time(u.mGatherTimes[i] as i32, cf.mGatherTimes[i] as i32, v) as i32;
                     });
                 }
             }
-            EeTechAttributeOp::ConvertsPriests => self.with_upgrade_fields(upgrade, |u| u.mConvertsPriests = true),
-            EeTechAttributeOp::ConvertsBuildings => self.with_upgrade_fields(upgrade, |u| u.mConvertsBuildings = true),
+            EeTechAttributeOp::ConvertsPriests => self.h.with_upgrade_fields(upgrade, |u| u.mConvertsPriests = true),
+            EeTechAttributeOp::ConvertsBuildings => {
+                self.h.with_upgrade_fields(upgrade, |u| u.mConvertsBuildings = true)
+            }
             EeTechAttributeOp::AreaEffectTemplate => return self.area_effect(k, e, index, player, class, upgrade),
-            EeTechAttributeOp::PowerRegeneration => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::PowerRegeneration => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mPowerRegeneration =
                     effects::apply_i32(cf.mPowerRegeneration as i32, u.mPowerRegeneration as i32, v) as i32;
             }),
             EeTechAttributeOp::Terrain => {
                 if effects::terrain_type_valid(e.mTerrainType) {
-                    if upgrade != 0 {
-                        self.with_upgrade_fields(upgrade, |u| {
+                    if upgrade.is_some() {
+                        self.h.with_upgrade_fields(upgrade, |u| {
                             u.mTerrainMask =
                                 effects::terrain_mask(u.mTerrainMask as u32, e.mTerrainType, e.mValue != 0.0) as u32;
                         });
                     }
-                    self.h.pathfinding(e.mUnitSet as u32, p, e);
+                    // Snapshot members before writes, which can reenter the event engine.
+                    for unit_type in self.h.unit_types_in_set(e.mUnitSet as u32) {
+                        if let Some(handle) = self.h.class_upgrade(ClassTarget { player: p, unit_type }) {
+                            self.h.with_upgrade_fields(Some(handle), |f| {
+                                f.mTerrainMask = effects::terrain_mask(f.mTerrainMask, e.mTerrainType, e.mValue == 1.0);
+                            });
+                        }
+                    }
                 }
             }
-            EeTechAttributeOp::Regeneration => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::Regeneration => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mRegeneration = effects::apply_i32(cf.mRegeneration as i32, u.mRegeneration as i32, v) as i32;
             }),
-            EeTechAttributeOp::Power => self.with_upgrade_fields(upgrade, |u| {
+            EeTechAttributeOp::Power => self.h.with_upgrade_fields(upgrade, |u| {
                 u.mPower = effects::apply_i32(cf.mPower as i32, u.mPower as i32, v) as i32;
             }),
             EeTechAttributeOp::Name => {
@@ -877,15 +860,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         k: i32,
         e: &EeScenarioEvEffect,
         index: i32,
-        player: i64,
-        class: i64,
-        upgrade: i64,
+        player: u64,
+        class: u64,
+        upgrade: Option<StatsHandle>,
     ) -> i32 {
         let p = self.player_or(player, index);
         if class != 0 {
-            self.with_upgrade_fields(upgrade, |u| u.mAreaEffectTemplates[0] = e.mAreaEffect as i32);
+            self.h.with_upgrade_fields(upgrade, |u| u.mAreaEffectTemplates[0] = e.mAreaEffect as i32);
             if !self.h.loading() {
-                let class_type = self.class_fields(class).mUnitType;
+                let class_type = self.h.class_fields(class).mUnitType;
                 for u in self.units(p) {
                     let state = self.h.unit_state(u);
                     let applies = effects::area_effect_applies(&state.view, class_type as i32);
@@ -898,17 +881,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
         }
         0
-    }
-
-    /// `EEUnitSetFunctorModifyPathfindingBehavior::Execute`.
-    fn pathfinding(&mut self, player: i64, terrain: i32, enabled: bool, unit_type: i32) -> bool {
-        let upgrade = self.h.path_upgrade(ClassTarget { player, unit_type: unit_type as u32 });
-        if upgrade != 0 {
-            self.with_upgrade_fields(upgrade, |f| {
-                f.mTerrainMask = effects::terrain_mask(f.mTerrainMask, terrain, enabled)
-            });
-        }
-        true
     }
 }
 
@@ -987,13 +959,8 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 }
 
 /// `EEEvent::Trigger` over a host.
-pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
+pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
     Ev { h }.trigger(event, index, id, player, unit)
-}
-
-/// `EEUnitSetFunctorModifyPathfindingBehavior::Execute` over a host.
-pub fn pathfinding<H: EvHost + ?Sized>(h: &mut H, player: i64, terrain: i32, enabled: bool, unit_type: i32) -> bool {
-    Ev { h }.pathfinding(player, terrain, enabled, unit_type)
 }
 
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
@@ -1162,12 +1129,12 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
         crate::units::uu_direct::player_units_of_type(unit_type, index)
     }
-    fn classes_in_set(&mut self, set: u32) -> Vec<i64> {
+    fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
         crate::scenario::world_views::read_world(|w| {
             w.unit_classes()
                 .iter()
                 .filter(|(_, class)| crate::app::unit_sets::contains_in(w, set as usize, class.fields.mUnitType))
-                .map(|(_, class)| class.as_handle() as i64)
+                .map(|(_, class)| class.as_handle())
                 .collect()
         })
     }
@@ -1180,7 +1147,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
     fn event_effect(&mut self, event: i32, index: usize) -> Option<i32> {
         event_effect_index(event, index)
     }
-    fn set_name(&mut self, upgrade: i64, resource: f32) {
+    fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32) {
         let id = ee_base::random::float_to_long(resource) as u16;
         let text = ee_base::util::strings::resource_string_for_get(id);
         crate::world::game_hooks::with_world_mut(|world| {
@@ -1189,25 +1156,31 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
                 world.scenario_ev_text = text;
             }
             let name = world.scenario_ev_text.clone();
-            if let Some(upgrade) = world.upgrade_mut(upgrade as u64) {
+            if let Some(upgrade) = world.upgrade_mut(StatsHandle::opt_u64(upgrade)) {
                 upgrade.name_mut().assign_bytes(&name);
             }
         });
     }
-    fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
+    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
         crate::scenario::world_views::read_world(|w| {
-            w.unit_classes().by_handle(class as u64).map(|c| c.fields).unwrap_or_default()
+            w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default()
         })
     }
-    fn with_player_fields(&mut self, player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields)) {
+    fn with_player_fields<R: Default>(&mut self, player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         crate::scenario::world_views::write_world(|w| {
-            if let Some(p) = w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)) {
-                f(&mut p.fields);
-            }
-        });
+            w.player_id_of_addr(player as usize)
+                .and_then(|id| w.player_mut(id))
+                .map(|p| f(&mut p.fields))
+                .unwrap_or_default()
+        })
     }
-    fn with_upgrade_fields(&mut self, upgrade: i64, f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)) {
-        crate::world::unit_class_upgrade::with_upgrade_mut(upgrade as u64, |u| f(&mut u.fields));
+    fn with_upgrade_fields<R: Default>(
+        &mut self,
+        upgrade: Option<StatsHandle>,
+        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
+    ) -> R {
+        crate::world::unit_class_upgrade::with_upgrade_mut(StatsHandle::opt_u64(upgrade), |u| f(&mut u.fields))
+            .unwrap_or_default()
     }
 }
 
@@ -1222,7 +1195,7 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     unit: u64,
 ) -> i32 {
     let mut host = EeScenarioEvGame::<Game> { game: std::marker::PhantomData, unit_steps: Default::default() };
-    trigger(&mut host, event, index, id, player as i64, unit as i64)
+    trigger(&mut host, event, index, id, player, unit)
 }
 
 /// Install both databases after reading them without holding a world borrow.

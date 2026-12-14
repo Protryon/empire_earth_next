@@ -182,11 +182,11 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
 fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let world = Some(WorldView::fixture(&f.world));
-    let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
+    let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr as u64, f.soldier_addr as u64);
     let owner = WorldView::fixture(&f.world).player(1).unwrap();
-    assert_eq!(owner.handle() as i64, player);
+    assert_eq!(owner.handle(), player);
     assert_eq!(owner.id(), 1);
-    assert_eq!(owner.first_unit().unwrap().handle() as i64, tree);
+    assert_eq!(owner.first_unit().unwrap().handle(), tree);
     read_world(|w| {
         let first = crate::scenario::event::EventUnit::read(w, tree);
         assert_eq!(first.next, soldier);
