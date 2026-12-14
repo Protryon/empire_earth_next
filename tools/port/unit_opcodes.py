@@ -37,25 +37,27 @@ def sites(files, *, dispatch=False):
             yield match[2], name, source.count("\n", 0, match.start(1)) + 1, match[1]
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dispatch", action="store_true", help="exclude reviewed data constants")
     parser.add_argument("--rev", help="git revision (default working tree)")
     parser.add_argument("--sites", action="store_true", help="show file and line for each site")
+    parser.add_argument("--check", action="store_true", help="list remaining sites and fail if any are present")
     parser.add_argument("families", nargs="*", help="restrict to families, e.g. UC CU PLAYER DOP ACT")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     counts = collections.Counter(dict.fromkeys(args.families, 0))
     files = census.revision_files(args.rev) if args.rev else census.worktree_files()
     for family, name, line, symbol in sites(files, dispatch=args.dispatch):
         if args.families and family not in args.families:
             continue
         counts[family] += 1
-        if args.sites:
+        if args.sites or args.check:
             print(f"crates/{name}:{line}: {symbol}")
     for family, count in counts.most_common():
         print(f"{family:12} {count:5}")
     print(f"{'TOTAL':12} {sum(counts.values()):5}")
+    return int(args.check and any(counts.values()))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
