@@ -125,14 +125,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         let tree = to::player_tree(target.player as usize);
         let Some(tid) = crate::ids::TechTreeId::from_raw(tree as u64) else { return false };
         let Some(host) = crate::world::game_hooks::tech_host() else { return false };
-        crate::tech::nodes::ee_tech_is_latest_effect(
-            crate::tech::nodes::TechCtx(tree),
-            host,
-            tid,
-            id,
-            target.unit_type as i32,
-            kind,
-        )
+        crate::tech::nodes::ee_tech_is_latest_effect(host, tid, id, target.unit_type as i32, kind)
     }
     fn make_area_effects(&mut self, complex: i64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex as u64);
