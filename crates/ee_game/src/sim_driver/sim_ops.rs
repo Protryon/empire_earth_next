@@ -211,7 +211,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 rec::pl_rts_mut(pl).mPlayerID as i64
             }
         }
-        O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
+        O::DmWorldFirstUnit => rec::world_units_first() as i64,
         O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
         O::DmGoalOos => {
             let r = ee_sim::units::goal_obj::invoke(p as u64, GOAL_CHECKSUM, (0, 0));

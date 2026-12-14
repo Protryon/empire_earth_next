@@ -1,7 +1,5 @@
 //! The table of the game's functions the simulation calls (ee_sim::host::GameHost), registered at startup.
 
-use std::ffi::c_void;
-
 use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).

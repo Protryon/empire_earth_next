@@ -144,7 +144,6 @@ pub use screens_sys::*;
 mod screens_sys {
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
     #[cfg(not(test))]
-    use core::ffi::c_void;
 
     macro_rules! fwd {
         ($body:expr) => {{

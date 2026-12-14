@@ -765,7 +765,6 @@ fn null() -> *mut c_void {
     std::ptr::null_mut()
 }
 
-/// `gPhysics`.
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)

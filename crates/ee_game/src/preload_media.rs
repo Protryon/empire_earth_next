@@ -762,7 +762,6 @@ pub fn load_sounds(file: P) -> i32 {
 }
 
 /// File, texture, fourteen pairs of part names, shadow model and texture.
-
 fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
     let mut name = OwnedUString(EeUStringObj::new());
     ustring_load(name.as_record_mut().expect("allocated scratch name"), file); // skipped name
@@ -984,7 +983,6 @@ pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
     slots.get(index).copied().unwrap_or_default()
 }
 
-#[cfg(not(test))]
 /// Take a snapshot before calling back into the game or renderer.
 pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&EeGameGraphicObject) -> R) -> Option<R> {
     let row = graphic_row(handle)?;

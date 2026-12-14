@@ -174,7 +174,6 @@ mod answers {
     use super::{lists, object, EePhysCpp, P};
     use crate::gamecpp as gc;
     use ee_base::ts;
-    use std::ffi::c_void;
 
     pub fn ee_physcpp(op: EePhysCpp, p: usize, a: &[i64; 6]) -> i64 {
         use EePhysCpp as O;
