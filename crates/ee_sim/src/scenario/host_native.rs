@@ -15,7 +15,7 @@ use crate::scenario::entry::{
 };
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
-use crate::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
+use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
@@ -1117,13 +1117,17 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::CalIsValidTarget(arg0, arg1) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
-                    i64::from(crate::tech::calamity_cast_world::target(class, complex_of(unit(arg0)), unit(arg1)))
+                    i64::from(crate::tech::calamity_cast_world::target(
+                        class,
+                        complex_of(unit(arg0.into())),
+                        unit(arg1.into()),
+                    ))
                 }
                 WorldOp::CalIsValidLocation(arg0, arg1, arg2) => {
                     let class = ctx_run.as_deref_mut()?.mCalamity;
                     i64::from(crate::tech::calamity_cast_world::location(
                         class,
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                         arg1 as u32,
                         arg2 as u32,
                     ))
@@ -1248,7 +1252,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level) => {
                     let s = ctx_run.as_deref_mut()?;
-                    let units = [end_unit, start_unit].map(|id| if id < 0 { 0 } else { unit(id) as usize });
+                    let units = [end_unit, start_unit].map(|id| id.map_or(0, |id| unit(i64::from(id)) as usize));
                     G::move_camera(units, [s.mEnd, s.mStart], tracking, duration as f32, level);
                     0
                 }

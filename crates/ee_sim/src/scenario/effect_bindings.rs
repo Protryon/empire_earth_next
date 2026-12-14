@@ -239,15 +239,15 @@ mod live {
                     (true, false),
                 ));
             }
-            WorldOp::UgoalCast(arg0, arg1, arg2, arg3, arg4) => {
-                let cal = head.state.lists().calamities[arg4 as usize];
-                let goal = crate::units::goal_calls::calamity(
-                    true,
-                    cx_of(arg0),
-                    if arg1 < 0 { 0 } else { resolve_unit(arg1) },
-                    [arg2 as i32, arg3 as i32],
-                    (cal) as i32,
-                );
+            WorldOp::UgoalCast(caster, target, index) => {
+                use crate::scenario::world_route::TaskTarget;
+                let cal = head.state.lists().calamities[index];
+                let caster = cx_of(caster.into());
+                let (unit, tile) = match target {
+                    TaskTarget::Unit(id) => (resolve_unit(id.into()), [-10000, -10000]),
+                    TaskTarget::Tile(x, y) => (0, [x, y]),
+                };
+                let goal = crate::units::goal_calls::calamity(true, caster, unit, tile, cal as i32);
                 head.state.mUnitGoal = goal;
                 return goal as i64;
             }
@@ -282,7 +282,7 @@ mod live {
             }
             WorldOp::CalClear => head.state.lists().calamities.clear(),
             WorldOp::NodeIds(arg0) => {
-                let Some(tid) = crate::ids::TechTreeId::from_raw(tree(arg0) as u64) else { return 0 };
+                let Some(tid) = crate::ids::TechTreeId::from_raw(tree(arg0.into()) as u64) else { return 0 };
                 let ids = tech::with(|s| {
                     let mut ids = Vec::new();
                     for &epoch in s.tree_fields(tid).epochs() {
@@ -296,8 +296,8 @@ mod live {
             }
             WorldOp::NodeCount => return head.state.lists().node_ids.len() as i64,
             WorldOp::NodeCalamity(arg0, arg1) | WorldOp::ApplyNodeAvailable(arg0, arg1) => {
-                let id = head.state.lists().node_ids[arg1 as usize];
-                let n = node(arg0, id);
+                let id = head.state.lists().node_ids[arg1];
+                let n = node(arg0.into(), id);
                 if matches!(op, WorldOp::NodeCalamity(..)) {
                     return tech::data_fields(n).expect("a loaded tech node").mCalamity as i64;
                 }
@@ -307,13 +307,13 @@ mod live {
             }
             WorldOp::CalPush(arg0) => {
                 let lists = head.state.lists();
-                lists.calamities.push(lists.node_ids[arg0 as usize]);
+                lists.calamities.push(lists.node_ids[arg0]);
             }
             WorldOp::CalCount => return head.state.lists().calamities.len() as i64,
             WorldOp::CalContains(arg0, arg1, arg2) => {
-                let id = head.state.lists().calamities[arg2 as usize];
-                let n = node(arg1, id);
-                let Some(ut) = rec::with_unit_class(cx_of(arg0), |_, k| k.fields.mUnitType as i32) else {
+                let id = head.state.lists().calamities[arg2];
+                let n = node(arg1.into(), id);
+                let Some(ut) = rec::with_unit_class(cx_of(arg0.into()), |_, k| k.fields.mUnitType as i32) else {
                     return 0;
                 };
                 return i64::from(

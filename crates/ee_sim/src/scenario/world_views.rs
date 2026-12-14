@@ -458,9 +458,9 @@ fn answer_from(
                 WorldOp::AttributeUnitComplex(arg0) => b(by(arg0 as u64).is_some_and(|u| u.complex_unit_handle() != 0)),
                 WorldOp::UnitClass(arg0) => Some(h(by(arg0 as u64).and_then(|u| u.class()).map(|k| k.handle()))),
                 // the run host's (effect.rs)
-                WorldOp::Unit(arg0, arg1) => {
-                    let handle = look.unit(arg0);
-                    let answer = read_world(|world| unit_value(world, handle, arg1));
+                WorldOp::Unit(id, field) => {
+                    let handle = look.unit(i64::from(id));
+                    let answer = read_world(|world| unit_value(world, handle, field));
                     Some(answer.map_or(0, |a| a.finish(&w)))
                 }
                 WorldOp::AreaCenter(arg0) => Some(look.area_center(arg0)),

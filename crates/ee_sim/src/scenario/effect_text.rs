@@ -101,7 +101,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::CalClass(arg0) => w(WorldOp::TextCalClass(arg0)),
         WorldOp::CalType(arg0) => w(WorldOp::TextCalType(arg0)),
         WorldOp::CalTargetKind(arg0) => {
-            if w(WorldOp::TextCalClass(arg0 as u32)) != 0 {
+            if w(WorldOp::TextCalClass(arg0)) != 0 {
                 w(WorldOp::TextCalTargetKind)
             } else {
                 -1
@@ -118,7 +118,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::CameraKey(id, duration) => {
-            let unit = w(WorldOp::ReadUnit(id as u32)) as usize;
+            let unit = w(WorldOp::ReadUnit(id)) as usize;
             let key = w(WorldOp::KeyNew) as usize;
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));

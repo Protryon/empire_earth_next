@@ -71,7 +71,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         w(WorldOp::GroupAction(act as i32));
         w(WorldOp::GroupPlan);
     };
-    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id, field));
+    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id as u32, field));
     Some(match op {
         WorldOp::Action(arg0, arg1) => {
             action(w, arg0, arg1);
@@ -234,38 +234,34 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         WorldOp::CalNodes(arg0, arg1) => {
             w(WorldOp::CalClear);
             w(WorldOp::NodeIds(arg0));
-            let n = w(WorldOp::NodeCount);
+            let n = w(WorldOp::NodeCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 as u32
-                    && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0
-                {
+                if w(WorldOp::NodeCalamity(arg0, i)) as u32 == arg1 && w(WorldOp::ApplyNodeAvailable(arg0, i)) != 0 {
                     w(WorldOp::CalPush(i));
                 }
             }
             0
         }
-        WorldOp::CalValidTarget(arg0, arg1) | WorldOp::CalValidLocation(arg0, arg1, _) => {
-            let target = matches!(op, WorldOp::CalValidTarget(..));
-            let arg2 = if let WorldOp::CalValidLocation(_, _, y) = op { y } else { 0 };
-            let kind = if target { CALAMITY_TARGET_UNIT } else { CALAMITY_TARGET_LOCATION };
-            (w(WorldOp::CalHas) != 0
-                && w(WorldOp::CalKind) == kind
-                && if target {
-                    w(WorldOp::CalIsValidTarget(arg0, arg1)) != 0
-                } else {
-                    w(WorldOp::CalIsValidLocation(arg0, arg1, arg2)) != 0
-                }) as i64
-        }
-        WorldOp::Cast(arg0, arg1, arg2, arg3, arg4) => {
-            let n = w(WorldOp::CalCount);
+        WorldOp::CalValidTarget(caster, target) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_UNIT
+                && w(WorldOp::CalIsValidTarget(caster, target)) != 0,
+        ),
+        WorldOp::CalValidLocation(caster, x, y) => i64::from(
+            w(WorldOp::CalHas) != 0
+                && w(WorldOp::CalKind) == CALAMITY_TARGET_LOCATION
+                && w(WorldOp::CalIsValidLocation(caster, x, y)) != 0,
+        ),
+        WorldOp::Cast(caster, player, target) => {
+            let n = w(WorldOp::CalCount).max(0) as usize;
             for i in 0..n {
-                if w(WorldOp::CalContains(arg0, arg3, i)) == 0 {
+                if w(WorldOp::CalContains(caster, player, i)) == 0 {
                     continue;
                 }
-                w(WorldOp::UgoalCast(arg0, arg1, arg2, arg4, i));
-                w(WorldOp::ClearGoals(arg0 as u32, 0));
-                w(WorldOp::UnitSetGoal(arg0 as u32));
-                action(w, arg0, ACTION_PREPARE_TO_MOVE);
+                w(WorldOp::UgoalCast(caster, target, i));
+                w(WorldOp::ClearGoals(caster, 0));
+                w(WorldOp::UnitSetGoal(caster));
+                action(w, caster.into(), ACTION_PREPARE_TO_MOVE);
                 break;
             }
             0
