@@ -49,10 +49,6 @@ fn float(v: i64) -> f32 {
     f32::from_bits(v as u32)
 }
 
-fn pack(x: i64, y: i64) -> i64 {
-    (x as u32 as i64) | ((y as u32 as u64) << 32) as i64
-}
-
 /// The world operation `op` with `a` composed of the C++ statements `cpp` runs, or `None` when the C++ answers it.
 pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> {
     let w = cpp;
@@ -278,25 +274,11 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::AreaLocation(arg0, arg1) => w(WorldOp::PlaceSet(arg0, arg1)),
-        WorldOp::AreaState(arg0) => {
-            if w(WorldOp::AreaExists(arg0)) == 0 {
-                return Some(-1);
-            }
-            let unset = w(WorldOp::AreaUnset(arg0)) != 0;
-            let off = w(WorldOp::AreaOffMap(arg0)) != 0;
-            unset as i64 | ((off as i64) << 1)
-        }
         WorldOp::ObjectEvaluate(arg0) => {
             if w(WorldOp::ObjectExists(arg0)) == 0 {
                 return Some(-1);
             }
             w(WorldOp::ApplyObjectEvaluate(arg0))
-        }
-        WorldOp::TileHeight(arg0, arg1) => {
-            if w(WorldOp::TileExists(arg0, arg1)) == 0 {
-                return Some(-1);
-            }
-            w(WorldOp::ApplyTileHeight(arg0, arg1))
         }
         WorldOp::Kill(arg0, arg1) => {
             w(WorldOp::Hold(arg0));
@@ -393,20 +375,6 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::CivBlink);
             trumpets(w);
             0
-        }
-        WorldOp::FlareUnitTile(arg0) => {
-            if w(WorldOp::UnitHasComplex(arg0)) != 0 && w(WorldOp::UnitInContainer(arg0)) == 0 {
-                if w(WorldOp::UnitOnTile(arg0)) == 0 {
-                    return Some(-1);
-                }
-                let (x, y) = (w(WorldOp::UnitTileX(arg0)), w(WorldOp::UnitTileY(arg0)));
-                return Some(pack(x, y));
-            }
-            if w(WorldOp::ContainerOnTile(arg0)) == 0 {
-                return Some(-1);
-            }
-            let (x, y) = (w(WorldOp::ContainerTileX(arg0)), w(WorldOp::ContainerTileY(arg0)));
-            pack(x, y)
         }
         WorldOp::TriggerSet(index, change) => {
             use crate::scenario::world_route::TriggerChange::*;

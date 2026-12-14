@@ -351,12 +351,17 @@ pub mod game {
                 mode,
             );
         }
-        fn area_center(&self, index: u32) -> i64 {
-            let (x, y) = area_center_tile::<G>(
-                current_element(lists::ScenarioElementKind::Areas, index as usize).map_or_else(null, elem_ptr),
-            );
-            crate::scenario::world_route::ee_scenario_pack_xy(x, y)
-        }
+    }
+
+    pub(crate) fn area_center<G: ScenarioGame>(index: u32) -> (i32, i32) {
+        area_center_tile::<G>(
+            current_element(lists::ScenarioElementKind::Areas, index as usize).map_or_else(null, elem_ptr),
+        )
+    }
+
+    pub(crate) fn area_state(index: u32) -> Option<(bool, bool)> {
+        let id = current_element(lists::ScenarioElementKind::Areas, index as usize)?;
+        crate::scenario::store::with_area(id, |area| (area.mFields.is_unset(), area.mFields.is_off_map()))
     }
 
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (sm_capture_game.rs).

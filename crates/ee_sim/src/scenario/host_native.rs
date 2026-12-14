@@ -852,11 +852,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let goal = ctx_run.as_deref().expect("effect run").mGoal;
                     i64::from(crate::units::load::is_valid(goal))
                 }
-                WorldOp::GoalLoadTile => {
-                    let goal = ctx_run.as_deref().expect("effect run").mGoal;
-                    let [x, y] = crate::units::load::load_unit_tile(goal);
-                    crate::scenario::world_route::ee_scenario_pack_xy(x, y)
-                }
                 // the patrol goal's group: its points, the first unit's player's patrol list
                 WorldOp::PatrolAddFirst(..) | WorldOp::PatrolAdd(..) | WorldOp::FirstAddPatrol => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
@@ -1275,10 +1270,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 WorldOp::FadeIn | WorldOp::FadeOut => {
                     G::fade_screen(op == WorldOp::FadeIn);
-                    0
-                }
-                WorldOp::SoundRegister(arg0, arg1) => {
-                    G::register_sound(arg0, arg1);
                     0
                 }
                 WorldOp::SciForm => G::scenario_form() as i64,

@@ -278,9 +278,9 @@ fn object_order<H: Host>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty): (i64
             if h.world(WorldOp::LoadGoal(LoadKind::Transport, target as u32)) != 0 {
                 h.world(WorldOp::SetGoal(target as u32, EE_SCENARIO_K_ACTION_PREPARE_TO_MOVE as i32));
             }
-            let d = unpack(h.world(WorldOp::GoalLoadTile));
+            let [x, y] = h.goal_load_tile();
             load_units_follow(h);
-            d
+            (i64::from(x), i64::from(y))
         } else {
             tile(h, target)
         };

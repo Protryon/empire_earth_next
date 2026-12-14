@@ -162,17 +162,12 @@ pub(crate) fn evaluate<H: Host>(h: &mut H, object: u32) -> i64 {
 
 /// `GetArea(area)`: `None` for no area, else (unset, off the map).
 pub(crate) fn area_state<H: Host>(h: &mut H, area: u32) -> Option<(bool, bool)> {
-    let s = h.world(WorldOp::AreaState(area));
-    (s >= 0).then_some((s & 1 != 0, s & 2 != 0))
+    h.area_state(area)
 }
 
 /// Whether area `area` exists, is set and is on the map.
 pub(crate) fn area_usable<H: Host>(h: &mut H, area: u32) -> bool {
     area_state(h, area) == Some((false, false))
-}
-
-pub(crate) fn unpack(v: i64) -> (i64, i64) {
-    (v as u32 as i32 as i64, (v >> 32) as u32 as i32 as i64)
 }
 
 /// The chosen players of a choice that takes them (`ChoosePlayer(kind, &players, true)`).
@@ -307,7 +302,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             11 => {
                 if exists(h) {
                     if let Some((x, y)) = flare_tile(h, e) {
-                        h.world(WorldOp::Flare(p, x as i32, y as i32));
+                        h.world(WorldOp::Flare(p, x, y));
                     }
                 }
             }
@@ -318,14 +313,14 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 
 /// The mini map flare's tile: the location area's centre (a map tile) or the location object's first existing unit's
 /// (or its container's); `None` for no flare. (The original read through a missing area; none is skipped.)
-fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i64)> {
+fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i32)> {
     if e.mUsesLocationArea {
         let (unset, off) = area_state(h, e.mLocationArea)?;
         if off || unset {
             return None;
         }
-        let (x, y) = unpack(h.world(WorldOp::AreaCenter(e.mLocationArea)));
-        return (h.read(ScenarioRead::MapTileExists(x as i32, y as i32)) != 0).then_some((x, y));
+        let (x, y) = h.area_center(e.mLocationArea);
+        return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some((x, y));
     }
     evaluate(h, e.mLocationObject);
     let mut found = None;
@@ -337,8 +332,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
         }
         i += 1;
     }
-    let packed = h.world(WorldOp::FlareUnitTile(found? as u32));
-    (packed != -1).then(|| unpack(packed))
+    h.flare_unit_tile(found? as u32)
 }
 
 fn media_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
@@ -980,9 +974,8 @@ fn area_point<H: Host>(h: &mut H, area: u32) -> Option<(f32, f32, f32)> {
     if !area_usable(h, area) {
         return None;
     }
-    let (x, y) = unpack(h.world(WorldOp::AreaCenter(area)));
-    let height = h.world(WorldOp::TileHeight(x as i32, y as i32));
-    (height >= 0).then(|| (x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, f32::from_bits(height as u32)))
+    let (x, y) = h.area_center(area);
+    Some((x as f32 + 0.5, y as f32 + 0.5, h.tile_height(x, y)?))
 }
 
 #[cfg(test)]

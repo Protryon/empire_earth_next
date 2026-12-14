@@ -24,9 +24,6 @@ impl Lookups for Look<'_> {
     fn effect(&self, _: *mut c_void) -> Option<EeScenarioEffectFields> {
         Some(self.effect)
     }
-    fn area_center(&self, index: u32) -> i64 {
-        i64::from(index) + 1
-    }
     fn area(&self, _: u32) -> Option<crate::ids::ScenarioElementId> {
         None
     }
@@ -79,7 +76,10 @@ fn a_unit_s_values_by_id() {
     // A complex unit without a container reports -1. A plain unit has no
     // complex record and follows the missing-field fallback instead.
     assert_eq!(ask(&f, 0, WorldOp::Unit(SOLDIER as u32, EffectUnitField::Container)), Some(-1));
+    assert_eq!(flare_tile(f.soldier_addr as u64), Some((1, 1)));
+    assert_eq!(flare_tile(0), None);
     let _container = ArenaContainerGuard::install(&mut f);
+    assert_eq!(flare_tile(f.soldier_addr as u64), Some((0, 0)));
     let v = |field| ask(&f, 0, WorldOp::Unit(SOLDIER as u32, field));
     assert_eq!(v(EffectUnitField::Exists), Some(1));
     assert_eq!(ask(&f, 0, WorldOp::Unit(7, EffectUnitField::Exists)), Some(0));
@@ -110,10 +110,8 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
     let x = |op| ask(&f, 0, op);
-    assert_eq!((x(WorldOp::UnitTileX(SOLDIER as u32)), x(WorldOp::UnitOnTile(SOLDIER as u32))), (Some(1), Some(1)));
-    assert_eq!(x(WorldOp::UnitInContainer(SOLDIER as u32)), Some(1));
     assert_eq!(x(WorldOp::ContainerNull(SOLDIER as u32)), Some(0));
-    assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER as u32)), Some(1));
+
     assert_eq!(x(WorldOp::Category(SOLDIER as u32)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER as u32)), Some(11));
     assert_eq!(x(WorldOp::UnitZ(SOLDIER as u32)), Some(bits(30.0)));
@@ -146,7 +144,6 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(k(WorldOp::CurrentPlayer), Some(1));
     assert_eq!(k(WorldOp::MapSize), Some(2));
     assert_eq!(k(WorldOp::UnitId(f.soldier_addr as u64)), Some(SOLDIER));
-    assert_eq!(k(WorldOp::AreaCenter(4)), Some(5));
 }
 
 #[test]

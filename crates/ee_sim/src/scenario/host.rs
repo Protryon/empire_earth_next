@@ -115,6 +115,22 @@ pub trait Host {
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
         Vec::new()
     }
+    /// An area's unset and off-map flags, or None for a missing area.
+    fn area_state(&mut self, _index: u32) -> Option<(bool, bool)> {
+        None
+    }
+    fn area_center(&mut self, _index: u32) -> (i32, i32) {
+        (0, 0)
+    }
+    fn tile_height(&mut self, _x: i32, _y: i32) -> Option<f32> {
+        None
+    }
+    fn flare_unit_tile(&mut self, _id: u32) -> Option<(i32, i32)> {
+        None
+    }
+    fn goal_load_tile(&mut self) -> [i32; 2] {
+        [0; 2]
+    }
     /// Execute a world operation for the current effect run.
     fn world(&mut self, _op: WorldOp) -> i64 {
         0
@@ -180,12 +196,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        crate::scenario::world_views::read_world(|w| {
-            w.map()
-                .and_then(|m| m.tile(i64::from(x), i64::from(y)))
-                .map(crate::world::Tile::unit_snapshot)
-                .unwrap_or_default()
-        })
+        crate::scenario::world_views::read_tile(x, y, crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
@@ -299,6 +310,22 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             .collect();
         }
         crate::scenario::object_reads::tiles(op)
+    }
+    fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
+        crate::scenario::entry::area_state(index)
+    }
+    fn area_center(&mut self, index: u32) -> (i32, i32) {
+        crate::scenario::entry::area_center::<G>(index)
+    }
+    fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
+        crate::scenario::world_views::read_tile(x, y, crate::world::Tile::height)
+    }
+    fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
+        crate::scenario::world_views::flare_tile(crate::scenario::entry::unit_by_id(id.into()))
+    }
+    fn goal_load_tile(&mut self) -> [i32; 2] {
+        let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+        crate::units::load::load_unit_tile(goal)
     }
     fn world(&mut self, op: WorldOp) -> i64 {
         let mut cpp = |op: WorldOp| self.call_world(op);

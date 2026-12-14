@@ -62,10 +62,6 @@ pub enum WorldOp {
     PlayerObserver(i32),
     /// `GetPlayer(a)->IsHuman()`.
     PlayerIsHuman(i32),
-    /// `GetArea(a)`: -1 for none, else bit 0 `IsUnset()`, bit 1 `IsOffMap()`.
-    AreaState(u32),
-    /// `GetArea(a)->GetCenterTile()`, packed (x low, y high).
-    AreaCenter(u32),
     /// `GetScenarioObject(a) != NULL ? Evaluate(false) : -1`.
     ObjectEvaluate(u32),
     /// `!mIsShowingDialog && GetNumMessages() == 0` (the manager's).
@@ -74,8 +70,6 @@ pub enum WorldOp {
     Class(i32),
     /// `GetScenarioObject(a)->PickUnitType()`.
     ObjectPick(u32),
-    /// The map tile (a, b): -1 for none, else its height's bits.
-    TileHeight(i32, i32),
     /// `CreateUnits()` (create.rs over its own host).
     CreateUnits,
     /// Unit a: `Kill(b, false, false)`, then off the map `GetPlayer()->KillUnit(unit, false)`.
@@ -134,8 +128,6 @@ pub enum WorldOp {
     SeesAll(i32, bool),
     /// Player a: b civilization points, the builder button blinking, the trumpets.
     CivPoints(i32, u32),
-    /// Unit a's tile, or its container's: packed, -1 when the tile is NULL.
-    FlareUnitTile(u32),
     /// Player a: a mini map flare at tile (b, c).
     Flare(i32, i32, i32),
     /// Change one field of the indexed trigger.
@@ -264,8 +256,6 @@ pub enum WorldOp {
     GoalDelete,
     /// The load list = the group's units but transport a, filtered by the transport (the refused into the rejected).
     LoadFilter(u32),
-    /// The run's goal's `GetLoadUnitTile()`, packed.
-    GoalLoadTile,
     /// The rejected units' count.
     RejectedCount,
     /// The group finished, the rejected units its members, moving to tile (a, b).
@@ -425,10 +415,6 @@ pub enum WorldOp {
     CalIsValidLocation(u32, i32, i32),
     /// `inRun->mPlace = GE2DPoint(f(a), f(b))`.
     PlaceSet(f32, f32),
-    /// An area's `GetArea(a) != NULL`, `IsUnset()`, `IsOffMap()`; an object's `!= NULL`, `Evaluate(false)`.
-    AreaExists(u32),
-    AreaUnset(u32),
-    AreaOffMap(u32),
     ObjectExists(u32),
     ApplyObjectEvaluate(u32),
     /// The map tile (a, b): `!= NULL`, `mHeight`'s bits.
@@ -498,15 +484,6 @@ pub enum WorldOp {
     CivBlink,
     Trumpets,
     TrumpetsPlay,
-    /// A unit's raw tile (`mTile != NULL`, `mTileX`, `mTileY`) and its container's.
-    UnitOnTile(u32),
-    UnitTileX(u32),
-    UnitTileY(u32),
-    UnitHasComplex(u32),
-    UnitInContainer(u32),
-    ContainerOnTile(u32),
-    ContainerTileX(u32),
-    ContainerTileY(u32),
     /// `GetTrigger(a)->mConditionStartTime = b`, `mIsOn = b != 0`, `mHasFired = b != 0`.
     TriggerStart(u32, u32),
     ApplyTriggerOn(u32, bool),
@@ -757,10 +734,6 @@ pub enum WorldOp {
     TextEffectFields,
     /// Player a0's `mEvents.AddEvent(U2DPoint<long>(a1, a2), 3, a0, -1, true)`.
     TextFlare(u64, i32, i32),
-    /// `EELoadSound("Sounds\\" + SMESoundPath() + the effect's mFileName, 0x31, *a0, *a1, 0)` (a0, a1 `unsigned
-    /// long*`), `gSoundManager->RegisterOneShotSound(a0, a1)`.
-    SoundLoad,
-    SoundRegister(u32, u32),
     /// `EEUISCIFormManager::Get()`; the media strings' section a0 emptied, or appended `"\n"` and the effect's
     /// `mDescription`; `EESoundObject::Get(a0)`, its `Play()`; form a0's `SetBlinking(true)`.
     SciForm,
@@ -1113,13 +1086,10 @@ mod trace {
         InCinematic = 2,
         PlayerObserver(v0) = 3,
         PlayerIsHuman(v0) = 4,
-        AreaState(v0) = 6,
-        AreaCenter(v0) = 7,
         ObjectEvaluate(v0) = 8,
         DialogIdle = 9,
         Class(v0) = 10,
         ObjectPick(v0) = 11,
-        TileHeight(v0,v1) = 12,
         CreateUnits = 20,
         Kill(v0,v1) = 21,
         ClearGoals(v0,v1) = 22,
@@ -1149,7 +1119,6 @@ mod trace {
         AddPending = 49,
         SeesAll(v0,v1) = 50,
         CivPoints(v0,v1) = 51,
-        FlareUnitTile(v0) = 52,
         Flare(v0,v1,v2) = 53,
         PlaySound = 55,
         ChangeText(v0,v1) = 56,
@@ -1211,7 +1180,6 @@ mod trace {
         SetGoalClone(v0,v1) = 160,
         GoalDelete = 161,
         LoadFilter(v0) = 162,
-        GoalLoadTile = 163,
         RejectedCount = 164,
         RejectedMove(v0,v1) = 165,
         GroupSpread(v0,v1) = 166,
@@ -1299,9 +1267,6 @@ mod trace {
         CalIsValidTarget(v0,v1) = 463,
         CalIsValidLocation(v0,v1,v2) = 464,
         PlaceSet(v0,v1) = 465,
-        AreaExists(v0) = 466,
-        AreaUnset(v0) = 467,
-        AreaOffMap(v0) = 468,
         ObjectExists(v0) = 469,
         ApplyObjectEvaluate(v0) = 470,
         TileExists(v0,v1) = 471,
@@ -1347,14 +1312,6 @@ mod trace {
         CivBlink = 512,
         Trumpets = 513,
         TrumpetsPlay = 514,
-        UnitOnTile(v0) = 515,
-        UnitTileX(v0) = 516,
-        UnitTileY(v0) = 517,
-        UnitHasComplex(v0) = 518,
-        UnitInContainer(v0) = 519,
-        ContainerOnTile(v0) = 520,
-        ContainerTileX(v0) = 521,
-        ContainerTileY(v0) = 522,
         TriggerStart(v0,v1) = 523,
         ApplyTriggerOn(v0,v1) = 524,
         ApplyTriggerFired(v0,v1) = 525,
@@ -1537,8 +1494,6 @@ mod trace {
         EffectCopy(v0) = 801,
         TextEffectFields = 810,
         TextFlare(v0,v1,v2) = 811,
-        SoundLoad = 812,
-        SoundRegister(v0,v1) = 813,
         SciForm = 814,
         SectionClear(v0) = 815,
         SectionAppend(v0) = 816,

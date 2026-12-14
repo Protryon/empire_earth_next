@@ -33,16 +33,6 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::TextFlare(player as u64, arg1, arg2));
             0
         }
-        WorldOp::PlaySound => {
-            let packed = w(WorldOp::SoundLoad) as u64;
-            let sample = packed as u32;
-            let instance = (packed >> 32) as u32;
-            // UIsNone32: the low 32 bits all set
-            if instance != u32::MAX {
-                w(WorldOp::SoundRegister(sample, instance));
-            }
-            0
-        }
         WorldOp::ChangeText(arg0, arg1) => {
             let form = w(WorldOp::SciForm);
             if let Some(&slot) = SECTIONS.get(arg0 as usize) {

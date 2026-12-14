@@ -110,6 +110,10 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
+    fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
+        self.log.push(if index == 0 { "6".into() } else { format!("6 {index}") });
+        Some((false, false))
+    }
     fn world(&mut self, request: WorldOp) -> i64 {
         let (op, a) = request.trace();
         let u = self.units.get(&a[0]).cloned();
@@ -355,7 +359,6 @@ fn area_calamity_preserves_tile_order_and_retries_only_refused_casts() {
     w.answers.insert(Trace::CalClass, 1);
     w.answers.insert(Trace::CalType, 3);
     w.answers.insert(Trace::CalTryUnit, 1);
-    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(5);
     e.mGameAction = 2;
     e.mPlacedEffect = 4;
@@ -373,7 +376,6 @@ fn a_location_calamity_strikes_the_first_shuffled_tile() {
     w.answers.insert(Trace::CalClass, 1);
     w.answers.insert(Trace::CalType, 2);
     w.answers.insert(Trace::CalCanCast, 1);
-    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(5);
     e.mGameAction = 2;
     e.mPlacedEffect = 4;
@@ -412,7 +414,6 @@ fn task_area_places_off_map_units_and_groups_the_rest() {
     let mut w = World::new(4).object(0, &[1, 2]).unit(1, living(2, 4, 4)).unit(2, living(2, -10000, -10000));
     w.tiles = vec![(9, 9), (10, 11)];
     w.draws = vec![1];
-    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(1);
     e.mObjectAction = 6;
     e.mTaskArea = 2;
@@ -428,7 +429,6 @@ fn task_area_places_off_map_units_and_groups_the_rest() {
 #[test]
 fn task_area_with_no_tiles_does_nothing_more() {
     let mut w = World::new(4).object(0, &[1]).unit(1, living(2, 4, 4));
-    w.answers.insert(Trace::AreaState, 0);
     let mut e = effect(1);
     e.mObjectAction = 6;
     execute(&mut w, &e, false);

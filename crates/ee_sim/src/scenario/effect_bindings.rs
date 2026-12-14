@@ -53,6 +53,12 @@ pub trait EffectBindings {
 use crate::ids::ScenarioElementId;
 #[cfg(not(test))]
 use crate::ids::StatsHandle;
+fn register_loaded_sound((sample, instance): (u32, u32), register: impl FnOnce(u32, u32)) {
+    if instance != u32::MAX {
+        register(sample, instance);
+    }
+}
+
 fn effect_technology(id: Option<ScenarioElementId>) -> Option<i32> {
     crate::scenario::store::with_effect(id?, |e| e.mFields.mTechnology)
 }
@@ -79,7 +85,7 @@ mod live {
     }
 
     /// The published text belongs to this run. Nested effects have their own buffers.
-    pub(crate) fn apply<G: EffectBindings>(
+    pub(crate) fn apply<G: EffectBindings + ScenarioServices>(
         ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
         op: WorldOp,
         manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
@@ -92,13 +98,13 @@ mod live {
         let file_name =
             || effect_id(head).and_then(|id| store::with_effect(id, |e| e.mFileName.bytes_vec())).unwrap_or_default();
         match op {
-            WorldOp::SoundLoad => {
+            WorldOp::PlaySound => {
                 let file_name = file_name();
                 let mut path = b"Sounds\\".to_vec();
                 path.extend_from_slice(&G::sound_path());
                 path.extend_from_slice(&file_name);
-                let (sample, instance) = G::load_sound(&path);
-                return ((sample as u64) | ((instance as u64) << 32)) as i64;
+                register_loaded_sound(G::load_sound(&path), G::register_sound);
+                return 0;
             }
             WorldOp::SectionAppend(arg0) => {
                 let desc = effect_id(head)
@@ -412,6 +418,13 @@ mod live {
 }
 #[cfg(test)]
 mod effect_tech_tests {
+    #[test]
+    fn sound_registration_checks_only_the_instance() {
+        super::register_loaded_sound((5, u32::MAX), |_, _| panic!("missing instance"));
+        let mut pair = None;
+        super::register_loaded_sound((u32::MAX, 9), |s, i| pair = Some((s, i)));
+        assert_eq!(pair, Some((u32::MAX, 9)));
+    }
     use super::*;
 
     /// WX_TECH_NEEDS_MEDIA / WX_TECH_LOAD_MEDIA / WX_TECH_REPLACE_QUEUED read the running effect's technology from

@@ -188,17 +188,6 @@ fn trigger_changes_address_exactly_one_field() {
 }
 
 #[test]
-fn the_flare_tile_is_the_units_or_its_containers() {
-    let own = run(
-        WorldOp::FlareUnitTile(1),
-        &[(Trace::UnitHasComplex, 1), (Trace::UnitOnTile, 1), (Trace::UnitTileX, 3), (Trace::UnitTileY, -2)],
-    );
-    assert_eq!(own.0, Some(pack(3, -2)));
-    let held = run(WorldOp::FlareUnitTile(1), &[(Trace::UnitHasComplex, 1), (Trace::UnitInContainer, 1)]);
-    assert_eq!(held.0, Some(-1));
-}
-
-#[test]
 fn a_town_patrol_without_a_target_does_nothing_more() {
     let (r, seen) = run(WorldOp::StanceTownPatrol(1), &[(Trace::TownFind, 1)]);
     assert_eq!(r, Some(0));
@@ -206,12 +195,11 @@ fn a_town_patrol_without_a_target_does_nothing_more() {
 }
 
 #[test]
-fn missing_area_and_object_skip_evaluation_and_keep_unsigned_indices() {
-    for (op, probe) in
-        [(WorldOp::AreaState(u32::MAX), Trace::AreaExists), (WorldOp::ObjectEvaluate(u32::MAX), Trace::ObjectExists)]
-    {
-        assert_eq!(run(op, &[]), (Some(-1), vec![(probe, vec![i64::from(u32::MAX)])]));
-    }
+fn missing_object_skips_evaluation_and_keeps_unsigned_indices() {
+    assert_eq!(
+        run(WorldOp::ObjectEvaluate(u32::MAX), &[]),
+        (Some(-1), vec![(Trace::ObjectExists, vec![i64::from(u32::MAX)])])
+    );
 }
 
 #[test]

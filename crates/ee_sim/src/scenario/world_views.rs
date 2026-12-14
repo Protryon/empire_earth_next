@@ -142,14 +142,29 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
+/// A flare follows a carried unit to its container. An absent tile suppresses it.
+pub(super) fn flare_tile(handle: u64) -> Option<(i32, i32)> {
+    with_read(|t| {
+        let unit = UnitView::of(t, handle)?;
+        let complex = unit.complex_unit()?;
+        let target = if complex.container_id().is_some() { complex.container()? } else { unit };
+        target.tile()?;
+        let (x, y) = target.tile_xy();
+        Some((x as i32, y as i32))
+    })
+}
+
+#[cfg(not(test))]
+pub(super) fn read_tile<R>(x: i32, y: i32, f: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
+    read_world(|w| w.map()?.tile(x.into(), y.into()).map(f))
+}
+
 /// What the C++ host still looks up for the views: a unit by id, an effect's record.
 pub trait Lookups {
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (0: none).
     fn unit(&self, id: i64) -> u64;
     /// The effect `effect`'s fields.
     fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields>;
-    /// `gWorld.mScenarioManager->GetArea(index)->GetCenterTile()`, packed (x low, y high).
-    fn area_center(&self, index: u32) -> i64;
     /// `GetArea(index)`'s typed id.
     fn area(&self, index: u32) -> Option<crate::ids::ScenarioElementId>;
     /// `GetScenarioObject(index)`'s typed id.
@@ -457,7 +472,7 @@ fn answer_from(
                     let answer = read_world(|world| unit_value(world, handle, field));
                     Some(answer.map_or(0, |a| a.finish(&w)))
                 }
-                WorldOp::AreaCenter(arg0) => Some(look.area_center(arg0)),
+
                 WorldOp::CurrentPlayer => Some(w.current_player_index()),
                 WorldOp::InCinematic => b(w.in_cinematic()),
                 // Create Units' unit's (world_compose.rs create_unit; on handles)
@@ -542,20 +557,6 @@ fn answer_from(
                 WorldOp::PlayerIsCurrent(arg0) => {
                     b(h(player(i64::from(arg0)).map(|p| p.handle())) == h(w.current_player().map(|p| p.handle())))
                 }
-                WorldOp::UnitOnTile(arg0) => b(unit(arg0.into()).is_some_and(|u| u.tile().is_some())),
-                WorldOp::UnitTileX(arg0) => Some(unit(arg0.into()).map_or(0, |u| u.tile_xy().0)),
-                WorldOp::UnitTileY(arg0) => Some(unit(arg0.into()).map_or(0, |u| u.tile_xy().1)),
-                WorldOp::UnitHasComplex(arg0) => b(unit(arg0.into()).is_some_and(|u| u.complex_unit_handle() != 0)),
-                WorldOp::UnitInContainer(arg0) => b(complex(arg0.into()).is_some_and(|c| c.container_id().is_some())),
-                WorldOp::ContainerOnTile(arg0) => {
-                    b(complex(arg0.into()).and_then(|c| c.container()).is_some_and(|k| k.tile().is_some()))
-                }
-                WorldOp::ContainerTileX(arg0) => {
-                    Some(complex(arg0.into()).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().0))
-                }
-                WorldOp::ContainerTileY(arg0) => {
-                    Some(complex(arg0.into()).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().1))
-                }
                 WorldOp::LandBuilding(arg0) => {
                     b(complex(arg0.into()).and_then(|c| c.class()).is_some_and(|k| k.land_building()))
                 }
@@ -638,9 +639,7 @@ fn answer_from(
                     o.mFields.mNearCheck = arg0;
                     o.mFields.mNearCheck as i64
                 }),
-                WorldOp::AreaExists(arg0) => b(area(arg0).is_some()),
-                WorldOp::AreaUnset(arg0) => b(area(arg0)?.is_unset()),
-                WorldOp::AreaOffMap(arg0) => b(area(arg0)?.is_off_map()),
+
                 WorldOp::TaskAreaOffMap => b(area(effect()?.mTaskArea)?.is_off_map()),
                 WorldOp::ClassCount => Some(ClassView::count(t) as i64),
                 WorldOp::ClassExists(arg0) => b(class_at(arg0).is_some()),

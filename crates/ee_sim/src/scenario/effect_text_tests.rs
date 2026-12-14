@@ -42,33 +42,14 @@ fn ops(v: &[(Trace, i64, i64)]) -> Vec<Trace> {
 #[test]
 fn other_ops_are_the_cpps() {
     let mut e = EeScenarioEffectFields::default();
-    assert_eq!(run(WorldOp::AreaCenter(0), &mut e, &none).0, None);
+    assert_eq!(run(WorldOp::CurrentPlayer, &mut e, &none).0, None);
 }
 
 #[test]
-fn flare_and_sound() {
+fn flare_uses_player_handle() {
     let mut e = EeScenarioEffectFields::default();
     let (_, o) = run(WorldOp::Flare(2, 10, 11), &mut e, &|op, _| (op == Trace::Player).then_some(77));
     assert_eq!(o, vec![(Trace::Player, 2, 0), (Trace::TextFlare, 77, 10)]);
-    // the instance is "none": no registration
-    let none_instance = |op: Trace, _: &[i64; 6]| {
-        if op == Trace::SoundLoad {
-            Some(((5u64) | ((0xffff_ffffu64) << 32)) as i64)
-        } else {
-            None
-        }
-    };
-    let (_, o) = run(WorldOp::PlaySound, &mut e, &none_instance);
-    assert_eq!(ops(&o), vec![Trace::SoundLoad]);
-    let some_instance = |op: Trace, _: &[i64; 6]| {
-        if op == Trace::SoundLoad {
-            Some(((5u64) | ((9u64) << 32)) as i64)
-        } else {
-            None
-        }
-    };
-    let (_, o) = run(WorldOp::PlaySound, &mut e, &some_instance);
-    assert_eq!(o[1], (Trace::SoundRegister, 5, 9));
 }
 
 #[test]
