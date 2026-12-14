@@ -17,18 +17,10 @@ use crate::units::uu_note::Note;
 // ---- the statements (`op`; the answer)
 /// `gWorld.mPlayers[c]`
 pub const EE_UNITS_UB_PLAYER_AT: i32 = 1;
-/// unit `a`'s `GetUnitClass()`
-pub const EE_UNITS_UB_UNIT_CLASS: i32 = 2;
-/// class `a`'s `mUnitType`
-pub const EE_UNITS_UB_CLASS_TYPE: i32 = 3;
 /// unit `a`'s `GetComplexUnit()->mIsBuilt`
 pub const EE_UNITS_UB_IS_BUILT: i32 = 5;
 /// `gWorld.GetCurrentPlayer()`
 pub const EE_UNITS_UB_CURRENT_PLAYER: i32 = 22;
-/// `gUnitClassTable[c]`
-pub const EE_UNITS_UB_CLASS_OF_TYPE: i32 = 26;
-/// class `a`'s `IsCrusader()`
-pub const EE_UNITS_UB_IS_CRUSADER: i32 = 27;
 /// the bits of `(float)unit a's GetHitPoints() / (float)its mStats->mMaxHitPoints`
 pub const EE_UNITS_UB_HIT_FRACTION: i32 = 28;
 /// unit `a`'s `GetPlayer()->DeselectUnit(GetComplexUnit())`
@@ -45,20 +37,12 @@ pub const EE_UNITS_UB_UNLOAD_CLASS_MEDIA: i32 = 33;
 pub const EE_UNITS_UB_COMPLEX_OF: i32 = 34;
 /// complex unit `a`'s `ClearGarrison()`
 pub const EE_UNITS_UB_CLEAR_GARRISON: i32 = 35;
-/// class `a`'s `IsLandBuilding()`
-pub const EE_UNITS_UB_IS_LAND_BUILDING: i32 = 36;
-/// class `a`'s `mIsWall`
-pub const EE_UNITS_UB_IS_WALL: i32 = 37;
-/// class `a`'s `mIsTower`
-pub const EE_UNITS_UB_IS_TOWER: i32 = 38;
 /// complex unit `a`'s `StartAction(c)`
 pub const EE_UNITS_UB_START_ACTION: i32 = 39;
 /// complex unit `a`'s `GetBuildQueueSize()`
 pub const EE_UNITS_UB_BUILD_QUEUE_SIZE: i32 = 40;
 /// complex unit `a`'s `mBuildQueue.clear()`
 pub const EE_UNITS_UB_BUILD_QUEUE_CLEAR: i32 = 41;
-/// class `a`'s `mCategory`
-pub const EE_UNITS_UB_CATEGORY: i32 = 42;
 /// `gPhysics->QueueUnitSwap(complex a, complex b)`
 pub const EE_UNITS_UB_QUEUE_SWAP: i32 = 45;
 /// complex unit `a`'s `mPreviousPart`
@@ -85,8 +69,6 @@ pub const EE_UNITS_UB_ADD_DEAD_STATISTIC: i32 = 56;
 pub const EE_UNITS_UB_UNIT_STATS_LOWER: i32 = 57;
 /// unit `a`'s `GetPlayer()->mSavedGroups.Reset(c, 1)`
 pub const EE_UNITS_UB_UNIT_STATS_RESET: i32 = 58;
-/// class `a`'s `mDamageEffect != NULL`
-pub const EE_UNITS_UB_HAS_DAMAGE_EFFECT: i32 = 59;
 /// the bits of class `a`'s `mDamageEffect->mParam2`
 pub const EE_UNITS_UB_DAMAGE_PARAM2: i32 = 60;
 /// `gWorld.GetEffectManager()->CreateUnitEffect(complex a, its class's mDamageEffect, NULL, 0, 0, 0)`
@@ -141,8 +123,6 @@ pub const EE_UNITS_UB_ADD_PENDING_UNITS: i32 = 86;
 pub const EE_UNITS_UB_FLUSH_PLACEMENTS: i32 = 87;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UB_PLAYER_ID: i32 = 89;
-/// class `a`'s `mTechnology`
-pub const EE_UNITS_UB_CLASS_TECHNOLOGY: i32 = 90;
 /// player `a`'s `mTechnologies->Get(c)`
 pub const EE_UNITS_UB_TECHNOLOGY: i32 = 91;
 /// technology `a`'s `GetNumUnitClasses()`
@@ -217,8 +197,6 @@ pub const EE_UNITS_UB_TILE_EXISTS: i32 = 131;
 pub const EE_UNITS_UB_MOVE_TO: i32 = 135;
 /// complex unit `a`'s `mWaypoints.size()`
 pub const EE_UNITS_UB_WAYPOINT_COUNT: i32 = 136;
-/// class `a`'s `mDomains`
-pub const EE_UNITS_UB_DOMAINS: i32 = 137;
 /// complex unit `a`'s `GetNextWaypointPoint(the scratch point)`
 pub const EE_UNITS_UB_NEXT_WAYPOINT_POINT: i32 = 138;
 /// the bits of complex unit `a`'s class's `GetHeightAt(a, the scratch point)`
@@ -278,8 +256,6 @@ pub const EE_UNITS_UB_UNLOAD_CARGO_AT: i32 = 168;
 pub const EE_UNITS_UB_LOAD_CARGO: i32 = 169;
 /// complex unit `a`'s `AddGarrison(complex b's mGarrisonCount - a's class's mInitialGarrisonCount, b's mGarrisonPopulation)`
 pub const EE_UNITS_UB_TAKE_GARRISON: i32 = 170;
-/// class `a`'s `mTileSize`
-pub const EE_UNITS_UB_TILE_SIZE: i32 = 171;
 /// class `gUnitClassTable[c]`'s `mModel`
 pub const EE_UNITS_UB_TABLE_MODEL: i32 = 172;
 /// player `a`'s `mUnitClassUpgrades[c]->mModel`
@@ -477,7 +453,55 @@ impl TargetProfile {
     }
 }
 
+/// Immutable class properties used together by unit creation, conversion and combat.
+/// Only owned values cross the subsequent world edits.
+#[derive(Clone, Copy, Default)]
+pub struct ClassSummary {
+    pub(super) handle: u64,
+    pub(super) kind: i64,
+    category: i64,
+    tile_size: i32,
+    domains: i64,
+    pub(super) technology: i32,
+    pub(super) wall: bool,
+    tower: bool,
+    damage_effect: bool,
+}
+
+impl ClassSummary {
+    pub(super) fn read(class: &crate::world::UnitClass) -> Self {
+        let f = &class.fields;
+        Self {
+            handle: class.as_handle(),
+            kind: i64::from(f.mUnitType),
+            category: i64::from(f.mCategory),
+            tile_size: f.mTileSize,
+            domains: i64::from(f.mDomains),
+            technology: f.mTechnology,
+            wall: f.mIsWall,
+            tower: f.mIsTower,
+            damage_effect: !class.links.mDamageEffect.is_null(),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn lookup(key: impl Into<crate::units::rec::ClassRef>) -> Self {
+        crate::units::rec::with_class_ref(key, Self::read).unwrap_or_default()
+    }
+
+    pub(super) fn slot(unit_type: i64) -> Option<crate::units::rec::ClassRef> {
+        Some(crate::units::rec::ClassRef::Slot(crate::ids::ClassId::new(u16::try_from(unit_type).ok()?)))
+    }
+
+    fn land_building(self) -> bool {
+        self.handle != 0 && crate::units::cls_dispatch::is_land_building(self.category as usize)
+    }
+}
+
 pub trait UbHost {
+    fn unit_class(&self, unit: u64) -> ClassSummary;
+    fn class(&self, handle: u64) -> ClassSummary;
+    fn class_at(&self, unit_type: i64) -> ClassSummary;
     fn target_profile(&mut self, unit: u64) -> TargetProfile;
     fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool;
     fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
@@ -562,8 +586,8 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     let player = obj_c(h, EE_UNITS_UB_PLAYER_AT, player_index);
     let mut purchases = h.purchases(player);
     let mut old = 0u64;
-    let mut class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let class_type = sa(h, EE_UNITS_UB_CLASS_TYPE, class);
+    let mut class = h.unit_class(unit);
+    let class_type = class.kind;
     if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
         && purchases.has(CIV_POWER_ADAPTATION)
         && yes(sa(h, EE_UNITS_UB_IS_BUILT, unit))
@@ -572,22 +596,22 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             purchases = h.purchases(player);
         }
         if class_type == UNIT_TYPE_TOWN_CENTER {
-            class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_SETTLEMENT);
+            class = h.class_at(UNIT_TYPE_SETTLEMENT);
         }
     }
     if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
-        let plain = match sa(h, EE_UNITS_UB_CLASS_TYPE, class) {
+        let plain = match class.kind {
             UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
             UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
             UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
             _ => None,
         };
         if let Some(t) = plain {
-            class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, t);
+            class = h.class_at(t);
         }
     }
-    if !purchases.has(CIV_POWER_CRUSADERS) && yes(sa(h, EE_UNITS_UB_IS_CRUSADER, class)) {
-        let plain = match sa(h, EE_UNITS_UB_CLASS_TYPE, class) {
+    if !purchases.has(CIV_POWER_CRUSADERS) {
+        let plain = match class.kind {
             UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
             UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
             UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
@@ -595,11 +619,11 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             _ => None,
         };
         if let Some(t) = plain {
-            class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, t);
+            class = h.class_at(t);
         }
     }
-    if !purchases.has(CIV_POWER_EMISSARIES) && sa(h, EE_UNITS_UB_CLASS_TYPE, class) == UNIT_TYPE_EMISSARY {
-        class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_PRIEST);
+    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
+        class = h.class_at(UNIT_TYPE_PRIEST);
     }
     let fraction = flt(sa(h, EE_UNITS_UB_HIT_FRACTION, unit));
     sa(h, EE_UNITS_UB_DESELECT, unit);
@@ -609,25 +633,25 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         }
     }
     sab(h, EE_UNITS_UB_SET_CLASS_MEDIA, player, unit);
-    let new_unit = make_unit_copy(h, unit, player_index, class);
+    let new_unit = make_unit_copy(h, unit, player_index, class.handle);
     sab(h, EE_UNITS_UB_UNLOAD_CLASS_MEDIA, player, unit);
-    if obj(h, EE_UNITS_UB_UNIT_CLASS, unit) != class && sa(h, EE_UNITS_UB_CLASS_TYPE, class) == UNIT_TYPE_SETTLEMENT {
+    if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
         let c = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
         sa(h, EE_UNITS_UB_CLEAR_GARRISON, c);
     }
     let new = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
     if new != 0 {
-        let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
-        if yes(sa(h, EE_UNITS_UB_IS_LAND_BUILDING, new_class)) && yes(sa(h, EE_UNITS_UB_IS_BUILT, new)) {
-            if !yes(sa(h, EE_UNITS_UB_IS_WALL, new_class)) || yes(sa(h, EE_UNITS_UB_IS_TOWER, new_class)) {
+        let new_class = h.unit_class(new);
+        if new_class.land_building() && yes(sa(h, EE_UNITS_UB_IS_BUILT, new)) {
+            if !new_class.wall || new_class.tower {
                 sac(h, EE_UNITS_UB_START_ACTION, new, ACTION_IDLE);
             }
             if sa(h, EE_UNITS_UB_BUILD_QUEUE_SIZE, new) as u32 > 0 {
                 sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
             }
-            h.restore_wall(unit, new, class);
+            h.restore_wall(unit, new, class.handle);
         } else {
-            let category = sa(h, EE_UNITS_UB_CATEGORY, class);
+            let category = class.category;
             let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
                 ACTION_CIRCLE
             } else {
@@ -647,9 +671,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if sa(h, EE_UNITS_UB_PRODUCTION_TIME, new) != 0 {
             sa(h, EE_UNITS_UB_CLEAR_PRODUCTION_TIME, new);
         }
-        let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
-        if !yes(sa(h, EE_UNITS_UB_IS_WALL, new_class)) {
-            sab(h, EE_UNITS_UB_ACTION_CHANGED, class, new);
+        let new_class = h.unit_class(new);
+        if !new_class.wall {
+            sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, new);
         }
     }
     sac(h, EE_UNITS_UB_KILL, unit, 4);
@@ -660,9 +684,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             sac(h, EE_UNITS_UB_UNIT_STATS_LOWER, unit, series);
             sac(h, EE_UNITS_UB_STATS_RESET, player, series);
         }
-        let unit_class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-        if sa(h, EE_UNITS_UB_CLASS_TYPE, unit_class) != UNIT_TYPE_PATH_POINT {
-            let category = sa(h, EE_UNITS_UB_CATEGORY, unit_class);
+        let unit_class = h.unit_class(unit);
+        if unit_class.kind != UNIT_TYPE_PATH_POINT {
+            let category = unit_class.category;
             let series =
                 if [CATEGORY_BUILDING, CATEGORY_BUILDING19, CATEGORY_GATE, CATEGORY_MINING_BUILDING, CATEGORY_FORTRESS]
                     .contains(&category)
@@ -675,7 +699,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         }
     }
     damage_effect(h, unit, new, old, fraction, true);
-    note.u(new).c(if new != 0 { obj(h, EE_UNITS_UB_UNIT_CLASS, new) } else { 0 });
+    note.u(new).c(if new != 0 { h.unit_class(new).handle } else { 0 });
     new
 }
 
@@ -686,15 +710,15 @@ fn obj_c<H: UbHost + ?Sized>(h: &mut H, op: i32, c: i64) -> u64 {
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
 /// `mParam2 > theFraction`: the same test).
 fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32, _convert: bool) {
-    let unit_class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    if !yes(sa(h, EE_UNITS_UB_HAS_DAMAGE_EFFECT, unit_class)) {
+    let unit_class = h.unit_class(unit);
+    if !unit_class.damage_effect {
         return;
     }
-    let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
-    if !yes(sa(h, EE_UNITS_UB_HAS_DAMAGE_EFFECT, new_class)) || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
+    let new_class = h.unit_class(new);
+    if !new_class.damage_effect || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
         return;
     }
-    if fraction < flt(sa(h, EE_UNITS_UB_DAMAGE_PARAM2, unit_class)) {
+    if fraction < flt(sa(h, EE_UNITS_UB_DAMAGE_PARAM2, unit_class.handle)) {
         sa(h, EE_UNITS_UB_CREATE_DAMAGE_EFFECT, new);
     }
 }
@@ -729,15 +753,15 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
 /// its state (a built land building set built again); the new `EEUnit*`.
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
-    let class = if class == 0 { obj(h, EE_UNITS_UB_UNIT_CLASS, unit) } else { class };
+    let class = if class == 0 { h.unit_class(unit).handle } else { class };
     let y = sa(h, EE_UNITS_UB_TILE_Y, unit);
     let x = sa(h, EE_UNITS_UB_TILE_X, unit);
     let foundation = sa(h, EE_UNITS_UB_IS_FOUNDATION, unit);
     let new = h.ub(EE_UNITS_UB_CREATE_UNIT, class, foundation as u64, x, y, player, &mut [0.0; 4]) as u64;
     h.copy_from(new, unit);
     if obj(h, EE_UNITS_UB_TILE_NODE, new) != 0 {
-        let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
-        if yes(sa(h, EE_UNITS_UB_IS_LAND_BUILDING, new_class)) {
+        let new_class = h.unit_class(new);
+        if new_class.land_building() {
             let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, new);
             if yes(sa(h, EE_UNITS_UB_IS_BUILT, complex)) {
                 h.rebuild(complex);
@@ -795,23 +819,20 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     sac(h, EE_UNITS_UB_KILL, unit, 2);
     sa(h, EE_UNITS_UB_DROP_UNSUITED_GOALS, new);
     damage_effect(h, unit, new, old, fraction, false);
-    let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
-    if sa(h, EE_UNITS_UB_CLASS_TYPE, new_class) == UNIT_TYPE_WALL_SPACE
-        && !yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, new))
-        && {
-            let player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
-            yes(sac(h, EE_UNITS_UB_TECH_AVAILABLE, player, TECH_WALL_SPACE))
-        }
-    {
+    let new_class = h.unit_class(new);
+    if new_class.kind == UNIT_TYPE_WALL_SPACE && !yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, new)) && {
+        let player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
+        yes(sac(h, EE_UNITS_UB_TECH_AVAILABLE, player, TECH_WALL_SPACE))
+    } {
         space_energy_wall(h, new, false);
-    } else if sa(h, EE_UNITS_UB_CATEGORY, new_class) == CATEGORY_GATE
+    } else if new_class.category == CATEGORY_GATE
         && obj(h, EE_UNITS_UB_PREVIOUS_PART, new) == 0
         && obj(h, EE_UNITS_UB_NEXT_PART, new) != 0
         && {
             let player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
             yes(sac(h, EE_UNITS_UB_TECH_AVAILABLE, player, TECH_GATE_SPACE))
         }
-        && sa(h, EE_UNITS_UB_CLASS_TYPE, new_class) != UNIT_TYPE_GATE_PALISADES
+        && new_class.kind != UNIT_TYPE_GATE_PALISADES
     {
         space_energy_wall(h, new, true);
     }
@@ -832,7 +853,7 @@ pub fn space_energy_wall<H: UbHost + ?Sized>(h: &mut H, unit: u64, gate: bool) {
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
 pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u64 {
-    let class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, unit_type);
+    let class = h.class_at(unit_type).handle;
     let player_id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
     let unit = h.ub(EE_UNITS_UB_CREATE_UNIT, class, 1, x, y, player_id, &mut [0.0; 4]) as u64;
     sac(h, EE_UNITS_UB_SET_HIT_POINTS, unit, 1);
@@ -851,8 +872,8 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
             sac(h, EE_UNITS_UB_SET_HIT_POINTS, link, 1);
         }
     }
-    let unit_class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let t = sa(h, EE_UNITS_UB_CLASS_TYPE, unit_class);
+    let unit_class = h.unit_class(unit);
+    let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
         sab(h, EE_UNITS_UB_PAY_CLASS, player, class);
         if obj(h, EE_UNITS_UB_TILE_NODE, unit) != 0 {
@@ -864,8 +885,8 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
     }
     sa(h, EE_UNITS_UB_ADD_PENDING_UNITS, player);
     s(h, EE_UNITS_UB_FLUSH_PLACEMENTS);
-    let unit_class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    let t = sa(h, EE_UNITS_UB_CLASS_TYPE, unit_class);
+    let unit_class = h.unit_class(unit);
+    let t = unit_class.kind;
     if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
         h.replant(unit);
     }
@@ -875,7 +896,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
 /// `EEReplaceQueuedTechnology(player, class, new)`: every living unit of the player whose class makes the class's
 /// technology replaces it in its queue.
 pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u64, new_technology: i64) {
-    let id = sa(h, EE_UNITS_UB_CLASS_TECHNOLOGY, class);
+    let id = i64::from(h.class(class).technology);
     let technology = obj_ac(h, EE_UNITS_UB_TECHNOLOGY, player, id);
     if technology == 0 {
         return;
@@ -909,8 +930,8 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
         sab(h, EE_UNITS_UB_SET_REPAIR_GOAL, unit, target);
         sac(h, EE_UNITS_UB_START_ACTION, unit, ACTION_MOVE_TO_REPAIR_SITE);
     }
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    sab(h, EE_UNITS_UB_ACTION_CHANGED, class, unit);
+    let class = h.unit_class(unit);
+    sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, unit);
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
@@ -926,8 +947,8 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
     }
     sa(h, EE_UNITS_UB_DROP_PATH, unit);
     sac(h, EE_UNITS_UB_START_ACTION, unit, ACTION_CHECK_RANGE);
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    sab(h, EE_UNITS_UB_ACTION_CHANGED, class, unit);
+    let class = h.unit_class(unit);
+    sab(h, EE_UNITS_UB_ACTION_CHANGED, class.handle, unit);
 }
 
 /// `EEFindNewTargetNearOld(unit, target)`: another piece of a linked target (wall, gate), else the nearest living
@@ -945,8 +966,8 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
     let carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, target);
     let mut link = obj(h, EE_UNITS_UB_NEXT_PART, carrier);
     while obj(h, EE_UNITS_UB_NEXT_PART, link) != 0 {
-        let class = obj(h, EE_UNITS_UB_UNIT_CLASS, link);
-        if !yes(sab(h, EE_UNITS_UB_PART_LEFT_OUT, class, link))
+        let class = h.unit_class(link);
+        if !yes(sab(h, EE_UNITS_UB_PART_LEFT_OUT, class.handle, link))
             && !yes(sabc(h, EE_UNITS_UB_TARGET_IGNORED, unit, link, 0))
         {
             let goal = obj(h, EE_UNITS_UB_LOAD_ATTACK_GOAL, unit);
@@ -955,12 +976,12 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
         }
         link = obj(h, EE_UNITS_UB_NEXT_PART, link);
     }
-    let target_class = obj(h, EE_UNITS_UB_UNIT_CLASS, target);
-    if sa(h, EE_UNITS_UB_CATEGORY, target_class) == CATEGORY_GATE {
+    let target_class = h.unit_class(target);
+    if target_class.category == CATEGORY_GATE {
         let carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, link);
-        let first = sab(h, EE_UNITS_UB_LAST_LINKED_CARRIER, target_class, carrier) as u64;
+        let first = sab(h, EE_UNITS_UB_LAST_LINKED_CARRIER, target_class.handle, carrier) as u64;
         let first_carrier = obj(h, EE_UNITS_UB_OUTERMOST_CARRIER, first);
-        let second = sab(h, EE_UNITS_UB_LAST_LINKED, target_class, first_carrier) as u64;
+        let second = sab(h, EE_UNITS_UB_LAST_LINKED, target_class.handle, first_carrier) as u64;
         let distance = flt(sab(h, EE_UNITS_UB_DISTANCE_SQUARED_TO, unit, first));
         link = first;
         if flt(sab(h, EE_UNITS_UB_DISTANCE_SQUARED_TO, unit, second)) < distance {
@@ -1029,8 +1050,8 @@ pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], u
         h.set_transform(unit, matrix, false);
         [x, y] = tile.map(i64::from);
         h.ub(EE_UNITS_UB_MOVE_TO, unit, 0, x, y, 0, &mut [0.0; 4]);
-        let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-        if sa(h, EE_UNITS_UB_WAYPOINT_COUNT, unit) as i32 > 0 && sa(h, EE_UNITS_UB_DOMAINS, class) & MOVEMENT_AIR != 0 {
+        let class = h.unit_class(unit);
+        if sa(h, EE_UNITS_UB_WAYPOINT_COUNT, unit) as i32 > 0 && class.domains & MOVEMENT_AIR != 0 {
             sa(h, EE_UNITS_UB_NEXT_WAYPOINT_POINT, unit);
             let height = sa(h, EE_UNITS_UB_HEIGHT_AT, unit);
             if flt(height) != flt(sa(h, EE_UNITS_UB_HEIGHT, unit)) {
@@ -1108,8 +1129,8 @@ pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type
 
 /// `EEHitPointUpgrader::Apply(unit)`: a living, finished unit of the upgraded type scaled by the ratio (at least 1).
 pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
-    let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
-    if sa(h, EE_UNITS_UB_CLASS_TYPE, class) as u32 != unit_type {
+    let class = h.unit_class(unit);
+    if class.kind as u32 != unit_type {
         return;
     }
     if sa(h, EE_UNITS_UB_HIT_POINTS, unit) as i32 <= 0 || yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, unit)) {
@@ -1187,12 +1208,13 @@ fn move_passengers<H: UbHost + ?Sized>(
 
 /// `EEGetPlayerClassGraphic(player, class)`: the foundation model the player uses for a building class of its size.
 pub fn player_class_graphic<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u64) -> u64 {
-    let t = sa(h, EE_UNITS_UB_CLASS_TYPE, class);
+    let class = h.class(class);
+    let t = class.kind;
     if t == UNIT_TYPE_ROBOTIC_FARM {
         return obj_c(h, EE_UNITS_UB_TABLE_MODEL, UNIT_TYPE_SPACE_FALLOW_FARM);
     }
     let upgrade = if t != UNIT_TYPE_AIRPORT {
-        match sa(h, EE_UNITS_UB_TILE_SIZE, class) as i32 {
+        match class.tile_size {
             1 => FOUNDATION_1,
             2 => FOUNDATION_2,
             3 | 4 => FOUNDATION_3,
@@ -1389,6 +1411,15 @@ pub mod game {
     }
 
     impl<C> UbHost for Game<C> {
+        fn unit_class(&self, unit: u64) -> ClassSummary {
+            crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()
+        }
+        fn class(&self, handle: u64) -> ClassSummary {
+            ClassSummary::lookup(handle)
+        }
+        fn class_at(&self, unit_type: i64) -> ClassSummary {
+            ClassSummary::slot(unit_type).map(ClassSummary::lookup).unwrap_or_default()
+        }
         fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
             crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
         }
