@@ -46,9 +46,7 @@ const STEP_BUDGET: i64 = 0x20;
 pub(crate) enum PathPayload {
     #[default]
     None,
-    ViewCallbacks(Option<Box<crate::astar::ffi::EeAStarViewCallbacks>>),
     Points(Vec<crate::astar::path_splice::EePathPoint>),
-    Tiles(Vec<crate::astar::continent_grid::EePoint>),
     TilePair(Vec<crate::astar::continent_grid::EePoint>, Vec<crate::astar::continent_grid::EePoint>),
     Bytes(Vec<u8>),
     #[cfg_attr(test, allow(dead_code))]
@@ -1957,11 +1955,10 @@ impl PathHost for PathServices {
     }
 
     fn call(&mut self, op: i32, io: &mut EePathIo) -> i64 {
-        let mut raw = |op: i32, io: &mut EePathIo| crate::astar::pm_host::answer(op, io, self).unwrap_or(0);
-        // the searches' operations are the Rust searches'; the rest is the host's
-        if let Some(r) = crate::astar::path_search::intercept(op, io, &mut raw) {
+        if let Some(r) = crate::astar::path_search::intercept(op, io, self) {
             return r;
         }
+        let mut raw = |op: i32, io: &mut EePathIo| crate::astar::pm_host::answer(op, io, self).unwrap_or(0);
         if let Some(r) = crate::astar::graph_search::intercept(op, io, &mut raw) {
             return r;
         }
