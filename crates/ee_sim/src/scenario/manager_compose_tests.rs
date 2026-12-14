@@ -59,20 +59,36 @@ fn the_destructor_unloads_then_deletes_in_order() {
 
 #[test]
 fn a_pending_copy_unless_blocked() {
-    let mut m = mock(|op, _| if op == EE_SCENARIO_ROUND_EFFECT_NEW { 700 } else { 0 });
-    add_pending(&mut m, 55);
-    assert_eq!(
-        m.ops,
-        vec![
-            (EE_SCENARIO_ROUND_EFFECT_NEW, 0, 0),
-            (EE_SCENARIO_ROUND_EFFECT_COPY, 700, 55),
-            (EE_SCENARIO_ROUND_PENDING_PUSH, 700, 0)
-        ]
-    );
-    let mut m = mock(|_, _| 0);
-    m.f.mB234 = true;
-    add_pending(&mut m, 55);
-    assert!(m.ops.is_empty());
+    use crate::scenario::{
+        lists::{EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_PENDING},
+        store::ScenarioStore,
+    };
+    let mut store = ScenarioStore::new();
+    let manager = store.new_manager();
+    let source = store.new_element(EE_SCENARIO_LIST_EFFECTS).unwrap();
+    store.manager_mut(manager).unwrap().fields.mB234 = true;
+    store.add_pending_copy(manager, Some(source));
+    assert!(store.manager(manager).unwrap().lists.list(EE_SCENARIO_LIST_PENDING).is_empty());
+    store.manager_mut(manager).unwrap().fields.mB234 = false;
+    let change = |store: &mut ScenarioStore, value: u32| {
+        let effect = store.element_mut(source).unwrap().as_effect_mut().unwrap();
+        effect.mFields.mPlayer = value;
+        effect.mObjects.items.push(value);
+    };
+    change(&mut store, 3);
+    store.add_pending_copy(manager, Some(source));
+    change(&mut store, 7);
+    store.add_pending_copy(manager, Some(source));
+    let pending = store.manager(manager).unwrap().lists.list(EE_SCENARIO_LIST_PENDING);
+    assert_eq!(pending.len(), 2);
+    assert_ne!(pending[0], source);
+    assert_ne!(pending[1], pending[0]);
+    let first = store.element(pending[0]).unwrap().as_effect().unwrap();
+    assert_eq!(first.mFields.mPlayer, 3);
+    assert_eq!(first.mObjects.items.as_slice(), &[3]);
+    let second = store.element(pending[1]).unwrap().as_effect().unwrap();
+    assert_eq!(second.mFields.mPlayer, 7);
+    assert_eq!(second.mObjects.items.as_slice(), &[3, 7]);
 }
 
 #[test]
