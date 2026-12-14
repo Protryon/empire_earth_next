@@ -14,18 +14,18 @@ use crate::units::save_prim::SaveIo;
 /// reports file status, while loading an absent tile clears its grid slot.
 pub trait MapIo: SaveIo {
     fn create_map(&mut self);
-    fn load_tile(&mut self, x: i32, y: i32, present: bool);
-    fn save_tile(&mut self, x: i32, y: i32) -> i32;
+    fn load_tile(&mut self, at: [i32; 2], present: bool);
+    fn save_tile(&mut self, at: [i32; 2]) -> i32;
     fn load_mesh(&mut self) -> i32;
     fn save_mesh(&mut self) -> i32;
     fn choose_default(&mut self, base_loaded: bool);
-    fn valid_tile(&self, x: i32, y: i32) -> bool;
+    fn valid_tile(&self, at: [i32; 2]) -> bool;
     /// Select the tile's texture table for load_selected_terrain and return its type.
-    fn select_terrain(&mut self, x: i32, y: i32) -> Option<i32>;
-    fn space_tile(&self, x: i32, y: i32) -> bool;
-    fn set_terrain_type(&mut self, x: i32, y: i32, kind: i32);
+    fn select_terrain(&mut self, at: [i32; 2]) -> Option<i32>;
+    fn space_tile(&self, at: [i32; 2]) -> bool;
+    fn set_terrain_type(&mut self, at: [i32; 2], terrain_type: i32);
     fn load_selected_terrain(&mut self);
-    fn apply_default(&mut self, x: i32, y: i32);
+    fn apply_default(&mut self, at: [i32; 2]);
     fn valid_cliff(&self, id: u32) -> bool;
     fn first_cliff(&self) -> u32;
     fn finish_load(&mut self);
@@ -34,8 +34,8 @@ pub trait MapIo: SaveIo {
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 /// `kTerrainCliff`, `kTerrainSpace` (ee/EEMap.h)
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_SPACE: i32 = 12;
+const TERRAIN_CLIFF: i32 = crate::game_ids::EETerrainType::kTerrainCliff as i32;
+const TERRAIN_SPACE: i32 = crate::game_ids::EETerrainType::kTerrainSpace as i32;
 
 const OK: i32 = 0;
 
@@ -133,7 +133,7 @@ fn rts_load(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let (size, height) = r.read(|rec, _| (rec.mSize, rec.mL195610));
     for (y, (left, right)) in diamond_rows(size, height).into_iter().enumerate() {
         for x in 0..size {
-            h.load_tile(x, y as i32, x >= left && x < right.wrapping_add(1));
+            h.load_tile([x, y as i32], x >= left && x < right.wrapping_add(1));
         }
     }
     h.load_mesh()
@@ -155,7 +155,7 @@ fn rts_save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     let size = r.read(|rec, _| rec.mSize);
     'rows: for y in 0..size {
         for x in 0..size {
-            result = h.save_tile(x, y);
+            result = h.save_tile([x, y]);
             if result != OK {
                 break 'rows;
             }
@@ -179,16 +179,17 @@ fn load(h: &mut impl MapIo, r: &impl MapRecords, major: u32, minor: u32) -> i32 
     let size = r.read(|rec, _| rec.mSize);
     for x in 0..size {
         for y in 0..size {
-            if !h.valid_tile(x, y) {
+            let at = [x, y];
+            if !h.valid_tile(at) {
                 continue;
             }
-            match h.select_terrain(x, y) {
+            match h.select_terrain(at) {
                 Some(kind) if kind != TERRAIN_CLIFF => {
-                    let kind = if !old && h.space_tile(x, y) { TERRAIN_SPACE } else { kind };
-                    h.set_terrain_type(x, y, kind);
+                    let kind = if !old && h.space_tile(at) { TERRAIN_SPACE } else { kind };
+                    h.set_terrain_type(at, kind);
                     h.load_selected_terrain();
                 }
-                _ => h.apply_default(x, y),
+                _ => h.apply_default(at),
             }
         }
     }
@@ -309,14 +310,14 @@ mod tests {
             rts.mSize = rts.mL195614 + rts.mL195610;
             self.log.push(Event::Created);
         }
-        fn load_tile(&mut self, x: i32, y: i32, present: bool) {
+        fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {
             self.tiles.insert((x, y), present);
         }
-        fn save_tile(&mut self, x: i32, y: i32) -> i32 {
+        fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
             if self.fail_tile == Some((x, y)) {
                 return 3;
             }
-            if self.valid_tile(x, y) {
+            if self.valid_tile([x, y]) {
                 self.words.push(i64::from(x) * 100 + i64::from(y));
             }
             0
@@ -332,22 +333,22 @@ mod tests {
         fn choose_default(&mut self, loaded: bool) {
             self.log.push(Event::Choose(loaded));
         }
-        fn valid_tile(&self, x: i32, y: i32) -> bool {
+        fn valid_tile(&self, [x, y]: [i32; 2]) -> bool {
             self.tiles.get(&(x, y)) == Some(&true)
         }
-        fn select_terrain(&mut self, x: i32, y: i32) -> Option<i32> {
+        fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
             self.terrain.get(&(x, y)).copied()
         }
-        fn space_tile(&self, x: i32, y: i32) -> bool {
+        fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
             self.space.contains(&(x, y))
         }
-        fn set_terrain_type(&mut self, x: i32, y: i32, kind: i32) {
-            self.log.push(Event::Assign(x, y, kind));
+        fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32) {
+            self.log.push(Event::Assign(x, y, terrain_type));
         }
         fn load_selected_terrain(&mut self) {
             self.log.push(Event::Media);
         }
-        fn apply_default(&mut self, x: i32, y: i32) {
+        fn apply_default(&mut self, [x, y]: [i32; 2]) {
             self.log.push(Event::Default(x, y));
         }
         fn valid_cliff(&self, _: u32) -> bool {
