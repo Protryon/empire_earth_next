@@ -502,10 +502,10 @@ pub(super) fn post_424() -> i64 {
 }
 
 /// `gContinentManager.GetContinentByID(id)` (the continents' records, astar cm_io.rs)
-fn continent_by_id(id: u16) -> i64 {
+fn continent_by_id(id: u16) -> u64 {
     crate::astar::world_view::cm().map_or(0, |r| {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
-            as i64
+            as u64
     })
 }
 
@@ -797,15 +797,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
         cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, target, i32::from(ignored), u32::from(check_location));
     }
-    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+    fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
-        i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x as i32, y as i32))
+        crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x as i32, y as i32)
     }
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> i64 {
-        i64::from(cm().region_id(x as i32, y as i32, PATH_NON_SPACE))
+    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
+        cm().region_id(x as i32, y as i32, PATH_NON_SPACE)
     }
-    fn continent_id(&mut self, x: i64, y: i64) -> i64 {
-        i64::from(cm().continent_id_at(x as i32, y as i32))
+    fn continent_id(&mut self, x: i64, y: i64) -> u16 {
+        cm().continent_id_at(x as i32, y as i32)
     }
     fn waiting_gatherer(&mut self, unit: u64) -> u64 {
         let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
@@ -985,13 +985,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn has_camouflage(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_CAMOUFLAGE) != 0
     }
-    fn camouflage_set(&mut self, _unit: u64) -> i64 {
-        camouflage_set(0)
+    fn camouflage_set(&mut self, _unit: u64) -> u64 {
+        camouflage_set(0) as u64
     }
 
-    fn insurance_sound(&mut self, _unit: u64) -> i64 {
+    fn insurance_sound(&mut self, _unit: u64) -> u64 {
         crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
-            as i64
+            as u64
     }
     fn play_at_volume(&mut self, _unit: u64, sound: u64) {
         let vol = audio::volume(sound);
@@ -1038,8 +1038,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn lower_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series as i32).lower(1);
     }
-    fn post_production_update(&mut self, _unit: u64) -> i64 {
-        post_424()
+    fn post_production_update(&mut self, _unit: u64) {
+        post_424();
     }
     fn post_unload_technology(&mut self, unit: u64) {
         let res = with_unit(unit, |u| u.complex.mCurrentResearch).unwrap_or(0);
@@ -1055,11 +1055,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let beh = with_unit(unit, |u| u.complex.mBehavior).flatten();
         crate::world::unit_fields::behavior_handle(beh) as usize == self::behavior(behavior)
     }
-    fn behavior_table(&mut self, _unit: u64, behavior: i64) -> i64 {
-        self::behavior(behavior) as i64
+    fn behavior_table(&mut self, _unit: u64, behavior: i64) -> u64 {
+        self::behavior(behavior) as u64
     }
-    fn continent_by_id(&mut self, _unit: u64, continent: i64) -> i64 {
-        continent_by_id(continent as u16)
+    fn continent_by_id(&mut self, _unit: u64, continent: u16) -> u64 {
+        continent_by_id(continent)
     }
     fn fanaticism_cost(&mut self, _unit: u64) -> f32 {
         ee_data::tables::ee_data_world_entry(W::kWorldFanaticism as u32).mFloatValue
@@ -1074,21 +1074,21 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);
     }
-    fn continent_non_space(&mut self, unit: u64) -> i64 {
-        i64::from(cm().unit_region_id(unit, PATH_NON_SPACE))
+    fn continent_non_space(&mut self, unit: u64) -> u16 {
+        cm().unit_region_id(unit, PATH_NON_SPACE)
     }
-    fn continent_at(&mut self, _unit: u64, other: u64) -> i64 {
-        cm().unit_continent_at(other) as i64
+    fn continent_at(&mut self, _unit: u64, other: u64) -> u64 {
+        cm().unit_continent_at(other)
     }
-    fn map_size(&mut self, _unit: u64, axis: i64) -> i64 {
-        map_size(axis)
+    fn map_size(&mut self, _unit: u64, axis: i64) -> u32 {
+        map_size(axis) as u32
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
         is_space_map() != 0
     }
-    fn add_event(&mut self, unit: u64, event: i64) -> i64 {
+    fn add_event(&mut self, unit: u64, event: i64) {
         let (pl, tx, ty) = with_unit(unit, |u| (u.rts.mPlayer, u.rts.mTileX, u.rts.mTileY)).unwrap_or((None, 0, 0));
-        add_event(crate::units::rec::player_handle(pl), tx, ty, NO_SOURCE, 2, event as i32)
+        add_event(crate::units::rec::player_handle(pl), tx, ty, NO_SOURCE, 2, event as i32);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: i64) {
         crate::units::goals::clear_queue(unit, index as usize);
@@ -1096,8 +1096,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn queue_pop_front_goal(&mut self, unit: u64, index: i64) {
         crate::units::goals::pop_delete_queue(unit, index as usize, true);
     }
-    fn waypoint_count(&mut self, unit: u64) -> i64 {
-        crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0) as i64
+    fn waypoint_count(&mut self, unit: u64) -> usize {
+        crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
     fn copy_waypoints(&mut self, unit: u64, other: u64) {
         if unit != other {
@@ -1109,23 +1109,24 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             });
         }
     }
-    fn attack_goal_of(&mut self, _unit: u64, other: u64) -> i64 {
-        goal_cast(state(other), K::kGoalAttackUnit) as i64
+    fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
+        goal_cast(state(other), K::kGoalAttackUnit)
     }
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
         crate::combat::goal_attack::ee_combat_attack_of(attack).target == unit
     }
-    fn ground_goal_of(&mut self, _unit: u64, other: u64) -> i64 {
-        goal_cast(state(other), K::kGoalAttackGround) as i64
+    fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
+        goal_cast(state(other), K::kGoalAttackGround)
     }
-    fn build_goal_target(&mut self, unit: u64) -> i64 {
+    fn build_goal_target(&mut self, unit: u64) -> u64 {
         invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
+            as u64
     }
     fn cast_calamity_type(&mut self, unit: u64) -> i64 {
         crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity)) as i64
     }
-    fn gather_goal(&mut self, unit: u64) -> i64 {
-        goal_cast(state(unit), K::kGoalGather) as i64
+    fn gather_goal(&mut self, unit: u64) -> u64 {
+        goal_cast(state(unit), K::kGoalGather)
     }
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
         invoke(goal, crate::units::rust_goal::GoalAction::GatherFindSpot, (unit, 0)) != 0
@@ -1137,9 +1138,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             (unit, 0),
         );
     }
-    fn goal_clone(&mut self, _unit: u64, goal: u64) -> i64 {
+    fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         let b1c = crate::units::goal_obj::goal_b1c(goal);
-        invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(b1c)))
+        invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(b1c))) as u64
     }
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
         invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
@@ -1164,16 +1165,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn free_camera(&mut self, _unit: u64) -> bool {
         free_camera() != 0
     }
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> i64 {
+    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         crate::ids::AreaEffectHandle::opt_raw(
             crate::world::game_hooks::area_records()
                 .create(template as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
-        ) as i64
+        ) as u64
     }
-    fn unit_model_parts(&mut self, _unit: u64, other: u64) -> i64 {
-        crate::world::game_hooks::shared().graphics.turret_count(unit_model(other)) as i64
+    fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
+        crate::world::game_hooks::shared().graphics.turret_count(unit_model(other))
     }
-    fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> i64 {
-        crate::world::game_hooks::shared().graphics.turret_count(other) as i64
+    fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> usize {
+        crate::world::game_hooks::shared().graphics.turret_count(other)
     }
 }

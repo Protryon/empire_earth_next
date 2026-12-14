@@ -226,7 +226,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let mut allowed = h.node_allowed(unit, node);
     if allowed && makes_hero(h, unit, node) && !h.scenario_game(unit) {
         let limit = long(h.read_record(unit, Query::HeroLimit));
-        allowed = long(h.hero_count(unit)) < limit;
+        allowed = h.hero_count(unit) < limit;
     }
     if !allowed {
         return;
@@ -275,7 +275,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         h.reference_unit(unit);
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo) as u64;
+    let info = h.off_map_info(unit, cargo);
     if info != 0 {
         if h.is_transport(unit) {
             let reason =
@@ -303,7 +303,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     let population = long(h.read_record(unit, Query::GarrisonPopulation));
     h.write_record(unit, Change::Field(Field::GarrisonPopulation(population.wrapping_add(value))));
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo) as u64;
+    let info = h.off_map_info(unit, cargo);
     if info != 0 {
         h.set_off_map_reason(info, 7);
     }
@@ -477,7 +477,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
         Query::Class(ClassField::Weight),
     )));
     h.write_record(unit, Change::Field(Field::CargoRoom(room)));
-    let references = h.unit_reference_count(unit, cargo) as u32;
+    let references = h.unit_reference_count(unit, cargo);
     notice_if_selected(h, unit, 0);
     h.dereference(unit, cargo);
     if references > 1 {
@@ -588,7 +588,7 @@ pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u6
 /// its build queue (referenced once).
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     if h.goal_is_build(unit) {
-        let current = h.build_goal_target(unit) as u64;
+        let current = h.build_goal_target(unit);
         h.reference_other(unit, current);
         h.write_record(unit, Change::Link(Link::PrependTarget, current));
     }
