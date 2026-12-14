@@ -239,25 +239,24 @@ pub fn store(fields: &mut EeCpFields, write: &EeScenarioAiWrite, next_attack_now
 /// The world operation `op` composed (`WorldOp::AiStore`: player a0, kind a1, field a2, long_value a3,
 /// float_value bits a4), or `None` for the others.
 pub fn compose(
-    cpp: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64,
+    cpp: &mut dyn FnMut(WorldOp) -> i64,
     with_fields: impl FnOnce(i64, &mut dyn FnMut(&mut EeCpFields)),
     op: WorldOp,
-    a: [i64; 6],
 ) -> Option<i64> {
-    if op != WorldOp::AiStore {
+    let WorldOp::AiStore(player, kind, field, long_value, float_bits) = op else {
         return None;
-    }
+    };
     let write = EeScenarioAiWrite {
-        kind: a[1] as u32,
-        field: a[2] as u32,
-        long_value: a[3] as i32,
-        float_value: f32::from_bits(a[4] as u32),
+        kind: kind as u32,
+        field: field as u32,
+        long_value: long_value as i32,
+        float_value: f32::from_bits(float_bits as u32),
     };
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
-        cpp(WorldOp::AiNextAttackNow, [a[0], 0, 0, 0, 0, 0]);
+        cpp(WorldOp::AiNextAttackNow(player));
         return Some(0);
     }
-    with_fields(a[0], &mut |fields| {
+    with_fields(player, &mut |fields| {
         store(fields, &write, &mut || {});
     });
     Some(0)
@@ -266,6 +265,7 @@ pub fn compose(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::world_route::Trace;
 
     fn write(kind: u32, field: u32, long_value: i32, float_value: f32) -> EeScenarioAiWrite {
         EeScenarioAiWrite { kind, field, long_value, float_value }
@@ -325,29 +325,29 @@ mod tests {
         let now = write(EE_SCENARIO_AI_KIND_CALL, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, 0, 0.0);
         let ops = std::cell::RefCell::new(Vec::new());
         {
-            let mut cpp = |op: WorldOp, a: [i64; 6]| -> i64 {
+            let mut cpp = |request: WorldOp| -> i64 {
+                let (op, a) = request.trace();
                 ops.borrow_mut().push((op, a[0]));
                 0
             };
             let args = |p: i64, w: &EeScenarioAiWrite| {
-                [p, w.kind as i64, w.field as i64, w.long_value as i64, w.float_value.to_bits() as i64, 0]
+                WorldOp::AiStore(p, w.kind as i64, w.field as i64, w.long_value as i64, w.float_value.to_bits() as i64)
             };
             assert_eq!(
                 compose(
                     &mut cpp,
                     |p, cb| {
-                        ops.borrow_mut().push((WorldOp::AiFields, p));
+                        ops.borrow_mut().push((Trace::AiFields, p));
                         cb(&mut f);
                     },
-                    WorldOp::AiStore,
                     args(4, &w)
                 ),
                 Some(0)
             );
-            assert_eq!(compose(&mut cpp, |_, _| {}, WorldOp::AddPendingPlayer, [0; 6]), None);
-            compose(&mut cpp, |_, _| {}, WorldOp::AiStore, args(4, &now));
+            assert_eq!(compose(&mut cpp, |_, _| {}, WorldOp::AddPendingPlayer(0)), None);
+            compose(&mut cpp, |_, _| {}, args(4, &now));
         }
-        assert_eq!(ops.into_inner(), vec![(WorldOp::AiFields, 4), (WorldOp::AiNextAttackNow, 4)]);
+        assert_eq!(ops.into_inner(), vec![(Trace::AiFields, 4), (Trace::AiNextAttackNow, 4)]);
         assert_eq!(f.mMaxFlameThrowers, 12);
     }
 }

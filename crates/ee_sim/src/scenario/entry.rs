@@ -344,25 +344,19 @@ pub mod game {
     }
 
     /// A world call: the host world_route.rs names for `op` (the dispatcher's range tests, in its order).
-    pub(crate) fn world<G: ScenarioGame>(
-        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: WorldOp,
-        args: &[i64; 6],
-    ) -> i64 {
+    pub(crate) fn world<G: ScenarioGame>(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: WorldOp) -> i64 {
         use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
-        let a: &[i64] = args;
+
         {
-            if let Some(v) =
-                crate::scenario::tech_native::world(op, a, &mut || world::<G>(ctx, WorldOp::EffectTech, &[0i64; 6]))
-            {
+            if let Some(v) = crate::scenario::tech_native::world(op, &mut || world::<G>(ctx, WorldOp::EffectTech)) {
                 return v;
             }
             {
                 use crate::ids::ScenarioMessageId;
                 match op {
                     WorldOp::MsgNew => return crate::scenario::store::new_message().to_raw() as i64,
-                    WorldOp::MsgAdd => {
-                        if let Some(id) = ScenarioMessageId::from_raw(a[0] as u64) {
+                    WorldOp::MsgAdd(arg0) => {
+                        if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
                             let mgr = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
                             if let Some(mid) = opt_mgr_id(mgr) {
                                 crate::scenario::store::with_mut(|s| {
@@ -376,8 +370,8 @@ pub mod game {
                         }
                         return 0;
                     }
-                    WorldOp::MsgFree => {
-                        if let Some(id) = ScenarioMessageId::from_raw(a[0] as u64) {
+                    WorldOp::MsgFree(arg0) => {
+                        if let Some(id) = ScenarioMessageId::from_raw(arg0 as u64) {
                             crate::scenario::store::remove_message(id);
                         }
                         return 0;
@@ -392,21 +386,21 @@ pub mod game {
                         return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
                             .map_or(0, |id| id.to_raw() as i64)
                     }
-                    WorldOp::EffectAdd => {
+                    WorldOp::EffectAdd(arg0) => {
                         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-                        let eff_p = core::ptr::with_exposed_provenance(a[0] as usize);
+                        let eff_p = core::ptr::with_exposed_provenance(arg0 as usize);
                         ee_scenario_en_round::<G>(m, EE_SCENARIO_MN_ADD_PENDING, eff_p, 0, 0);
                         return 0;
                     }
-                    WorldOp::EffectFree => {
-                        if let Some(id) = ScenarioElementId::from_raw(a[0] as u64) {
+                    WorldOp::EffectFree(arg0) => {
+                        if let Some(id) = ScenarioElementId::from_raw(arg0 as u64) {
                             crate::scenario::store::remove_element(id);
                         }
                         return 0;
                     }
-                    WorldOp::EffectCopy => {
+                    WorldOp::EffectCopy(arg0) => {
                         let src_p = ctx.host().effect;
-                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(a[0] as u64), opt_elem_id(src_p)) {
+                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(arg0 as u64), opt_elem_id(src_p)) {
                             crate::scenario::store::with_two_elements(to, from, |dst, src| {
                                 dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
                             });
@@ -417,89 +411,92 @@ pub mod game {
                 }
             }
             {
-                let obj_ptr = core::ptr::with_exposed_provenance_mut(a[0] as usize);
+                let obj_ptr = |obj: i64| core::ptr::with_exposed_provenance_mut(obj as usize);
                 match op {
-                    WorldOp::ObjectFirstUnit => {
-                        return opt_elem_id(obj_ptr)
+                    WorldOp::ObjectFirstUnit(arg0) => {
+                        return opt_elem_id(obj_ptr(arg0))
                             .and_then(|id| {
                                 crate::scenario::store::with_object(id, |o| o.mUnits.as_slice().first().copied())
                             })
                             .flatten()
                             .map_or(-1, i64::from);
                     }
-                    WorldOp::ObjectUnitCount => return with_object(obj_ptr, |o| o.mUnits.len() as i64),
-                    WorldOp::ObjectUnitAt => {
-                        return with_object(obj_ptr, |o| o.mUnits.as_slice()[a[1] as usize] as i64)
+                    WorldOp::ObjectUnitCount(arg0) => return with_object(obj_ptr(arg0), |o| o.mUnits.len() as i64),
+                    WorldOp::ObjectUnitAt(arg0, arg1) => {
+                        return with_object(obj_ptr(arg0), |o| o.mUnits.as_slice()[arg1 as usize] as i64)
                     }
-                    WorldOp::ObjectAttribute => return with_object(obj_ptr, |o| o.mFields.mAttribute as i64),
-                    WorldOp::ObjectAttributePercent => {
-                        return with_object(obj_ptr, |o| o.mFields.mIsAttributePercent as i64)
+                    WorldOp::ObjectAttribute(arg0) => {
+                        return with_object(obj_ptr(arg0), |o| o.mFields.mAttribute as i64)
+                    }
+                    WorldOp::ObjectAttributePercent(arg0) => {
+                        return with_object(obj_ptr(arg0), |o| o.mFields.mIsAttributePercent as i64)
                     }
                     _ => {}
                 }
                 let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-                let at = |list: u32| {
+                let at = |list: u32, index: i64| {
                     opt_mgr_id(m())
                         .and_then(|mid| {
                             crate::scenario::store::with_manager(mid, |mgr| {
-                                mgr.lists.list(list).get(a[0] as u32 as usize).map_or(0, |id| id.to_raw() as i64)
+                                mgr.lists.list(list).get(index as u32 as usize).map_or(0, |id| id.to_raw() as i64)
                             })
                         })
                         .unwrap_or(0)
                 };
-                let find =
-                    |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null());
+                let find = |list: u32, index: i64| {
+                    ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, index as i32 as i64, 0, null())
+                };
                 match op {
-                    WorldOp::Object => return at(lists::EE_SCENARIO_LIST_OBJECTS),
-                    WorldOp::Trigger => return at(lists::EE_SCENARIO_LIST_TRIGGERS),
-                    WorldOp::Condition => return at(lists::EE_SCENARIO_LIST_CONDITIONS),
-                    WorldOp::FindObject => return find(lists::EE_SCENARIO_LIST_OBJECTS),
-                    WorldOp::FindCondition => return find(lists::EE_SCENARIO_LIST_CONDITIONS),
-                    WorldOp::ReadObjectEvaluate => {
+                    WorldOp::Object(arg0) => return at(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
+                    WorldOp::Trigger(arg0) => return at(lists::EE_SCENARIO_LIST_TRIGGERS, arg0),
+                    WorldOp::Condition(arg0) => return at(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
+                    WorldOp::FindObject(arg0) => return find(lists::EE_SCENARIO_LIST_OBJECTS, arg0),
+                    WorldOp::FindCondition(arg0) => return find(lists::EE_SCENARIO_LIST_CONDITIONS, arg0),
+                    WorldOp::ReadObjectEvaluate(arg0) => {
                         return ee_scenario_en_object_evaluate::<G>(
-                            core::ptr::with_exposed_provenance_mut(a[0] as usize),
+                            core::ptr::with_exposed_provenance_mut(arg0 as usize),
                             false,
                         ) as i64
                     }
-                    WorldOp::ConditionEvaluate => {
+                    WorldOp::ConditionEvaluate(arg0) => {
                         return ee_scenario_en_condition_evaluate::<G>(
-                            core::ptr::with_exposed_provenance_mut(a[0] as usize),
+                            core::ptr::with_exposed_provenance_mut(arg0 as usize),
                             ctx.host().difficulty,
                         ) as i64
                     }
-                    WorldOp::ObjectUnitAttribute => {
+                    WorldOp::ObjectUnitAttribute(_, arg1, arg2, arg3) => {
                         return ee_scenario_en_unit_attribute(
-                            a[1] as u32,
-                            a[2] != 0,
-                            core::ptr::with_exposed_provenance_mut(a[3] as usize),
+                            arg1 as u32,
+                            arg2 != 0,
+                            core::ptr::with_exposed_provenance_mut(arg3 as usize),
                         ) as i64
                     }
                     _ => {}
                 }
             }
-            if let Some(value) =
-                crate::scenario::world_views::answer(ctx, op, args, &Look::<G>(std::marker::PhantomData))
-            {
+            if let Some(value) = crate::scenario::world_views::answer(ctx, op, &Look::<G>(std::marker::PhantomData)) {
                 return value;
             }
             let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, a, &unit_by_id, &manager) {
+            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, &unit_by_id, &manager) {
                 return value;
             }
             match route(op) {
-                R::ChangeUnit if op == WorldOp::CuRandom => {
-                    crate::units::uc_view::physics_random_range(args[0] as i32, args[1] as i32) as i64
-                }
-                R::ChangeUnit => 0,
+                R::ChangeUnit => match op {
+                    WorldOp::CuRandom(low, high) => {
+                        crate::units::uc_view::physics_random_range(low as i32, high as i32) as i64
+                    }
+                    _ => 0,
+                },
                 // Read statements are handled above. Unrecognized ones historically returned zero.
                 R::Read | R::Class | R::Object => 0,
-                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, args, || opt_mgr_id(manager())),
+                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, || opt_mgr_id(manager())),
                 R::Run if op == WorldOp::ExpandMessage => {
                     expand_message::<G>(ctx.run_mut().expect("effect run"));
                     0
                 }
                 R::Create | R::Atom | R::Run => {
-                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op, args)
+                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op)
                 }
             }
         }
