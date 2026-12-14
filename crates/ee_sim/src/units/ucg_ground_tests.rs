@@ -11,7 +11,6 @@ pub(crate) struct Ground {
     health: Option<u64>,
     plane: Option<[f32; 3]>,
     unload: Option<(u64, [i32; 2])>,
-    ship: Option<(usize, u64, f32)>,
     pub path: Option<(u64, bool)>,
 }
 
@@ -38,9 +37,6 @@ impl UcgRust for Mock {
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
         self.ground.unload = Some((plane, tile));
         41
-    }
-    fn position_ship(&mut self, unit: u64, t: &GeTransformation) {
-        self.ground.ship = Some((self.log.len(), unit, t.m[2][3]))
     }
     fn hull(&self, _: u64) -> Hull {
         self.ground.hull
@@ -109,7 +105,7 @@ fn a_new_ship_sits_at_sea_level() {
     let (unit, _, completed) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
-    let (at, id, z) = h.ground.ship.unwrap();
+    let (at, id, z) = h.transform_writes[0];
     assert!(at > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
     assert_eq!((id, z), (2, 0.0));
 }

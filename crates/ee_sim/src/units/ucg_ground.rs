@@ -39,7 +39,6 @@ pub trait UcgRust: PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
-    fn position_ship(&mut self, unit: u64, t: &GeTransformation);
     fn hull(&self, unit: u64) -> Hull;
     fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
 }
@@ -154,7 +153,7 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;
-    s.h.position_ship(unit, &t);
+    s.h.apply_transform(unit, &t.m);
     resource(&mut s, unit);
 }
 
@@ -251,9 +250,6 @@ pub(crate) mod game {
         }
         fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
             crate::units::uc_host_fwd::new_unload(plane, tile)
-        }
-        fn position_ship(&mut self, unit: u64, t: &GeTransformation) {
-            crate::units::u12a_small::game::set_transformation_of(unit, &t.m, true)
         }
         fn hull(&self, unit: u64) -> Hull {
             rec::with_unit(unit, |u| Hull {
