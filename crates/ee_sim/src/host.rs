@@ -8,10 +8,9 @@
 
 #![allow(clippy::type_complexity)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::OnceLock;
 
-use ee_base::math::types::Ge3DPoint;
 
 /// A graphic resource can be preloaded, unloaded, or released when its
 /// owning template is destroyed. Unloading alone does not release ownership.
