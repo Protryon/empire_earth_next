@@ -1185,7 +1185,9 @@ pub(crate) fn cls(
             crate::units::uu::UuHost::map(&mut crate::units::uu_host::Game) as i64
         }
         crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
-            if let Some(point) = crate::units::host_fwd::with_map(|m| m.tile_location(c as i32, d as i32)).flatten() {
+            if let Some(point) =
+                crate::units::rec::MapSource::Active(0).read(|m| m.tile_location(c as i32, d as i32)).flatten()
+            {
                 io.p = point;
             }
             0

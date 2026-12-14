@@ -1960,9 +1960,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(i64::from(crate::units::uu_host::ee_units_uu_host_mesh_z(0, b as i32, c as i32).to_bits()))
         }
         crate::units::ghost_body::EE_UNITS_GHOST_MESH_Z => Some(mesh_z_bits(b, c)),
-        crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => {
-            Some(i64::from(with_map(|m| m.raised_corners(b as u32, c as u32)).unwrap_or(0)))
-        }
+        crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => Some(i64::from(
+            crate::units::rec::MapSource::Active(0).read(|m| m.raised_corners(b as u32, c as u32)).unwrap_or(0),
+        )),
         crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => Some(i64::from(is_edge_tile(b as i32, c as i32))),
         // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
         crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
@@ -2503,7 +2503,10 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             0
         }
         // gWorld.GetMap()'s raised corners of the tile (x, y)
-        44 => with_map(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i64 as u64,
+        44 => {
+            crate::units::rec::MapSource::Active(0).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i64
+                as u64
+        }
         // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
         4 => {
             let tech = crate::units::rec::with_class_ref(b, |cls| cls.fields.mTechnology).unwrap_or(0);

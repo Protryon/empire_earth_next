@@ -291,7 +291,7 @@ impl UuHost for Game {
         crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
-        crate::units::host_fwd::with_map(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
+        crate::units::rec::MapSource::Active(0).read(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
         crate::units::goal_fwd_view::tile_visible_to(tile, player)
