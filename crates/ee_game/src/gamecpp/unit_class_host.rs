@@ -518,13 +518,13 @@ mod upgrade_level_tests {
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
         use ee_sim::units::upgrade_media::{EE_UNITS_MEDIA_SELECTION, EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND};
-        use ee_sim::world::unit_class_upgrade::{is_live_upgrade, new_upgrade, with_upgrade_mut};
+        use ee_sim::world::unit_class_upgrade::{new_upgrade, with_upgrade, with_upgrade_mut};
         let handle = new_upgrade(None);
         with_upgrade_mut(handle, |u| u.links.set_media_slot(EE_UNITS_MEDIA_SELECTION, 123)).unwrap();
         let read = || upgrade_call(8, [handle, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND);
         assert_eq!(read(), 123);
         upgrade_call(6, [handle, 0], 0);
-        assert!(!is_live_upgrade(handle));
+        assert!(with_upgrade(handle, |_| ()).is_none());
         assert_eq!(read(), 0);
         upgrade_call(6, [handle, 0], 0);
         assert_eq!(upgrade_call(8, [0, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND), 0);

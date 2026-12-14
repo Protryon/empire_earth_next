@@ -225,9 +225,9 @@ fn open(l: &mut Log) {
         a.store(0, Ordering::SeqCst);
     }
     l.next_sample = 0;
-    // SAFETY: the physics thread reads the world it steps
-    let t = crate::gamecpp::records::world_read();
-    let Some(world) = WorldView::global(&t) else { return };
+}
+
+fn write_header(l: &mut Log, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     let o = *crate::gamecpp::records::lobby_options();
     write(&format!(
@@ -460,7 +460,8 @@ pub fn ee_game_log_on() -> bool {
 pub fn ee_game_log_tick(time: u32) {
     let time = u64::from(time);
     let mut l = log();
-    if !l.started || time + 1000 < l.last_time {
+    let starting = !l.started || time + 1000 < l.last_time;
+    if starting {
         // the first game, or a new one (the clock went back)
         open(&mut l);
         l.started = true;
@@ -472,6 +473,9 @@ pub fn ee_game_log_tick(time: u32) {
     // SAFETY: the physics thread reads the world it steps
     let t = crate::gamecpp::records::world_read();
     let Some(world) = WorldView::global(&t) else { return };
+    if starting {
+        write_header(&mut l, &world);
+    }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let e = world.player(i).map_or(-1, |p| epoch_of(&p));
         if e > l.epoch[i] {

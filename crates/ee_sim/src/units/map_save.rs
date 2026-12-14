@@ -53,56 +53,42 @@ const OK: i32 = 0;
 
 /// Access to a map's `RTSMap` and `EEMap` plain records without holding a lock across host calls.
 pub trait MapRecords {
-    fn rts<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields) -> R) -> R;
-    fn rts_mut<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields) -> R) -> R;
-    fn map<R>(&self, f: impl FnOnce(&EeUnitsMapFields) -> R) -> R;
-    fn map_mut<R>(&self, f: impl FnOnce(&mut EeUnitsMapFields) -> R) -> R;
+    fn read<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields, &EeUnitsMapFields) -> R) -> R;
+    fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R;
 }
 
-/// Live `World`-owned map accessed by handle through short `with_world` / `with_world_mut` windows.
 struct WorldMap(u64);
 
 impl MapRecords for WorldMap {
-    fn rts<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields) -> R) -> R {
+    fn read<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields, &EeUnitsMapFields) -> R) -> R {
         crate::world::game_hooks::with_world(|w| {
             let m = w.map_by_handle(self.0).expect("map_save: map handle not registered in World");
-            f(&m.rts)
+            f(&m.rts, &m.fields)
         })
     }
-    fn rts_mut<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields) -> R) -> R {
+
+    fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R {
         crate::world::game_hooks::with_world_mut(|w| {
             let m = w.map_by_handle_mut(self.0).expect("map_save: map handle not registered in World");
-            f(&mut m.rts)
-        })
-    }
-    fn map<R>(&self, f: impl FnOnce(&EeUnitsMapFields) -> R) -> R {
-        crate::world::game_hooks::with_world(|w| {
-            let m = w.map_by_handle(self.0).expect("map_save: map handle not registered in World");
-            f(&m.fields)
-        })
-    }
-    fn map_mut<R>(&self, f: impl FnOnce(&mut EeUnitsMapFields) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let m = w.map_by_handle_mut(self.0).expect("map_save: map handle not registered in World");
-            f(&mut m.fields)
+            f(&mut m.rts, &mut m.fields)
         })
     }
 }
 
 macro_rules! read_rts {
     ($h:expr, $r:expr, $f:ident, $read:ident) => {{
-        let mut v = $r.rts(|rec| rec.$f);
+        let mut v = $r.read(|rec, _| rec.$f);
         let result = $h.$read(&mut v);
-        $r.rts_mut(|rec| rec.$f = v);
+        $r.update(|rec, _| rec.$f = v);
         result
     }};
 }
 
 macro_rules! read_map {
     ($h:expr, $r:expr, $f:ident, $read:ident) => {{
-        let mut v = $r.map(|rec| rec.$f);
+        let mut v = $r.read(|_, rec| rec.$f);
         let result = $h.$read(&mut v);
-        $r.map_mut(|rec| rec.$f = v);
+        $r.update(|_, rec| rec.$f = v);
         result
     }};
 }
@@ -167,8 +153,7 @@ fn rts_load(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
         return result;
     }
     h.op(EE_UNITS_MAP_SAVE_CREATE);
-    let size = r.rts(|rec| rec.mSize);
-    let height = r.rts(|rec| rec.mL195610);
+    let (size, height) = r.read(|rec, _| (rec.mSize, rec.mL195610));
     for (y, (left, right)) in diamond_rows(size, height).into_iter().enumerate() {
         for x in 0..size {
             tile(h, EE_UNITS_MAP_SAVE_LOAD_TILE, x, y as i32, 0, x >= left && x < right.wrapping_add(1));
@@ -179,17 +164,18 @@ fn rts_load(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
 
 /// `RTSMap::Save`: the width, height and player count, every tile there is (row-major), the mesh; the first error.
 fn rts_save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
-    let mut result = h.write_long(r.rts(|rec| rec.mL195614));
+    let (width, height, players) = r.read(|rec, _| (rec.mL195614, rec.mL195610, rec.mU19561C));
+    let mut result = h.write_long(width);
     if result == OK {
-        result = h.write_long(r.rts(|rec| rec.mL195610));
+        result = h.write_long(height);
     }
     if result == OK {
-        result = h.write_ulong(r.rts(|rec| rec.mU19561C));
+        result = h.write_ulong(players);
     }
     if result != OK {
         return result;
     }
-    let size = r.rts(|rec| rec.mSize);
+    let size = r.read(|rec, _| rec.mSize);
     'rows: for y in 0..size {
         for x in 0..size {
             result = tile(h, EE_UNITS_MAP_SAVE_TILE_SAVE, x, y, 0, false).i as i32;
@@ -213,7 +199,7 @@ fn load(h: &mut impl PlayerSaveHost, r: &impl MapRecords, major: u32, minor: u32
     let old = major == 0 && minor <= 0xcb;
     let loaded = rts_load(h, r) == OK && read_map!(h, r, mU195650, read_ulong) == OK;
     h.call(EE_UNITS_MAP_SAVE_PICK_DEFAULT, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(loaded), ..Default::default() });
-    let size = r.rts(|rec| rec.mSize);
+    let size = r.read(|rec, _| rec.mSize);
     for x in 0..size {
         for y in 0..size {
             if tile(h, EE_UNITS_MAP_SAVE_VALID, x, y, 0, false).i == 0 {
@@ -237,16 +223,16 @@ fn load(h: &mut impl PlayerSaveHost, r: &impl MapRecords, major: u32, minor: u32
         result = read_map!(h, r, mMapCharacteristics, read_ulong);
         let mut io = first_cliff();
         h.call(EE_UNITS_MAP_SAVE_FIRST_CLIFF, 0, &mut io);
-        r.map_mut(|rec| rec.mU19565C = io.i as u32);
+        r.update(|_, rec| rec.mU19565C = io.i as u32);
     } else {
         read_map!(h, r, mMapCharacteristics, read_ulong);
         result = read_map!(h, r, mU19565C, read_ulong);
-        let mut io = EeUnitsPlayerSaveIo { i: r.map(|rec| rec.mU19565C) as i64, ..Default::default() };
+        let mut io = EeUnitsPlayerSaveIo { i: r.read(|_, rec| rec.mU19565C) as i64, ..Default::default() };
         h.call(EE_UNITS_MAP_SAVE_CLIFF_VALID, 0, &mut io);
         if io.b == 0 {
             let mut io = first_cliff();
             h.call(EE_UNITS_MAP_SAVE_FIRST_CLIFF, 0, &mut io);
-            r.map_mut(|rec| rec.mU19565C = io.i as u32);
+            r.update(|_, rec| rec.mU19565C = io.i as u32);
         }
     }
     h.op(EE_UNITS_MAP_SAVE_FINISH);
@@ -259,13 +245,14 @@ fn save(h: &mut impl PlayerSaveHost, r: &impl MapRecords) -> i32 {
     if result != OK {
         return result;
     }
-    result = h.write_ulong(r.map(|rec| rec.mU195650));
+    let (terrain, flags, cliff) = r.read(|_, rec| (rec.mU195650, rec.mMapCharacteristics, rec.mU19565C));
+    result = h.write_ulong(terrain);
     if result != OK {
         return result;
     }
-    result = h.write_ulong(r.map(|rec| rec.mMapCharacteristics));
+    result = h.write_ulong(flags);
     if result == OK {
-        result = h.write_ulong(r.map(|rec| rec.mU19565C));
+        result = h.write_ulong(cliff);
     }
     result
 }
@@ -314,17 +301,11 @@ mod tests {
     }
 
     impl MapRecords for TestRecs {
-        fn rts<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields) -> R) -> R {
-            f(&self.rts.borrow())
+        fn read<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields, &EeUnitsMapFields) -> R) -> R {
+            f(&self.rts.borrow(), &self.map.borrow())
         }
-        fn rts_mut<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields) -> R) -> R {
-            f(&mut self.rts.borrow_mut())
-        }
-        fn map<R>(&self, f: impl FnOnce(&EeUnitsMapFields) -> R) -> R {
-            f(&self.map.borrow())
-        }
-        fn map_mut<R>(&self, f: impl FnOnce(&mut EeUnitsMapFields) -> R) -> R {
-            f(&mut self.map.borrow_mut())
+        fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R {
+            f(&mut self.rts.borrow_mut(), &mut self.map.borrow_mut())
         }
     }
 
