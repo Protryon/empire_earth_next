@@ -128,7 +128,7 @@ impl AgHost for AgGame {
         let player = go::player_of(g);
         go::set_goal(&mut GameGroups, ng as go::G, goal, queued);
         with_group_fields(ng, |f| f.mAction = action);
-        GameGroups.player_groups_push(player, go::EE_UNITS_PLAYER_GROUPS_PENDING, ng);
+        GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
         let n = go::len(ng as go::G) as i64;

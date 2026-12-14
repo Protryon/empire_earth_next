@@ -351,7 +351,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
         let g = go::new(h, crate::units::group_obj::EE_UNITS_GROUP_KIND_ACTIVE, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
-        h.player_groups_push(p, crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING, g as u64);
+        h.player_groups_push(p, go::GroupList::Pending, g as u64);
         h.keep_mobile(g as u64);
         let goal = h.new_patrol_goal(point, point_patrol);
         go::clear_goal(h, g);
@@ -1350,7 +1350,7 @@ pub mod game {
             })
             .expect("constructing lists requires a registered player");
             drop(displaced);
-            let groups = with_player_mut(player, go::alloc_player_groups_for_in)
+            let groups = with_player_mut(player, |p| p.group_lists.replace(go::EeUnitsPlayerGroups::default()))
                 .expect("constructing groups requires a registered player");
             drop(groups);
         }
@@ -1361,7 +1361,7 @@ pub mod game {
                 player_lists::free_for_player_in(pl)
             });
             drop(displaced);
-            let groups = with_player_mut(player, go::free_player_groups_for_in);
+            let groups = with_player_mut(player, |p| p.group_lists.take());
             drop(groups);
         }
         fn clear_controllers(&mut self, player: u64) {
