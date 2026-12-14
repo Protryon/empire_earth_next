@@ -222,7 +222,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 .filter(|_| list != 0)
                 .map(|tag| {
                     let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
-                    matrix.apply_point((crate::host::game().tag_chain)(tag, frame).offset())
+                    matrix.apply_point(crate::host::game().models.tag_chain(tag, frame).offset())
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
@@ -351,7 +351,7 @@ pub(crate) fn scratch_view(
                 .tags
                 .get(index)
                 .filter(|_| x.a != 0)
-                .map(|&tag| (crate::host::game().tag_chain)(tag, frame).offset())
+                .map(|&tag| crate::host::game().models.tag_chain(tag, frame).offset())
                 .unwrap_or_default();
             f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
