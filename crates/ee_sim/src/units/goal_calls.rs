@@ -17,9 +17,9 @@ fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
 pub fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> u64 {
     construct_goal(
         (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, arg),
-        GoalAction::NewAttack,
+        GoalAction::NewAttack { convert },
         (attacker, target),
-        &mut io3([i64::from(convert), 0, 0]),
+        &mut EeUnitsGoalIo::default(),
     )
 }
 pub fn attack_ground(arg: bool, point: [f32; 3]) -> u64 {
@@ -243,8 +243,6 @@ pub fn ee_units_goal_location_yaw_any(goal: u64) -> f32 {
 enum EmptyGoal {
     /// `New(kind, false, op)`
     Io(GoalAction),
-    /// `NewCall(kind, false, op, 0, 0, i0)`
-    Call(GoalAction, i64),
     /// `NewAttackGround(GE3DPoint(), false)`
     Ground,
     /// `NewLocation(false, false, false, false)`
@@ -255,7 +253,7 @@ enum EmptyGoal {
 fn empty_goal(kind: u8) -> Option<EmptyGoal> {
     Some(match kind {
         3 => EmptyGoal::Ground,
-        2 => EmptyGoal::Call(GoalAction::NewAttack, 2),
+        2 => EmptyGoal::Io(GoalAction::AttackNewEmpty),
         4 => EmptyGoal::Io(GoalAction::BuildNewEmpty),
         11 => EmptyGoal::Io(GoalAction::CalamityNewEmpty),
         10 => EmptyGoal::Io(GoalAction::NewExplore),
@@ -264,7 +262,7 @@ fn empty_goal(kind: u8) -> Option<EmptyGoal> {
         1 => EmptyGoal::Location,
         9 => EmptyGoal::Io(GoalAction::PatrolNewEmpty),
         8 => EmptyGoal::Io(GoalAction::UnloadNewEmpty),
-        15 => EmptyGoal::Call(GoalAction::NewHeal, 2),
+        15 => EmptyGoal::Io(GoalAction::HealNewEmpty),
         _ => return None,
     })
 }
@@ -275,7 +273,6 @@ pub fn ee_units_goal_create(kind: u8) -> u64 {
     let goal = match empty_goal(kind) {
         None => return 0,
         Some(EmptyGoal::Io(op)) => construct_goal((kind, false), op, (0, 0), &mut EeUnitsGoalIo::default()),
-        Some(EmptyGoal::Call(op, i0)) => construct_goal((kind, false), op, (0, 0), &mut io3([i0, 0, 0])),
         Some(EmptyGoal::Ground) => attack_ground(false, [0.; 3]),
         Some(EmptyGoal::Location) => ee_units_goal_new_location(false, 0.0, 0.0, 0.0, false, false, 0.0, false, 0),
     };
@@ -344,8 +341,8 @@ mod tests {
     #[test]
     fn create_goal_makes_each_kind_s_empty_goal_by_its_new_function() {
         assert_eq!(empty_goal(3), Some(EmptyGoal::Ground));
-        assert_eq!(empty_goal(2), Some(EmptyGoal::Call(GoalAction::NewAttack, 2)));
-        assert_eq!(empty_goal(15), Some(EmptyGoal::Call(GoalAction::NewHeal, 2)));
+        assert_eq!(empty_goal(2), Some(EmptyGoal::Io(GoalAction::AttackNewEmpty)));
+        assert_eq!(empty_goal(15), Some(EmptyGoal::Io(GoalAction::HealNewEmpty)));
         assert_eq!(empty_goal(10), Some(EmptyGoal::Io(GoalAction::NewExplore)));
         assert_eq!(empty_goal(7), empty_goal(12));
         assert_eq!(empty_goal(12), Some(EmptyGoal::Io(GoalAction::LoadNewEmpty)));

@@ -183,7 +183,6 @@ fn heal_body<H: GoalHost>(
     goal: u64,
     a: u64,
     b: u64,
-    ints: &mut [i64; 8],
     point: &mut [f32; 3],
     h: &mut H,
     text: &mut dyn FnMut(&str),
@@ -191,11 +190,11 @@ fn heal_body<H: GoalHost>(
     let target = heal_of(goal).target;
     match op {
         GoalAction::NewHeal => {
-            if ints[0] == 2 {
-                heal::create_empty(goal);
-            } else {
-                heal::create(h, goal, a);
-            }
+            heal::create(h, goal, a);
+            0
+        }
+        GoalAction::HealNewEmpty => {
+            heal::create_empty(goal);
             0
         }
         GoalAction::Destroy => {
@@ -258,13 +257,12 @@ pub fn body<H: GoalHost>(
     goal: u64,
     a: u64,
     b: u64,
-    ints: &mut [i64; 8],
     point: &mut [f32; 3],
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
     if kind == GOAL_HEAL_UNIT {
-        return heal_body(op, goal, a, b, ints, point, h, text);
+        return heal_body(op, goal, a, b, point, h, text);
     }
     let ground = kind == GOAL_ATTACK_GROUND;
     let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
@@ -273,12 +271,12 @@ pub fn body<H: GoalHost>(
             ground_create(goal, *point);
             0
         }
-        GoalAction::NewAttack => {
-            if ints[0] == 2 {
-                attack::create_empty(goal);
-            } else {
-                attack::create(h, goal, a, b, ints[0] != 0);
-            }
+        GoalAction::NewAttack { convert } => {
+            attack::create(h, goal, a, b, convert);
+            0
+        }
+        GoalAction::AttackNewEmpty => {
+            attack::create_empty(goal);
             0
         }
         GoalAction::SetTarget => {
@@ -427,14 +425,12 @@ pub(crate) fn run_combat_goal(
     let (op, kind) = dispatch;
     let (a, b) = targets;
     let mut h = TableHost(table);
-    let mut ints = io.i;
     let mut point = [io.f[0], io.f[1], io.f[2]];
     let mut texts: Vec<String> = Vec::new();
-    let result = body(op, kind, goal, a, b, &mut ints, &mut point, &mut h, &mut |t: &str| texts.push(t.to_string()));
+    let result = body(op, kind, goal, a, b, &mut point, &mut h, &mut |t: &str| texts.push(t.to_string()));
     for t in texts {
         table.append(&t);
     }
-    io.i = ints;
     io.f[..3].copy_from_slice(&point);
     result
 }

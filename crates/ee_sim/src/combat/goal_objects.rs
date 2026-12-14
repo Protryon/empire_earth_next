@@ -283,11 +283,10 @@ pub trait GoalHost {
         crate::units::build::BuildHost::set_hit_points(&mut self.unit_host(), unit, hp);
     }
     fn tell_group(&mut self, unit: u64, point: [u32; 3]) {
-        if crate::combat::world_views::read_unit(unit, |u| u.complex.mActiveGroup.is_some()).unwrap_or(false) {
-            let mut io = EeCombatGoalIo::default();
-            io.f[..3].copy_from_slice(&point.map(f32::from_bits));
-            self.unit_host().call(crate::units::rust_goal::GoalOp::NotifyGroup, unit, 0, &mut io);
-        }
+        #[cfg(not(test))]
+        crate::units::group_host::notify_group(unit, point.map(f32::from_bits));
+        #[cfg(test)]
+        panic!("unexpected notification for unit {unit} at {point:?}");
     }
     fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64;
     /// the unit's class's name (empty without a class)

@@ -312,9 +312,8 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
 }
 
 fn run(op: GoalAction, goal: u64, a: u64, b: u64, w: &mut World, point: &mut [f32; 3]) -> (i64, String) {
-    let mut ints = [0i64; 8];
     let mut text = String::new();
-    let r = body(op, GOAL_HEAL_UNIT, goal, a, b, &mut ints, point, w, &mut |t: &str| text.push_str(t));
+    let r = body(op, GOAL_HEAL_UNIT, goal, a, b, point, w, &mut |t: &str| text.push_str(t));
     (r, text)
 }
 
@@ -389,9 +388,8 @@ fn the_heal_goal_through_the_dispatch() {
 fn a_debug_text_without_a_target_and_the_load_kind() {
     let mut w = World::default();
     let goal = w.new_goal();
-    let mut ints = [2i64, 0, 0, 0, 0, 0, 0, 0];
     let mut p = [0.0f32; 3];
-    body(GoalAction::NewHeal, GOAL_HEAL_UNIT, goal, 0x100, 0, &mut ints, &mut p, &mut w, &mut |_| {});
+    body(GoalAction::HealNewEmpty, GOAL_HEAL_UNIT, goal, 0x100, 0, &mut p, &mut w, &mut |_| {});
     assert_eq!(heal_of(goal), EeCombatHealGoal::default());
     assert_eq!(run(GoalAction::DebugText, goal, 0, 0, &mut w, &mut p).1, "Heal\n");
     assert_eq!(

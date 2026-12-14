@@ -73,9 +73,7 @@ pub fn plan(
         }
         AttackUnit { attacker, target, b1c, convert } => {
             let target = resolve_required(target)?;
-            let mut p = GoalPlan::new(GOAL_ATTACK_UNIT, b1c, GoalAction::NewAttack, unit(attacker), target);
-            p.i[0] = i64::from(convert);
-            p
+            GoalPlan::new(GOAL_ATTACK_UNIT, b1c, GoalAction::NewAttack { convert }, unit(attacker), target)
         }
         Gather { resource, dropoff, b1c } => {
             GoalPlan::new(GOAL_GATHER, b1c, GoalAction::NewGather, unit(resource), unit(dropoff))

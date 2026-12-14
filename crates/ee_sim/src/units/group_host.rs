@@ -619,6 +619,13 @@ pub fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: [f
     go::tell_group(&mut GameGroups, g, unit as u64, location)
 }
 
+/// Record a reserved destination only while the unit belongs to an active group.
+pub(crate) fn notify_group(unit: u64, point: [f32; 3]) {
+    if let Some(group) = crate::units::rec::with_unit(unit, |u| u.complex.mActiveGroup).flatten() {
+        go::tell_group(&mut GameGroups, group.to_raw() as G, unit, point);
+    }
+}
+
 /// `EESaveActiveGroups(file)` using the active save file.
 ///
 /// # Safety
