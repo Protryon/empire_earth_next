@@ -1815,54 +1815,6 @@ pub(crate) fn uh_map(
     })
 }
 
-/// Handles the remaining simulation placement statements.
-pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    match op {
-        crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
-            Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
-        }
-        // the unit a's Dereference()
-        crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
-            crate::units::cu_fwd_view::release_unit_ref(a);
-            Some(0)
-        }
-        // the unit a != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
-        crate::units::ghost_body::EE_UNITS_GHOST_UNIT_IN_SET => {
-            let found = with_unit_and_class(a, |w, _, cls| {
-                let set = crate::units::obj_fields::ghost_id(ghost)
-                    .and_then(|id| w.ghost(id))
-                    .map_or(0, |g| g.fields.mUnitSet);
-                cls.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
-            })
-            .unwrap_or(false);
-            Some(i64::from(found))
-        }
-        crate::units::ghost_more::EE_UNITS_GHOST_M_POST_LOAD => {
-            preload_post(MediaPost::LoadClass, a, b as i32);
-            Some(0)
-        }
-        crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
-            crate::app::ghosts::clear();
-            Some(0)
-        }
-        crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
-        // the world's mesh: GetZ(b, c), GetMeshZ(b, c as floats) as bits; the map's raised corners and edge test
-        crate::units::ghost_body::EE_UNITS_GHOST_TERRAIN_Z => {
-            Some(i64::from(crate::units::uu_host::ee_units_uu_host_mesh_z(0, b as i32, c as i32).to_bits()))
-        }
-        crate::units::ghost_body::EE_UNITS_GHOST_MESH_Z => Some(mesh_z_bits(b, c)),
-        crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => Some(i64::from(
-            crate::units::rec::MapSource::Active(0).read(|m| m.raised_corners(b as u32, c as u32)).unwrap_or(0),
-        )),
-        crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => Some(i64::from(is_edge_tile(b as i32, c as i32))),
-        crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
-            crate::app::ghosts::set_changed(b != 0);
-            Some(0)
-        }
-        _ => None,
-    }
-}
-
 /// Unit-body operations that use shared simulation services:
 /// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
 pub(in crate::units) fn ub<C>(

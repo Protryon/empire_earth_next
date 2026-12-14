@@ -269,10 +269,8 @@ pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
         .then(|| Some(i64::from(contains(nd(a), class_unit_type(unit_class(b)?)?))))?
 }
 
-/// Ghost technology queries.
-pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
-    (op == crate::units::ghost_make::EE_UNITS_GHOST_TECH_CLASS)
-        .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?
+pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
+    class_table(node_class(node_of(player as usize, tech))).unwrap_or(0) as u64
 }
 
 /// Unit helper technology operations.
