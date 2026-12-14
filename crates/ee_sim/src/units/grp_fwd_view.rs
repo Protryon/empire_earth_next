@@ -41,10 +41,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             let class = crate::world::view::ClassView::by_index(&t, a as i32 as usize)?.handle();
             crate::units::uck_dispatch::game::create_unit(class, 0, [c as i32, d as i32], b as i32, false)
         }
-        EE_UNITS_UH_IS_TRANSPORT => {
-            let w = crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT;
-            i64::from(crate::units::uc_is::ee_units_uc_is(class_of(id()?), w))
-        }
+        EE_UNITS_UH_IS_TRANSPORT => i64::from(crate::units::uc_is::is_transport(class_of(id()?))),
         // units round 20 (EEGroup.cpp deleted): one Rust call or record read each
         // `UnitOf(a)->mComplexUnit`'s AddBuildTarget / OrderRepair of `UnitOf(b)`
         EE_UNITS_UH_ADD_BUILD_TARGET | EE_UNITS_UH_ORDER_REPAIR => {

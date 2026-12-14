@@ -588,12 +588,10 @@ pub mod game {
             let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
             let adaptation = resistance == 1.
                 && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) != 0
-                && !crate::units::uc_is::ee_units_uc_is(
-                    rec::unit_class_handle(unit),
-                    crate::units::uc_is::EE_UNITS_UC_IS_CRUSADER,
-                )
-                && !rec::with_unit_class(unit, |_, c| c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
-                    .unwrap_or(false)
+                && !rec::with_unit_class(unit, |_, c| {
+                    c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
+                })
+                .unwrap_or(false)
                 && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
                     .unwrap_or(false);
             let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
@@ -674,7 +672,7 @@ pub mod game {
             host_fwd::destroy_effect(handle);
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
-            use crate::units::{host_fwd, rec, uc_host_fwd, uc_is};
+            use crate::units::{host_fwd, rec, uc_host_fwd};
             let cost = uc_host_fwd::conversion_cost(priest) as i32;
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
             // The class and player queries may call other simulation bodies. Keep
@@ -692,9 +690,7 @@ pub mod game {
                 let pc = p.class();
                 let tc = u.class();
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
-                i.crusader = i32::from(
-                    pc.as_ref().is_some_and(|c| uc_is::ee_units_uc_is(c.handle(), uc_is::EE_UNITS_UC_IS_CRUSADER)),
-                );
+                i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
                 i.adaptation =
                     host_fwd::has_power(priest, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) as i32;

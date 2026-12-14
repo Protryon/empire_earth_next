@@ -199,16 +199,6 @@ fn epoch_count() -> i64 {
     crate::tech::tech_ids::ee_tech_epoch_count() as i64
 }
 
-/// `EEUnitClass::Is*()` (`EE_UNITS_UC_IS_*`) of the class `class`.
-#[cfg(not(test))]
-fn class_is(class: u64, which: i32) -> bool {
-    crate::units::uc_is::ee_units_uc_is(class, which)
-}
-#[cfg(test)]
-fn class_is(class: u64, which: i32) -> bool {
-    class != 0 && which == crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT
-}
-
 /// `EEComplexUnit::GetMaxAngularVelocity()` of the complex unit `unit`.
 #[cfg(not(test))]
 fn max_angular_velocity(unit: u64) -> f32 {
@@ -251,7 +241,6 @@ enum UnitAnswer {
     Value(i64),
     PlayerIndex(u64),
     Turns(u64),
-    ClassIs(u64, i32),
 }
 
 impl UnitAnswer {
@@ -260,7 +249,6 @@ impl UnitAnswer {
             Self::Value(v) => v,
             Self::PlayerIndex(player) => player_index(w, player),
             Self::Turns(handle) => (max_angular_velocity(handle) > 0.0) as i64,
-            Self::ClassIs(class, which) => class_is(class, which) as i64,
         }
     }
 }
@@ -300,12 +288,8 @@ fn unit_value(world: &crate::World, handle: u64, field: i64) -> Option<UnitAnswe
         EE_SCENARIO_UV_CONTAINER_TYPE => unit_type(container(c?)?.class_in(world)?),
         EE_SCENARIO_UV_AIR => domains(k?, kMovementAir as u8) as i64,
         EE_SCENARIO_UV_LAND_BUILDING => k?.land_building() as i64,
-        EE_SCENARIO_UV_TRANSPORT => {
-            return Some(UnitAnswer::ClassIs(k?.handle(), crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT))
-        }
-        EE_SCENARIO_UV_DROP_SITE => {
-            return Some(UnitAnswer::ClassIs(k?.handle(), crate::units::uc_is::EE_UNITS_UC_IS_DROP_SITE))
-        }
+        EE_SCENARIO_UV_TRANSPORT => i64::from(k?.unit_class().fields.is_transport()),
+        EE_SCENARIO_UV_DROP_SITE => i64::from(k?.unit_class().fields.is_drop_site()),
         EE_SCENARIO_UV_GARRISON => k?.unit_class().fields.mGarrisonCapacity as i64,
         EE_SCENARIO_UV_DETACHED => c?.complex_fields().mIsDetachedFromAI as i64,
         EE_SCENARIO_UV_CARGO => c?.cargo_len() as i64,
@@ -709,11 +693,8 @@ fn answer_from(
                 EE_SCENARIO_WX_AIRPORT => {
                     let traffic =
                         unit(a[0]).and_then(|u| u.class()).is_some_and(|k| k.unit_class().fields.mAirTrafficType != 0);
-                    let base = || {
-                        complex(a[0])
-                            .and_then(|c| c.class())
-                            .is_some_and(|k| class_is(k.handle(), crate::units::uc_is::EE_UNITS_UC_IS_AIR_BASE))
-                    };
+                    let base =
+                        || complex(a[0]).and_then(|c| c.class()).is_some_and(|k| k.unit_class().fields.is_air_base());
                     b(traffic && base())
                 }
                 EE_SCENARIO_WX_UNIT_AIR => {

@@ -199,10 +199,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
             }
-            GoalOp::IsTransport => i64::from(crate::units::uc_is::ee_units_uc_is(
-                class_of(a),
-                crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
-            )),
+            GoalOp::IsTransport => i64::from(crate::units::uc_is::is_transport(class_of(a))),
             GoalOp::TransportCanUnloadAt => {
                 let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
@@ -504,10 +501,7 @@ pub(crate) fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             (c as i32 as i64, d as i32 as i64),
             (false, false),
         )),
-        EE_UNITS_GT_IS_DROP_SITE => {
-            let w = crate::units::uc_is::EE_UNITS_UC_IS_DROP_SITE;
-            i64::from(crate::units::uc_is::ee_units_uc_is(class_of(a), w))
-        }
+        EE_UNITS_GT_IS_DROP_SITE => i64::from(crate::units::uc_is::is_drop_site(class_of(a))),
         EE_UNITS_GT_HAS_GATHER_POINT => {
             i64::from(crate::units::ucn_noted::ee_units_ucn_has_gather_point(class_of(a), a, b))
         }

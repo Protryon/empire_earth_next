@@ -149,9 +149,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
                     EE_CP_PLAYER_UNIT_IS_BUILDING => {
                         UnitRead::Done(b(building(class().map_or(0, |c| c.fields.mCategory))))
                     }
-                    EE_CP_PLAYER_IS_TRANSPORT => UnitRead::Done(b(class().is_some_and(|c| {
-                        crate::units::uc_is::is(crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT, &c.fields, || false)
-                    }))),
+                    EE_CP_PLAYER_IS_TRANSPORT => UnitRead::Done(b(class().is_some_and(|c| c.fields.is_transport()))),
                     EE_CP_PLAYER_ACTION_CHANGED => {
                         UnitRead::Class(class().map_or(0, crate::world::UnitClass::as_handle))
                     }
@@ -205,15 +203,9 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             crate::units::unit_calls::game::kill(a, true, false, false);
             0
         }
-        EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
-            b(crate::units::uc_is::ee_units_uc_is(a, crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT))
-        }
-        EE_CP_PLAYER_CLASS_IS_DROP_SITE => {
-            b(crate::units::uc_is::ee_units_uc_is(a, crate::units::uc_is::EE_UNITS_UC_IS_DROP_SITE))
-        }
-        EE_CP_PLAYER_CLASS_IS_PRIEST => {
-            b(crate::units::uc_is::ee_units_uc_is(a, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
-        }
+        EE_CP_PLAYER_CLASS_IS_TRANSPORT => b(crate::units::uc_is::is_transport(a)),
+        EE_CP_PLAYER_CLASS_IS_DROP_SITE => b(crate::units::uc_is::is_drop_site(a)),
+        EE_CP_PLAYER_CLASS_IS_PRIEST => b(crate::units::uc_is::is_priest(a)),
         EE_CP_PLAYER_CLASS_FLIES_OVER => b(crate::units::cls_dispatch::class_flies_over(a)),
         EE_CP_PLAYER_ADD_STRANDED => {
             crate::units::player_lists::player_op(

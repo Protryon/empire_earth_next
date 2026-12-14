@@ -472,10 +472,7 @@ fn immediate_cargo_unload(m: P) {
         passenger as u64,
     ) {
         let mut text: i32 = 0;
-        if ee_sim::units::uc_is::ee_units_uc_is(
-            unit_class(transport) as u64,
-            ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
-        ) {
+        if ee_sim::units::uc_is::is_transport(unit_class(transport) as u64) {
             text = ee_sim::units::cls_dispatch::unload_failed_text(unit_class(transport) as u64);
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
