@@ -5,15 +5,12 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::unit_change::{EE_SCENARIO_CU_GARRISON_WAIT, EE_SCENARIO_CU_KILL};
 use crate::scenario::world_route::WorldOp;
 
 // ---- the statements (handles are the objects' addresses; "the run" is the context's effect run)
 
 /// `kSoundTrumpets`
 pub(crate) const SOUND_TRUMPETS: i64 = 0x1b7;
-/// `kActionWaitForGarrisonCost`
-pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
 /// Change Text's sections by action: hints, instructions, history (`GetSection`'s slots).
 const SECTIONS: [i64; 3] = [0, 3, 2];
 
@@ -133,24 +130,6 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::KeyRate(key, rate));
             w(WorldOp::KeyAdd(key));
             w(WorldOp::KeyFree(key));
-            0
-        }
-        WorldOp::CuSet(arg0, _) if arg0 == EE_SCENARIO_CU_GARRISON_WAIT => {
-            w(WorldOp::CuUnitsClear);
-            w(WorldOp::CuQueueGarrison);
-            // SMEAction
-            w(WorldOp::CuStartAction(ACTION_WAIT_FOR_GARRISON_COST));
-            w(WorldOp::CuActionChanged);
-            0
-        }
-        WorldOp::CuSet(arg0, arg1) if arg0 == EE_SCENARIO_CU_KILL => {
-            if arg1 == 0 {
-                w(WorldOp::CuKill);
-            } else {
-                w(WorldOp::CuResourceZero);
-                w(WorldOp::CuTaken);
-                w(WorldOp::CuKillUnit);
-            }
             0
         }
         _ => return None,

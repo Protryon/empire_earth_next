@@ -43,7 +43,6 @@ fn ops(v: &[(Trace, i64, i64)]) -> Vec<Trace> {
 fn other_ops_are_the_cpps() {
     let mut e = EeScenarioEffectFields::default();
     assert_eq!(run(WorldOp::AreaCenter(0), &mut e, &none).0, None);
-    assert_eq!(run(WorldOp::CuSet(3, 0), &mut e, &none).0, None);
 }
 
 #[test]
@@ -167,23 +166,4 @@ fn camera_key_rate() {
     assert!(o.contains(&(Trace::KeyChanged, 1, 1)));
     assert!(o.contains(&(Trace::KeyRate, 1, bits(0.0))));
     assert_eq!(ops(&o)[ops(&o).len() - 2..], [Trace::KeyAdd, Trace::KeyFree]);
-}
-
-#[test]
-fn change_unit_garrison_and_kill() {
-    let mut e = EeScenarioEffectFields::default();
-    let (_, o) = run(WorldOp::CuSet(EE_SCENARIO_CU_GARRISON_WAIT, 0), &mut e, &none);
-    assert_eq!(
-        o,
-        vec![
-            (Trace::CuUnitsClear, 0, 0),
-            (Trace::CuQueueGarrison, 0, 0),
-            (Trace::CuStartAction, ACTION_WAIT_FOR_GARRISON_COST, 0),
-            (Trace::CuActionChanged, 0, 0)
-        ]
-    );
-    let (_, o) = run(WorldOp::CuSet(EE_SCENARIO_CU_KILL, 0), &mut e, &none);
-    assert_eq!(ops(&o), vec![Trace::CuKill]);
-    let (_, o) = run(WorldOp::CuSet(EE_SCENARIO_CU_KILL, 1), &mut e, &none);
-    assert_eq!(ops(&o), vec![Trace::CuResourceZero, Trace::CuTaken, Trace::CuKillUnit]);
 }

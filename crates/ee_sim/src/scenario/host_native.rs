@@ -34,9 +34,7 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-use crate::scenario::world_views::{
-    complex_of_id_in, mutate_complex, mutate_unit, read_world, unit_id_in, write_world,
-};
+use crate::scenario::world_views::{complex_of_id_in, mutate_complex, read_world, unit_id_in, write_world};
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
     unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
@@ -135,44 +133,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     })
                     .map_or(0, crate::world::UnitClass::as_handle)
             };
-            if let WorldOp::CuSet(arg0, arg1) = op {
-                // EEChangeUnit's writes of the context's unit (field a0, value a1)
-                let u = ctx_host.unit as u64;
-                match arg0 {
-                    EE_SCENARIO_CU_HIT_POINTS => {
-                        crate::units::eu_body::game::set_hit_points(u, arg1 as i32 as i64);
-                    }
-                    EE_SCENARIO_CU_SCALE => mutate_complex(u, |unit| unit.physical_model.scale = fb(arg1)),
-                    EE_SCENARIO_CU_PAUSED => {
-                        let (c, anim, frame) = read_complex(u, |_, c, unit| {
-                            (c, unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
-                        });
-                        crate::units::cu_body::set_animation(
-                            &mut crate::units::cu_body::game::Game::default(),
-                            c,
-                            anim,
-                            frame,
-                            arg1 != 0,
-                        );
-                    }
-                    EE_SCENARIO_CU_GARRISON => {
-                        let (c, population) =
-                            read_complex(u, |_, c, unit| (c, unit.complex.mGarrisonPopulation as i64));
-                        crate::units::cu_cargo::add_garrison(
-                            &mut crate::units::cu_body::game::Game::default(),
-                            c,
-                            arg1 as i32 as i64,
-                            population,
-                        );
-                    }
-                    EE_SCENARIO_CU_BUILT => {
-                        let c = complex_of(u);
-                        set_built_with_input(c, arg1 != 0, true, true, replant);
-                    }
-                    _ => return None,
-                }
-                return Some(0);
-            }
             Some(match op {
                 // a class attribute's and Set AI Variable's (ca_compose.rs, ai_store.rs; on handles)
                 WorldOp::Capture(arg0, arg1, arg2, arg3, arg4, arg5) => {
@@ -316,37 +276,6 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 // the object reads' (object_reads.rs): the context's unit's previous location
                 WorldOp::PreviousX => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.x as i32 as i64),
                 WorldOp::PreviousY => read_complex(ctx_host.unit as u64, |_, _, u| u.complex.mU0DC.y as i32 as i64),
-                // the effect run's texts' Change Unit statements (effect_text.rs) on the context's unit
-                WorldOp::CuStartAction(arg0) => {
-                    let c = complex_of(ctx_host.unit as u64);
-                    crate::units::cu_body::start_action(
-                        &mut crate::units::cu_body::game::Game::default(),
-                        c,
-                        arg0 as i32 as i64,
-                    );
-                    0
-                }
-                WorldOp::CuActionChanged => {
-                    let (c, cls) = read_complex(ctx_host.unit as u64, |w, c, u| {
-                        (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
-                    });
-                    crate::units::uck_kinds::game::action_changed(cls, c);
-                    0
-                }
-                WorldOp::CuKill => {
-                    crate::units::unit_calls::game::kill(ctx_host.unit as usize as u64, false, false, false);
-                    0
-                }
-                WorldOp::CuResourceZero => {
-                    // `SetResourceAmount(0)`
-                    mutate_unit(ctx_host.unit as u64, |unit| unit.unit.mResourceAmount = 0);
-                    0
-                }
-                WorldOp::CuTaken => {
-                    let u = ctx_host.unit as u64;
-                    sys::unit_taken(player_of(u), u, false);
-                    0
-                }
                 // the run host's (effect.rs)
                 WorldOp::PlayerIsHuman(arg0) => (kind_of(player_at(arg0)) == EeUnitsPlayerKindTag::Human) as i64,
                 WorldOp::PlayerIsComputer(arg0) => (kind_of(player_at(arg0)) == EeUnitsPlayerKindTag::Computer) as i64,
@@ -609,12 +538,8 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     crate::tech::calamity_class::ee_calamity_class_target_kind(kind) as i32 as i64
                 }
                 // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
-                WorldOp::HeldPlayerKill | WorldOp::CuKillUnit => {
-                    let u = if op == WorldOp::CuKillUnit {
-                        ctx_host.unit
-                    } else {
-                        ctx_run.as_deref_mut().expect("effect run").mHeld
-                    } as u64;
+                WorldOp::HeldPlayerKill => {
+                    let u = ctx_run.as_deref_mut().expect("effect run").mHeld as u64;
                     if crate::world::game_hooks::is_installed() {
                         crate::units::player_units::kill_unit(player_of(u), u, false);
                     }
@@ -1513,5 +1438,83 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
                 )) as i64
         }
         _ => 0,
+    }
+}
+
+/// The unit handle is resolved anew after each callback. No world borrow
+/// outlives a single read or direct field update.
+pub(super) struct LiveChange<G> {
+    unit: u64,
+    game: std::marker::PhantomData<G>,
+}
+impl<G> LiveChange<G> {
+    pub(super) fn new(unit: u64) -> Self {
+        Self { unit, game: std::marker::PhantomData }
+    }
+}
+impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
+    fn state(&self) -> Option<ChangeState> {
+        read_world(|world| crate::scenario::world_views::change_state(world, self.unit))
+    }
+    fn random(&mut self, low: i32, high: i32) -> i32 {
+        crate::units::uc_view::physics_random_range(low, high)
+    }
+    fn edit(&mut self, edit: crate::scenario::world_views::UnitEdit) {
+        write_world(|world| edit.apply(world, self.unit));
+    }
+    fn hit_points(&mut self, hp: i32) {
+        crate::units::eu_body::game::set_hit_points(self.unit, i64::from(hp));
+    }
+    fn kill(&mut self) {
+        crate::units::unit_calls::game::kill(self.unit, false, false, false);
+    }
+    fn resource_taken(&mut self) {
+        sys::unit_taken(player_of(self.unit), self.unit, false);
+    }
+    fn kill_resource(&mut self) {
+        if crate::world::game_hooks::is_installed() {
+            crate::units::player_units::kill_unit(player_of(self.unit), self.unit, false);
+        }
+    }
+    fn add_garrison(&mut self, delta: i32) {
+        let (c, population) = read_complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64));
+        crate::units::cu_cargo::add_garrison(
+            &mut crate::units::cu_body::game::Game::default(),
+            c,
+            i64::from(delta),
+            population,
+        );
+    }
+    fn queue_load(&mut self) {
+        let cx = crate::units::rec::complex_handle(self.unit);
+        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
+        crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
+    }
+    fn wait_for_cost(&mut self) {
+        let c = complex_of(self.unit);
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::default(),
+            c,
+            ACTION_WAIT_FOR_GARRISON_COST,
+        );
+    }
+    fn action_changed(&mut self) {
+        let (c, cls) = read_complex(self.unit, |w, c, u| {
+            (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
+        });
+        crate::units::uck_kinds::game::action_changed(cls, c);
+    }
+    fn pause(&mut self, paused: bool) {
+        let (c, anim, frame) =
+            read_complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64));
+        crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), c, anim, frame, paused);
+    }
+    fn scale(&mut self, scale: f32) {
+        mutate_complex(self.unit, |unit| unit.physical_model.scale = scale)
+    }
+    fn built(&mut self, built: bool) {
+        crate::units::cu_body::game::set_built_with_input(complex_of(self.unit), built, true, true, |unit_id| {
+            G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id })
+        });
     }
 }

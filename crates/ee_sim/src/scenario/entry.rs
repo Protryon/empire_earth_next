@@ -445,12 +445,6 @@ pub mod game {
                 return value;
             }
             match route(op) {
-                R::ChangeUnit => match op {
-                    WorldOp::CuRandom(low, high) => {
-                        crate::units::uc_view::physics_random_range(low as i32, high as i32) as i64
-                    }
-                    _ => 0,
-                },
                 // Read statements are handled above. Unrecognized ones historically returned zero.
                 R::Read | R::Class | R::Object => 0,
                 R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, || opt_mgr_id(manager())),
@@ -1087,8 +1081,7 @@ pub mod game {
         let s = if active() { G::seed() } else { 0 };
         let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
         {
-            let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
-            let mut h = host::<G>(&mut ctx);
+            let mut h = crate::scenario::host_native::LiveChange::<G>::new(unit as u64);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if active() {
