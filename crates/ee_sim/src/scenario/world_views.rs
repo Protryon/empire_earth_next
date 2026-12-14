@@ -601,67 +601,6 @@ fn answer_from(
                 }
                 WorldOp::TileExists(arg0, arg1) => b(tile(arg0, arg1).is_some()),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),
-                // computer player arg0's record (player/tech round 11: EEComputerPlayer is a player with the cp records
-                // after it, cp fields.rs): the scenario's AI writes, toggles and favourite types, its next attack now
-                WorldOp::AiFields(arg0) => {
-                    let cp = player(arg0)?.player().computer.as_deref()?;
-                    Some(core::ptr::from_ref(&cp.fields) as usize as i64)
-                }
-                #[cfg(not(test))]
-                WorldOp::AiNextAttackNow(arg0) => {
-                    let (p, now) = (player(arg0)?.handle(), w.game_time() as u32);
-                    crate::cp::player_game::ee_cp_pl_set_next_attack_time(p, now);
-                    Some(0)
-                }
-                WorldOp::AiSetActive(arg0, arg1)
-                | WorldOp::AiSetCheating(arg0, arg1)
-                | WorldOp::AiSetAttack(arg0, arg1)
-                | WorldOp::AiSetDefense(arg0, arg1)
-                | WorldOp::AiSetBuilding(arg0, arg1)
-                | WorldOp::AiSetExploration(arg0, arg1)
-                | WorldOp::AiIgnoreOthers(arg0, arg1)
-                | WorldOp::AiSetGathering(arg0, arg1)
-                | WorldOp::AiFavoriteAir(arg0, arg1)
-                | WorldOp::AiFavoriteLand(arg0, arg1)
-                | WorldOp::AiFavoriteSea(arg0, arg1) => {
-                    let pl = player(arg0)?;
-                    let pl_handle = pl.handle();
-                    let on = arg1 != 0;
-
-                    #[cfg(not(test))]
-                    if matches!(op, WorldOp::AiSetActive(..)) {
-                        crate::cp::player_game::ee_cp_pl_set_active(pl_handle, on);
-                        return Some(0);
-                    }
-                    write_world(|w| {
-                        if let Some(cp) = w
-                            .player_id_of_addr(pl_handle as usize)
-                            .and_then(|id| w.player_mut(id))
-                            .and_then(|p| p.computer.as_deref_mut())
-                        {
-                            let c = &mut cp.fields;
-                            match op {
-                                WorldOp::AiSetActive(..) => {}
-                                WorldOp::AiSetCheating(..) => c.mIsCheating = on,
-                                WorldOp::AiSetAttack(..) => c.mCanAttack = on,
-                                WorldOp::AiSetDefense(..) => c.mCanDefend = on,
-                                WorldOp::AiSetBuilding(..) => c.mCanBuild = on,
-                                WorldOp::AiSetExploration(..) => c.mCanExplore = on,
-                                WorldOp::AiIgnoreOthers(..) => c.mIgnoreOthers = on,
-                                WorldOp::AiSetGathering(..) => c.mCanGather = on,
-                                _ => {
-                                    let v = arg1 as u32;
-                                    match op {
-                                        WorldOp::AiFavoriteAir(..) => c.mFavoriteAirType = v,
-                                        WorldOp::AiFavoriteLand(..) => c.mFavoriteLandType = v,
-                                        _ => c.mFavoriteSeaType = v,
-                                    }
-                                }
-                            }
-                        }
-                    });
-                    Some(0)
-                }
                 WorldOp::ApplyTileHeight(arg0, arg1) | WorldOp::TileGetHeight(arg0, arg1) => {
                     Some(bits(tile(arg0, arg1)?.height()))
                 }

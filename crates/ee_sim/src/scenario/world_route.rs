@@ -1,6 +1,25 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiToggle {
+    Active,
+    Cheating,
+    Attack,
+    Defense,
+    Building,
+    Exploration,
+    IgnoreOthers,
+    Gathering,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Favorite {
+    Air,
+    Land,
+    Sea,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
@@ -151,11 +170,11 @@ pub enum WorldOp {
     /// The environment manager's `SetEnabled(a)` (when there is one).
     Weather(i64),
     /// Computer player a's toggle b (`kSMAIToggle*`) set to c.
-    AiToggle(i64, i64, i64),
+    AiToggle(i32, AiToggle, bool),
     /// Computer player a's favourite air (b 0), land (1) or sea (2) unit type c.
-    AiFavorite(i64, i64, i64),
-    /// Computer player a: one Set AI Variable store (b: a pointer to an `EeScenarioAiWrite`).
-    AiStore(i64, i64, i64, i64, i64),
+    AiFavorite(i32, Favorite, u32),
+    /// Apply one Set AI Variable write for a computer player.
+    AiStore(i32, crate::scenario::aivar::EeScenarioAiWrite),
     /// A copy of the effect for player value a as a pending effect.
     AddPendingPlayer(i64),
     /// `ResetPath()`.
@@ -505,18 +524,18 @@ pub enum WorldOp {
     EnvSet(i64),
     /// Computer player `a`'s toggles `SetActive` .. `SetCanGather` (`n`, n 0..7: active,
     /// cheating, attack, defend, build, explore, ignore others, gather) with `b != 0`.
-    AiSetActive(i64, i64),
-    AiSetCheating(i64, i64),
-    AiSetAttack(i64, i64),
-    AiSetDefense(i64, i64),
-    AiSetBuilding(i64, i64),
-    AiSetExploration(i64, i64),
-    AiIgnoreOthers(i64, i64),
-    AiSetGathering(i64, i64),
+    AiSetActive(i32, bool),
+    AiSetCheating(i32, bool),
+    AiSetAttack(i32, bool),
+    AiSetDefense(i32, bool),
+    AiSetBuilding(i32, bool),
+    AiSetExploration(i32, bool),
+    AiIgnoreOthers(i32, bool),
+    AiSetGathering(i32, bool),
     /// Computer player `a`'s `SetFavoriteAirType(b)`, `SetFavoriteLandType(b)`, `SetFavoriteSeaType(b)`.
-    AiFavoriteAir(i64, i64),
-    AiFavoriteLand(i64, i64),
-    AiFavoriteSea(i64, i64),
+    AiFavoriteAir(i32, u32),
+    AiFavoriteLand(i32, u32),
+    AiFavoriteSea(i32, u32),
     /// `theCamera.SetZoom(f(a))`.
     CameraSetZoom(i64),
     /// `SMEComplex(a)->StartAction(b)`; `SMEComplex(a)->GetUnitClass()->ActionChanged(SMEComplex(a))` (`SMEAction`).
@@ -692,10 +711,8 @@ pub enum WorldOp {
     UnitClass(i64),
     SightOff(i64),
     SightOn(i64),
-    /// Player a0 (`SMEPlayer`, as the original's unchecked `EEComputerPlayer*`) as its `EeCpFields*`; its
-    /// `SetNextAttackTime(gPhysics->mGameTime)`.
-    AiFields(i64),
-    AiNextAttackNow(i64),
+    /// Update a computer player's next attack time to the current game time.
+    AiNextAttackNow(i32),
     /// Player a0's tech node a1 (`GetTechTree()->Get(a1)`); node a0's `mData->mMakesUnit`, `mIsResearched`,
     /// `mIsResearched = a1 != 0`, `GetIsAvailable()`.
     ReadTechNode(i64, i64),
@@ -1264,7 +1281,6 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | UnitClass(..)
         | SightOff(..)
         | SightOn(..)
-        | AiFields(..)
         | AiNextAttackNow(..) => R::Class,
         ReadTechNode(..)
         | NodeMakesUnit(..)
@@ -1464,19 +1480,46 @@ mod trace {
             }
         }
     }
+    impl TraceValue for super::AiToggle {
+        fn trace_value(self) -> i64 {
+            match self {
+                Self::Active => 0,
+                Self::Cheating => 1,
+                Self::Attack => 2,
+                Self::Defense => 3,
+                Self::Building => 4,
+                Self::Exploration => 5,
+                Self::IgnoreOthers => 6,
+                Self::Gathering => 7,
+            }
+        }
+    }
+    impl TraceValue for super::Favorite {
+        fn trace_value(self) -> i64 {
+            match self {
+                Self::Air => 0,
+                Self::Land => 1,
+                Self::Sea => 2,
+            }
+        }
+    }
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub(crate) enum Trace { $($name,)+ }
+            pub(crate) enum Trace { AiFields, AiStore, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { $(Self::$name => $id,)+ };
+                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, $(Self::$name => $id,)+ };
                     write!(f, "{id}")
                 }
             }
             impl WorldOp {
                 pub(crate) fn trace(self) -> (Trace, [i64; 6]) {
                     match self {
+                        Self::AiStore(player, write) => (Trace::AiStore, [
+                            player.trace_value(), write.kind.trace_value(), write.field.trace_value(),
+                            write.long_value.trace_value(), write.float_value.trace_value(), 0,
+                        ]),
                         $(Self::$name $(($($value),+))? => {
                             let mut args = [0; 6];
                             let used: &[i64] = &[$($($value.trace_value()),+)?];
@@ -1564,7 +1607,6 @@ mod trace {
         Weather(v0) = 81,
         AiToggle(v0,v1,v2) = 82,
         AiFavorite(v0,v1,v2) = 83,
-        AiStore(v0,v1,v2,v3,v4) = 84,
         AddPendingPlayer(v0) = 85,
         CameraReset = 86,
         CameraTurnReset = 87,
@@ -1906,7 +1948,6 @@ mod trace {
         UnitClass(v0) = 756,
         SightOff(v0) = 757,
         SightOn(v0) = 758,
-        AiFields(v0) = 764,
         AiNextAttackNow(v0) = 765,
         ReadTechNode(v0,v1) = 770,
         NodeMakesUnit(v0) = 771,

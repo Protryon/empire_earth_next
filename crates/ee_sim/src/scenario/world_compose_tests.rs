@@ -229,20 +229,20 @@ fn a_created_aircraft_faces_the_map_centre() {
 
 #[test]
 fn ai_toggles_keep_their_distinct_actions_and_trace_ids() {
-    for (index, operation) in [
-        Trace::AiSetActive,
-        Trace::AiSetCheating,
-        Trace::AiSetAttack,
-        Trace::AiSetDefense,
-        Trace::AiSetBuilding,
-        Trace::AiSetExploration,
-        Trace::AiIgnoreOthers,
-        Trace::AiSetGathering,
+    for (index, (toggle, operation)) in [
+        (AiToggle::Active, Trace::AiSetActive),
+        (AiToggle::Cheating, Trace::AiSetCheating),
+        (AiToggle::Attack, Trace::AiSetAttack),
+        (AiToggle::Defense, Trace::AiSetDefense),
+        (AiToggle::Building, Trace::AiSetBuilding),
+        (AiToggle::Exploration, Trace::AiSetExploration),
+        (AiToggle::IgnoreOthers, Trace::AiIgnoreOthers),
+        (AiToggle::Gathering, Trace::AiSetGathering),
     ]
     .into_iter()
     .enumerate()
     {
-        let (result, steps) = run(WorldOp::AiToggle(2, index as i64, 1), &[]);
+        let (result, steps) = run(WorldOp::AiToggle(2, toggle, true), &[]);
         assert_eq!(result, Some(0));
         assert_eq!(steps, [(operation, vec![2, 1])]);
         assert_eq!(operation.to_string(), (546 + index).to_string());

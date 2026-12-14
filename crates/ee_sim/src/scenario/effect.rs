@@ -12,7 +12,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::PlayerChange;
-use crate::scenario::world_route::WorldOp;
+use crate::scenario::world_route::{AiToggle, Favorite, WorldOp};
 
 /// Unit properties queried by scenario effects and tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -836,9 +836,18 @@ fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.world(WorldOp::PlayerIsHuman(p as i64)) != 0 {
             continue;
         }
-        if e.mAIToggle < 8 {
-            h.world(WorldOp::AiToggle(p as i64, e.mAIToggle as i64, e.mIsOn as i64));
-        }
+        let toggle = match e.mAIToggle {
+            0 => AiToggle::Active,
+            1 => AiToggle::Cheating,
+            2 => AiToggle::Attack,
+            3 => AiToggle::Defense,
+            4 => AiToggle::Building,
+            5 => AiToggle::Exploration,
+            6 => AiToggle::IgnoreOthers,
+            7 => AiToggle::Gathering,
+            _ => continue,
+        };
+        h.world(WorldOp::AiToggle(p, toggle, e.mIsOn));
     }
 }
 
@@ -853,13 +862,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             continue;
         }
         for write in &writes {
-            h.world(WorldOp::AiStore(
-                p as i64,
-                write.kind as i64,
-                write.field as i64,
-                write.long_value as i64,
-                write.float_value.to_bits() as i64,
-            ));
+            h.world(WorldOp::AiStore(p, *write));
         }
         if deferred {
             let id = h.read(ScenarioRead::PlayerId(p));
@@ -871,7 +874,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Set Favorite Units: the air (`mObject`), land (`mIntValue1`) and sea (`mIntValue2`) unit types, each only when the
 /// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    for p in computer_players_lazy(h, e) {
+    for p in computer_players(h, e.mPlayer) {
         let air = h.world(WorldOp::Class(e.mObject as i64));
         if air & EE_SCENARIO_CLASS_EXISTS != 0
             && air & EE_SCENARIO_CLASS_AIR != 0
@@ -879,7 +882,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             && air & EE_SCENARIO_CLASS_ATTACKS != 0
             && air & EE_SCENARIO_CLASS_MOVES != 0
         {
-            h.world(WorldOp::AiFavorite(p, 0, e.mObject as i64));
+            h.world(WorldOp::AiFavorite(p, Favorite::Air, e.mObject));
         }
         let land = h.world(WorldOp::Class(e.mIntValue1 as i64));
         if land & EE_SCENARIO_CLASS_EXISTS != 0
@@ -889,7 +892,7 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             && land & EE_SCENARIO_CLASS_MOVES != 0
             && land & EE_SCENARIO_CLASS_NOT_LAND == 0
         {
-            h.world(WorldOp::AiFavorite(p, 1, e.mIntValue1 as i64));
+            h.world(WorldOp::AiFavorite(p, Favorite::Land, e.mIntValue1 as u32));
         }
         let sea = h.world(WorldOp::Class(e.mIntValue2 as i64));
         if sea & EE_SCENARIO_CLASS_EXISTS != 0
@@ -898,15 +901,9 @@ fn set_favorite_units<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             && sea & EE_SCENARIO_CLASS_MOVES != 0
             && sea & EE_SCENARIO_CLASS_ATTACKS != 0
         {
-            h.world(WorldOp::AiFavorite(p, 2, e.mIntValue2 as i64));
+            h.world(WorldOp::AiFavorite(p, Favorite::Sea, e.mIntValue2 as u32));
         }
     }
-}
-
-/// The computer players of the effect's player choice (each tested when the loop reaches it, as the original did:
-/// the tests only read).
-fn computer_players_lazy<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Vec<i64> {
-    computer_players(h, e.mPlayer).into_iter().map(|p| p as i64).collect()
 }
 
 /// `0.02f`: a zoom step.
