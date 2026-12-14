@@ -14,6 +14,7 @@
 
 use std::ffi::c_void;
 
+use crate::app::teams_ffi::TeamChange;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
 use crate::units::player_units::{EE_UNITS_PLAYER_SHARE_BONUS, EE_UNITS_PLAYER_SIGHT_SHARER};
 
@@ -80,6 +81,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     fn enemy_sight_powers(&mut self) -> u32 {
         self.wonders(|w| w.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT as _).count() as u32)
+    }
+
+    /// Recheck the reciprocal stance after sight and selection notifications.
+    fn change_stance(&mut self, ids: [u32; 2], other: i64, stance: u32, map: bool) -> Option<TeamChange> {
+        let [a, b] = ids;
+        let allied = self.stance(b as usize) == 0;
+        self.set_diplomatic_stance(other, stance, map);
+        if allied == (stance == 0) || self.view(other, a as usize).stance != 0 {
+            return None;
+        }
+        Some(if stance == 0 { TeamChange::Ally(a, b) } else { TeamChange::Break(a, b) })
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
@@ -157,6 +169,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.saved_mut(|s| s.mSharedLOS = flag);
         self.sight(0, true, false);
         self.events(0, true);
+    }
+}
+
+/// World diplomacy updates teams only after the player's sight and stance changes finish.
+pub fn set_world_stance(ids: [u32; 2], players: [u64; 2], stance: u32, map: bool) {
+    let refs = crate::units::player::refs_of(players[0]).expect("live player");
+    if let Some(change) = with_ref(&refs, |player| player.change_stance(ids, players[1] as i64, stance, map)) {
+        crate::app::teams_ffi::change(change);
     }
 }
 

@@ -15,16 +15,6 @@ use ee_sim::app::teams_ffi::{self as teams, TeamChange};
 use super::persistent::{Pf, PF_OK};
 use super::P;
 
-/// EEWorld::AddAlliance: two players on one team, merging in every team allied both ways with both.
-pub fn ee_gamecpp_world_teams_ally(_w: *mut c_void, a: u32, b: u32) {
-    teams::change(TeamChange::Ally(a, b));
-}
-
-/// EEWorld::BreakAlliance.
-pub fn ee_gamecpp_world_teams_break(_w: *mut c_void, a: u32, b: u32) {
-    teams::change(TeamChange::Break(a, b));
-}
-
 /// EEWorld::RemovePlayerFromTeams.
 pub fn ee_gamecpp_world_teams_remove(_w: *mut c_void, player: u32) {
     teams::change(TeamChange::Remove(player));
