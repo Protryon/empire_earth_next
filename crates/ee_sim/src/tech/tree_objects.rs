@@ -169,13 +169,18 @@ pub fn build_time(node: TechNodeId) -> i32 {
 /// A player operation may re-enter the store, so retain only the class list.
 #[cfg(not(test))]
 pub(crate) fn set_button(node: TechNodeId, button: u32) {
-    use crate::units::player_body::{game::run_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
     let classes = with_node_data(node, |d| d.unit_classes().to_vec()).unwrap_or_default();
     for class in classes {
         let player = tree_player(tree_raw(with_node(node, |n| n.mTree)));
         let new = ee_data::db_tables::buttons().at(button as usize);
         let old = with_node(node, |n| n.mButton.raw());
-        run_body(player as u64, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, (old as u64, i64::from(class), new as i64), 0.0);
+        crate::units::player_body::swap_class_button_media(
+            &mut crate::units::group_host::GameGroups,
+            player as u64,
+            i64::from(class),
+            old as u64,
+            new as u64,
+        );
     }
     let new = ee_data::db_tables::buttons().at(button as usize);
     with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new));

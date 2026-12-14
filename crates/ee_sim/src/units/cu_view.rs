@@ -1943,23 +1943,14 @@ pub(crate) fn dop_view(
             crate::units::player_lists::ListOp::Has(b as u32 as u64),
         ) as i64,
         EE_UNITS_DOP_ADD_REPATROL => {
-            crate::units::player_rest::game::ee_units_player_rest(
-                p(u.player()),
-                crate::units::player_rest::EE_UNITS_PLAYER_REST_ADD_TO_REPATROL,
-                unit,
-                0,
-                0,
-            );
+            crate::units::player_rest::add_to_repatrol(&mut crate::units::player_rest::game::Game, u.player(), unit);
             0
         }
-        EE_UNITS_DOP_PLAYER_PATROL_GROUP => crate::units::player_body::game::ee_units_player_body(
-            p(u.player()),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
+        EE_UNITS_DOP_PLAYER_PATROL_GROUP => crate::units::player_body::patrol_group(
+            &mut crate::units::group_host::GameGroups,
+            u.player(),
             u64::from(pending_ref(unit, |r| r.patrol_group)),
-            0,
-            0,
-            0.0,
-        ),
+        ) as i64,
         EE_UNITS_DOP_MAKE_AREA_EFFECTS => body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, unit, 0, 0, 0),
         EE_UNITS_DOP_REFERENCE => {
             crate::units::cu_fwd_view::unit_reference(a);

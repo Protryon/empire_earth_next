@@ -543,10 +543,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 });
             }
             EE_UNITS_PLAYER_BODY_NEXT_COMPLEX => {
-                return Some(game::run_body(p, EE_UNITS_PLAYER_DO_NEXT_COMPLEX, (a, 0, 0), 0.0))
+                return Some(crate::units::player_body::next_complex_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    p,
+                    a,
+                ) as i64)
             }
             EE_UNITS_PLAYER_BODY_UNLOAD_ALL_MEDIA => {
-                game::run_body(p, EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA, (0, 0, 0), 0.0);
+                crate::units::player_body::unload_all_media(&mut crate::units::group_host::GameGroups, p);
             }
             // EEPlayer's RecountPopulation (`EEPlayerUnits(this, 4)`)
             EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION => {
@@ -660,7 +664,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         return Some(i64::from(crate::units::player_areas::run_areas(&refs, 0, a as i64)));
                     }
                     EE_UNITS_PLAYER_BODY_REGISTER_HERDS => {
-                        pr::game::run_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, (0, 1, 0));
+                        crate::units::player_rest::register(&mut crate::units::player_rest::game::Game, p, 1);
                     }
                     EE_UNITS_PLAYER_BODY_REQUEUE => {
                         let refs = crate::units::player::refs_of(p)?;
@@ -888,9 +892,6 @@ pub fn player(
     host: (crate::units::player::EeUnitsPlayerFn, usize),
 ) -> Option<i64> {
     use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
-    use crate::units::player_rest::{
-        game::run_rest, EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS,
-    };
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
@@ -1046,7 +1047,13 @@ pub fn player(
                 }
                 EE_UNITS_PLAYER_X_PULSE_SIGHT => {
                     let id = crate::units::rec::with_unit(u0, |u| u.rts.mUnitID as i32 as i64 as u64).unwrap_or(0);
-                    game::run_body(p, EE_UNITS_PLAYER_DO_PULSE_SIGHT, (id, 1, 0), io.f[0]);
+                    crate::units::player_body::pulse_sight(
+                        &mut crate::units::group_host::GameGroups,
+                        p,
+                        true,
+                        io.f[0],
+                        id as i32,
+                    );
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
@@ -1084,7 +1091,11 @@ pub fn player(
         }
         match op {
             EE_UNITS_PLAYER_NEXT_COMPLEX => {
-                return Some(game::run_body(p, EE_UNITS_PLAYER_DO_NEXT_COMPLEX, (a0 as u64, 0, 0), 0.0))
+                return Some(crate::units::player_body::next_complex_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    p,
+                    a0 as u64,
+                ) as i64)
             }
             // `gResource->GetString(a[0], *(UWideString*)a[1])` (player/tech round 12: was EEPlayer.cpp's case)
             EE_UNITS_PLAYER_X_STRING => {
@@ -1098,12 +1109,12 @@ pub fn player(
             }
             EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {
                 let on = i64::from(op == EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
-                game::run_body(p, EE_UNITS_PLAYER_DO_CAMOUFLAGE, (0, on, 0), 0.0);
+                crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
                 return Some(0);
             }
             EE_UNITS_PLAYER_RESET_WONDER_TIMERS => {
                 let other = if a0 != 0 { a0 as u64 } else { p };
-                run_rest(p, EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS, (other, 0, 0));
+                crate::units::player_rest::reset_wonder_timers(&mut crate::units::player_rest::game::Game, p, other);
                 return Some(0);
             }
             crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
@@ -1142,7 +1153,7 @@ pub fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
-                run_rest(p, EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT, (a0 as u64, 0, 0));
+                crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, p, a0 as u64);
                 return Some(0);
             }
             // the virtuals EEComputerPlayer overrides, dispatched here on the player's `mComputerPlayer`
@@ -1428,7 +1439,10 @@ pub fn player(
                     _ => {
                         let current = world.current_player().map_or(0, |c| c.handle());
                         drop(t);
-                        game::run_body(current, EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, (0, 0, 0), 0.0);
+                        crate::units::player_body::refresh_terrain_visibility(
+                            &mut crate::units::group_host::GameGroups,
+                            current,
+                        );
                         0
                     }
                 }

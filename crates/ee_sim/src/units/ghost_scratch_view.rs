@@ -5,8 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::os::raw::c_void;
-
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
@@ -201,13 +199,7 @@ impl Scratch {
                 0
             }
             EE_UNITS_GHOST_M_LOAD_CLASS_MEDIA => {
-                crate::units::player_rest::game::ee_units_player_rest(
-                    a as usize as *mut c_void,
-                    crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK,
-                    b as i32 as i64 as u64,
-                    0,
-                    0,
-                );
+                crate::units::player_rest::media_check(&mut crate::units::player_rest::game::Game, a, b as i32, false);
                 0
             }
             EE_UNITS_GHOST_WALL_PIECE_PART => {
