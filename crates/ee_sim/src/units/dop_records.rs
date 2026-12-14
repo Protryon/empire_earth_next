@@ -146,11 +146,9 @@ impl UnitEdit<'_> {
 /// A doppelganger may copy another record in its own arena. Snapshot the
 /// source before resolving the mutable target so self-copy is well defined.
 pub(super) enum DopEdit {
-    Transformation(GeTransformation),
     Position([f32; 3]),
     Foundation(bool),
     Packed(i32),
-    MarkBuilt,
     Frame(u32),
     Animation(u32),
     Scale(f32),
@@ -164,7 +162,6 @@ impl DopEdit {
         let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else { return };
         let x = &mut d.complex;
         match self {
-            Self::Transformation(m) => x.mTransformation = m,
             Self::Position(pos) => {
                 for (row, v) in x.mTransformation.m.iter_mut().zip(pos) {
                     row[3] = v;
@@ -172,7 +169,6 @@ impl DopEdit {
             }
             Self::Foundation(v) => x.mIsFoundation = v,
             Self::Packed(v) => x.mPackedHitPoints = v,
-            Self::MarkBuilt => x.mPackedHitPoints |= i32::MIN,
             Self::Frame(v) => x.mFrame = v,
             Self::Animation(v) => x.mAnimation = v,
             Self::Scale(v) => x.mScale = v,
@@ -180,41 +176,6 @@ impl DopEdit {
             Self::TileY(v) => x.mTileY = v,
             Self::Model(v) => x.mModel = v,
         }
-    }
-}
-
-pub(super) enum CopyField {
-    Transformation,
-    DoppelgangerTransformation,
-    Foundation,
-    Resource,
-    HitPoints,
-    Frame,
-    Animation,
-    Scale,
-    ClassScale,
-}
-
-impl CopyField {
-    pub(super) fn read(self, world: &World, source: u64) -> Option<DopEdit> {
-        let u = rec::unit_in(world, source);
-        Some(match self {
-            Self::Transformation => DopEdit::Transformation(u.map(|v| v.physical_model.location).unwrap_or_default()),
-            Self::DoppelgangerTransformation => {
-                DopEdit::Transformation(world.doppelganger(doppelganger_id(source)?)?.complex.mTransformation)
-            }
-            Self::Foundation => DopEdit::Foundation(u.is_some_and(|v| {
-                v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && v.complex.mIsFoundation
-            })),
-            Self::Resource => DopEdit::Packed(u.map_or(0, |v| v.unit.mResourceAmount) | i32::MIN),
-            Self::HitPoints => DopEdit::Packed(u.map_or(0, |v| v.unit.mHitPoints)),
-            Self::Frame => DopEdit::Frame(u.map_or(0, |v| v.physical_model.frame)),
-            Self::Animation => DopEdit::Animation(u.map_or(0, |v| v.complex.mAnimation)),
-            Self::Scale => DopEdit::Scale(u.map_or(0.0, |v| v.physical_model.scale)),
-            Self::ClassScale => {
-                DopEdit::Scale(u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0.0, |cls| cls.fields.mScale))
-            }
-        })
     }
 }
 
@@ -236,7 +197,9 @@ pub(super) fn finish_fractions(world: &mut World, unit: u64) {
 pub(super) enum RecordEdit<'a> {
     Unit(UnitEdit<'a>),
     Doppelganger(DopEdit),
-    Copy(CopyField, u64),
+    PackAmount { source: u64, resource: bool },
+    SeenComplex { source: u64, model: GraphicObjectHandle },
+    CopyView(u64),
     FinishFractions,
     ClassDeletability,
 }
@@ -257,9 +220,41 @@ impl RecordEdit<'_> {
                 }
             }
             Self::Doppelganger(edit) => edit.apply(world, target),
-            Self::Copy(field, source) => {
-                if let Some(edit) = field.read(world, source) {
-                    edit.apply(world, target);
+            Self::PackAmount { source, resource } => {
+                let u = rec::unit_in(world, source);
+                let amount = if resource {
+                    u.map_or(0, |v| v.unit.mResourceAmount) | i32::MIN
+                } else {
+                    u.map_or(0, |v| v.unit.mHitPoints)
+                };
+                DopEdit::Packed(amount).apply(world, target);
+            }
+            Self::SeenComplex { source, model } => {
+                let Some(id) = doppelganger_id(target) else { return };
+                let mut view = world.doppelganger(id).map(|d| d.complex).unwrap_or_default();
+                let u = rec::unit_in(world, source);
+                view.mModel = model;
+                view.mFrame = u.map_or(0, |u| u.physical_model.frame);
+                view.mAnimation = u.map_or(0, |u| u.complex.mAnimation);
+                if u.is_some_and(|u| u.complex.mIsBuilt) {
+                    view.mPackedHitPoints |= i32::MIN;
+                }
+                view.mTransformation = u.map(|u| u.physical_model.location).unwrap_or_default();
+                view.mScale = u.map_or(0., |u| u.physical_model.scale);
+                view.mIsFoundation = u.is_some_and(|u| {
+                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+                });
+                if let Some(d) = world.doppelganger_mut(id) {
+                    d.complex = view;
+                }
+            }
+            Self::CopyView(source) => {
+                let view = doppelganger_id(source).and_then(|id| world.doppelganger(id)).map(|d| d.complex);
+                if let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) {
+                    d.complex = view.unwrap_or_else(|| crate::units::obj_fields::EeUnitsComplexDopFields {
+                        mTransformation: d.complex.mTransformation,
+                        ..Default::default()
+                    });
                 }
             }
             Self::FinishFractions => finish_fractions(world, target),
@@ -467,7 +462,6 @@ mod tests {
 
     #[test]
     fn doppelganger_copies_the_seen_unit_and_can_copy_its_own_transform() {
-        use CopyField::*;
         let mut w = World::new();
         let mut u = Box::new(Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -480,16 +474,15 @@ mod tests {
         let (_, source) = w.units_mut().insert(u, false);
         let id = w.register_doppelganger(Default::default());
         let h = id.to_raw();
-        for field in [Transformation, Foundation, Resource, Frame, Animation, Scale] {
-            RecordEdit::Copy(field, source).apply(&mut w, h);
-        }
+        RecordEdit::PackAmount { source, resource: true }.apply(&mut w, h);
+        RecordEdit::SeenComplex { source, model: GraphicObjectHandle::from_raw(37) }.apply(&mut w, h);
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
+        assert_eq!(d.mModel.raw(), 37);
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
-        RecordEdit::Copy(HitPoints, source).apply(&mut w, h);
-        RecordEdit::Copy(ClassScale, source).apply(&mut w, h);
+        RecordEdit::PackAmount { source, resource: false }.apply(&mut w, h);
+        crate::units::dop_file::place_simple(&mut w.doppelganger_mut(id).unwrap().complex, 0.);
         for edit in [
-            DopEdit::MarkBuilt,
             DopEdit::TileX(-10000),
             DopEdit::TileY(8),
             DopEdit::Model(GraphicObjectHandle::NONE),
@@ -497,8 +490,15 @@ mod tests {
         ] {
             RecordEdit::Doppelganger(edit).apply(&mut w, h);
         }
-        RecordEdit::Copy(DoppelgangerTransformation, h).apply(&mut w, h);
-        RecordEdit::Copy(DoppelgangerTransformation, 0).apply(&mut w, h);
+        RecordEdit::CopyView(h).apply(&mut w, h);
+        let other = w.register_doppelganger(Default::default());
+        RecordEdit::CopyView(h).apply(&mut w, other.to_raw());
+        assert_eq!(w.doppelganger(other).unwrap().complex, w.doppelganger(id).unwrap().complex);
+        RecordEdit::CopyView(0).apply(&mut w, other.to_raw());
+        assert_eq!(
+            w.doppelganger(other).unwrap().complex.mTransformation,
+            w.doppelganger(id).unwrap().complex.mTransformation
+        );
         let d = &w.doppelganger(id).unwrap().complex;
         assert_eq!((d.mTileX, d.mTileY, d.mScale, d.mPackedHitPoints), (-10000, 8, 0.0, i32::MIN | 9));
         let m = &d.mTransformation.m;

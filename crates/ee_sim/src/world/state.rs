@@ -154,9 +154,6 @@ pub struct World {
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
-    /// Unit contact lists currently being restored on first tick (moved from `units::dop_contacts::TAKEN`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) dop_contacts_taken: Vec<(u64, u32, Vec<u32>)>,
     /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
     pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
     /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
@@ -262,7 +259,6 @@ impl Default for World {
             unit_ids: Default::default(),
             pending_towns: None,
             dop_contacts_loaded: Vec::new(),
-            dop_contacts_taken: Vec::new(),
             world_save_ghosts: crate::units::world_save::Ghosts::default(),
             fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
             reload_range: None,

@@ -1549,24 +1549,6 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
 pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {
-        crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
-        crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION | crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
-            let model = if op == crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    crate::units::rec::unit_player_handle(a),
-                    crate::units::rec::unit_class_handle(b as u64),
-                    0,
-                    0,
-                    0,
-                ) as usize
-            } else {
-                unit_model(a) as usize
-            };
-            let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
-            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
-            0
-        }
         crate::units::dop_more::EE_UNITS_DOPX_OLD_FOUNDATION => {
             let cls = crate::units::rec::unit_class_handle(unit);
             let is_land =
@@ -1625,26 +1607,10 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             );
             0
         }
-        crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA
-        | crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL
-        | crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
-            let model =
-                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
-            if op != crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID {
-                crate::units::upgrade_media::object_media(
-                    model as usize,
-                    op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA,
-                );
-                return Some(0);
-            }
-            let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
-            let mut io =
-                crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
-            i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx(a as usize),
-                crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-                &mut io,
-            ))
+        crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL => {
+            let model = crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw()).unwrap_or(0);
+            crate::units::upgrade_media::object_media(model, false);
+            0
         }
         crate::units::dop_more::EE_UNITS_DOPX_MEDIA => {
             crate::world::unit_class_fields::GraphicObjectHandle::from_media_index(b as u32).raw() as i64
