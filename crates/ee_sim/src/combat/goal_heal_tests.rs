@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 /// A mock world: units by handle (location, id, references, complex unit, hit points), the file, every operation.
 #[derive(Default)]
 struct World {
+    capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     next_goal: u64,
@@ -46,6 +47,9 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
+        self.capture = Some((self.log.len(), unit, target, sample));
+    }
     fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         self.step = Some((kind, unit, goal, target));
     }
@@ -291,11 +295,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     // 700 + 400 past a second: 100 left, the target healed to its maximum
     assert_eq!(heal_of(goal).elapsed, 100);
     assert_eq!(w.unit(target).hp, 170);
-    let capture = w.log.last().unwrap();
-    assert_eq!(
-        (capture.0, capture.1, capture.2[0], capture.2[1]),
-        (GoalOp::CaptureHealWork, healer, target as i64, 100)
-    );
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 100 })));
     // not yet a second: the clock only
     w.unit(target).hp = 0;
     work(&mut w, goal, healer);
@@ -304,7 +304,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     w.env = (1, 400);
     work(&mut w, goal, healer);
     assert_eq!(heal_of(goal).elapsed, 500);
-    assert_eq!(w.log.last().unwrap().0, GoalOp::CaptureHealWork);
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
     crate::combat::goal_objects::goal_drop(goal);
 }
 
@@ -355,8 +355,10 @@ fn the_heal_goal_through_the_dispatch() {
     // Suits: EECanHeal on the target, CBGO with the heal kind
     w.can_heal = true;
     assert_eq!(run(GoalAction::Suits, goal, 0x300, 0, &mut w, &mut p).0, 1);
-    let capture = w.log.last().unwrap();
-    assert_eq!((capture.0, capture.2[1], capture.2[2], capture.2[3]), (GoalOp::Capture, 15, 0x100, 1));
+    assert_eq!(
+        w.capture,
+        Some((w.log.len(), 0x300, 0x100, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result: true, point: [0; 3] }))
+    );
     // the clone: a new goal of the kind for the same target at its position now
     w.unit(0x100).location = [1.0, 2.0, 3.0];
     let copy = run(GoalAction::Clone, goal, 0, 1, &mut w, &mut p).0 as u64;
@@ -370,7 +372,7 @@ fn the_heal_goal_through_the_dispatch() {
     assert_eq!(w.file[1], (GoalOp::WriteU32, 0x0200_0042));
     // work goes to the body (no store records: the target's command is none, nothing healed)
     run(GoalAction::Work, copy, 0x300, 0, &mut w, &mut p);
-    assert_eq!(w.log.last().unwrap().0, GoalOp::CaptureHealWork);
+    assert_eq!(w.capture, Some((w.log.len(), 0x300, 0x200, GoalCapture::HealWork { elapsed: heal_of(copy).elapsed })));
     put(copy, EeCombatHealGoal { target: 0x77, ..heal_of(copy) });
     assert_eq!(run(GoalAction::Repair, copy, 0, 0, &mut w, &mut p).0, 3);
     // the destructor: the effect released, the record gone

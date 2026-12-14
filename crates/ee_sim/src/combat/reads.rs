@@ -777,9 +777,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
         crate::combat::world_views::read_world(|w| {
             let table = w.map()?.unit_regions_ref()?;
             let u = w.units().get_by_handle(unit)?;
-            let (x, y) = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
-            let size = i64::from(table.size());
-            table.region((x / size) as u32, (y / size) as u32).cloned()
+            let (x, y) = (u.rts.mTileX, u.rts.mTileY);
+            let size = table.size();
+            table.region(x.wrapping_div(size) as u32, y.wrapping_div(size) as u32).cloned()
         })
     }
 }

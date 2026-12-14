@@ -124,3 +124,26 @@ fn part_flags_follow_the_owning_world_and_reject_removed_links() {
     w.units_mut().remove(prev).unwrap();
     assert_eq!(flags(&w), 0);
 }
+
+#[test]
+fn goal_records_preserve_float_bits_signed_tiles_and_heal_status() {
+    use crate::combat::capture_fold::Batch;
+    fn check(sample: GoalCapture, expected: Batch, words: &[u32]) {
+        sample.emit([0x01020304, 8], -4, |batch, bytes| {
+            assert_eq!(batch, expected);
+            assert_eq!(bytes, words.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+        });
+    }
+    let point = [0x7fc0_0102, 0x8000_0000, 12];
+    check(
+        GoalCapture::Destination { kind: 2, grouped: true, point, tile: [-7, i32::MIN] },
+        Batch::GoalObjects,
+        &[1, 2, 0x01020304, 8, 1, 0x7fc0_0102, 0x8000_0000, 12, 0xfffffff9, 0x80000000],
+    );
+    check(
+        GoalCapture::Suits { kind: 3, result: false, point },
+        Batch::GoalObjects,
+        &[2, 3, 0x01020304, 8, 0, 0x7fc0_0102, 0x8000_0000, 12, 0, 0],
+    );
+    check(GoalCapture::HealWork { elapsed: 100 }, Batch::Shots, &[6, 0x01020304, 8, 0xfffffffc, 100]);
+}

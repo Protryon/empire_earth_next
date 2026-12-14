@@ -5,6 +5,7 @@ use crate::units::rust_goal::GoalAction;
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
+    capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     ops: Vec<(GoalOp, u64, [i64; 8])>,
@@ -13,6 +14,9 @@ struct Log {
 }
 
 impl GoalHost for Log {
+    fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
+        self.capture = Some((self.ops.len(), unit, target, sample));
+    }
     fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, target: u64) {
         self.step = Some((kind, unit, goal, target));
     }
@@ -56,10 +60,9 @@ fn the_ground_goal_through_the_dispatch() {
     // Suits: the projectile class, CBGO with the target point
     h.answers.insert(GoalOp::ProjectileClass, 1);
     assert_eq!(run(GoalAction::Suits, GOAL_ATTACK_GROUND, goal, 0x50, 0, &mut h, &mut q).0, 1);
-    let capture = h.ops.last().unwrap();
     assert_eq!(
-        (capture.0, capture.2[0], capture.2[3], capture.2[4]),
-        (GoalOp::Capture, 2, 1, i64::from(1.5f32.to_bits()))
+        h.capture,
+        Some((h.ops.len(), 0x50, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result: true, point: bits_of(p) }))
     );
     // the clone: a new goal object of the kind with the base goal's flag, the same target
 
