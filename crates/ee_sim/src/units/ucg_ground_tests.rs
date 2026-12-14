@@ -90,6 +90,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     let mut h = Mock::default().cruise(3.0).with_location([7.5, 8.5, 0.0]);
     let start = approach_tile([1, 3], |x, y| x == 1 && (y == 3 || y == 4 || y == 6));
     call_paratroop_plane(&mut h, 1, 2, start);
+    assert_eq!(h.class_queries, [UNIT_TYPE_PARATROOPER_PLANE]);
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
     assert_eq!(h.ground.unload, Some((40, [7, 8])));
     assert!(h.edited(40, UnitEdit::FlightTime(1_000_000)));

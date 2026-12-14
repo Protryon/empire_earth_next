@@ -267,7 +267,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
-        | EE_UNITS_UC_CLASS_OF
         | EE_UNITS_UC_UNIT_TILE
         | EE_UNITS_UC_UNIT_IS_WALL
         | EE_UNITS_UC_CAN_FLY
@@ -344,7 +343,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_CAN_GARRISON => i64::from(class()?.fields.mCanGarrison),
                     EE_UNITS_UC_OUTER_SPHERE => i64::from(class()?.fields.mOuterCollisionSphere.to_bits()),
                     EE_UNITS_UC_MUZZLE_FLASH => class()?.links.mMuzzleFlashEffect.raw() as i64,
-                    EE_UNITS_UC_CLASS_OF => class().map_or(0, |cls| cls.as_handle() as i64),
                     EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
                     EE_UNITS_UC_CAN_FLY => i64::from(class()?.fields.mCanFly),
                     EE_UNITS_UC_IS_PATH_MARKER => i64::from(matches!(class()?.fields.mUnitType, 0x104 | 0xdf)),
@@ -367,9 +365,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
-        EE_UNITS_UC_R_TABLE_GET | EE_UNITS_UC_CLASS_AT => {
-            ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64)
-        }
+        EE_UNITS_UC_R_TABLE_GET => ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64),
         EE_UNITS_UC_R_CLASS_COUNT | EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         EE_UNITS_UC_R_UNIT_REMOVED => with_class_mut(&cls()?, |p| {
             p.mNumUnits -= 1;

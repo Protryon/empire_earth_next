@@ -172,7 +172,7 @@ pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit
 /// `FortressHasRoom(unit, cargo)`: whether the player's population has room for the cargo's cost.
 pub fn fortress_has_room<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, cargo: u64) -> bool {
     let mut s = S { h, class, unit };
-    let cargo_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
+    let cargo_class = s.h.class_of_unit(cargo);
     let total = s.h.total_population(unit);
     let cost = s.h.class_profile(cargo_class).weight;
     total.wrapping_add(cost) <= s.s(EE_UNITS_UC_POPULATION_LIMIT) as i32

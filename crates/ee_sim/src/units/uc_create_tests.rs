@@ -135,7 +135,8 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 
 #[test]
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_OF, 33).with_complex(77);
+    let mut h = Mock::default().with_complex(77);
+    h.class_by_unit.insert(77, 33);
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));

@@ -156,8 +156,6 @@ pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
 /// `EEGetFarmType(player a)`
 pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
-/// `gUnitClassTable[b]`
-pub const EE_UNITS_UC_CLASS_AT: i32 = 331;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
 /// player `a`'s `CanProduce(class b->GetTechnology(), 0x20, 1, false, 3, NULL)`
@@ -218,8 +216,6 @@ pub const EE_UNITS_UC_TILE_OUT_Y: i32 = 373;
 pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 /// `unit->CanAttackClass(unit a->GetUnitClass())`
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
-/// complex unit `a`'s `GetUnitClass()`
-pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
 /// `f[0] = unit->mTurretAngles[b]`
@@ -614,7 +610,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     let farm_class;
     {
         let mut s = S { h: &mut *h, class, unit };
-        farm_class = s.b(EE_UNITS_UC_CLASS_AT, farm_type) as u64;
+        farm_class = s.h.class_by_type(farm_type);
         [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
         size = i64::from(s.h.class_profile(farm_class).tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
@@ -857,7 +853,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
+        shot_class = s.h.class_of_unit(cargo);
         s.abc(EE_UNITS_UC_MOVE_TO, cargo, x, y);
     }
     if created == 0 {

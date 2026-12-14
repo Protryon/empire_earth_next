@@ -70,6 +70,8 @@ pub struct Mock {
     pub weapon_count: Option<usize>,
     pub turret: Option<u32>,
     pub planet_units: Vec<u64>,
+    pub class_by_unit: BTreeMap<u64, u64>,
+    pub class_queries: Vec<i64>,
     pub passengers: u32,
     pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
@@ -272,6 +274,13 @@ impl UcHost for Mock {
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords
+    }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        self.class_queries.push(unit_type);
+        0
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        self.class_by_unit.get(&unit).copied().unwrap_or_default()
     }
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers

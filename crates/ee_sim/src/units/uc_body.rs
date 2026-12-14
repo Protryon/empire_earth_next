@@ -692,6 +692,12 @@ pub trait UcHost {
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        crate::world::unit_class::class_handle_at(unit_type as usize).unwrap_or_default()
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_class_handle(unit)
+    }
     fn passenger_count(&self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
     }
