@@ -625,41 +625,10 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     crate::terrain::ground::is_edge_tile(&m, x, y)
 }
 
-/// Unit helper operations that share a map point or tile.
-pub(crate) fn uh_map(
-    host: &mut crate::units::uh_body::game::UhGame,
-    op: i32,
-    a: u64,
-    b: u64,
-    c: i64,
-    d: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::goal_spec::resolve;
     use crate::units::uh_body::*;
     Some(match op {
-        // `gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
-        EE_UNITS_UH_MAP_HEIGHT => {
-            f[0] = crate::terrain::ground::mesh_z(f[0], f[1]);
-            0
-        }
-        EE_UNITS_UH_CLOSEST_TILE => {
-            let point = [f[0], f[1], 0.0];
-            let (tile, x, y) = crate::terrain::ground::closest_tile(point);
-            host.xy = [x, y];
-            tile as i64
-        }
-        EE_UNITS_UH_X => host.xy[0] as i64,
-        EE_UNITS_UH_Y => host.xy[1] as i64,
-        // `ComplexOf(a)->GetNearestFootprintTile(` node b's unit `, &x, &y)`
-        EE_UNITS_UH_NEAREST_FOOTPRINT => {
-            let mut xy = [c as i32, d as i32];
-            let [x, y] = &mut xy;
-            let other = b;
-            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(resolve(a as u32), other, x, y);
-            host.xy = xy;
-            0
-        }
         EE_UNITS_UH_CLEAR_AIR_TRAFFIC => {
             let u = resolve(a as u32);
             let player = crate::units::rec::unit_player_handle(u);
@@ -669,33 +638,6 @@ pub(crate) fn uh_map(
                 crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
             }
             0
-        }
-        EE_UNITS_UH_GROUND_POINT => {
-            let input = [f[0], f[1], 0.0];
-            let pt = crate::terrain::ground::project(0, input);
-            host.ground = pt;
-            0
-        }
-        EE_UNITS_UH_RESET_TRANSFORMATION => {
-            host.transform = ee_base::math::types::GeTransformation::default();
-            0
-        }
-        EE_UNITS_UH_FACE_PI => {
-            let m = &mut host.transform;
-            m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
-            0
-        }
-        EE_UNITS_UH_POSITION_AT_GROUND => {
-            let pt = host.ground;
-            let m = &mut host.transform;
-            m.m[0][3] = pt[0];
-            m.m[1][3] = pt[1];
-            m.m[2][3] = pt[2];
-            0
-        }
-        EE_UNITS_UH_CREATE_AT => {
-            let m = host.transform;
-            crate::units::uck_dispatch::game::create_unit_at(class_at(c as usize), 0, Some(m.m), d as i32 as i64, 0)
         }
         EE_UNITS_UH_UPGRADE_CREATION_SOUND => {
             let t = crate::world::WorldRead::begin();
