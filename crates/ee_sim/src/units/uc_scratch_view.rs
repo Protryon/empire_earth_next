@@ -449,7 +449,7 @@ pub(crate) fn scratch_view(
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
-        // Units use safe arena-checked refcounting; graphic effects still use raw refcounting.
+        // The unit arena and effect registry each own their references.
         EE_UNITS_UC_REFERENCE => {
             crate::units::cu_fwd_view::unit_reference(x.a);
             0
@@ -459,13 +459,10 @@ pub(crate) fn scratch_view(
             0
         }
         EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
-            // SAFETY: live counted graphic effect handle
-            unsafe {
-                if op == EE_UNITS_UC_EFFECT_REFERENCE {
-                    ee_base::util::refcount::reference(ptr_mut(x.a));
-                } else {
-                    ee_base::util::refcount::release(ptr_mut(x.a));
-                }
+            if op == EE_UNITS_UC_EFFECT_REFERENCE {
+                crate::world::effects::retain_media(x.a as usize);
+            } else {
+                crate::world::effects::release_media(x.a as usize);
             }
             0
         }

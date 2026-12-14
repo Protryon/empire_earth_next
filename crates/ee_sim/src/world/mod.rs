@@ -17,6 +17,7 @@ pub mod environment;
 pub mod game_hooks;
 pub mod game_log;
 pub mod goal;
+pub mod graphic_effects;
 pub mod group;
 pub mod heads;
 pub mod map;
