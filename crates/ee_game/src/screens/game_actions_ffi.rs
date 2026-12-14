@@ -10,7 +10,7 @@ mod sys {
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
-    pub(crate) use crate::gamecpp::session_objs::session;
+    pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
@@ -674,15 +674,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             0
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
-            sys::session(
-                get!(gCommunications) as usize,
-                true,
-                ee_sim::netmsg::session::EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
-                0,
-                0,
-                0,
-                0,
-            );
+            sys::reconnect_wait_timed_out(get!(gCommunications) as usize);
             0
         }
         EE_SCREENS_GAH_E_SPEC_DIRECTORY => {
@@ -753,15 +745,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                 0
             }
             (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {
-                sys::session(
-                    get!(gCommunications) as usize,
-                    true,
-                    ee_sim::netmsg::session::EE_NETMSG_SESS_DO_BOOT,
-                    r.mPlayer as i64,
-                    r.mB0D as i64,
-                    r.mIsExiting as i64,
-                    0,
-                );
+                sys::boot(get!(gCommunications) as usize, r.mPlayer as i64, r.mB0D, r.mIsExiting);
                 0
             }
             // The retired EE1 WonNet dispatcher in AoC always returned zero.
