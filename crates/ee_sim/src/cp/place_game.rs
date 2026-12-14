@@ -690,7 +690,7 @@ pub fn count_own(ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
 pub fn next_place_search(
     ctx: &EeCpPlaceCtx,
     class: i32,
-    mode: i32,
+    mode: pl::PlacementMode,
     x: i32,
     y: i32,
     first: i32,
