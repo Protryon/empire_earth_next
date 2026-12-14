@@ -16,7 +16,6 @@ pub(crate) struct Scratch {
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
@@ -49,13 +48,6 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
                     graphic_effect: links.mRippleEffect.raw() as u64,
                     place: EffectPlace::Transformation(ee_base::math::types::GeTransformation { m: *matrix }),
                 });
-            }
-            0
-        }
-        UcTypedOp::TurretTransform { unit, index, out, .. } => {
-            let model = crate::units::host_fwd::unit_model(unit);
-            if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
-                *out = part.transform;
             }
             0
         }

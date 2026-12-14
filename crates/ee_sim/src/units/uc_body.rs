@@ -111,12 +111,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    TurretTransform {
-        class: u64,
-        unit: u64,
-        index: usize,
-        out: &'a mut [[f32; 4]; 4],
-    },
     ScaleTags {
         class: u64,
         unit: u64,
@@ -586,9 +580,52 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
     }
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
-            .unwrap_or_default()
+        self.turret_motion(unit).0
     }
+
+    /// Model scale and angular speed are read from the same upgrade.
+    fn turret_motion(&mut self, unit: u64) -> (f32, f32) {
+        crate::units::rec::with_read(|t| {
+            let stats = crate::units::rec::unit_view(t, unit)?.stats()?;
+            Some((stats.scale(), stats.upgrade().fields.mTurretMaxAngularVelocity))
+        })
+        .unwrap_or_default()
+    }
+    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+        #[cfg(not(test))]
+        {
+            let model = crate::units::host_fwd::unit_model(unit);
+            let graphics = &crate::world::game_hooks::shared().graphics;
+            (0..graphics.turret_count(model))
+                .map(|index| {
+                    let mut part = crate::units::turret::EeUnitsTurretPart::default();
+                    if let Some(geometry) = graphics.turret(model, index) {
+                        part.position = geometry.position;
+                        part.transform = geometry.transform;
+                    }
+                    part.angle = self.turret_yaw(unit, index);
+                    part
+                })
+                .collect()
+        }
+        #[cfg(test)]
+        panic!("unexpected turret read for unit {unit}")
+    }
+    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+        #[cfg(not(test))]
+        {
+            crate::units::cu_fwd_view::attack_frame_set(unit) as u32
+        }
+        #[cfg(test)]
+        panic!("unexpected attack frame read for unit {unit}")
+    }
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
+        #[cfg(test)]
+        panic!("unexpected shot for class {class} unit {unit}")
+    }
+
     fn unit_is_wall(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
     }
@@ -1380,15 +1417,6 @@ pub trait UcHost {
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }
-            UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
-                crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
-                class,
-                unit,
-                0,
-                index as i64,
-                0,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::ScaleTags { class, unit, list, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
             }

@@ -198,7 +198,6 @@ pub mod uc_anim;
 pub mod uc_body;
 pub mod uc_class;
 pub mod uc_create;
-mod uc_fwd_view;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;

@@ -27,35 +27,40 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
 
 #[test]
 fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3).answer(EE_UNITS_UC_ANIMATION, 3).with_frame(4);
-    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
-    fire_on_attack_frame(&mut h, 1, 2, 1, 6);
-    assert!(h.has(EE_UNITS_UC_FIRE_SHOT));
-    let mut h = Mock::default().answer(EE_UNITS_UC_ATTACK_FRAME_SET, 3).answer(EE_UNITS_UC_ANIMATION, 3).with_frame(6);
-    h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
-    fire_on_attack_frame(&mut h, 1, 2, 0, 7);
-    assert!(!h.has(EE_UNITS_UC_FIRE_SHOT));
+    for (animation, paused, steps, fires) in
+        [(3, false, 1, true), (3, true, 1, false), (3, false, 0, false), (1, false, 1, false)]
+    {
+        let mut h =
+            Mock { attack_frame: 3, animation_state: animation, animation_paused: paused, ..Default::default() }
+                .with_frame(4);
+        h.animation_models.insert(3, EeUnitsAnimateIn { sound1_frame: 5, sound2_frame: 50, ..Default::default() });
+        fire_on_attack_frame(&mut h, 1, 2, steps, 6);
+        assert_eq!(h.model_reads, [(2, 3)]);
+        assert_eq!(h.fired_shots, if fires { vec![(1, 2)] } else { vec![] });
+    }
 }
 
 #[test]
 fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() {
-    let mut h = Mock::default()
+    let mut h = Mock { turret_angles: vec![0., 1.5, -0.25], turret_rate: 10., ..Default::default() }
         .with_life(&[true])
-        .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
-        .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .with_seconds(0.1);
     turn_turrets(&mut h, 1, 2);
     assert!(h.goal_queries.is_empty());
-    assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
-    // both angles start at 0 and stay there
-    assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::TurretAngle(..))));
+    assert_eq!(h.turret_models, [2]);
+    assert_eq!(h.turret_reads, [0, 1, 2]);
+    assert_eq!(
+        h.edits.iter().map(|&(_, unit, edit)| (unit, edit)).collect::<Vec<_>>(),
+        [(2, UnitEdit::TurretAngle(1, 0.5)), (2, UnitEdit::TurretAngle(2, 0.))]
+    );
 }
 
 #[test]
 fn a_dead_unit_does_not_turn_its_turrets_back() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TURRET_PART_COUNT, 2);
+    let mut h = Mock { turret_angles: vec![1., 2.], ..Default::default() };
     turn_turrets_back(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_TURRET_PART_POSITION));
+    assert!(h.turret_models.is_empty());
+    assert!(h.edits.is_empty());
 }
 
 #[test]

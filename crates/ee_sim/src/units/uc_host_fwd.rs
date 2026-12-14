@@ -229,24 +229,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the world's
-        // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
-        // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_ATTACK_FRAME_SET => {
-            let (special, firing_high, over_walls, unit_type) =
-                crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
-                    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                    Some((
-                        u.complex.mIsSpecialAttack,
-                        u.complex.mIsFiringHigh,
-                        w.upgrade(stats)?.fields.mCanFireOverWalls,
-                        class?.fields.mUnitType,
-                    ))
-                })??;
-            i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(special, unit_type, over_walls, firing_high))
-                as i32 as i64
-        }
-        // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
             let tags = crate::world::game_hooks::shared().graphics.part(
@@ -255,16 +237,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::geom::graphic::Tags::Kind(c as i32),
             );
             i64::from(tags.tag_count.is_some())
-        }
-        EE_UNITS_UC_TURRET_PART_COUNT => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared().graphics.turret_count(m) as i64
-        }
-        EE_UNITS_UC_TURRET_PART_POSITION => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            let part = crate::world::game_hooks::shared().graphics.turret(m, b as usize);
-            f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
-            0
         }
         _ => return None,
     })
