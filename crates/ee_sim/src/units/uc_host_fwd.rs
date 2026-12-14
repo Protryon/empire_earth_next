@@ -35,20 +35,6 @@ fn p(h: u64) -> *mut c_void {
     ptr_mut(h)
 }
 
-/// `goal->mKind` (0 for none)
-fn kind(goal: u64) -> u8 {
-    crate::units::goal_obj::goal_kind_at(goal as usize)
-}
-
-/// `EERustGoalCast(goal, kind)`: the goal when it is of `kind`, else 0
-fn cast(goal: u64, k: K) -> u64 {
-    if kind(goal) == k as u8 {
-        goal
-    } else {
-        0
-    }
-}
-
 /// `goal->Call(op, a, b)` (no answer block)
 fn call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
@@ -195,7 +181,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let state = || crate::units::cls_host::current_goal(unit);
     let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
@@ -348,7 +333,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),

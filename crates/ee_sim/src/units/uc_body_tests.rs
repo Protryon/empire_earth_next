@@ -4,6 +4,14 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    goal: u64,
+    path_dropped: bool,
+    in_range: bool,
+    graphic: Option<(u64, u32)>,
+    created: EffectCreated,
+    old_handle: EffectHandle,
+    requests: Vec<EffectRequest<'static>>,
+
     pub life: std::collections::VecDeque<bool>,
     pub life_reads: Vec<u64>,
     pub production: i32,
@@ -76,6 +84,43 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn current_goal(&mut self, unit: u64) -> u64 {
+        assert_eq!(unit, 1);
+        assert!(!self.path_dropped);
+        self.goal
+    }
+    fn goal_type(&mut self, goal: u64) -> u8 {
+        assert_eq!(goal, 7);
+        crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
+    }
+    fn drop_unit_path(&mut self, unit: u64) {
+        assert_eq!(unit, 1);
+        self.path_dropped = true;
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        assert_eq!(goal, 7);
+        if self.animations.is_empty() {
+            9
+        } else {
+            10
+        }
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        assert!(self.path_dropped);
+        assert_eq!((unit, target), (1, 9));
+        self.in_range
+    }
+    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
+        self.graphic
+    }
+    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        self.requests.push(request);
+        self.created
+    }
+    fn active_heal_effect(&self, _: u64) -> EffectHandle {
+        self.old_handle
+    }
+
     fn cinematic(&self) -> bool {
         false
     }
@@ -153,39 +198,52 @@ impl UcHost for Mock {
 
 #[test]
 fn heal_needs_a_goal_in_range() {
-    let mut h = Mock::default();
-    heal(&mut h, 100, 1);
-    assert_eq!(h.ops(), [EE_UNITS_UC_HEAL_GOAL, EE_UNITS_UC_DROP_PATH]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_HEAL_GOAL, 0, 7);
-    heal(&mut h, 100, 1);
-    assert_eq!(h.ops(), [EE_UNITS_UC_HEAL_GOAL, EE_UNITS_UC_DROP_PATH, EE_UNITS_UC_HEAL_IN_RANGE]);
+    for goal in [0, 7] {
+        let mut h = Mock { goal, ..Default::default() };
+        heal(&mut h, 100, 1);
+        assert!(h.path_dropped);
+        assert!(h.animations.is_empty() && h.requests.is_empty());
+    }
 }
 
 #[test]
 fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
-    let base = || {
-        Mock::default()
-            .answer(EE_UNITS_UC_HEAL_GOAL, 0, 7)
-            .answer(EE_UNITS_UC_HEAL_IN_RANGE, 7, 1)
-            .answer(EE_UNITS_UC_HEAL_EFFECT, 0, 30)
-            .answer(EE_UNITS_UC_HANDLE, 0, 55)
+    let base = |kind| Mock {
+        goal: 7,
+        in_range: true,
+        graphic: Some((30, kind)),
+        created: EffectCreated { result: 0, handle: EffectHandle(55) },
+        ..Default::default()
     };
-    let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x21);
+    let mut h = base(0x21);
     heal(&mut h, 100, 1);
-    assert!(h.log.contains(&(EE_UNITS_UC_HEAL_BETWEEN, 30, 7, 0)));
-    assert!(h.edits.contains(&(1, UnitEdit::HealEffect(55))));
+    assert_eq!(
+        h.requests,
+        [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
+    );
+    assert_eq!(h.edits, [(1, UnitEdit::HealEffect(55))]);
     assert_eq!(h.animations, [(1, 3)]);
-    let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x2c).answer(EE_UNITS_UC_HEAL_HANDLE, 0, 55);
+    let mut h = base(0x2c);
+    h.old_handle = EffectHandle(55);
     heal(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_HEAL_ON_TARGET), 1);
+    assert_eq!(
+        h.requests,
+        [EffectRequest {
+            graphic_effect: 30,
+            place: EffectPlace::Unit { unit: 10, keeps_unit: false, tag_point: 0, goal_index: 0 }
+        }]
+    );
     assert!(h.edits.is_empty(), "the same handle is not stored again");
-    // a failed creation keeps the old handle; an unlisted kind creates nothing
-    let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x14).answer(EE_UNITS_UC_HEAL_BETWEEN, 30, 1);
+    let mut h = base(0x14);
+    h.created.result = 1;
     heal(&mut h, 100, 1);
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_UC_HEAL_BETWEEN));
-    let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x11);
+    assert_eq!(h.requests.len(), 1);
+    assert!(h.edits.is_empty(), "a failed creation keeps the old handle");
+    let mut h = base(0x11);
+    h.old_handle = EffectHandle(99);
     heal(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_HEAL_BETWEEN) + h.count(EE_UNITS_UC_HEAL_ON_TARGET), 0);
+    assert!(h.requests.is_empty());
+    assert_eq!(h.edits, [(1, UnitEdit::HealEffect(0))]);
 }
 
 #[test]

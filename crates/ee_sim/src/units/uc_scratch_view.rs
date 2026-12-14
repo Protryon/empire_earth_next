@@ -15,14 +15,12 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
-    handle: EeUnitsEffectHandle,
     tile: Tile,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
@@ -161,26 +159,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = crate::units::uc_view::physics_generate();
             0
         }
-        // Heal's handle: reset, filled by the effect's creation (its address in c), read
-        EE_UNITS_UC_RESET_HANDLE => {
-            scratch.handle = EeUnitsEffectHandle { mValue: 0 };
-            0
-        }
-        EE_UNITS_UC_HEAL_BETWEEN | EE_UNITS_UC_HEAL_ON_TARGET => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let target = crate::combat::goal_heal::ee_combat_heal_target(b as u64);
-            let place = if op == EE_UNITS_UC_HEAL_BETWEEN {
-                EffectPlace::BetweenUnits { from: x.unit, to: target }
-            } else {
-                EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 }
-            };
-            let created = effects().create(&EffectRequest { graphic_effect: x.a, place });
-            if !created.handle.is_none() {
-                scratch.handle = EeUnitsEffectHandle { mValue: created.handle.0 };
-            }
-            i64::from(created.result != 0)
-        }
-        EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
         // Save coordinates for the two following tile queries.
         EE_UNITS_UC_CLOSEST_TILE => {
             let (_, tx, ty) = crate::terrain::ground::closest_tile([f[0], f[1], f[2]]);
@@ -223,7 +201,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
-        EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
         EE_UNITS_UC_SAMPLE_ID => {
             crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
         }

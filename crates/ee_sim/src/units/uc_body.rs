@@ -1,27 +1,8 @@
-//! `EEUnitClass`'s bodies over its C++ members (the units' lane, round 6; were EEUnitClass.cpp): `Heal`,
-//! `UpdateBuilding`, `UpdateAnimal`, `RefreshSound`, `CreateDeathUnit`. Every C++ statement of the originals is one
-//! operation of [`UcHost::uc`] (EEUnitClass.cpp, one statement a case), asked in
-//! the original's order; the choices, loops and arithmetic are here. `class` is the `EEUnitClass*` the body runs on
-//! (its virtuals dispatch on it), `unit` the `EEComplexUnit*` it is given, `a` an object, `b`, `c` values, `f`
-//! floats in and out.
+//! Unit-class behavior. Unit and class handles identify live records. Host reads return
+//! owned values so the world borrow ends before actions, sounds or effects run.
 
-// ---- the statements (`op`; the answer)
-/// `GetGoal()` as a heal goal (`EEHealGoalCast`; 0: none)
-pub const EE_UNITS_UC_HEAL_GOAL: i32 = 1;
-/// `unit->DropPath()`
-pub const EE_UNITS_UC_DROP_PATH: i32 = 2;
-/// `EECombatHealInRange(unit, heal goal a's GetHealTarget())`
-pub const EE_UNITS_UC_HEAL_IN_RANGE: i32 = 3;
-/// `unit->mUnitClass->mHealEffect`
-pub const EE_UNITS_UC_HEAL_EFFECT: i32 = 5;
-/// effect `a`'s `mKind`
-pub const EE_UNITS_UC_EFFECT_KIND: i32 = 6;
-/// `CreateEffectBetweenUnits(unit, heal goal b's GetHealTarget(), effect a, &the handle) != 0`
-pub const EE_UNITS_UC_HEAL_BETWEEN: i32 = 7;
-/// `CreateUnitEffect(heal goal b's GetHealTarget(), effect a, &the handle, false, 0, 0) != 0`
-pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
-/// `unit->mHealEffect.mValue`
-pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
+use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -92,11 +73,6 @@ pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
 pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
 /// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
 pub const EE_UNITS_UC_PLACED_EFFECT: i32 = 72;
-/// `the handle.mValue = 0` (Heal's local handle, the host's)
-pub const EE_UNITS_UC_RESET_HANDLE: i32 = 73;
-/// `the handle.mValue`
-pub const EE_UNITS_UC_HANDLE: i32 = 74;
-
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -929,6 +905,37 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected animation {animation} for unit {unit}");
     }
+    fn drop_unit_path(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::waypoints::ee_units_waypoints_drop(unit);
+        #[cfg(test)]
+        panic!("unexpected path drop on unit {unit}");
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        crate::combat::goal_heal::ee_combat_heal_target(goal)
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_query::cgq_heal_in_range(unit, target)
+        }
+        #[cfg(test)]
+        panic!("unexpected range query on {unit} for {target}");
+    }
+    fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
+        let graphic = crate::units::rec::with_unit_class(unit, |_, c| c.links.mHealEffect.raw() as u64)?;
+        if graphic == 0 {
+            return None;
+        }
+        let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
+        Some((graphic, fields.mKind as u32))
+    }
+    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        crate::world::effects::effects().create(&request)
+    }
+    fn active_heal_effect(&self, unit: u64) -> EffectHandle {
+        crate::units::rec::with_unit(unit, |u| EffectHandle(u.complex.mHealEffect.mValue)).unwrap_or_default()
+    }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
         crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
@@ -1106,36 +1113,34 @@ impl<H: UcHost + ?Sized> Body<'_, H> {
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
-pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let goal = b.s(EE_UNITS_UC_HEAL_GOAL) as u64;
-    b.s(EE_UNITS_UC_DROP_PATH);
-    if goal == 0 || b.sa(EE_UNITS_UC_HEAL_IN_RANGE, goal) == 0 {
+pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    let goal = h.current_goal(unit);
+    let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+    h.drop_unit_path(unit);
+    if !healing || !h.can_reach_patient(unit, h.heal_target(goal)) {
         return;
     }
-    b.h.play_animation(unit, 3);
-    let effect = b.s(EE_UNITS_UC_HEAL_EFFECT) as u64;
-    if effect == 0 {
-        return;
-    }
-    let kind = b.sa(EE_UNITS_UC_EFFECT_KIND, effect) as u32;
-    let op = if HEAL_BETWEEN_KINDS.contains(&kind) {
-        Some(EE_UNITS_UC_HEAL_BETWEEN)
+    h.play_animation(unit, 3);
+    let Some((graphic_effect, kind)) = h.healing_graphic(unit) else { return };
+    // Starting the animation can re-enter the simulation. Resolve the target again.
+    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
+        Some(EffectPlace::BetweenUnits { from: unit, to: h.heal_target(goal) })
     } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
-        Some(EE_UNITS_UC_HEAL_ON_TARGET)
+        Some(EffectPlace::Unit { unit: h.heal_target(goal), keeps_unit: false, tag_point: 0, goal_index: 0 })
     } else {
         None
     };
-    // the handle the effect manager fills (0 when it makes none)
-    b.s(EE_UNITS_UC_RESET_HANDLE);
-    if let Some(op) = op {
-        if b.sab(op, effect, goal as i64) != 0 {
+    let handle = if let Some(place) = place {
+        let created = h.create_heal_effect(EffectRequest { graphic_effect, place });
+        if created.result != 0 {
             return;
         }
-    }
-    let handle = b.s(EE_UNITS_UC_HANDLE);
-    if b.s(EE_UNITS_UC_HEAL_HANDLE) != handle {
-        b.h.edit_unit(unit, UnitEdit::HealEffect(handle as u32));
+        created.handle
+    } else {
+        EffectHandle::NONE
+    };
+    if h.active_heal_effect(unit) != handle {
+        h.edit_unit(unit, UnitEdit::HealEffect(handle.0));
     }
 }
 

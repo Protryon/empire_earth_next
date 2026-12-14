@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
     pub on_map: bool,
     pub visible_to_current: bool,
@@ -323,6 +324,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn drop_unit_path(&mut self, unit: u64) {
+        self.path_drops.push((unit, self.log.len(), self.edits.len()));
+    }
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
