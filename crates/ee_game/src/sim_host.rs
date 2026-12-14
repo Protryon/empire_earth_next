@@ -46,7 +46,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_g_in_storm: crate::gamecpp::unit_map::ee_units_g_in_storm,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
-    ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_gamecpp_world_resort: crate::gamecpp::world::ee_gamecpp_world_resort,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
     ee_gamecpp_find_loaded_ghost_unit: crate::gamecpp::persist_world::ee_gamecpp_find_loaded_ghost_unit,

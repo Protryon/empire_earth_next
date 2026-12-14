@@ -59,10 +59,9 @@ pub struct GameHost {
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
     pub ee_units_g_in_storm: fn(i32, i32) -> bool,
-    /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
+    /// The decals (gamecpp effect_host.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
-    pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,

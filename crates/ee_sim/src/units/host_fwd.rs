@@ -1550,7 +1550,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
         crate::units::sight_host::EE_UNITS_SIGHT_WONDER | crate::units::sight_host::EE_UNITS_SIGHT_WONDER_OFF => {
             let radius = f32::from_bits(world_float(W::kWorldWonderSightRadius as u32, false) as u32);
             let add = op == crate::units::sight_host::EE_UNITS_SIGHT_WONDER;
-            (crate::host::game().ee_gamecpp_mx_sight)(p(world_map()), p(a), f[0], f[1], radius, false, add);
+            crate::units::tile_sight_host::sight_near(a, [f[0], f[1]], radius, false, add);
             0
         }
         // the mesh's ReferenceTile / DereferenceTile of the tile (c, d)

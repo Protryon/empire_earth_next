@@ -1,11 +1,5 @@
-//! The game map's remaining bodies in Rust (game core lane, round 11; was EEMap.cpp): the two constructors' bodies,
-//! the terrain edits with their MAPC scopes (TEST ONLY), the sights with their TSGT scopes and MAPS records (TEST
-//! ONLY), the cliff terrain's switch, the picks through a screen point, Load and Save over ee_units map_save.rs and
-//! the save's C++ operations (`EEMapSaveOperation`, which RTSMap's Load and Save use too). Each C++ call or member is
-//! a case of EEMap.cpp's `EECore11OpA3` ([`super::EeGameCpp`]'s round 11 lane A section); the methods forward here.
-//!
-//! Simulation code: the map's edits, sights and saves run in EE-SIM (the oracle, the captures' MAPC, MAPS, TSGT); the
-//! picks only in a game with a window.
+//! The map's constructors, captured terrain edits, cliff switch, screen picks, load and save.
+//! Nearby sight and its TSGT and MAPS captures live in ee_sim.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -28,8 +22,7 @@ use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::map::{
     ee_gamecpp_map_edit, ee_gamecpp_map_pick_default, ee_gamecpp_map_save_terrain_type, ee_gamecpp_map_screen_line,
-    ee_gamecpp_map_sight, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile,
-    map_set_terrain_type,
+    map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile, map_set_terrain_type,
 };
 use super::{ptr, P};
 
@@ -209,23 +202,6 @@ pub fn map_delete(map: *mut c_void) {
     crate::rts::map::map_mut(map as usize).render.clear();
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
     let _ = crate::sim_world::with_world_mut(|w| w.remove_map(map as u64));
-}
-
-// ---- the sights (TSGT's EESightScope around the call, MAPS after it)
-
-/// EEMap::AddSight (`add`) / RemoveSight: a player's own or shared sight of the tiles within a radius.
-pub fn ee_gamecpp_mx_sight(
-    map: *mut c_void,
-    player: *mut c_void,
-    x: f32,
-    y: f32,
-    radius: f32,
-    shared: bool,
-    add: bool,
-) {
-    ee_sim::app::sight_capture::map_sight(player as u64, [x, y], radius, shared, add, || {
-        ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
-    });
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)

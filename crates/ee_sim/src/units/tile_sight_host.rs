@@ -154,3 +154,61 @@ pub fn map_sight(kind: Sight, player: u64) {
         _ => unreachable!("expected a whole-map operation"),
     });
 }
+
+/// Hold only handles across player changes. Each terrain borrow ends before the next
+/// operation, as changing visibility can trigger other map updates.
+struct Nearby<'a, 't> {
+    game: &'a mut Game<'t>,
+    source: crate::units::rec::MapSource,
+    player: u64,
+}
+
+impl crate::app::map::SightMap for Nearby<'_, '_> {
+    fn sight_enabled(&mut self) -> bool {
+        crate::units::uu_cases::sight_updates_enabled()
+    }
+
+    fn local_sees(&mut self, shared: bool) -> bool {
+        let local = self.game.current_player();
+        local == self.player
+            || (shared
+                && crate::world::player_fields::allied_with(local, self.player)
+                && [local, self.player]
+                    .into_iter()
+                    .all(|p| crate::world::PlayerView::of(self.game.token, p).is_some_and(|pl| pl.shared_los())))
+    }
+
+    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>) {
+        crate::units::uu_ffi::tiles_near_point([x, y, 0.0], radius, out);
+    }
+
+    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
+        self.source.read(|m| m.terrain.is_valid_tile(x, y) && m.terrain.is_water_tile(x, y)).expect("sight terrain")
+    }
+
+    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
+        let tile = self.game.tile(x.into(), y.into());
+        player_change(self.game, self.player, tile, [x, y], shared, add);
+    }
+
+    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
+        crate::app::minimap::live::count_cell(x, y, on);
+    }
+
+    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
+        self.source
+            .edit(|m| if on { m.terrain.reference_tile(x, y) } else { m.terrain.dereference_tile(x, y) })
+            .expect("sight terrain");
+    }
+}
+
+/// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
+pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
+    Scope::near(player, [x, y], radius, shared, add).run(|| {
+        with_game(|game| {
+            let map = game.world.and_then(|w| w.map()).map_or(0, |m| m.handle());
+            let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
+            crate::app::map::sight(&mut near, x, y, radius, shared, add);
+        })
+    });
+}
