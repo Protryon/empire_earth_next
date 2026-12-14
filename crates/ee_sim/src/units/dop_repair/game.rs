@@ -111,7 +111,7 @@ impl Repair {
             let saved = self.pending(|p| p.cargo[i]);
             if player_lists::player_op(
                 self.player(),
-                player_lists::EE_UNITS_LISTS_LOADED_IDS,
+                player_lists::PlayerList::LoadedIds,
                 player_lists::ListOp::Has(saved.into()),
             ) != 0
             {
@@ -270,7 +270,7 @@ impl Repair {
         if stranded {
             player_lists::player_op(
                 self.player(),
-                player_lists::EE_UNITS_LISTS_STRANDED,
+                player_lists::PlayerList::Stranded,
                 player_lists::ListOp::Add(self.unit),
             );
         }

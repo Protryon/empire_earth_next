@@ -31,9 +31,9 @@ impl PlayerFile<'_> {
         let index = index as usize;
         if !save {
             let herd = herd_game::new_default();
-            player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::Set(index, herd));
+            player_op(self.player, PlayerList::Herds, ListOp::Set(index, herd));
         }
-        let herd = player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index));
+        let herd = player_op(self.player, PlayerList::Herds, ListOp::At(index));
         let transfer = if save { herd_game::save } else { herd_game::load };
         transfer(herd, self.file.major, self.file.minor, SaveCtx(self.file.file))
     }
@@ -47,7 +47,7 @@ impl PlayerFile<'_> {
         })
     }
     fn save_off_map(&self, index: u32) -> i32 {
-        let record = with_player_lists(self.player, |lists| lists.off_map.get(index as usize).map(|r| **r)).flatten();
+        let record = with_player_lists(self.player, |lists| lists.off_map.get(index as usize).copied()).flatten();
         record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr()))
     }
     fn unit_file(&self, unit: u64, reading: bool) -> i32 {
@@ -194,7 +194,7 @@ impl PlayerArchive for PlayerFile<'_> {
         crate::units::us_fill::game::ee_units_store_player_table(self.player);
     }
     fn clear_patrols(&mut self) {
-        player_op(self.player, EE_UNITS_LISTS_PATROLS, ListOp::Clear(false));
+        player_op(self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
         let g = patrol_group::ee_units_pg_new();
@@ -202,13 +202,13 @@ impl PlayerArchive for PlayerFile<'_> {
         finish_patrol(
             result,
             || {
-                player_op(self.player, EE_UNITS_LISTS_PATROLS, ListOp::Add(g));
+                player_op(self.player, PlayerList::Patrols, ListOp::Add(g));
             },
             || patrol_group::game_dereference(g),
         )
     }
     fn patrol_kind(&mut self, index: u32) -> Option<Patrol> {
-        let g = player_op(self.player, EE_UNITS_LISTS_PATROLS, ListOp::At(index as usize));
+        let g = player_op(self.player, PlayerList::Patrols, ListOp::At(index as usize));
         if g == 0 {
             None
         } else if patrol_group::group_is_town_patrol(g) {
@@ -218,44 +218,44 @@ impl PlayerArchive for PlayerFile<'_> {
         }
     }
     fn save_patrol(&mut self, index: u32) -> i32 {
-        let g = player_op(self.player, EE_UNITS_LISTS_PATROLS, ListOp::At(index as usize));
+        let g = player_op(self.player, PlayerList::Patrols, ListOp::At(index as usize));
         patrol_group::game_save(g, self.file.major, self.file.minor, self.file.file as u64)
     }
     fn patrol_slots(&mut self) -> u32 {
-        player_op(self.player, EE_UNITS_LISTS_PATROLS, ListOp::Len) as u32
+        player_op(self.player, PlayerList::Patrols, ListOp::Len) as u32
     }
     fn construction_count(&mut self) -> u32 {
-        player_op(self.player, EE_UNITS_LISTS_SITES, ListOp::Len) as u32
+        player_op(self.player, PlayerList::Sites, ListOp::Len) as u32
     }
     fn wonder_count(&mut self) -> u32 {
-        player_op(self.player, EE_UNITS_LISTS_WONDERS, ListOp::Len) as u32
+        player_op(self.player, PlayerList::Wonders, ListOp::Len) as u32
     }
     fn herd_count(&mut self) -> u32 {
-        player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::Len) as u32
+        player_op(self.player, PlayerList::Herds, ListOp::Len) as u32
     }
     fn construction_id(&mut self, index: u32) -> u32 {
-        unit_id(player_op(self.player, EE_UNITS_LISTS_SITES, ListOp::At(index as usize))) as u32
+        unit_id(player_op(self.player, PlayerList::Sites, ListOp::At(index as usize))) as u32
     }
     fn push_construction(&mut self, value: i32) {
-        player_op(self.player, EE_UNITS_LISTS_SITE_IDS, ListOp::Add(value as u64));
+        player_op(self.player, PlayerList::SiteIds, ListOp::Add(value as u64));
     }
     fn wonder_id(&mut self, index: u32) -> u32 {
-        unit_id(player_op(self.player, EE_UNITS_LISTS_WONDERS, ListOp::At(index as usize))) as u32
+        unit_id(player_op(self.player, PlayerList::Wonders, ListOp::At(index as usize))) as u32
     }
     fn push_wonder(&mut self, value: i32) {
-        player_op(self.player, EE_UNITS_LISTS_WONDER_IDS, ListOp::Add(value as u64));
+        player_op(self.player, PlayerList::WonderIds, ListOp::Add(value as u64));
     }
     fn clear_wonders(&mut self) {
-        player_op(self.player, EE_UNITS_LISTS_WONDERS, ListOp::Clear(true));
-        player_op(self.player, EE_UNITS_LISTS_WONDERS, ListOp::Clear(false));
+        player_op(self.player, PlayerList::Wonders, ListOp::Clear(true));
+        player_op(self.player, PlayerList::Wonders, ListOp::Clear(false));
     }
     fn resize_herds(&mut self, value: u32) {
-        player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::Resize(value as usize));
+        player_op(self.player, PlayerList::Herds, ListOp::Resize(value as usize));
     }
     fn resize_off_map(&mut self, value: u32) {
         with_lists_mut(self.player, |l| {
             l.off_map.clear();
-            l.off_map.resize_with(value as usize, Box::default);
+            l.off_map.resize_with(value as usize, Default::default);
         });
     }
     fn offmap_count(&mut self) -> u32 {
@@ -312,7 +312,7 @@ impl UnitArchive for PlayerFile<'_> {
         // its id and release the temporary object even if the read failed.
         let unit = if complex { u12a_small::game::create_unit() } else { crate::units::eu_more::game::new_unit() };
         let result = self.unit_file(unit, true);
-        player_op(self.player, EE_UNITS_LISTS_LOADED_IDS, ListOp::Add(unit_id(unit)));
+        player_op(self.player, PlayerList::LoadedIds, ListOp::Add(unit_id(unit)));
         unit_calls::game::repair_pointers(unit, self.file.major, self.file.minor);
         unit_calls::game::clear(unit);
         unit_calls::shims::dereference(unit as usize);

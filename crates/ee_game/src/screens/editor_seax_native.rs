@@ -12,7 +12,7 @@ use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
 
-use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
+use ee_sim::units::player_lists::PlayerList;
 
 /// cbindgen:ignore
 mod sys {
@@ -202,7 +202,7 @@ pub(crate) fn native(
                 as isize
         }
         EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => ee_sim::units::player_lists::with_player_lists(p as u64, |l| {
-            ee_sim::units::player_lists::ee_units_lists_len(l, EE_UNITS_LISTS_PENDING)
+            ee_sim::units::player_lists::ee_units_lists_len(l, PlayerList::Pending)
         })
         .unwrap_or(0) as u32 as isize,
         EE_SCREENS_SEAX_PENDING => {

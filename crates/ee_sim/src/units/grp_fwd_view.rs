@@ -98,7 +98,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         EE_UNITS_UH_ADD_PATROL_GROUP => {
             crate::units::player_lists::player_op(
                 a,
-                crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                crate::units::player_lists::PlayerList::Patrols,
                 crate::units::player_lists::ListOp::Add(b),
             );
             0

@@ -673,7 +673,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                             return 0;
                         };
                         if op == EE_SCENARIO_WX_OFF_MAP_INFO {
-                            crate::units::player_lists::ee_units_off_map_info(lists, c) as i64
+                            i64::from(lists.off_map_find(c).is_some())
                         } else {
                             if let Some(info) = lists.off_map_find(c) {
                                 info.mReason = 2;
@@ -989,7 +989,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         _ => {
                             crate::units::player_lists::player_op(
                                 player_of(first),
-                                crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                                crate::units::player_lists::PlayerList::Patrols,
                                 crate::units::player_lists::ListOp::Add(group as u64),
                             );
                         }

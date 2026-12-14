@@ -31,7 +31,7 @@ use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 use crate::app::game_options::EeAppOptionsFields;
 
 use ee_sim::units::player_body as pb;
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use super::P;
 
@@ -110,7 +110,7 @@ fn num_players(w: P) -> u32 {
 
 /// One operation on player `pl`'s allies (`mAllies`: ee_sim player_lists.rs).
 fn allies(pl: P, op: ListOp) -> u64 {
-    player_op(pl as u64, EE_UNITS_LISTS_ALLIES, op)
+    player_op(pl as u64, PlayerList::Allies, op)
 }
 
 fn player(w: P, i: u32) -> P {

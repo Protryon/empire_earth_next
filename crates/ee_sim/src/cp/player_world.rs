@@ -226,7 +226,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         EE_CP_PLAYER_ADD_STRANDED => {
             crate::units::player_lists::player_op(
                 me,
-                crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                crate::units::player_lists::PlayerList::Stranded,
                 crate::units::player_lists::ListOp::Add(a),
             );
             0

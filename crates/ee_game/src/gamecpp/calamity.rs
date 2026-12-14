@@ -291,10 +291,11 @@ fn set_target(c: P, u: P) {
 
 fn off_map(cx: P, reason: i64) {
     crate::gamecpp::gameops_direct::cx_take_off_map(cx, &[], &[]);
-    let info = crate::gamecpp::gameops_direct::pl_off_map_info(unit_player(cx), &[pa(cx)], &[]) as usize;
-    if info != 0 {
-        crate::gamecpp::gameops_direct::off_map_set_reason(info, &[reason], &[]);
-    }
+    ee_sim::units::player_lists::with_player_lists_mut(unit_player(cx) as u64, |lists| {
+        if let Some(info) = lists.off_map_find(cx as u64) {
+            info.mReason = reason as i32;
+        }
+    });
 }
 
 /// `ee_units_uu_find_placement` for the unit near the tile (the warp's and the teleport's): the transformation found.

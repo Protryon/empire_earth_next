@@ -23,7 +23,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::netmsg::bodies::*;
-use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_ALLIES};
+use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -671,7 +671,7 @@ fn saved_group_select(m: P) {
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(m: P) {
     let pl = sender(m);
-    let allies = player_list(pl as u64, EE_UNITS_LISTS_ALLIES);
+    let allies = player_list(pl as u64, PlayerList::Allies);
     let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
     add_event(pl, x, y, 3, pl, -1, true);
     for ally in allies {

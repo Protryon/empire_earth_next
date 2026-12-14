@@ -108,7 +108,7 @@ impl CreationEvent {
             }
             Self::Pending { player, unit } => {
                 crate::units::player_lists::with_lists_mut(player, |l| {
-                    l.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(unit)
+                    l[crate::units::player_lists::PlayerList::Pending].push(unit)
                 });
                 cu_fwd_view::unit_reference(unit);
             }
