@@ -241,3 +241,90 @@ fn a_failed_write_stops_the_save_with_its_error() {
     assert_eq!(save(&mut io, &sample()), 9);
     assert_eq!(io.ops.len(), 13);
 }
+
+#[test]
+fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::map::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (slot, _) = map.take_next_tile(3.25).unwrap();
+    map.set_grid_slot(1, 0, Some(slot));
+    world.install_map(map);
+    let class = ClassSnapshot { handle: 12, kind: kind::VOLCANO, ..Default::default() };
+    let order = CastOrder { class: 9, caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
+    let cast = order.resolve(&world, class).unwrap();
+    assert_eq!((cast.caster, cast.player), (0, 5));
+    let Destination::Location(p) = cast.target else { panic!("expected tile destination") };
+    assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
+    assert!(CastOrder { caster: 123, ..order }.resolve(&world, class).is_none());
+    assert!(CastOrder { target: CastTarget::Location(-1, 0), ..order }.resolve(&world, class).is_none());
+    assert!(order.resolve(&world, ClassSnapshot { kind: kind::CLOAKING, ..class }).is_none());
+    let global = CastOrder { target: CastTarget::Global, ..order };
+    assert!(global.resolve(&world, ClassSnapshot { kind: kind::CLOAKING, ..class }).is_none());
+    let unit = CastOrder { target: CastTarget::Unit(19), ..order };
+    assert!(unit.resolve(&world, ClassSnapshot { kind: kind::PLAGUE, ..class }).is_none());
+}
+
+#[test]
+fn class_media_stays_live_through_start_and_releases_on_the_unloading_thread_in_row_order() {
+    use crate::tech::calamity_update::kind;
+    use std::{
+        sync::{Mutex, Weak},
+        thread,
+    };
+    #[derive(Debug)]
+    struct Resource {
+        handle: u64,
+        db: Weak<Calamities>,
+        log: Arc<Mutex<Vec<(u64, thread::ThreadId)>>>,
+    }
+    impl CalamityClass for Resource {
+        fn snapshot(&self) -> ClassSnapshot {
+            ClassSnapshot { handle: self.handle, kind: kind::VOLCANO, ..Default::default() }
+        }
+        fn start(&self, request: ResolvedCast) {
+            assert_eq!(request.player, 5);
+            assert!(matches!(request.target, Destination::Location(_)));
+            let db = self.db.upgrade().unwrap();
+            // Start may re-enter the manager. No index lock should remain.
+            assert!(db.classes.try_write().is_ok());
+            assert_eq!(db.class(ClassKey::Index(2)).unwrap().handle, self.handle);
+            db.add_active(77, kind::VOLCANO);
+            self.log.lock().unwrap().push((self.handle, thread::current().id()));
+        }
+    }
+    impl Drop for Resource {
+        fn drop(&mut self) {
+            let db = self.db.upgrade().unwrap();
+            assert!(db.classes.try_write().is_ok());
+            assert_eq!(db.active_count(), 0);
+            self.log.lock().unwrap().push((self.handle, thread::current().id()));
+        }
+    }
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    map.set_grid_slot(0, 0, Some(0));
+    world.install_map(map);
+    let db = &world.shared.environment.calamities;
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let row = |handle| Some(LoadedClass::new(Resource { handle, db: Arc::downgrade(db), log: log.clone() }));
+    db.replace_classes(vec![row(31), None, row(11)]);
+    let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
+    let (class, cast) = db.prepare(&world, order).unwrap();
+    let worker = thread::spawn(move || class.start(cast));
+    let worker_id = worker.thread().id();
+    worker.join().unwrap();
+    assert_eq!(*log.lock().unwrap(), [(11, worker_id)]);
+    assert!(db.is_active(kind::VOLCANO));
+    db.clear_active();
+    let shutdown_thread = thread::current().id();
+    assert_eq!(db.unload(), 3);
+    assert_eq!(db.unload(), 0);
+    assert_eq!(*log.lock().unwrap(), [(11, worker_id), (31, shutdown_thread), (11, shutdown_thread)]);
+}

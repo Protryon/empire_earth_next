@@ -2,28 +2,24 @@
 //! and goal host (`GoalOp`).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ffi::{c_void, CStr};
+use core::ffi::CStr;
 
-#[cfg(not(test))]
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::goal_split::*;
 use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
-#[cfg(not(test))]
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
-use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
-#[cfg(not(test))]
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
 /// `keeucwTotal` (ee/EEUnitClassKinds.h).
@@ -36,10 +32,8 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
 }
 
-#[cfg(not(test))]
 #[derive(Default)]
 pub(super) struct UnitScript(Option<FoundFile>);
-#[cfg(not(test))]
 impl ScriptFile for UnitScript {
     fn find(&mut self, name: &[u8]) -> bool {
         self.0 = super::startup::with_data_path(|path| path.find_owned(name).ok()).flatten();
@@ -65,8 +59,15 @@ impl ScriptFile for UnitScript {
     }
 }
 
-#[cfg(not(test))]
 impl ScriptSource for UnitScript {
+    fn departure(&self) -> ee_sim::units::script::AircraftDeparture {
+        ee_sim::units::script::AircraftDeparture {
+            distance: 1000.0,
+            flight_time_ms: 1_000_000,
+            transfer_to_neutral: |unit| ee_sim::units::uu_body::game::convert(unit, 0, false, apply_unit_action),
+        }
+    }
+
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
         read_script(self, name)
     }
@@ -114,6 +115,24 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
             let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
             eff.mNewUnitClass as i64
+        }
+        EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
+            use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
+            // Staged players may have no world slot yet. Resolve the same
+            // player handle as the old unit before replacement mutates it.
+            let player = rec::read_unit(rec::UnitKey::Handle(a as P), |world, unit| {
+                let owner = world.player_handle(unit.rts.mPlayer?);
+                Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
+            })
+            .unwrap_or(0);
+            replace_for_player(Replacement { unit: a, player, class: b }, apply_unit_action);
+            0
+        }
+        // The worker's FinishBuilding transaction may submit a local replant
+        // before loading buttons or advancing to the next building part.
+        EE_UNITS_GOAL_HOST_X_SET_BUILT => {
+            ee_sim::units::cu_body::game::set_built_with_input(a, true, true, true, replant);
+            0
         }
         EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
         EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
@@ -167,107 +186,17 @@ pub(crate) fn goal_dump(goal: usize) -> String {
     run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
 }
 
-/// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
-    let ctx = EeUnitsGoalContext { text, ..Default::default() };
-    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
-}
-
 /// Unused `CStr` import guard helper for clippy.
 #[allow(dead_code)]
 fn _cstr_marker(_: &CStr) {}
 
 // ---- EEFOFindNewTargetNearOldTarget.cpp hosts
 
-/// `ee_units_uu_host_sound_view` (was `EEFOFindNewTargetNearOldTarget.cpp`).
-/// cbindgen:ignore
-pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: Option<&mut [f32; 4]>) -> f32 {
-    use ee_sim::units::uu_world::{
-        EE_UNITS_UU_SOUND_CAMERA, EE_UNITS_UU_SOUND_CAMERA_POINT, EE_UNITS_UU_SOUND_SEEN, EE_UNITS_UU_SOUND_Y_CLIP,
-        EE_UNITS_UU_SOUND_ZOOM,
-    };
-    match which {
-        EE_UNITS_UU_SOUND_SEEN => {
-            let loc = *location.unwrap_or(&[0.0; 3]);
-            let x = loc[0].floor() as i32 as u32;
-            let y = loc[1].floor() as i32 as u32;
-            let token = rec::world_read();
-            let Some(world) = ee_sim::world::view::WorldView::global(&token) else { return 0.0 };
-            let Some(tile) = world.map().and_then(|map| map.tile(i64::from(x), i64::from(y))) else {
-                return 0.0;
-            };
-            if world
-                .current_player()
-                .is_some_and(|player| player.sees_all() || tile.visibility(player.id() as usize) > 1)
-            {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        EE_UNITS_UU_SOUND_CAMERA_POINT => {
-            if let (Some(loc), Some(out)) = (location, out_values) {
-                let mut pt = ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
-                let mut dist = 0.0f32;
-                crate::gamecpp::utilities::ee_gamecpp_camera_point(
-                    loc.as_ptr().cast(),
-                    core::ptr::from_mut(&mut pt).cast(),
-                    &mut dist,
-                );
-                out[0] = pt.x;
-                out[1] = pt.y;
-                out[2] = pt.z;
-                out[3] = dist;
-            }
-            0.0
-        }
-        EE_UNITS_UU_SOUND_CAMERA => {
-            let t = rec::g_rts().mTransformation;
-            if let Some(out) = out_values {
-                out[0] = t.m[0][3];
-                out[1] = t.m[1][3];
-                out[2] = t.m[2][3];
-            }
-            0.0
-        }
-        EE_UNITS_UU_SOUND_Y_CLIP => rec::ref_of(crate::gamecpp::rast::game_viewport()).y_clipping_plane,
-        EE_UNITS_UU_SOUND_ZOOM => crate::gamecpp::camera_io::zoom(),
-        _ => 0.0,
-    }
-}
-
-/// The editor uses -1 when no unit is under the mouse.
-pub fn editor_unit_under_mouse() -> i32 {
-    #[cfg(not(test))]
-    {
-        use crate::screens::{editor_groups::TAB_UNITS, editor_groups_ffi::unit_tab};
-        unit_tab(TAB_UNITS as usize + 1).map_or(-1, |tab| tab.state().under_mouse)
-    }
-    #[cfg(test)]
-    0
-}
-
 // ---- EEComplexUnit.cpp hosts
-
-/// `ee_rtsucpp_dummy_head`, `_head_first_slot` (was `EEComplexUnit.cpp`).
-/// The world's unit list head when `link` is it, else 0.
-pub fn rtsucpp_dummy_head(link: usize) -> usize {
-    let head = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mUnits);
-    if link == head {
-        link
-    } else {
-        0
-    }
-}
-
-/// The head's first slot (its first member).
-pub fn rtsucpp_head_first_slot(head: usize) -> *mut usize {
-    head as *mut usize
-}
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,
 /// and replanting posts to the local input stream in simulation order.
-pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
+pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
     use ee_sim::units::player_objects::with_player_civ_mut;
     use ee_sim::units::uu_body::UnitAction;
     match action {
@@ -279,21 +208,10 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction<'_>) {
             });
             crate::civilization::buy_for_player(player, upgrade);
         }
-        UnitAction::Announce { player, message } => {
-            wstr::add_chat_line(
-                crate::gamecpp::pcolor(player as usize),
-                &crate::gamecpp::player_name(player as usize),
-                message,
-                wstr::chat_time().wrapping_mul(2),
-                0,
-            );
-        }
-        UnitAction::Replant { unit_id } => {
-            let msg = crate::gamecpp::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
-            );
-            crate::gamecpp::net::global().local_input(msg, 0xff);
-        }
+        UnitAction::Replant { unit_id } => replant(unit_id),
     }
+}
+
+pub(crate) fn replant(unit_id: u32) {
+    crate::sim_world::shared().farms.replant(unit_id);
 }

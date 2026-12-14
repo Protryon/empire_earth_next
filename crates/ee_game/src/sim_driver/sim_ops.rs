@@ -124,11 +124,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::ShowDialogMessage => {
-            let manager = rec::g_fields().mScenarioManager as *mut c_void;
-            ee_sim::scenario::entry::ee_scenario_en_manager(
-                manager,
-                ee_sim::scenario::entry::EE_SCENARIO_MN_SHOW_DIALOG,
-            );
+            crate::physics::scenario_manager_op(ee_sim::scenario::entry::EE_SCENARIO_MN_SHOW_DIALOG);
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)
@@ -176,8 +172,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         // the map's sight (EEMap::AddSight, RemoveSight, FogSeen of the world's map)
         O::MapAddSight | O::MapRemoveSight => {
-            let map = gc::map::world_map() as *mut c_void;
-            gc::map_more::ee_gamecpp_mx_sight(map, cpp, f[0], f[1], f[2], a[0] != 0, op == O::MapAddSight);
+            ee_sim::units::tile_sight_host::sight_near(p as u64, [f[0], f[1]], f[2], a[0] != 0, op == O::MapAddSight);
             0
         }
         O::MapFogSeen => {
@@ -211,7 +206,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 rec::pl_rts_mut(pl).mPlayerID as i64
             }
         }
-        O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
+        O::DmWorldFirstUnit => rec::world_units_first() as i64,
         O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
         O::DmGoalOos => {
             let r = ee_sim::units::goal_obj::invoke(p as u64, GOAL_CHECKSUM, (0, 0));

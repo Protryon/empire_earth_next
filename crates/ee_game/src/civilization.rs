@@ -137,6 +137,17 @@ pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
     buy(player, upgrade, None, Some(allow_custom()));
 }
 
+/// Refresh the editor player's purchased upgrades after the class reset.
+/// Snapshot before applying effects, which can access the player again.
+#[cfg(not(test))]
+pub(crate) fn refresh_purchased(player: u64) {
+    if let Some((target, items)) =
+        with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+    {
+        ee_gamecpp_civ_add_upgrades(player, &items, target, false);
+    }
+}
+
 /// The caller snapshots upgrades before this loop, including for staged players.
 pub fn ee_gamecpp_civ_add_upgrades(player: u64, items: &[u32], target: i32, charge: bool) {
     for &upgrade in items {
@@ -156,22 +167,17 @@ pub fn ee_gamecpp_civ_apply_level21(player: u64) {
 }
 
 /// Reapply purchased upgrades after a load. Defer level 21 until every player exists.
-pub fn ee_gamecpp_civ_reapply(player: u64) -> i32 {
+pub(crate) fn reapply_purchased(player: u64) {
     let Some((id, items)) = with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     else {
-        return CIV_FAILED;
+        return;
     };
-    let (applied, deferred) = reapply(&items, |u| apply(u, id));
+    let (_, deferred) = reapply(&items, |u| apply(u, id));
     with_player_civ_mut(player, |_, civ| {
         for u in deferred {
             civ.mDeferredUpgrades.push(u);
         }
     });
-    if applied {
-        0
-    } else {
-        CIV_FAILED
-    }
 }
 
 pub fn ee_gamecpp_civ_apply_deferred(player: u64) -> i32 {

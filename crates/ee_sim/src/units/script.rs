@@ -3,9 +3,9 @@
 //! (`EEUnitAction.cpp` 0x22a509..0x22d95f: `EEGetScriptToken`, `EEStripScript`, `RegisterAll` for both tables,
 //! `GetActionID`/`GetTriggerID` and the names, `EELoadScript`, `AddTrigger`, `Link`, `GetScript`, `DeleteScripts`).
 //!
-//! An action is a Rust object at a stable address (`Box`, kept until `DeleteScripts`) whose first field is its id, the
-//! one member C++ reads (`EEUnitAction::mType`: a unit's `mCommand` points at it); its triggers are read by the AI step
-//! (ai.rs) straight from here. The script file's bytes come from the C++ (the data path's archive-aware `FindFile`).
+//! Scripts own boxed actions at stable addresses until teardown. A command handle
+//! identifies an action, not a pointer to a standalone action number. The caller
+//! provides the archive-aware script source.
 //!
 //! The parser is the original's, byte for byte: the comment strip and blank folding, the quote-aware tokens, the
 //! `anyof(`/`allof(` lists re-read with `", "` after rewinding the cursor, the `true(`/`false(` names cut as
@@ -54,16 +54,31 @@ pub struct Trigger {
     pub false_action: u64,
 }
 
-/// One action: its id first (C++ reads `mType` there), then its triggers.
-#[repr(C)]
+/// The SendParatrooperPlaneOffMap instruction. The script supplies the
+/// ownership transfer because it can grant upgrades to a new owner, including
+/// for passengers. Only the departing plane's action needs this operation.
+#[derive(Clone, Copy, Debug)]
+pub struct AircraftDeparture {
+    pub distance: f32,
+    pub flight_time_ms: i64,
+    pub transfer_to_neutral: fn(u64) -> u64,
+}
+
+/// A script action and its triggers. No external layout is required.
 #[derive(Debug)]
 pub struct Action {
     pub kind: u32,
     pub triggers: Vec<Trigger>,
+    departure: Option<Box<AircraftDeparture>>,
 }
 
+impl Action {
+    pub fn new(kind: u32) -> Self {
+        Self { kind, triggers: Vec::new(), departure: None }
+    }
+}
 fn new_action(kind: i32) -> Box<Action> {
-    Box::new(Action { kind: kind as u32, triggers: Vec::new() })
+    Box::new(Action::new(kind as u32))
 }
 
 /// A script: its actions by id.
@@ -184,6 +199,9 @@ pub fn add_trigger(triggers: &mut Vec<Trigger>, t: Trigger) {
 
 /// Where the parser gets a script's text.
 pub trait ScriptSource {
+    /// Bind only a departure instruction found in the fully linked script.
+    fn departure(&self) -> AircraftDeparture;
+
     /// the bytes of `Unit AI Scripts\<name>.tai`, `None` when it is missing or does not open
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
@@ -326,6 +344,10 @@ pub fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
     link(&mut script);
+    let depart = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as i32;
+    if let Some(action) = script.actions.get_mut(&depart) {
+        action.departure = Some(Box::new(source.departure()));
+    }
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
     crate::world::game_hooks::with_world_mut(|w| {
         if let Some(s) = w.scripts.by_name.get(name) {
@@ -364,12 +386,24 @@ pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
     scripts.by_action.get(&action).map(|(_, id)| *id as u32)
 }
 
+/// Resolve an optional unit command while its owning world is already borrowed.
+pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> u32 {
+    action_kind_in(&world.scripts, crate::ids::ActionHandle::opt_u64(command)).unwrap_or(0)
+}
+
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown).
 pub fn action_kind(action: u64) -> Option<u32> {
     if action == 0 {
         return None;
     }
     crate::world::game_hooks::with_world(|w| action_kind_in(&w.scripts, action))
+}
+
+/// Copy the instruction while the command is registered. The transfer runs
+/// outside the world borrow and can therefore replace the unit and its command.
+pub(crate) fn departure(scripts: &Scripts, action: u64) -> Option<AircraftDeparture> {
+    let (name, id) = scripts.by_action.get(&action)?;
+    scripts.by_name.get(name)?.actions.get(id)?.departure.as_deref().copied()
 }
 
 /// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
@@ -441,6 +475,10 @@ mod tests {
     struct Files(Vec<(&'static str, &'static str)>);
 
     impl ScriptSource for Files {
+        fn departure(&self) -> AircraftDeparture {
+            AircraftDeparture { distance: 120., flight_time_ms: 800, transfer_to_neutral: |unit| unit + 17 }
+        }
+
         fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
             self.0.iter().find(|(n, _)| n.as_bytes() == name).map(|(_, t)| t.as_bytes().to_vec())
         }
@@ -540,6 +578,24 @@ mod tests {
     }
 
     #[test]
+    fn only_the_linked_departure_action_owns_the_transfer() {
+        let name = b"linked departure";
+        let mut files = Files(vec![("linked departure", "Idle\n{\n AlwaysTrue true(SendParatrooperPlaneOffMap)\n}\n")]);
+        let script = get_script(name, &mut files);
+        let idle = find_action(script, ACTION_IDLE);
+        let depart = find_action(script, 1023);
+        let instruction = crate::world::game_hooks::with_world(|world| {
+            assert!(departure(&world.scripts, idle).is_none());
+            assert!(departure(&world.scripts, 0).is_none());
+            assert_eq!(trigger_view(world, idle, 0).unwrap().0.true_action, depart);
+            departure(&world.scripts, depart).unwrap()
+        });
+        assert_eq!(instruction.distance, 120.);
+        assert_eq!(instruction.flight_time_ms, 800);
+        assert_eq!((instruction.transfer_to_neutral)(8), 25);
+    }
+
+    #[test]
     fn the_cache_the_idle_action_and_the_lookup() {
         let mut files = Files(vec![("cached test script", "Idle\n{\n  AlwaysTrue true(Idle)\n}\n")]);
         let h = get_script(b"cached test script", &mut files);
@@ -547,6 +603,8 @@ mod tests {
         let idle = find_action(h, 5000);
         assert_eq!(action_kind(idle), Some(5000));
         crate::world::game_hooks::with_world(|world| {
+            assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
+            assert_eq!(command_kind(world, None), 0);
             let (view, ids) = trigger_view(world, idle, 0).unwrap();
             assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
             assert!(trigger_view(world, idle, 1).is_none());

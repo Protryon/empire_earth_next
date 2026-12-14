@@ -22,33 +22,17 @@ use super::global_objects as gobj;
 use super::wstr;
 use super::P;
 
-/// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
-/// vectors; game core round 16). One game state (gGameState), so one set.
+use ee_sim::world::restore::Restorable;
+
+/// Game state player slots and overflow from a loaded save.
 #[derive(Default)]
 struct Lists {
     /// the players by id (Create, the loaded game's; NULL slots between)
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs, in load order
-    restorables: Vec<Restorable>,
 }
-
-/// A loaded object whose pointers StartGame repairs: the effect manager (`EEEffectManager*`; its Rust object's
-/// repair), the environment manager (`EEEnvironmentManager*`; no vtable since game core round 24: its RepairPointers
-/// is [`super::weather::ee_gamecpp_env_repair`]), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
-/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
-/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
-#[derive(Clone, Copy)]
-enum Restorable {
-    Effects(P),
-    Environment(P),
-    Calamities(P),
-    Doppelganger(ee_sim::ids::DoppelgangerId),
-}
-
-static LISTS: std::sync::Mutex<Lists> =
-    std::sync::Mutex::new(Lists { players: Vec::new(), loaded: Vec::new(), restorables: Vec::new() });
+static LISTS: std::sync::Mutex<Lists> = std::sync::Mutex::new(Lists { players: Vec::new(), loaded: Vec::new() });
 
 fn lists<R>(f: impl FnOnce(&mut Lists) -> R) -> R {
     f(&mut LISTS.lock().unwrap_or_else(|e| e.into_inner()))
@@ -95,22 +79,17 @@ pub fn loaded(i: usize) -> P {
 
 /// `mRestorables.push_back(m)` for the loaded effect manager (`m` an `EEEffectManager*`).
 pub fn restorable_push_effects(manager: P) {
-    lists(|l| l.restorables.push(Restorable::Effects(manager)));
+    crate::sim_world::shared().restorables.push(Restorable::Effects(manager));
 }
 
 /// `mRestorables.push_back(m)` for the loaded environment manager (`m` an `EEEnvironmentManager*`).
 pub fn restorable_push_environment(manager: P) {
-    lists(|l| l.restorables.push(Restorable::Environment(manager)));
+    crate::sim_world::shared().restorables.push(Restorable::Environment(manager));
 }
 
 /// The loaded calamity helper among the restorables (its place in the load order).
 pub fn restorable_push_calamities(helper: P) {
-    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
-}
-
-/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
-pub fn ee_gamecpp_state_doppelganger_push(doppelganger: ee_sim::ids::DoppelgangerId) {
-    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger)));
+    crate::sim_world::shared().restorables.push(Restorable::Calamities(helper));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -304,7 +283,7 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mCalamityHelper = core::ptr::null_mut();
     super::delete_environment(tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
-    lists(|l| l.restorables.clear());
+    crate::sim_world::shared().restorables.clear();
     let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(player_at(st, i));
@@ -319,7 +298,8 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
 pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     let st = st as P;
     let mut i = 0;
-    while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
+    let shared = crate::sim_world::shared();
+    while let Some(r) = shared.restorables.at(i) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
         match r {

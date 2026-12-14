@@ -84,15 +84,18 @@ impl CarrierHost for ClsGame {
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
         let model = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            (crate::host::game().graphic_part)(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+        let part = crate::world::game_hooks::shared().graphics.part(
+            model.handle,
+            model.animation,
+            crate::geom::graphic::Tags::Weapon,
+        );
         if part.points.is_empty() {
             return None;
         }
         let location = carrier_location(carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
         let frame = crate::units::host_fwd::unit_frame(plane);
-        let offset = (crate::host::game().tag_chain)(tag, frame).offset();
+        let offset = crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {

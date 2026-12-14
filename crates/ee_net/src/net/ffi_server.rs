@@ -532,6 +532,12 @@ fn alloc_server(s: Arc<Server<SvFfiHost>>) -> EeNetServer {
     h
 }
 
+/// Bind to this exact transport. A reused numeric slot must never receive
+/// local input intended for a previous communications session.
+pub fn downgrade(handle: EeNetServer) -> std::sync::Weak<Server<SvFfiHost>> {
+    sv(handle).as_ref().map(Arc::downgrade).unwrap_or_default()
+}
+
 fn sv(s: EeNetServer) -> Option<Arc<Server<SvFfiHost>>> {
     let idx = s.checked_sub(1)?;
     SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|slot| slot.clone())

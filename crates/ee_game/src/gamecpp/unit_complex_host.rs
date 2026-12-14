@@ -1,24 +1,11 @@
-//! Complex unit callbacks for game services.
+//! The pooled-unit leak report.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
-
-use core::ffi::c_void;
 
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::CppFile;
 
 use crate::gamecpp::records::{self as rec};
-use crate::gamecpp::wstr;
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_aem_collect;
-}
-
-pub(crate) fn insurance_notice(player: u64, text: &[u8]) {
-    wstr::add_chat_line(crate::gamecpp::pcolor(player as usize), b"", text, 5000, 2);
-}
 
 fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
     CppFile(spec.cast()).as_file_mut().write_bytes(s);
@@ -43,93 +30,5 @@ pub(crate) fn dump_unit_leaks(file: *mut EeFsSpec) {
             "Leaking Unit: {cname} at ({x},{y}). UnitID: {id} with action:{aname}, with {growth:.6} growth rate\n"
         );
         write_fs_str(file, line.as_bytes());
-    }
-}
-
-/// `ee_units_cu_host` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-#[allow(unused_variables)]
-pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f32; 4]>) -> i64 {
-    use ee_sim::units::cu_body::*;
-    use ee_sim::units::cu_dump::EE_UNITS_CU_DESCRIBE_GOAL;
-    use ee_sim::units::cu_life::*;
-    use ee_sim::units::cu_small::*;
-    use ee_sim::units::cu_world::*;
-    use ee_sim::units::u12a_small::*;
-    let u = unit as usize;
-    let unit = core::ptr::with_exposed_provenance_mut::<c_void>(u);
-    match op {
-        EE_UNITS_CU_T_POOL_NEW
-        | EE_UNITS_CU_S_POOL_DELETE
-        | EE_UNITS_CU_RESET_GOAL_QUEUES
-        | EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
-            #[cfg(not(test))]
-            {
-                super::unit_objs::complex_pool_op(op, unit, b)
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_UNITS_CU_DEBUG_DEAD_CITIZEN => 0,
-        EE_UNITS_CU_CANCEL_PATHS => {
-            #[cfg(not(test))]
-            {
-                ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::CancelPaths { unit: u as u64, auto_paths: true });
-            }
-            0
-        }
-        EE_UNITS_CU_UI_UPDATE_JIT => {
-            crate::gamecpp::msg_direct::ui_update_jit();
-            0
-        }
-        EE_UNITS_CU_PART_REPLANT => {
-            let uid = rec::rts(a as usize).mUnitID;
-            let msg = crate::gamecpp::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
-            );
-            crate::gamecpp::net::global().local_input(msg, 0xff);
-            0
-        }
-        EE_UNITS_CU_DESCRIBE_GOAL => {
-            let goal = rec::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw);
-            crate::gamecpp::unit_ai_host::ee_gamecpp_goal_debug_line(
-                goal,
-                core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-            );
-            0
-        }
-        EE_UNITS_CU_COLLECT_EFFECTS => {
-            #[cfg(not(test))]
-            {
-                let Some((x, y)) = rec::try_with_unit(u, |unit| {
-                    let loc = &unit.physical_model.location;
-                    (loc.m[0][3], loc.m[1][3])
-                }) else {
-                    return 0;
-                };
-                if let Some(io_f) = io_f {
-                    io_f[0] = x;
-                    io_f[1] = y;
-                }
-                sys::ee_screens_aem_collect(f32::from_bits(b as u32), x, y, c as u32, u);
-            }
-            0
-        }
-        EE_UNITS_CU_AFFECTING_KIND | EE_UNITS_CU_AFFECTING_GRAPHIC => {
-            let Some(effect) =
-                rec::try_with_unit(u, |unit| unit.complex.mAffectingAreaEffects.items().get(b as usize).copied())
-                    .flatten()
-            else {
-                return 0;
-            };
-            let (kind, graphic) = crate::screens::area_effect_obj::affecting_template(effect.raw());
-            if op == EE_UNITS_CU_AFFECTING_KIND {
-                i64::from(kind)
-            } else {
-                graphic as i64
-            }
-        }
-        _ => 0,
     }
 }

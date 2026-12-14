@@ -101,15 +101,16 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
     let frame = lists_view();
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
+    let shared = crate::sim_world::shared();
     let scene = EeGfxUnitsScene {
         context: std::ptr::null_mut(),
-        viewport: super::rast::frame_viewport() as *const _,
+        viewport: &shared.camera.frame,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_pref(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_pref(|p| p.mModelDetail),
-        free_camera: crate::gamecpp::globals::get!(gFreeCamera),
+        free_camera: shared.camera.free(),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
         camera_yaw: super::render_object::camera_yaw(),

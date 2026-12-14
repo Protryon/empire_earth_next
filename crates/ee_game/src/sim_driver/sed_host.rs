@@ -143,8 +143,6 @@ pub use screens_sys::*;
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
-    #[cfg(not(test))]
-    use core::ffi::c_void;
 
     macro_rules! fwd {
         ($body:expr) => {{
@@ -458,10 +456,6 @@ mod screens_sys {
         let _ = gate;
         fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
     }
-    pub fn ee_rts_world_flush_queued_placements(world: usize) {
-        let _ = world;
-        fwd!(crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void))
-    }
 }
 
 fn c_text(text: &[u8]) -> CString {
@@ -503,10 +497,25 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_INDEX_OF, objects, 0, 0, a[0] as *mut c_void) as i32 as i64
         }
-        O::SmExportText => en::ee_scenario_en_text(cpp, a[0] as *mut c_void, true, 0, false) as i64,
-        O::SmImportText => en::ee_scenario_en_text(cpp, a[0] as *mut c_void, false, a[1] as u32, a[2] != 0) as i64,
+        O::SmExportText => en::transfer_text::<gc::scenario_text::Language>(
+            cpp,
+            ee_base::fs::CppFile(a[0] as *mut c_void),
+            true,
+            0,
+            false,
+        ) as i64,
+        O::SmImportText => en::transfer_text::<gc::scenario_text::Language>(
+            cpp,
+            ee_base::fs::CppFile(a[0] as *mut c_void),
+            false,
+            a[1] as u32,
+            a[2] != 0,
+        ) as i64,
         O::SmAddPendingCopy => {
-            en::ee_scenario_en_round(cpp, en::EE_SCENARIO_MN_ADD_PENDING, a[0] as *const c_void, 0, 0);
+            en::add_pending_copy(
+                ee_sim::ids::ScenarioManagerId::from_raw(cpp as usize as u64).expect("live manager"),
+                ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64),
+            );
             0
         }
         O::SmSortList => {

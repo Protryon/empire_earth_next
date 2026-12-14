@@ -20,6 +20,7 @@ use crate::units::cu_world::*;
 use crate::units::eu_body::*;
 use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
+use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::u12a_small::*;
@@ -84,23 +85,6 @@ pub(crate) fn release_unit_ref(unit: u64) {
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
-}
-
-/// Finish the simple unit destructor. Keep the record visible for verification
-/// and store removal, but do not retain a unit borrow across either call.
-pub(super) fn retire_simple_unit(unit: u64) {
-    let Some((id, valid)) = with_unit_id_mut(unit, |units, id| {
-        let record = units.get_mut(id).expect("live unit");
-        record.rts.mObjectKind.mValue = 0;
-        (id, record.rts.mIsValid)
-    }) else {
-        return;
-    };
-    if valid {
-        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-    }
-    crate::units::us_fill::game::ee_units_store_remove_object(unit);
-    drop(with_units_mut(|units| crate::units::eu_more::unlink_unit(units, id)));
 }
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
@@ -261,11 +245,6 @@ pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
         graphic_effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
     });
-}
-
-/// `EEGraphicEffect::Get(index)`
-fn graphic_effect(index: u32) -> u64 {
-    crate::world::effects::effects().graphic_effect(index)
 }
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0

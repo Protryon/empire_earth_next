@@ -82,17 +82,278 @@ pub struct EeCalamityTail {
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
-/// `class EECalamity` (C++ only as a type: the Rust makes it, see [`EeCalamityTail`]).
-pub struct EeCxxCalamity {
-    _opaque: [u8; 0],
+use super::calamity_class as cc;
+use super::calamity_class::{ClassKey, ClassSnapshot};
+use ee_base::math::types::Ge3DPoint;
+use std::sync::{Arc, RwLock};
+
+/// Database and unit IDs as received from a goal or scenario command.
+#[derive(Clone, Copy, Debug)]
+pub enum CastTarget {
+    Global,
+    Location(i32, i32),
+    Unit(u32),
 }
 
-/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
-/// by enum.
-#[derive(Clone, Debug, Default)]
-pub struct EeCalamityManagerFields {
-    pub mCalamities: Vec<*mut EeCxxCalamity>,
-    pub mCalamityClasses: Vec<*mut EeCxxCalamityClass>,
+#[derive(Clone, Copy, Debug)]
+pub struct CastOrder {
+    pub class: u32,
+    pub caster: u32,
+    pub player: u32,
+    pub target: CastTarget,
+}
+
+/// The game only needs live handles and coordinates to start effects.
+/// These are consumed synchronously, after releasing the World borrow.
+pub enum Destination {
+    Global,
+    Location(Ge3DPoint),
+    Unit(u64),
+}
+
+pub struct ResolvedCast {
+    pub caster: u64,
+    pub player: u32,
+    pub target: Destination,
+}
+
+impl CastOrder {
+    fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
+        use crate::units::uu_cases::world_unit_in;
+        if class.handle == 0 {
+            return None;
+        }
+        let target = match (self.target, cc::target_kind(class.kind)) {
+            (CastTarget::Global, cc::EE_CALAMITY_TARGET_GLOBAL) => Destination::Global,
+            (CastTarget::Location(x, y), cc::EE_CALAMITY_TARGET_LOCATION) => {
+                let z = world.map()?.tile(x as u32 as i64, y as u32 as i64)?.height();
+                Destination::Location(Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z))
+            }
+            (CastTarget::Unit(id), cc::EE_CALAMITY_TARGET_UNIT) => {
+                let unit = world_unit_in(world, id);
+                if unit == 0 {
+                    return None;
+                }
+                Destination::Unit(unit)
+            }
+            _ => return None,
+        };
+        let caster = world_unit_in(world, self.caster);
+        // Scenario and projectile casts can omit the caster, except for global casts.
+        if caster == 0 && (self.caster != u32::MAX || matches!(target, Destination::Global)) {
+            return None;
+        }
+        Some(ResolvedCast { caster, player: self.player, target })
+    }
+
+    /// CALC records successful creation even if the subsequent Start failed.
+    /// Start emits its own CALT and CALS records before CALC.
+    pub fn execute(self) -> bool {
+        Self::execute_from(|_| self)
+    }
+
+    /// Build projectile orders under the same borrow used to resolve IDs.
+    pub(crate) fn execute_from(order: impl FnOnce(&crate::World) -> Self) -> bool {
+        let Some(env) = crate::world::game_hooks::environment() else { return false };
+        if !env.calamities.loaded() {
+            return false;
+        }
+        let (order, cast) = crate::scenario::world_views::read_world(|world| {
+            let order = order(world);
+            let cast = env.calamities.prepare(world, order);
+            (order, cast)
+        });
+        let ok = cast.is_some();
+        if let Some((row, cast)) = cast {
+            row.start(cast);
+        }
+        if crate::app::capture::ee_app_capture_active() {
+            let (kind, id, x, y) = match order.target {
+                CastTarget::Global => (0, 0, 0, 0),
+                CastTarget::Location(x, y) => (1, 0, x, y),
+                CastTarget::Unit(id) => (2, id, 0, 0),
+            };
+            super::capture_rec::ee_tech_capture_calamity(kind, order.class, order.caster, id, x, y, order.player, ok);
+        }
+        ok
+    }
+}
+
+/// A live class owns the native class record, its sounds, effects and functor.
+/// The record is released on the game's explicit database destruction pass.
+pub trait CalamityClass: std::fmt::Debug + Send + Sync {
+    fn snapshot(&self) -> ClassSnapshot;
+    fn start(&self, request: ResolvedCast);
+}
+
+/// Only the simulation can borrow a class for a synchronous cast. All other
+/// readers receive a numeric snapshot, never a reference to game resources.
+#[derive(Debug)]
+pub struct LoadedClass {
+    snapshot: ClassSnapshot,
+    owner: Arc<dyn CalamityClass>,
+}
+
+impl LoadedClass {
+    pub fn new(class: impl CalamityClass + 'static) -> Self {
+        Self { snapshot: class.snapshot(), owner: Arc::new(class) }
+    }
+}
+
+/// World-owned class database and active instances. No game code runs under either lock.
+#[derive(Debug, Default)]
+pub struct Calamities {
+    pub(super) cast_depth: std::sync::atomic::AtomicUsize,
+    classes: RwLock<Option<Vec<Option<LoadedClass>>>>,
+    active: RwLock<Vec<(usize, i32)>>,
+}
+
+impl Calamities {
+    pub fn loaded(&self) -> bool {
+        self.classes.read().unwrap().is_some()
+    }
+
+    /// Release in database order, outside the write lock. A cast holds its
+    /// lease only through synchronous Start. Destruction runs after simulation
+    /// shutdown and must never defer the final release to another thread.
+    fn replace(&self, rows: Option<Vec<Option<LoadedClass>>>) -> u32 {
+        let old = {
+            let mut db = self.classes.write().unwrap();
+            if let Some(previous) = db.as_ref() {
+                assert!(
+                    previous.iter().flatten().all(|row| Arc::strong_count(&row.owner) == 1),
+                    "cannot unload during a cast"
+                );
+            }
+            std::mem::replace(&mut *db, rows)
+        };
+        let Some(previous) = old else { return 0 };
+        let count = previous.len() as u32;
+        for row in previous {
+            drop(row);
+        }
+        count
+    }
+
+    pub fn unload(&self) -> u32 {
+        self.replace(None)
+    }
+
+    pub fn replace_classes(&self, rows: Vec<Option<LoadedClass>>) {
+        self.replace(Some(rows));
+    }
+
+    fn prepare(&self, world: &crate::World, order: CastOrder) -> Option<(Arc<dyn CalamityClass>, ResolvedCast)> {
+        let db = self.classes.read().unwrap();
+        let row = db.as_ref()?.get(order.class as usize)?.as_ref()?;
+        let cast = order.resolve(world, row.snapshot)?;
+        Some((Arc::clone(&row.owner), cast))
+    }
+
+    pub fn class_count(&self) -> u32 {
+        self.classes.read().unwrap().as_ref().map_or(0, |rows| rows.len() as u32)
+    }
+
+    pub fn class(&self, key: ClassKey) -> Option<ClassSnapshot> {
+        let db = self.classes.read().unwrap();
+        let rows = db.as_ref()?;
+        match key {
+            ClassKey::Index(i) => rows.get(i as usize)?.as_ref().map(|row| row.snapshot),
+            ClassKey::Handle(h) => rows.iter().flatten().map(|row| row.snapshot).find(|row| h != 0 && h == row.handle),
+        }
+    }
+
+    pub fn class_index(&self, handle: u64) -> Option<usize> {
+        self.classes
+            .read()
+            .unwrap()
+            .as_ref()?
+            .iter()
+            .position(|row| row.as_ref().map_or(0, |c| c.snapshot.handle) == handle)
+    }
+
+    pub fn active_index(&self, handle: usize) -> Option<usize> {
+        self.active.read().unwrap().iter().position(|&(h, _)| h == handle)
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active.read().unwrap().len()
+    }
+
+    pub fn active_handle(&self, index: usize) -> Option<usize> {
+        self.active.read().unwrap().get(index).map(|&(handle, _)| handle)
+    }
+
+    pub fn active_handles(&self) -> Vec<usize> {
+        self.active.read().unwrap().iter().map(|&(handle, _)| handle).collect()
+    }
+
+    pub fn is_active(&self, class_enum: i32) -> bool {
+        self.active.read().unwrap().iter().any(|&(_, k)| class_enum == k)
+    }
+
+    pub fn add_active(&self, handle: usize, class_enum: i32) {
+        self.active.write().unwrap().push((handle, class_enum));
+    }
+
+    pub fn remove_active(&self, index: usize) {
+        self.active.write().unwrap().remove(index);
+    }
+
+    pub fn clear_active(&self) {
+        self.active.write().unwrap().clear();
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
+    crate::world::game_hooks::environment()?.calamities.class(key)
+}
+
+#[test]
+fn calamities_keep_database_holes_and_restore_order_per_world() {
+    let a = crate::World::new();
+    let b = crate::World::new();
+    let index = &a.shared.environment.calamities;
+    let row = ClassSnapshot { handle: 17, kind: 23, ..Default::default() };
+    impl CalamityClass for FakeClass {
+        fn snapshot(&self) -> ClassSnapshot {
+            self.0
+        }
+        fn start(&self, _: ResolvedCast) {
+            unreachable!()
+        }
+    }
+    #[derive(Debug)]
+    struct FakeClass(ClassSnapshot);
+    index.replace_classes(vec![None, Some(LoadedClass::new(FakeClass(row)))]);
+    assert!(index.class(ClassKey::Index(0)).is_none());
+    assert_eq!(index.class_index(0), Some(0));
+    assert_eq!(index.class_index(17), Some(1));
+    assert_eq!(index.class(ClassKey::Index(1)).unwrap().kind, 23);
+    assert_eq!(index.class(ClassKey::Handle(17)).unwrap().handle, 17);
+    assert!(b.shared.environment.calamities.class(ClassKey::Handle(17)).is_none());
+    index.add_active(10, 23);
+    index.add_active(5, 4);
+    index.add_active(7, 23);
+    index.remove_active(0);
+    assert_eq!(index.active_handles(), [5, 7]);
+    assert!(index.is_active(23));
+    assert_eq!(index.active_index(7), Some(1));
+    assert!(!b.shared.environment.calamities.is_active(23));
+    index.remove_active(1);
+    assert!(!index.is_active(23));
+    index.clear_active();
+    assert!(index.active_handle(0).is_none());
+    index.unload();
+    assert!(!index.loaded());
+    assert!(index.class(ClassKey::Handle(17)).is_none());
+
+    let owner = crate::world::game_hooks::WorldAccess::new(a);
+    owner.update(|w| {
+        w.shared.environment.calamities.replace_classes(vec![Some(LoadedClass::new(FakeClass(row)))]);
+        assert_eq!(owner.shared().environment.calamities.class_count(), 1);
+    });
 }
 
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect

@@ -51,7 +51,7 @@ fn uc_is(class: u64, which: i32) -> i64 {
 /// i1 set, an `EEComplexUnit*`, the same address; a tile; a class), the current player's selection the groups'.
 fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::camera_io as camera;
-    use crate::gamecpp::globals::{get, have, set};
+    use crate::gamecpp::globals::{get, have};
     use crate::gamecpp::message::{group_contains, group_do, group_get, group_len, group_unit, group_with, unit_id};
     use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
@@ -281,11 +281,11 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if matches!(key, EE_SCREENS_GAH_N_WON | EE_SCREENS_GAH_N_WON_CLEAR | EE_SCREENS_GAH_N_WON_REJOIN) => 0,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_COMMS) => have!(gCommunications) as i64,
         _ if key == EE_SCREENS_GAH_N_CLEAR => {
-            set!(gCommunications, std::ptr::null_mut());
+            crate::gamecpp::session_objs::clear_communications();
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOWING_OFF) => {
-            set!(gCameraFollowing, false);
+            crate::sim_world::shared().camera.set_following(false);
             0
         }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN
@@ -749,7 +749,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {
                 let pt = [f[0], f[1], f[2]];
-                cal::ee_gamecpp_calamity_class_can_cast(
+                ee_sim::tech::calamity_cast_world::check(
                     [p as u64, i[1] as u64, i[5] as u64],
                     &pt,
                     [i[2] as u32, i[3] as u32],

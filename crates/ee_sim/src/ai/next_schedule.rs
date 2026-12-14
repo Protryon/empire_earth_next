@@ -46,46 +46,89 @@ fn computer(p: &PlayerView<'_>) -> u64 {
     p.computer_player_handle()
 }
 
-/// `Update` (the physics tick): the game log's tick, the sim hash, the micro step, then the computer player whose
-/// turn it is.
-pub fn ee_ai_update(time: u32, log: bool) {
-    let (count, session) = crate::ai::ai_world(|w| (w.ai_schedule.players.len(), w.ai_session.clone()));
-    if log {
-        crate::ai::personality::set_trace_on(&session);
-    }
-    if crate::ai::personality::trace_hash_on(&session) && count > 0 {
-        trace::ee_ai_trace_hash(&session, time);
-    }
-    ee_ai_next_micro_tick(&session, time);
-    let (player, ready) = crate::ai::ai_world(|w| {
-        let s = &w.ai_schedule;
-        let ready = time >= s.next_time && !s.players.is_empty();
-        (s.players.get(s.next_player as usize).copied().unwrap_or(0), ready)
-    });
-    if !ready {
-        return;
-    }
-    let active = player != 0 && crate::cp::player_game::ctx_of(player).read_fields(|fields| fields.mActive);
-    if active {
-        let me = CpHandle(player);
-        if trace_on(&session) {
-            // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
-            let start = std::time::Instant::now();
-            crate::cp::player_game::ee_cp_pl_update(player, time);
-            let microseconds = start.elapsed().as_micros() as i64;
-            trace::ee_ai_trace_profile(&session, player_id(me), time, microseconds);
+/// One game-log tick. Unit checksums must precede the physics counter sample.
+pub struct Tick {
+    time: u32,
+    session: Arc<Session>,
+}
+
+impl Tick {
+    /// A restored player may have a micro step before the first scheduled strategy update.
+    /// Leave the game catalog unloaded when there is no computer player at all.
+    pub fn begin(time: u32, log: bool) -> Option<(Self, Option<trace::TraceSample>)> {
+        let (count, session, has_players) = crate::ai::ai_world(|w| {
+            let count = w.ai_schedule.players.len();
+            let has_players = count > 0 || w.players().any(|(_, player)| player.computer().is_some());
+            (count, w.ai_session.clone(), has_players)
+        });
+        if log {
+            crate::ai::personality::set_trace_on(&session);
+        }
+        if !has_players {
+            return None;
+        }
+        let hash = if crate::ai::personality::trace_hash_on(&session) && count > 0 {
+            trace::unit_hash(&session, time)
         } else {
-            crate::cp::player_game::ee_cp_pl_update(player, time);
-        }
+            None
+        };
+        Some((Self { time, session }, hash))
     }
-    crate::ai::ai_world_mut(|w| {
-        let s = &mut w.ai_schedule;
-        s.next_player += 1;
-        if s.next_player as usize == s.players.len() {
-            s.next_player = 0;
+
+    /// Advance micro scripts, then prepare this interval's player, if due.
+    pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
+        let Self { time, session } = self;
+        ee_ai_next_micro_tick(&session, time, scripts);
+        let (player, ready) = crate::ai::ai_world(|w| {
+            let s = &w.ai_schedule;
+            let ready = time >= s.next_time && !s.players.is_empty();
+            (s.players.get(s.next_player as usize).copied().unwrap_or(0), ready)
+        });
+        if !ready {
+            return None;
         }
-        s.next_time = s.interval.wrapping_add(time);
-    });
+        let active = player != 0 && crate::cp::player_game::ctx_of(player).read_fields(|fields| fields.mActive);
+        let profile = (active && trace_on(&session)).then(std::time::Instant::now);
+        let update = active.then(|| crate::cp::player_game::Update::prepare(player, scripts));
+        Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
+    }
+}
+
+/// A scheduled turn, including inactive players whose slot still advances.
+#[must_use = "finish the scheduled turn after loading any selected civilization"]
+pub struct Turn<'a> {
+    time: u32,
+    session: Arc<Session>,
+    player: CpHandle,
+    profile: Option<std::time::Instant>,
+    update: Option<crate::cp::player_game::Update>,
+    scripts: ScriptInputs<'a>,
+}
+
+impl Turn<'_> {
+    pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
+        self.update.as_ref()?.civilization_file()
+    }
+
+    pub fn finish(self) {
+        let Self { time, session, player, profile, update, scripts } = self;
+        if let Some(update) = update {
+            update.finish(time, scripts);
+            if let Some(start) = profile {
+                // Real-time profiling includes file I/O and never feeds back into the simulation.
+                let microseconds = start.elapsed().as_micros() as i64;
+                trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
+            }
+        }
+        crate::ai::ai_world_mut(|w| {
+            let s = &mut w.ai_schedule;
+            s.next_player += 1;
+            if s.next_player as usize == s.players.len() {
+                s.next_player = 0;
+            }
+            s.next_time = s.interval.wrapping_add(time);
+        });
+    }
 }
 
 /// The save's part (EEPWorldHelper: `EE_UNITS_WORLD_AI_SCHEDULE`): the next player and time -> the player count.

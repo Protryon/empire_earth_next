@@ -184,7 +184,7 @@ fn world_once() {
             answers2d: EeGfxEffectAnswers2D {
                 confirm_goal: unused(),
                 animation_sound: unused(),
-                draw_blood: unused(),
+                effect_visibility: unused(),
                 tile_blocked: unused(),
                 area_effect: unused(),
                 area_effects: unused(),

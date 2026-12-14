@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    jit_count: usize,
+    cancelled: Option<usize>,
+    replanted: Vec<(u32, usize)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     /// answers that change with each ask of (op, a): popped front first
@@ -28,12 +31,23 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn cancel_paths(&mut self, _unit: u64) {
+        self.cancelled = Some(self.log.len());
+    }
+    fn post_jit(&mut self) {
+        self.jit_count += 1;
+    }
+
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
         assert_eq!(tile, 5);
         vec![100]
     }
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        assert_eq!(unit, 1);
+        if op == crate::units::cu_more::EE_UNITS_CUM_UNIT_ID {
+            assert_eq!(unit, 1 + self.count(op) as u64, "read the newly completed part");
+        } else {
+            assert_eq!(unit, 1);
+        }
         self.log.push((op, a, b, c));
         if op == EE_UNITS_CU_SOUND_PARAMETERS {
             f[0] = 0.25;
@@ -97,7 +111,7 @@ fn kill_releases_the_world_in_order() {
     let at = |op| ops.iter().position(|&o| o == op).unwrap();
     assert!(at(EE_UNITS_CU_UNIT_TAKEN) < at(EE_UNITS_CU_SWAP_KIND));
     assert!(at(EE_UNITS_CU_HOLDER_RELEASE) < at(EE_UNITS_CU_CLEAR_HOLDER_FIELD));
-    assert!(at(EE_UNITS_CU_CANCEL_PATHS) < at(EE_UNITS_CU_DROP_PATH));
+    assert_eq!(h.cancelled, Some(at(EE_UNITS_CU_DROP_PATH)));
     assert!(at(EE_UNITS_CU_START_ACTION) < at(EE_UNITS_CU_ACTION_CHANGED));
     assert_eq!(ops.last(), Some(&EE_UNITS_CU_UNIT_KILL));
     assert_eq!(h.log.last().unwrap().2, 1);
@@ -174,7 +188,7 @@ fn start_production_starts_the_first_available_entry() {
     start_production(&mut h, 1);
     assert!(h.log.contains(&(EE_UNITS_CU_PLAY_EFFECT, 0, 300, 0)));
     assert!(h.log.contains(&(EE_UNITS_CU_SET_PRODUCTION_TIME, 0, 10, 0)), "7 * 1.5 rounds to even");
-    assert_eq!(h.count(EE_UNITS_CU_UI_UPDATE_JIT), 0);
+    assert_eq!(h.jit_count, 0);
     assert_eq!(h.ops().last(), Some(&EE_UNITS_CU_QUEUE_POP_FRONT));
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 0, "no draw for a class other than the citizen");
 }
@@ -189,7 +203,41 @@ fn start_production_refunds_unavailable_entries() {
     start_production(&mut h, 1);
     assert_eq!(h.count(EE_UNITS_CU_REFUND_TECHNOLOGY), 2);
     assert!(h.log.contains(&(EE_UNITS_CU_REFUND_TECHNOLOGY, 41, bits(1.0), 0)));
-    assert_eq!(h.count(EE_UNITS_CU_UI_UPDATE_JIT), 2);
+    assert_eq!(h.jit_count, 2);
+}
+
+#[test]
+fn completed_granaries_replant_with_the_part_id() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_CU_EE_PLAYER, 1, 60)
+        .answer(EE_UNITS_CU_PART_UNIT_TYPE, 1, UNIT_TYPE_GRANARY)
+        .answer(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, 0x8000_0001);
+    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
+    let buttons = h.ops().iter().position(|&op| op == EE_UNITS_CU_PART_LOAD_BUTTONS).unwrap();
+    assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
+    assert_eq!(h.log[buttons - 1].0, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID);
+}
+
+#[test]
+fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_CU_PART_NEXT, 1, 2)
+        .answer(EE_UNITS_CU_EE_PLAYER, 1, 60)
+        .answer(EE_UNITS_CU_EE_PLAYER, 2, 60)
+        .answer(EE_UNITS_CU_PART_UNIT_TYPE, 1, UNIT_TYPE_GRANARY)
+        .answer(EE_UNITS_CU_PART_UNIT_TYPE, 2, UNIT_TYPE_GRANARY_IMPROVED)
+        .sequence(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, &[444, 555]);
+    let mut sent = Vec::new();
+    set_built_with(&mut h, 1, true, true, |h, id| {
+        sent.push((
+            id,
+            h.count(EE_UNITS_CU_PART_UNIT_COMPLETED),
+            h.count(EE_UNITS_CU_PART_LOAD_BUTTONS),
+            h.count(EE_UNITS_CU_PART_PAID),
+        ));
+    });
+    assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
+    assert!(h.replanted.is_empty());
 }
 
 #[test]
@@ -199,13 +247,13 @@ fn set_built_walks_the_parts() {
         2,
         0x34,
     );
-    set_built(&mut h, 1, 1, 1, 1);
+    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     assert!(h.log.contains(&(EE_UNITS_CU_PART_UNIT_COMPLETED, 1, 60, 0)));
-    assert_eq!(h.count(EE_UNITS_CU_PART_REPLANT), 0, "the second part has no player");
+    assert_eq!(h.replanted.len(), 0, "the second part has no player");
     assert_eq!(h.count(EE_UNITS_CU_PART_LOAD_BUTTONS), 2);
     assert_eq!(h.count(EE_UNITS_CU_PART_PAID), 2);
     let mut h = Mock::default();
-    set_built(&mut h, 1, 0, 1, 0);
+    clear_built_parts(&mut h, 1);
     assert_eq!(
         h.ops(),
         [EE_UNITS_CU_EE_PLAYER, EE_UNITS_CU_PART_SET_BUILT, EE_UNITS_CU_PART_NEXT],

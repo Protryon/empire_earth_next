@@ -12,13 +12,6 @@
 
 use std::ffi::c_void;
 
-/// Typed context passed to `ee_scenariocpp_world_y`.
-pub enum EeScenarioYCtx<'a> {
-    None,
-    Unit(u64),
-    Run(&'a mut crate::scenario::run_state::EeScenarioRun),
-}
-
 /// Records and preference inputs for one scenario operation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -100,8 +93,6 @@ pub const EE_SCENARIO_EN_AREA_INDEX: u32 = 28;
 /// `gPhysics->mCurrentTick`.
 pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
 
-/// `manager->mPendingEffects.clear()`.
-pub const EE_SCENARIO_EN_PENDING_CLEAR: u32 = 41;
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -176,13 +167,6 @@ pub const EE_SCENARIO_MN_SET_TIMED_HAS_RUN: u32 = 3007;
 /// `ReplaceUnit(a, b)` (cinematic.rs).
 pub const EE_SCENARIO_MN_REPLACE_UNIT: u32 = 3008;
 
-/// The text file host's context record (`EESMTextContext`, EEScenarioManager.cpp): the manager, the file.
-#[derive(Clone, Copy, Debug)]
-pub struct EeScenarioTextContext {
-    pub manager: *mut c_void,
-    pub file: *mut c_void,
-}
-
 /// The capture's wrapper of a run (the C++'s `if (!Active()) return run(); seed; r = run(); record(r, seed)`).
 pub fn captured<R: Copy>(
     active: bool,
@@ -236,6 +220,36 @@ pub mod game {
     use crate::scenario::{cinematic, objeval, placement, save, text, trigger_members};
     use crate::world::unit_arrays::VecMember;
 
+    /// Engine-owned state and presentation for one scenario execution.
+    pub trait ScenarioGame: crate::scenario::effect_bindings::EffectBindings {
+        fn seed() -> u32;
+        fn last_checksum() -> u32;
+        fn checksum(flags: u32) -> u32;
+        fn restore_checksum(value: u32) -> u32;
+        fn tick_seconds() -> f32;
+        fn dialog_paused() -> bool;
+        fn line_start() -> [f32; 2];
+        fn side_scroll_speed() -> f32;
+        fn camera_set_start(x: f32, y: f32);
+        fn letterbox() -> f32;
+        fn latency(value: u32);
+        fn hide_messages();
+        fn stop_sounds();
+        fn letterbox_out();
+        fn letterbox_in();
+        fn fade_in();
+        fn save_game_speed() -> f32;
+        fn restore_game_speed();
+        fn close_main_form();
+        fn ui_state(state: u32);
+        fn cursor_lock(locked: bool);
+        fn mouse_pointer(index: i32);
+        fn center_mouse();
+        fn post_dialog(msg: &elements::EESMDialogMessage);
+        fn message_move(msg: &elements::EESMDialogMessage, facing: bool);
+        fn unload_media(player: u32, unit_class: i32);
+    }
+
     /// One scenario record or registered world member.
     fn en(entry_id: u32, p: *mut c_void, a: i64) -> i64 {
         use crate::world::view::WorldView;
@@ -271,14 +285,6 @@ pub mod game {
                     })
                 })
                 .unwrap_or(0),
-            EE_SCENARIO_EN_PENDING_CLEAR => {
-                if let Some(mid) = opt_mgr_id(p) {
-                    crate::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
-                    });
-                }
-                0
-            }
             EE_SCENARIO_EN_PHYSICS_TICK | EE_SCENARIO_EN_MANAGER => crate::scenario::world_views::with_read(|t| {
                 let Some(world) = WorldView::global(t) else {
                     return 0;
@@ -325,9 +331,7 @@ pub mod game {
     fn active() -> bool {
         crate::app::capture::ee_app_capture_active()
     }
-    fn seed() -> u32 {
-        (crate::host::game().scenario_capture_physics)(crate::scenario::sm_capture::CapturePhysics::Seed)
-    }
+
     fn save_version() -> EeScenarioCapVersion {
         let (major, minor) = crate::save_versions::CURRENT;
         version(major, minor)
@@ -337,12 +341,16 @@ pub mod game {
     }
 
     /// A world call: the host world_route.rs names for `op` (the dispatcher's range tests, in its order).
-    fn world(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: u32, args: &[i64; 6]) -> i64 {
+    pub(crate) fn world<G: ScenarioGame>(
+        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+        op: u32,
+        args: &[i64; 6],
+    ) -> i64 {
         use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
         let a: &[i64] = args;
         {
             if let Some(v) = crate::scenario::tech_native::world(op, a, &mut || {
-                world(ctx, crate::scenario::world_compose::EE_SCENARIO_WX_EFFECT_TECH, &[0i64; 6])
+                world::<G>(ctx, crate::scenario::world_compose::EE_SCENARIO_WX_EFFECT_TECH, &[0i64; 6])
             }) {
                 return v;
             }
@@ -391,7 +399,7 @@ pub mod game {
                     EE_SCENARIO_WK_EFFECT_ADD => {
                         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
                         let eff_p = core::ptr::with_exposed_provenance(a[0] as usize);
-                        ee_scenario_en_round(m, EE_SCENARIO_MN_ADD_PENDING, eff_p, 0, 0);
+                        ee_scenario_en_round::<G>(m, EE_SCENARIO_MN_ADD_PENDING, eff_p, 0, 0);
                         return 0;
                     }
                     EE_SCENARIO_WK_EFFECT_FREE => {
@@ -453,13 +461,13 @@ pub mod game {
                     EE_SCENARIO_RX_FIND_OBJECT => return find(lists::EE_SCENARIO_LIST_OBJECTS),
                     EE_SCENARIO_RX_FIND_CONDITION => return find(lists::EE_SCENARIO_LIST_CONDITIONS),
                     EE_SCENARIO_RX_OBJECT_EVALUATE => {
-                        return ee_scenario_en_object_evaluate(
+                        return ee_scenario_en_object_evaluate::<G>(
                             core::ptr::with_exposed_provenance_mut(a[0] as usize),
                             false,
                         ) as i64
                     }
                     EE_SCENARIO_RX_CONDITION_EVALUATE => {
-                        return ee_scenario_en_condition_evaluate(
+                        return ee_scenario_en_condition_evaluate::<G>(
                             core::ptr::with_exposed_provenance_mut(a[0] as usize),
                             ctx.host().difficulty,
                         ) as i64
@@ -474,11 +482,13 @@ pub mod game {
                     _ => {}
                 }
             }
-            if let Some(value) = crate::scenario::world_views::answer(ctx, op, args, &Look) {
+            if let Some(value) =
+                crate::scenario::world_views::answer(ctx, op, args, &Look::<G>(std::marker::PhantomData))
+            {
                 return value;
             }
             let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            if let Some(value) = crate::scenario::host_native::world(ctx, op, a, &unit_by_id, &manager) {
+            if let Some(value) = crate::scenario::host_native::world::<G>(ctx, op, a, &unit_by_id, &manager) {
                 return value;
             }
             match route(op) {
@@ -488,38 +498,21 @@ pub mod game {
                 R::ChangeUnit => 0,
                 // Read statements are handled above. Unrecognized ones historically returned zero.
                 R::Read | R::Class | R::Object => 0,
-                R::Text => {
-                    use crate::scenario::effect_text::*;
-                    let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
-                        EeScenarioYCtx::Unit(ctx.host().unit as usize as u64)
-                    } else if matches!(
-                        op,
-                        EE_SCENARIO_WY_FLARE | EE_SCENARIO_WY_CHAT_BOX | EE_SCENARIO_WY_CU_UNITS_CLEAR
-                    ) {
-                        EeScenarioYCtx::None
-                    } else {
-                        EeScenarioYCtx::Run(ctx.run_mut().expect("effect run"))
-                    };
-                    (crate::host::game().ee_scenariocpp_world_y)(yctx, op, args)
-                }
-                R::Create => {
-                    (crate::host::game().ee_scenariocpp_world_create)(ctx.run_mut().expect("effect run"), op, args)
-                }
-                R::Atom => {
-                    (crate::host::game().ee_scenariocpp_world_atom)(ctx.run_mut().expect("effect run"), op, args)
-                }
+                R::Text => crate::scenario::effect_bindings::text::<G>(ctx, op, args, || opt_mgr_id(manager())),
                 R::Run if op == crate::scenario::effect::EE_SCENARIO_WORLD_EXPAND_MESSAGE => {
-                    expand_message(ctx.run_mut().expect("effect run"));
+                    expand_message::<G>(ctx.run_mut().expect("effect run"));
                     0
                 }
-                R::Run => (crate::host::game().ee_scenariocpp_host_world)(ctx.run_mut().expect("effect run"), op, args),
+                R::Create | R::Atom | R::Run => {
+                    crate::scenario::effect_bindings::apply::<G>(ctx.run_mut().expect("effect run"), op, args)
+                }
             }
         }
     }
 
     /// The world views' lookups through the C++ host: `gWorld.GetUnit(id)`, an effect's record.
-    struct Look;
-    impl crate::scenario::world_views::Lookups for Look {
+    struct Look<G>(std::marker::PhantomData<G>);
+    impl<G: ScenarioGame> crate::scenario::world_views::Lookups for Look<G> {
         fn unit(&self, id: i64) -> u64 {
             unit_by_id(id)
         }
@@ -563,7 +556,7 @@ pub mod game {
             random: bool,
             mode: i32,
         ) {
-            ee_scenario_en_change_unit(
+            ee_scenario_en_change_unit::<G>(
                 attribute,
                 percent,
                 core::ptr::with_exposed_provenance_mut(unit as usize),
@@ -574,7 +567,7 @@ pub mod game {
             );
         }
         fn area_center(&self, index: i64) -> i64 {
-            let (x, y) = area_center_tile(en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index));
+            let (x, y) = area_center_tile::<G>(en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index));
             crate::scenario::world_route::ee_scenario_pack_xy(x, y)
         }
     }
@@ -590,9 +583,8 @@ pub mod game {
         crate::world::game_hooks::world_unit(id as u32)
     }
 
-    /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
-    /// host's.
-    fn round_op(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> i64 {
+    /// Resolve records and simulation state before calling out to the game.
+    fn round_op<G: ScenarioGame>(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> i64 {
         let mid = round.manager;
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
@@ -602,7 +594,6 @@ pub mod game {
                 EE_SCENARIO_ROUND_MESSAGE_MOVE_TO, EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING,
                 EE_SCENARIO_ROUND_POST_DIALOG,
             };
-            use crate::scenario::manager_compose::{EE_SCENARIO_ROUND_EFFECT_COPY, EE_SCENARIO_ROUND_EFFECT_NEW};
             use crate::scenario::round::EE_SCENARIO_ROUND_CLEAR_CHAT;
             match op {
                 EE_SCENARIO_ROUND_CLEAR_CHAT => {
@@ -619,48 +610,32 @@ pub mod game {
                     crate::scenario::store::with_manager_mut(mid, |mgr| mgr.data.mUnitClassMedia.clear());
                     return 0;
                 }
-                EE_SCENARIO_ROUND_EFFECT_NEW => {
-                    return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
-                        .map_or(0, |id| id.to_raw() as i64)
-                }
-                EE_SCENARIO_ROUND_EFFECT_COPY => {
-                    if let (Some(to), Some(from)) = (
-                        crate::ids::ScenarioElementId::from_raw(a as u64),
-                        crate::ids::ScenarioElementId::from_raw(b as u64),
-                    ) {
-                        crate::scenario::store::with_two_elements(to, from, |dst, src| {
-                            dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
-                        });
-                    }
-                    return 0;
-                }
                 EE_SCENARIO_ROUND_POST_DIALOG
                 | EE_SCENARIO_ROUND_MESSAGE_MOVE_TO
                 | EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING => {
                     let mut copy =
                         crate::scenario::store::with_manager(mid, |mgr| mgr.messages.items[a as usize].clone_of())
                             .expect("live manager");
-                    let r = (crate::host::game().ee_scenariocpp_round_op)(op, a, b, time, Some(&copy));
+                    if op == EE_SCENARIO_ROUND_POST_DIALOG {
+                        G::post_dialog(&copy);
+                    } else {
+                        G::message_move(&copy, op == EE_SCENARIO_ROUND_MESSAGE_MOVE_TO_FACING);
+                    }
                     copy.destroy();
-                    return r;
+                    return 0;
                 }
                 EE_SCENARIO_ROUND_MEDIA_UNLOAD => {
                     let entry = crate::scenario::store::with_manager(mid, |mgr| {
                         mgr.data.mUnitClassMedia.as_slice()[a as usize]
                     })
                     .expect("live manager");
-                    return (crate::host::game().ee_scenariocpp_round_op)(
-                        op,
-                        entry.mPlayer as i64,
-                        entry.mUnitClass as i64,
-                        time,
-                        None,
-                    );
+                    G::unload_media(entry.mPlayer as u32, entry.mUnitClass as i32);
+                    return 0;
                 }
                 _ => {}
             }
         }
-        if let Some(v) = round_list_op(round, op, a, b, time)
+        if let Some(v) = round_list_op::<G>(round, op, a, b, time)
             .or_else(|| record_round_op(mid, op))
             .or_else(|| message_round_op(mid, op, a))
         {
@@ -679,24 +654,65 @@ pub mod game {
                 _ => (unit_by_id(m.mUnitID as i64) != 0) as i64,
             };
         }
-        crate::scenario::world_views::round(mid, op, [a, b])
-            .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_round_op)(op, a, b, time, None))
+        if let Some(v) = crate::scenario::world_views::round::<G>(mid, op, [a, b]) {
+            return v;
+        }
+        use crate::scenario::{cinematic::*, manager_compose::*, round::*, world_route::ee_scenario_f32_bits};
+        match op {
+            EE_SCENARIO_ROUND_TICK_SECONDS => return ee_scenario_f32_bits(G::tick_seconds()),
+            EE_SCENARIO_ROUND_DIALOG_PAUSED => return G::dialog_paused() as i64,
+            EE_SCENARIO_ROUND_LINE_START => {
+                let [x, y] = G::line_start();
+                return (u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32)) as i64;
+            }
+            EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => return ee_scenario_f32_bits(G::side_scroll_speed()),
+            EE_SCENARIO_ROUND_CAMERA_SET_START => {
+                G::camera_set_start(f32::from_bits(a as u32), f32::from_bits(b as u32))
+            }
+            EE_SCENARIO_ROUND_LETTERBOX => return ee_scenario_f32_bits(G::letterbox()),
+            EE_SCENARIO_ROUND_LATENCY => G::latency(a as u32),
+            EE_SCENARIO_ROUND_POST_HIDE => G::hide_messages(),
+            EE_SCENARIO_ROUND_STOP_SOUNDS => G::stop_sounds(),
+            EE_SCENARIO_ROUND_LETTERBOX_OUT => G::letterbox_out(),
+            EE_SCENARIO_ROUND_LETTERBOX_IN => G::letterbox_in(),
+            EE_SCENARIO_ROUND_FADE_IN => G::fade_in(),
+            EE_SCENARIO_ROUND_SAVE_GAME_SPEED => return ee_scenario_f32_bits(G::save_game_speed()),
+            EE_SCENARIO_ROUND_RESTORE_GAME_SPEED => G::restore_game_speed(),
+            EE_SCENARIO_ROUND_CLOSE_MAIN_FORM => G::close_main_form(),
+            EE_SCENARIO_ROUND_FORM_UI_STATE => G::ui_state(a as u32),
+            EE_SCENARIO_ROUND_FORM_CURSOR_LOCK => {
+                G::cursor_lock(a != 0);
+                return (a != 0) as i64;
+            }
+            EE_SCENARIO_ROUND_MOUSE_POINTER => {
+                G::mouse_pointer(a as i32);
+                return a as i32 as i64;
+            }
+            EE_SCENARIO_ROUND_MOUSE_CENTER => G::center_mouse(),
+            _ => {}
+        }
+        0
     }
 
     /// Host writes left after the player record updates in `Host::write`.
-    fn write(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: u32, player: i32, args: [i64; 3]) {
+    pub(crate) fn write<G: ScenarioGame>(
+        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+        op: u32,
+        player: i32,
+        args: [i64; 3],
+    ) {
         let [b, c, d] = args;
         let hctx = ctx.host_mut();
-        if crate::scenario::host_native::write(hctx, op, player, b, c, d) {
+        if crate::scenario::host_native::write::<G>(hctx, op, player, b, c, d) {
             return;
         }
         if (objeval::EE_SCENARIO_WRITE_OBJ_CLEAR..=objeval::EE_SCENARIO_WRITE_OBJ_TRUNCATE).contains(&op) {
-            object_write(hctx.object, op, b);
+            object_write::<G>(hctx.object, op, b);
         }
     }
 
     /// Evaluate's change `op` (objeval.rs `EE_SCENARIO_WRITE_OBJ_*`) of the object `o`'s unit list.
-    fn object_write(o: *mut c_void, op: u32, b: i64) {
+    fn object_write<G: ScenarioGame>(o: *mut c_void, op: u32, b: i64) {
         use crate::scenario::objeval::*;
         if op == EE_SCENARIO_WRITE_OBJ_COPY_PARENT {
             let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
@@ -714,7 +730,7 @@ pub mod game {
                 EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as u32),
                 EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
                     let mut empty = EeScenarioHostContext::default();
-                    let mut h = host(&mut empty);
+                    let mut h = host::<G>(&mut empty);
                     crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
                 }
                 _ => units.with(|v| v.truncate(b as usize)),
@@ -749,87 +765,25 @@ pub mod game {
     }
 
     /// Reads still needed after the world and player queries in `Host::read4`.
-    fn read(ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>, op: u32, args: [i32; 4]) -> i64 {
+    pub(crate) fn read<G: ScenarioGame>(
+        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+        op: u32,
+        args: [i32; 4],
+    ) -> i64 {
         let [a, b, c, d] = args;
         if let Some(v) = object_read(ctx, op, a, b) {
             return v;
         }
         if op == crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED {
             // the capture's seed (-1 outside a capture)
-            return if active() { seed() as i64 } else { -1 };
+            return if active() { G::seed() as i64 } else { -1 };
         }
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let hctx = ctx.host_mut();
-        crate::scenario::host_native::read(hctx, op, a, b, c, d, &unit_by_id, &manager)
+        crate::scenario::host_native::read::<G>(hctx, op, a, b, c, d, &unit_by_id, &manager)
     }
 
-    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the host's.
-    #[allow(clippy::too_many_arguments)]
-    fn text_op(
-        ctx: &mut EeScenarioTextContext,
-        op: u32,
-        slot: u32,
-        value: i32,
-        element: *mut c_void,
-        text: &std::ffi::CStr,
-        text2: &std::ffi::CStr,
-        out: &mut Vec<u8>,
-    ) -> i64 {
-        let get = op == text::EE_SCENARIO_TEXT_OP_GET;
-        if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
-            return crate::scenario::world_views::with_read(|t| {
-                crate::world::view::WorldView::global(t).map_or(0, |w| w.num_players())
-            }) as i64;
-        }
-        if slot == text::EE_SCENARIO_TEXT_CHAT && (get || op == text::EE_SCENARIO_TEXT_OP_SET) {
-            crate::scenario::store::with_condition_mut(elem_id(element), |c| {
-                if get {
-                    out.extend_from_slice(&c.mChatText.bytes_vec());
-                } else {
-                    c.mChatText.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        if get || op == text::EE_SCENARIO_TEXT_OP_SET {
-            crate::scenario::store::with_effect_mut(elem_id(element), |e| {
-                let s = match slot {
-                    text::EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
-                    text::EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
-                    _ => &mut e.mDescription,
-                };
-                if get {
-                    out.extend_from_slice(&s.bytes_vec());
-                } else {
-                    s.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        if op == text::EE_SCENARIO_TEXT_OP_CLEAR_ERRORS {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| mgr.data.mImportErrors.clear());
-            return 0;
-        }
-        if op == text::EE_SCENARIO_TEXT_OP_MEDIA || op == text::EE_SCENARIO_TEXT_OP_SET_MEDIA {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| {
-                let sec = mgr.media_strings.section(slot as usize);
-                if op == text::EE_SCENARIO_TEXT_OP_MEDIA {
-                    out.extend_from_slice(&sec.bytes_vec());
-                } else {
-                    sec.assign_bytes(text.to_bytes());
-                }
-            });
-            return 1;
-        }
-        let ok = (crate::host::game().ee_scenariocpp_text_op)(ctx.file as usize as u64, op, value, text, text2, out);
-        if op == text::EE_SCENARIO_TEXT_OP_ERROR_PUSH {
-            crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| mgr.data.mImportErrors.push(out));
-            return 0;
-        }
-        i64::from(ok)
-    }
-
-    fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
+    pub(crate) fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         let id = opt_mgr_id(m).and_then(|mid| {
             crate::scenario::store::with_manager(mid, |mgr| {
@@ -841,30 +795,30 @@ pub mod game {
     }
 
     /// The host table over `ctx`.
-    fn table(ctx: crate::scenario::host::ScenarioHostTarget<'_>) -> EeScenarioHost<'_> {
-        EeScenarioHost { ctx, read, write, world, object: host_object }
+    fn table<G: ScenarioGame>(ctx: crate::scenario::host::ScenarioHostTarget<'_>) -> EeScenarioHost<'_, G> {
+        EeScenarioHost { ctx, game: std::marker::PhantomData }
     }
 
     /// The host table over `ctx`.
-    fn host(ctx: &mut EeScenarioHostContext) -> EeScenarioHost<'_> {
-        table(crate::scenario::host::ScenarioHostTarget::Host(ctx))
+    fn host<G: ScenarioGame>(ctx: &mut EeScenarioHostContext) -> EeScenarioHost<'_, G> {
+        table::<G>(crate::scenario::host::ScenarioHostTarget::Host(ctx))
     }
 
     /// One effect run's call `op` (world_route.rs EE_SCENARIO_WORLD_RUN_*) on the host's run, argument `a`.
-    fn run_op(h: &mut EeScenarioHost<'_>, op: u32, a: i64) -> i64 {
+    fn run_op<G: ScenarioGame>(h: &mut EeScenarioHost<'_, G>, op: u32, a: i64) -> i64 {
         let args = [a, 0, 0, 0, 0, 0];
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-        if let Some(value) = crate::scenario::host_native::world(&mut h.ctx, op, &args, &unit_by_id, &manager) {
+        if let Some(value) = crate::scenario::host_native::world::<G>(&mut h.ctx, op, &args, &unit_by_id, &manager) {
             return value;
         }
-        (crate::host::game().ee_scenariocpp_host_world)(h.ctx.run_mut().expect("effect run"), op, &args)
+        0
     }
 
     /// `f` over a new effect run of effect `e` (the C++'s EESMEffectRun, the original's locals) and its host table;
     /// the run is freed after.
-    fn with_run(e: *mut c_void, f: impl FnOnce(&mut EeScenarioHost<'_>)) {
+    fn with_run<G: ScenarioGame>(e: *mut c_void, f: impl FnOnce(&mut EeScenarioHost<'_, G>)) {
         let mut run = crate::scenario::run_state::EeScenarioRun::new(e);
-        let mut h = table(crate::scenario::host::ScenarioHostTarget::Run(&mut run));
+        let mut h = table::<G>(crate::scenario::host::ScenarioHostTarget::Run(&mut run));
         f(&mut h);
     }
 
@@ -928,11 +882,11 @@ pub mod game {
 
     /// The list host over `manager` (`names` the name list out, `None` for none).
     fn with_lists<R>(
-        manager: *mut c_void,
+        manager: crate::ids::ScenarioManagerId,
         names: Option<&mut EeScenarioNames>,
         f: impl FnOnce(&EeScenarioListHost<'_>) -> R,
     ) -> R {
-        let host = EeScenarioListHost { manager: mgr_id(manager), names: std::cell::RefCell::new(names), op: list_op };
+        let host = EeScenarioListHost { manager, names: std::cell::RefCell::new(names), op: list_op };
         f(&host)
     }
 
@@ -1239,7 +1193,7 @@ pub mod game {
     }
 
     /// A round operation on the manager `mid`'s element lists (Rust's), else None.
-    fn round_list_op(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> Option<i64> {
+    fn round_list_op<G: ScenarioGame>(round: &EeScenarioRoundHost, op: u32, a: i64, b: i64, time: f32) -> Option<i64> {
         let mid = round.manager;
         use crate::scenario::cinematic::{
             EE_SCENARIO_ROUND_OBJECT_COUNT, EE_SCENARIO_ROUND_OBJECT_REPLACE, EE_SCENARIO_ROUND_PENDING_COUNT,
@@ -1248,9 +1202,7 @@ pub mod game {
         use crate::scenario::lists::{
             EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
         };
-        use crate::scenario::manager_compose::{
-            EE_SCENARIO_ROUND_EFFECTS, EE_SCENARIO_ROUND_EFFECT_AT, EE_SCENARIO_ROUND_PENDING_PUSH,
-        };
+        use crate::scenario::manager_compose::{EE_SCENARIO_ROUND_EFFECTS, EE_SCENARIO_ROUND_EFFECT_AT};
         use crate::scenario::round::{
             EE_SCENARIO_ROUND_EFFECT_EXISTS, EE_SCENARIO_ROUND_EVALUATE_TRIGGER, EE_SCENARIO_ROUND_EXECUTE,
             EE_SCENARIO_ROUND_TRIGGER_COUNT,
@@ -1267,7 +1219,7 @@ pub mod game {
             EE_SCENARIO_ROUND_TRIGGER_COUNT => len(EE_SCENARIO_LIST_TRIGGERS),
             EE_SCENARIO_ROUND_TRIGGER_FIELDS => at(EE_SCENARIO_LIST_TRIGGERS) as usize as i64,
             EE_SCENARIO_ROUND_EVALUATE_TRIGGER => {
-                ee_scenario_en_trigger_evaluate(
+                ee_scenario_en_trigger_evaluate::<G>(
                     at(EE_SCENARIO_LIST_TRIGGERS),
                     time,
                     round.difficulty.expect("trigger evaluation during update"),
@@ -1278,21 +1230,13 @@ pub mod game {
             EE_SCENARIO_ROUND_EFFECT_AT => at(EE_SCENARIO_LIST_EFFECTS) as usize as i64,
             EE_SCENARIO_ROUND_EFFECT_EXISTS => !at(EE_SCENARIO_LIST_EFFECTS).is_null() as i64,
             EE_SCENARIO_ROUND_EXECUTE => {
-                ee_scenario_en_effect_execute(at(EE_SCENARIO_LIST_EFFECTS), b != 0);
-                0
-            }
-            EE_SCENARIO_ROUND_PENDING_PUSH => {
-                if let Some(id) = crate::ids::ScenarioElementId::from_raw(a as u64) {
-                    crate::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.lists.list_mut(EE_SCENARIO_LIST_PENDING).push(id);
-                    });
-                }
+                ee_scenario_en_effect_execute::<G>(at(EE_SCENARIO_LIST_EFFECTS), b != 0);
                 0
             }
             EE_SCENARIO_ROUND_PENDING_COUNT => len(EE_SCENARIO_LIST_PENDING),
             EE_SCENARIO_ROUND_PENDING_EXISTS => !at(EE_SCENARIO_LIST_PENDING).is_null() as i64,
             EE_SCENARIO_ROUND_PENDING_EXECUTE => {
-                ee_scenario_en_effect_execute(at(EE_SCENARIO_LIST_PENDING), false);
+                ee_scenario_en_effect_execute::<G>(at(EE_SCENARIO_LIST_PENDING), false);
                 0
             }
             EE_SCENARIO_ROUND_OBJECT_COUNT => len(EE_SCENARIO_LIST_OBJECTS),
@@ -1354,8 +1298,8 @@ pub mod game {
     }
 
     /// The round host over `manager` (`EESMRoundHost`).
-    fn round_host(manager: *mut c_void) -> EeScenarioRoundHost {
-        EeScenarioRoundHost { manager: mgr_id(manager), difficulty: None, op: round_op }
+    fn round_host<G: ScenarioGame>(manager: *mut c_void) -> EeScenarioRoundHost {
+        EeScenarioRoundHost { manager: mgr_id(manager), difficulty: None, op: round_op::<G> }
     }
 
     fn null() -> *mut c_void {
@@ -1367,17 +1311,17 @@ pub mod game {
 
     // --------------------------------------------------------------------------------------- the condition
     /// `EESMCondition::Evaluate` (with the SMCE record).
-    fn ee_scenario_en_condition_evaluate(c: *mut c_void, difficulty: i32) -> bool {
+    fn ee_scenario_en_condition_evaluate<G: ScenarioGame>(c: *mut c_void, difficulty: i32) -> bool {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { condition: c, difficulty, ..Default::default() };
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             let cond = crate::scenario::store::with_condition(elem_id(c), |cond| {
                 crate::scenario::condition::EeScenarioCondition::from(&cond.mFields)
             })
             .expect("live condition");
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
-        captured(active(), &mut seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition(c, r, s))
+        captured(active(), &mut G::seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition::<G>(c, r, s))
     }
 
     /// `EESMCondition::Load` / `Save`.
@@ -1415,25 +1359,25 @@ pub mod game {
     }
 
     /// `EESMObject::Evaluate` (with the SMOB record).
-    pub fn ee_scenario_en_object_evaluate(o: *mut c_void, include_dead: bool) -> bool {
+    pub fn ee_scenario_en_object_evaluate<G: ScenarioGame>(o: *mut c_void, include_dead: bool) -> bool {
         let run = || {
             let mut ctx = EeScenarioHostContext { object: o, ..Default::default() };
-            let mut t = crate::scenario::objeval::ObjectTable { host: host(&mut ctx), object: elem_id(o) };
+            let mut t = crate::scenario::objeval::ObjectTable { host: host::<G>(&mut ctx), object: elem_id(o) };
             crate::scenario::objeval::evaluate(&mut t, include_dead)
         };
         if !active() {
             return run();
         }
-        let before = cap::ee_scenario_cap_object_begin(o);
+        let before = cap::ee_scenario_cap_object_begin::<G>(o);
         let r = run();
-        cap::ee_scenario_cap_object_end(o, include_dead, r, &before);
+        cap::ee_scenario_cap_object_end::<G>(o, include_dead, r, &before);
         r
     }
 
     /// `EESMObject::PickUnitType`.
-    pub fn ee_scenario_en_object_pick_unit_type(o: *mut c_void) -> i32 {
+    pub fn ee_scenario_en_object_pick_unit_type<G: ScenarioGame>(o: *mut c_void) -> i32 {
         let mut ctx = EeScenarioHostContext::default();
-        let mut h = host(&mut ctx);
+        let mut h = host::<G>(&mut ctx);
         let filter = with_object(o, |obj| crate::scenario::object::EeScenarioObjectFilter::from(&obj.mFields));
         crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
     }
@@ -1447,7 +1391,7 @@ pub mod game {
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
-    pub fn ee_scenario_en_find_placement(
+    pub fn ee_scenario_en_find_placement<G: ScenarioGame>(
         o: *mut c_void,
         unit_type: u32,
         x: &mut f32,
@@ -1456,12 +1400,12 @@ pub mod game {
     ) -> bool {
         let mut location = [*x, *y];
         let r = if !active() {
-            find_placement_uncaptured(o, unit_type, &mut location, try_random)
+            find_placement_uncaptured::<G>(o, unit_type, &mut location, try_random)
         } else {
-            let s = seed();
-            let r = find_placement_uncaptured(o, unit_type, &mut location, try_random);
+            let s = G::seed();
+            let r = find_placement_uncaptured::<G>(o, unit_type, &mut location, try_random);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
-            cap::ee_scenario_cap_placement(o, unit_type, try_random, r, px, py, s);
+            cap::ee_scenario_cap_placement::<G>(o, unit_type, try_random, r, px, py, s);
             r
         };
         *x = location[0];
@@ -1469,22 +1413,27 @@ pub mod game {
         r
     }
 
-    fn find_placement_uncaptured(o: *mut c_void, unit_type: u32, location: &mut [f32; 2], random: bool) -> bool {
+    fn find_placement_uncaptured<G: ScenarioGame>(
+        o: *mut c_void,
+        unit_type: u32,
+        location: &mut [f32; 2],
+        random: bool,
+    ) -> bool {
         let obj_fields = with_object(o, |obj| obj.mFields);
         let area = en_ptr(EE_SCENARIO_EN_AREA_AT, null(), obj_fields.mArea as i64);
         let record = (!area.is_null()).then(|| with_area_fields(area, |f| f.record()));
         let mut ctx = EeScenarioHostContext::default();
-        let mut h = host(&mut ctx);
+        let mut h = host::<G>(&mut ctx);
         let result =
             placement::find_placement(&mut h, &obj_fields, record.as_ref(), unit_type as u32, random, location);
         if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
             if !active() {
-                return find_placement_uncaptured(o, unit_type, location, false);
+                return find_placement_uncaptured::<G>(o, unit_type, location, false);
             }
-            let s = seed();
-            let r = find_placement_uncaptured(o, unit_type, location, false);
+            let s = G::seed();
+            let r = find_placement_uncaptured::<G>(o, unit_type, location, false);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
-            cap::ee_scenario_cap_placement(o, unit_type, false, r, px, py, s);
+            cap::ee_scenario_cap_placement::<G>(o, unit_type, false, r, px, py, s);
             return r;
         }
         result == placement::EE_SCENARIO_PLACEMENT_FOUND
@@ -1554,7 +1503,7 @@ pub mod game {
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
-    pub fn ee_scenario_en_change_unit(
+    pub fn ee_scenario_en_change_unit<G: ScenarioGame>(
         attribute: u32,
         percent: bool,
         unit: *mut c_void,
@@ -1563,27 +1512,27 @@ pub mod game {
         random: bool,
         mode: i32,
     ) {
-        let s = if active() { seed() } else { 0 };
+        let s = if active() { G::seed() } else { 0 };
         let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
         {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if active() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after =
                 if id >= 0 { core::ptr::with_exposed_provenance_mut(unit_by_id(id as i64) as usize) } else { null() };
-            cap::ee_scenario_cap_unit_change(0, &args, after, null(), null(), s, save_version());
+            cap::ee_scenario_cap_unit_change::<G>(0, &args, after, null(), null(), s, save_version());
         }
     }
 
     // ----------------------------------------------------------------------------------------- the trigger
     /// `EESMTrigger::Evaluate` (with the SMTE record).
-    fn ee_scenario_en_trigger_evaluate(t: *mut c_void, time: f32, difficulty: i32) {
+    fn ee_scenario_en_trigger_evaluate<G: ScenarioGame>(t: *mut c_void, time: f32, difficulty: i32) {
         let run = || {
             let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             trigger_members::ee_scenario_trigger_evaluate_member(&mut h, t, time);
         };
         if !active() {
@@ -1591,9 +1540,9 @@ pub mod game {
             return;
         }
         let before = cap::ee_scenario_cap_trigger_before(t);
-        let s = seed();
+        let s = G::seed();
         run();
-        cap::ee_scenario_cap_trigger(t, &before, time, s);
+        cap::ee_scenario_cap_trigger::<G>(t, &before, time, s);
     }
 
     /// `EESMTrigger::Load` / `Save` (the name, the text, the entries through the trigger).
@@ -1615,7 +1564,7 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the effect
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
-    pub fn ee_scenario_en_effect_set_player_attribute(
+    pub fn ee_scenario_en_effect_set_player_attribute<G: ScenarioGame>(
         e: *mut c_void,
         player: i32,
         attribute: u32,
@@ -1624,49 +1573,49 @@ pub mod game {
     ) {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { effect: e, ..Default::default() };
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
         };
-        captured(active(), &mut seed, &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_player_attribute(player, attribute, mode, amount, s, save_version())
+        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+            cap::ee_scenario_cap_player_attribute::<G>(player, attribute, mode, amount, s, save_version())
         });
     }
 
     /// `EESMEffect::Execute` (with the SMEX record; the run's context the C++'s EESMEffectRun).
-    pub fn ee_scenario_en_effect_execute(e: *mut c_void, cinematic: bool) {
+    pub fn ee_scenario_en_effect_execute<G: ScenarioGame>(e: *mut c_void, cinematic: bool) {
         let mut run = || {
             let fields = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields).expect("live effect");
-            with_run(e, |h| crate::scenario::effect::execute(h, &fields, cinematic));
+            with_run::<G>(e, |h| crate::scenario::effect::execute(h, &fields, cinematic));
         };
-        captured(active(), &mut seed, &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_effect(e, cinematic, s, save_version())
+        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+            cap::ee_scenario_cap_effect::<G>(e, cinematic, s, save_version())
         });
     }
 
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
-    pub fn ee_scenario_en_effect_create_units(e: *mut c_void) {
+    pub fn ee_scenario_en_effect_create_units<G: ScenarioGame>(e: *mut c_void) {
         use crate::scenario::world_route::{
             EE_SCENARIO_WORLD_RUN_CREATED, EE_SCENARIO_WORLD_RUN_OBJECT, EE_SCENARIO_WORLD_RUN_SET_UNITS,
         };
-        with_run(e, |h| {
+        with_run::<G>(e, |h| {
             let object: *mut c_void =
-                core::ptr::with_exposed_provenance_mut(run_op(h, EE_SCENARIO_WORLD_RUN_OBJECT, 0) as usize);
+                core::ptr::with_exposed_provenance_mut(run_op::<G>(h, EE_SCENARIO_WORLD_RUN_OBJECT, 0) as usize);
             if object.is_null() {
                 return;
             }
             let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
             let fields = with_object(object, |o| o.mFields);
             if crate::scenario::create::create_units(h, index as i32, &fields)
-                && run_op(h, EE_SCENARIO_WORLD_RUN_CREATED, 0) > 0
+                && run_op::<G>(h, EE_SCENARIO_WORLD_RUN_CREATED, 0) > 0
             {
-                run_op(h, EE_SCENARIO_WORLD_RUN_SET_UNITS, 0);
+                run_op::<G>(h, EE_SCENARIO_WORLD_RUN_SET_UNITS, 0);
             }
         });
     }
 
     /// Snapshot the source before expanding tokens, since expansion can call back into the scenario store.
-    fn expand_message(run: &mut crate::scenario::run_state::EeScenarioRun) {
+    fn expand_message<G: ScenarioGame>(run: &mut crate::scenario::run_state::EeScenarioRun) {
         let effect = run.ctx.effect;
         let Some(kept) =
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mMessage.bytes_vec()))
@@ -1674,12 +1623,12 @@ pub mod game {
             return;
         };
         let capture = active();
-        let s = if capture { seed() } else { 0 };
+        let s = if capture { G::seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
-        let expanded = crate::scenario::tokens::expand_tokens(&mut host(&mut ctx), &kept);
+        let expanded = crate::scenario::tokens::expand_tokens(&mut host::<G>(&mut ctx), &kept);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
-            cap::ee_scenario_cap_tokens(&kept, result.as_bytes(), s);
+            cap::ee_scenario_cap_tokens::<G>(&kept, result.as_bytes(), s);
         }
         run.text.assign_bytes(result.as_bytes());
     }
@@ -1751,7 +1700,7 @@ pub mod game {
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
     pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
         // `Reset()`
-        ee_scenario_en_manager(m, EE_SCENARIO_MN_RESET);
+        reset_manager(mgr_id(m));
         let r = manager_io(m, file, major, minor, false);
         if active() {
             cap::ee_scenario_cap_saved(m, 0, r as i32, version(major, minor));
@@ -1786,12 +1735,12 @@ pub mod game {
     }
 
     /// TEST ONLY: SMUP of manager `m` (`human` a human plays) with the save version.
-    pub fn ee_scenario_en_cap_update(m: *const c_void, human: bool) {
-        cap::ee_scenario_cap_update(m, human, save_version());
+    pub fn ee_scenario_en_cap_update<G: ScenarioGame>(m: *const c_void, human: bool) {
+        cap::ee_scenario_cap_update::<G>(m, human, save_version());
     }
 
     /// TEST ONLY: SMCU (`kind`, the 7 longs `args`, the unit, player and upgrade, the seed) with the save version.
-    pub fn ee_scenario_en_cap_unit_change(
+    pub fn ee_scenario_en_cap_unit_change<G: ScenarioGame>(
         kind: i32,
         args: &[i32; 7],
         unit: *const c_void,
@@ -1799,14 +1748,14 @@ pub mod game {
         upgrade: *const c_void,
         seed: u32,
     ) {
-        cap::ee_scenario_cap_unit_change(kind, args, unit, player, upgrade, seed, save_version());
+        cap::ee_scenario_cap_unit_change::<G>(kind, args, unit, player, upgrade, seed, save_version());
     }
 
     /// The manager's methods over its round host (`EE_SCENARIO_MN_DESTROY` ..): `effect` the effect of the pending and
     /// timed ones, `a`, `b` their numbers.
-    pub fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: i32, b: i32) {
+    pub fn ee_scenario_en_round<G: ScenarioGame>(m: *mut c_void, op: u32, effect: *const c_void, a: i32, b: i32) {
         use crate::scenario::manager_compose as mc;
-        let h = round_host(m);
+        let h = round_host::<G>(m);
         match op {
             EE_SCENARIO_MN_DESTROY => mc::ee_scenario_manager_destroy(h),
             EE_SCENARIO_MN_END_CINEMATIC => cinematic::ee_scenario_end_cinematic(h),
@@ -1814,7 +1763,9 @@ pub mod game {
             EE_SCENARIO_MN_START_CINEMATIC => cinematic::ee_scenario_start_cinematic(h),
             EE_SCENARIO_MN_APPLY_PENDING => cinematic::ee_scenario_apply_pending(h),
             EE_SCENARIO_MN_MOVE_CAMERA => mc::ee_scenario_move_camera_to_start(h),
-            EE_SCENARIO_MN_ADD_PENDING => mc::ee_scenario_add_pending(h, effect),
+            EE_SCENARIO_MN_ADD_PENDING => {
+                add_pending_copy(h.manager, crate::ids::ScenarioElementId::from_raw(effect as usize as u64))
+            }
             EE_SCENARIO_MN_SET_TIMED_HAS_RUN => mc::ee_scenario_set_timed_has_run(h, effect, a != 0),
             EE_SCENARIO_MN_REPLACE_UNIT => cinematic::ee_scenario_replace_unit(h, a, b),
             _ => {}
@@ -1822,28 +1773,37 @@ pub mod game {
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
-    pub fn update_manager(manager: crate::ids::ScenarioManagerId, difficulty: i32) {
-        let mut host = EeScenarioRoundHost { manager, difficulty: Some(difficulty), op: round_op };
+    pub fn update_manager<G: ScenarioGame>(manager: crate::ids::ScenarioManagerId, difficulty: i32) {
+        let mut host = EeScenarioRoundHost { manager, difficulty: Some(difficulty), op: round_op::<G> };
         crate::scenario::round::update(&mut host);
     }
 
+    /// Queue a detached effect copy. Editor replay also uses this with no running game.
+    pub fn add_pending_copy(mid: crate::ids::ScenarioManagerId, effect: Option<crate::ids::ScenarioElementId>) {
+        crate::scenario::store::with_mut(|store| store.add_pending_copy(mid, effect));
+    }
+
+    pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
+        crate::scenario::store::with_manager_mut(mid, |mgr| {
+            crate::scenario::manager::reset(&mut mgr.fields, &mut mgr.timed);
+        });
+        with_lists(mid, None, lists::host_reset);
+        crate::scenario::store::with_manager_mut(mid, |mgr| {
+            mgr.lists.list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
+        });
+    }
+
     /// `ShowDialogMessage`, `Prepare` (`EE_SCENARIO_MN_*`).
-    pub fn ee_scenario_en_manager(m: *mut c_void, op: u32) {
-        let mut h = round_host(m);
+    pub fn ee_scenario_en_manager<G: ScenarioGame>(m: *mut c_void, op: u32) {
+        let mut h = round_host::<G>(m);
         match op {
             EE_SCENARIO_MN_SHOW_DIALOG => crate::scenario::round::show_dialog(&mut h),
-            EE_SCENARIO_MN_RESET => {
-                crate::scenario::store::with_manager_mut(h.manager, |mgr| {
-                    crate::scenario::manager::reset(&mut mgr.fields, &mut mgr.timed);
-                });
-                ee_scenario_en_list(m, EE_SCENARIO_LS_RESET, 0, 0, 0, null());
-                en(EE_SCENARIO_EN_PENDING_CLEAR, m, 0);
-            }
+            EE_SCENARIO_MN_RESET => reset_manager(mgr_id(m)),
             EE_SCENARIO_MN_PREPARE => {
                 cinematic::ee_scenario_unload_media(h, true);
-                with_lists(m, None, |l| {
+                with_lists(mgr_id(m), None, |l| {
                     let mut ctx = EeScenarioHostContext::default();
-                    let mut sh = host(&mut ctx);
+                    let mut sh = host::<G>(&mut ctx);
                     lists::host_prepare_media(l, &mut sh);
                 });
             }
@@ -1852,32 +1812,41 @@ pub mod game {
     }
 
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    pub fn ee_scenario_en_text(m: *mut c_void, file: *mut c_void, export: bool, kind: u32, validate: bool) -> i32 {
-        let mut ctx = EeScenarioTextContext { manager: m, file };
-        with_lists(m, None, |l| {
-            let mut op =
-                |op, slot, value, element, text: &std::ffi::CStr, text2: &std::ffi::CStr, out: &mut Vec<u8>| {
-                    text_op(&mut ctx, op, slot, value, element, text, text2, out)
-                };
-            let mut h = text::EeScenarioTextHost { op: &mut op };
+    pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
+        m: *mut c_void,
+        mut stream: ee_base::fs::CppFile,
+        export: bool,
+        kind: u32,
+        validate: bool,
+    ) -> i32 {
+        let mut stream = stream.as_file_mut();
+        let file = stream.as_spec_mut();
+        let mut doc = crate::scenario::text_file::Document::<F> {
+            manager: mgr_id(m),
+            file,
+            eof: false,
+            format: std::marker::PhantomData,
+        };
+        with_lists(mgr_id(m), None, |l| {
+            let mut lists = lists::HostLists(l);
             if export {
-                text::ee_scenario_text_export(l, &mut h)
+                text::export(&mut lists, &mut doc)
             } else {
-                text::ee_scenario_text_import(l, &mut h, kind, validate)
+                text::import(&mut lists, &mut doc, kind, validate)
             }
         })
     }
 
     /// `EEScenarioManager::Get*Names` into `out`.
     pub fn ee_scenario_en_list_names(m: *mut c_void, list: u32, out: &mut EeScenarioNames) {
-        with_lists(m, Some(out), |l| lists::host_names(l, list));
+        with_lists(mgr_id(m), Some(out), |l| lists::host_names(l, list));
     }
 
     /// The manager's list entries (`EE_SCENARIO_LS_*`; `Reset`'s lists, `SortList`, `NewEntry`, `MoveEntry`,
     /// `DeleteEntry`, `DuplicateEntry`, the `Find*ByID`s, `GetObjectIndex`, `ObjectChanged`): an
     /// element's address, a bool or an index.
     pub fn ee_scenario_en_list(m: *mut c_void, op: u32, list: u32, a: i64, b: i64, p: *mut c_void) -> i64 {
-        with_lists(m, None, |l| match op {
+        with_lists(mgr_id(m), None, |l| match op {
             EE_SCENARIO_LS_RESET => {
                 lists::host_reset(l);
                 0
@@ -1939,38 +1908,38 @@ pub mod game {
     }
 
     /// `EESMArea::ContainsUnit` (with the SMAR record kind 0).
-    pub fn ee_scenario_en_area_contains_unit(a: *mut c_void, unit: *mut c_void) -> bool {
+    pub fn ee_scenario_en_area_contains_unit<G: ScenarioGame>(a: *mut c_void, unit: *mut c_void) -> bool {
         let result = !unit.is_null() && {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             let record = with_area_fields(a, |f| f.record());
             area::contains_unit(&mut h, &record)
         };
         if active() {
             let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
-            cap::ee_scenario_cap_area(a, 0, id, 0, result as i32, 0, 0);
+            cap::ee_scenario_cap_area::<G>(a, 0, id, 0, result as i32, 0, 0);
         }
         result
     }
 
     /// `EESMArea::ContainsTile` (with the SMAR record kind 1).
-    pub fn ee_scenario_en_area_contains_tile(a: *mut c_void, x: i32, y: i32) -> bool {
+    pub fn ee_scenario_en_area_contains_tile<G: ScenarioGame>(a: *mut c_void, x: i32, y: i32) -> bool {
         let result = {
             let mut ctx = EeScenarioHostContext::default();
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             let record = with_area_fields(a, |f| f.record());
             area::contains_tile(&mut h, &record, x as i32, y as i32)
         };
         if active() {
-            cap::ee_scenario_cap_area(a, 1, x, y, result as i32, 0, 0);
+            cap::ee_scenario_cap_area::<G>(a, 1, x, y, result as i32, 0, 0);
         }
         result
     }
 
-    fn area_center_tile(a: *mut c_void) -> (i32, i32) {
+    fn area_center_tile<G: ScenarioGame>(a: *mut c_void) -> (i32, i32) {
         let (x, y) = {
             let mut ctx = EeScenarioHostContext::default();
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             let mut record = with_area_fields(a, |f| f.record());
             let tile = area::center_tile(&mut h, &mut record);
             with_area_fields(a, |f| {
@@ -1980,14 +1949,14 @@ pub mod game {
             (tile.0 as i32, tile.1 as i32)
         };
         if active() {
-            cap::ee_scenario_cap_area(a, 2, 0, 0, x, y, 0);
+            cap::ee_scenario_cap_area::<G>(a, 2, 0, 0, x, y, 0);
         }
         (x, y)
     }
 
     /// `EESMArea::GetTiles` (with the SMAR record kind 3): the cache rebuilt when empty or unread for 3000 ticks,
     /// every read restarting the timer and returning a snapshot.
-    pub fn ee_scenario_en_area_tiles(a: *mut c_void) -> Vec<[i32; 2]> {
+    pub fn ee_scenario_en_area_tiles<G: ScenarioGame>(a: *mut c_void) -> Vec<[i32; 2]> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
         let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0) as u32;
         let stale = with_area(a, |area| {
@@ -2001,7 +1970,7 @@ pub mod game {
         });
         if let Some(record) = stale {
             let mut ctx = EeScenarioHostContext::default();
-            let mut h = host(&mut ctx);
+            let mut h = host::<G>(&mut ctx);
             let tiles: Vec<EeScenarioAreaPoint> = area::tiles(&mut h, &record)
                 .into_iter()
                 .map(|(x, y)| EeScenarioAreaPoint { mX: x as i32, mY: y as i32 })
@@ -2019,7 +1988,7 @@ pub mod game {
             (tiles_xy, area.mFields.mTilesTime as i32, hash)
         });
         if active() {
-            cap::ee_scenario_cap_area(a, 3, time, 0, tiles_xy.len() as i32, 0, hash);
+            cap::ee_scenario_cap_area::<G>(a, 3, time, 0, tiles_xy.len() as i32, 0, hash);
         }
         tiles_xy
     }
@@ -2140,7 +2109,6 @@ mod tests {
     #[test]
     fn context_record_sizes_and_defaults() {
         assert_eq!(std::mem::size_of::<EeScenarioHostContext>(), 6 * std::mem::size_of::<usize>());
-        assert_eq!(std::mem::size_of::<EeScenarioTextContext>(), 2 * std::mem::size_of::<usize>());
         assert!(EeScenarioHostContext::default().unit.is_null());
     }
 }

@@ -52,6 +52,7 @@ fn stepped_updates_match_the_class_dispatch_table_and_keep_the_initial_frame() {
             assert_eq!(handle, class.as_handle());
             assert_eq!((target.unit, target.id, target.frame), (u.as_handle(), 83, 0xffff_fffb));
             sequence = Some(kind);
+            false
         });
         let mut expected = regular.ops();
         assert_eq!(expected.remove(0), EE_UNITS_UCK_BODY);
@@ -125,4 +126,27 @@ fn boarding_and_surrounding_tiles_by_kind() {
     let mut h = Mock::default().answer(EE_UNITS_UCK_KINDS, (EE_CLASS_KIND_GATE | EE_CLASS_KIND_BUILDING) as i64);
     surrounding_tiles(&mut h, 1, 2, 9, 1, 0);
     assert_eq!(h.args(EE_UNITS_UCK_GATE_SURROUNDING), [(9, 1, 0)]);
+}
+
+#[test]
+fn both_priest_paths_report_a_final_conversion_only_when_requested() {
+    let update = |body| ClassUpdate {
+        body,
+        class: 11,
+        target: crate::units::upd_entry::UpdateTarget { unit: 12, id: 13, frame: 14 },
+    };
+    let basic = UPDATES.iter().position(|&kind| kind == EE_UNITS_UPDATE_BASIC_PRIEST).unwrap();
+    for due in [false, true] {
+        let mut temple =
+            Mock::default().answer(EE_UNITS_UCK_PRIEST_UPDATES, 1).answer(EE_UNITS_UCK_PRIEST_UPDATE, i64::from(due));
+        assert_eq!(update(4).run(&mut temple, |_, _, _| unreachable!()), due);
+        assert_eq!(temple.ops(), [EE_UNITS_UCK_PRIEST_UPDATES, EE_UNITS_UCK_PRIEST_UPDATE]);
+        assert_eq!(
+            update(basic).run(&mut Mock::default(), |kind, class, target| {
+                assert_eq!((kind, class, target.unit), (EE_UNITS_UPDATE_BASIC_PRIEST, 11, 12));
+                due
+            }),
+            due
+        );
+    }
 }

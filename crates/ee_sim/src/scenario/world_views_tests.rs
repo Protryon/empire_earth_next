@@ -245,7 +245,21 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(1));
-    // Unregistered handle returns 0 safely via Effects::graphic_effect_fields_by_handle.
+    // Detached effects remain usable by their owners but cease to be scenario rows.
+    let shared = crate::world::game_hooks::shared();
+    let records = &shared.graphic_effects;
+    records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 23, ..Default::default() },
+        object: 0,
+        linked: [u32::MAX; 3],
+    })]);
+    let row = records.get(0);
+    records.retain(row);
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [row as i64, 0, 0, 0, 0, 0]), Some(23));
+    records.replace(Vec::new());
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [row as i64, 0, 0, 0, 0, 0]), Some(0));
+    assert_eq!(records.read(row, |r| r.fields.mKind), Some(23));
+    records.release(row);
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [0, 0, 0, 0, 0, 0]), Some(0));
 }
 

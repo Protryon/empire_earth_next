@@ -1,4 +1,4 @@
-//! Game-side AI catalog, physics counters and command execution. Simulation decisions
+//! Game-side AI catalog and command execution. Simulation decisions
 //! and unit orders remain in ee_sim.
 
 use std::ffi::c_void;
@@ -49,34 +49,36 @@ pub fn engine_log(line: &str) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn physics_counters() -> (i64, i64) {
-    let physics = crate::gamecpp::records::physics_obj(crate::gamecpp::globals::get!(gPhysics) as usize);
-    (physics.random.seed as i64, physics.members.mInputMessagesProcessed as i64)
-}
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Commands;
 
 /// A command's message as the human's (`EECPUnitsExec`): the record of type `kind` with the values (an integer, a
 /// float, a point; the C++ built the counts 0..5 and 7 only), run from slot `slot` (0: as it is), then freed.
 #[cfg(not(test))]
-pub(crate) fn exec(m: &Message, slot: u8) {
-    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
-    if !matches!(m.values().len(), 0..=5 | 7) {
-        return;
+impl ee_sim::ai::units_command::CommandExecutor for Commands {
+    fn execute(&self, m: &Message, slot: u8) {
+        use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
+        if !matches!(m.values().len(), 0..=5 | 7) {
+            return;
+        }
+        let values: Vec<EeGamecppMrValue> = m
+            .values()
+            .iter()
+            .map(|v| match *v {
+                Value::P(x, y) => {
+                    EeGamecppMrValue { floats: [x, y, 0.0], is_float: true, ..EeGamecppMrValue::integer(0) }
+                }
+                Value::F(x) => EeGamecppMrValue::float(x),
+                Value::I(i) => EeGamecppMrValue::integer(i),
+            })
+            .collect();
+        let message = new_record(m.kind, &values);
+        if slot != 0 {
+            crate::lle::nemsg::set_originating_slot(message, slot);
+        }
+        crate::lle::nemsg::execute(message);
+        crate::lle::nemsg::release(message);
     }
-    let values: Vec<EeGamecppMrValue> = m
-        .values()
-        .iter()
-        .map(|v| match *v {
-            Value::P(x, y) => EeGamecppMrValue { floats: [x, y, 0.0], is_float: true, ..EeGamecppMrValue::integer(0) },
-            Value::F(x) => EeGamecppMrValue::float(x),
-            Value::I(i) => EeGamecppMrValue::integer(i),
-        })
-        .collect();
-    let message = new_record(m.kind, &values);
-    if slot != 0 {
-        crate::lle::nemsg::set_originating_slot(message, slot);
-    }
-    crate::lle::nemsg::execute(message);
-    crate::lle::nemsg::release(message);
 }
 
 /// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.

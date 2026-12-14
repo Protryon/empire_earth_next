@@ -92,6 +92,7 @@ pub(crate) fn read_complex<R>(
 }
 
 /// Reads a unit class's plain fields by handle under a single [`WorldRead`] token.
+#[cfg(not(test))]
 pub(crate) fn with_class_fields(
     class: i64,
     f: &mut dyn FnMut(&crate::world::unit_class_fields::EeUnitsUnitClassFields),
@@ -122,6 +123,7 @@ fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> 
 }
 
 /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
+#[cfg(not(test))]
 pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
     update_player(player_index, |p| {
         if let Some(cp) = p.computer.as_deref_mut() {
@@ -490,8 +492,9 @@ fn answer_from(
                 // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
                 EE_SCENARIO_WX_GFX_KIND => {
                     return Some(
-                        crate::world::effects::effects()
-                            .graphic_effect_fields_by_handle(a[0] as u64)
+                        crate::world::game_hooks::shared()
+                            .graphic_effects
+                            .active_fields(a[0] as u64)
                             .map_or(0, |f| f.mKind as i64),
                     );
                 }
@@ -1441,13 +1444,17 @@ fn camera_op(op: u32, a: i64, round: bool) -> Option<(u32, i64)> {
 /// Camera callbacks run before resolving the world. Otherwise the round's record
 /// queries and the native player's actions use the same world view.
 #[cfg(not(test))]
-pub(super) fn round(mid: crate::ids::ScenarioManagerId, op: u32, [a, b]: [i64; 2]) -> Option<i64> {
+pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
+    mid: crate::ids::ScenarioManagerId,
+    op: u32,
+    [a, b]: [i64; 2],
+) -> Option<i64> {
     if let Some((c, x)) = camera_op(op, a, true) {
-        return camera(c, x).or_else(|| crate::scenario::host_native::round(None, mid, op, a, b));
+        return camera(c, x).or_else(|| crate::scenario::host_native::round::<G>(None, mid, op, a, b));
     }
     with_read(|t| {
         let view = WorldView::global(t);
-        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round(view, mid, op, a, b))
+        round_from(view, (op, a)).or_else(|| crate::scenario::host_native::round::<G>(view, mid, op, a, b))
     })
 }
 

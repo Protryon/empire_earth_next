@@ -511,7 +511,7 @@ fn kinds_call(
                 ee_units_ucs_call(EE_UNITS_UCS_DO_BOMB_UPDATE, (k as usize as u64, u as usize as u64), 0, None);
             }
             EE_UNITS_UCK_PRIEST_UPDATE => {
-                ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None);
+                return Some(ee_units_ucb_call(EE_UNITS_UCB_DO_PRIEST_UPDATE, [class, unit, 0], [0, 0], None));
             }
             EE_UNITS_UCK_CITIZEN_UPDATE => {
                 ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CITIZEN, k, u, 0, 0);
@@ -655,9 +655,6 @@ fn kinds_call(
             EE_UNITS_UCK_D_BASE_CREATE_UNIT => {
                 let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT;
                 return Some(uc_call(w, [class, 0, a], [b, player * 2 + found], None, None));
-            }
-            EE_UNITS_UCK_D_GATE_GATE_REPLACED => {
-                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, (k as usize as u64, a), (b as u64, 0, 0), 0.0, None);
             }
             EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION => {
                 let mut pt = [f[0], f[1], f[2]];

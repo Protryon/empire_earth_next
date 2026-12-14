@@ -48,10 +48,11 @@ mod tests {
             mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(template.id),
             ..Default::default()
         });
-        assert_eq!(super::super::area_effect_obj::affecting_template(effect.id), (17, 0));
+        let handle = ee_sim::ids::AreaEffectHandle::from_raw(effect.id).unwrap();
+        assert_eq!(area_records().affecting_template(handle), (17, None));
         area_records()
             .templates
             .update(template.id, |t| t.links.mGraphicEffect = ee_sim::ids::AreaGraphicHandle::from_raw(0x402));
-        assert_eq!(super::super::area_effect_obj::affecting_template(effect.id), (17, 0x402));
+        assert_eq!(area_records().affecting_template(handle), (17, ee_sim::ids::AreaGraphicHandle::from_raw(0x402)));
     }
 }

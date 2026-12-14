@@ -19,7 +19,8 @@ use ee_sim::netmsg::session::{
     EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, EE_NETMSG_SESS_DO_REMOVE,
     EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
 };
-use std::sync::Arc;
+use ee_sim::world::farm_orders::FarmOrders;
+use std::sync::{Arc, Weak};
 
 use super::net::Net;
 use super::server::SS_SLOT_NONE;
@@ -72,7 +73,63 @@ enum Role {
     Client(EeGamecppClientTail),
 }
 
+// Keep the exact client/server generation. Numeric ee_net slots can be
+// recycled when a client is replaced by a migrated server.
+enum FarmTransport {
+    Server(Weak<ee_net::net::server::Server<ee_net::net::ffi_server::SvFfiHost>>),
+    Client(Weak<ee_net::net::client::Client<ee_net::net::ffi_client::ClFfiHost>>),
+}
+
+impl FarmOrders for FarmTransport {
+    fn replant(&self, unit_id: u32) {
+        // Both transports consume the record, even on rejection. Allocate
+        // only once the owning transport has been retained for the call.
+        let message = || {
+            super::mrecord::new_record(
+                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
+                &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id))],
+            )
+        };
+        match self {
+            Self::Server(weak) => {
+                if let Some(server) = weak.upgrade() {
+                    server.process_local_user_input(message(), 0xff);
+                }
+            }
+            Self::Client(weak) => {
+                if let Some(client) = weak.upgrade() {
+                    client.process_user_input(message(), 0xff, false);
+                }
+            }
+        }
+    }
+}
+
+fn publish(id: P, transport: FarmTransport) {
+    let shared = crate::sim_world::shared();
+    let owner: Arc<dyn FarmOrders> = Arc::new(transport);
+    let mut table = sessions();
+    let session = table.live.get_mut(&id).expect("new session");
+    assert!(!session.closing);
+    session.farms = Some(owner.clone());
+    super::globals::set!(gCommunications, core::ptr::without_provenance_mut::<c_void>(id));
+    shared.farms.register(&owner);
+}
+
+fn detach(id: P) {
+    let owner = sessions().live.get_mut(&id).and_then(|session| session.farms.take());
+    if let Some(owner) = owner {
+        crate::sim_world::shared().farms.unregister(&owner);
+    }
+}
+
+pub(crate) fn clear_communications() {
+    let id = super::globals::swap!(gCommunications, core::ptr::null_mut());
+    detach(id as P);
+}
+
 struct Session {
+    farms: Option<Arc<dyn FarmOrders>>,
     net: Net,
     role: Role,
     closing: bool,
@@ -96,7 +153,7 @@ fn create_session(comms: usize, role: Role) -> P {
     let id = table.next;
     table.next = id.checked_add(1).expect("session IDs exhausted");
     let net = Net { comms, server: 0, client: 0 };
-    table.live.insert(id, Session { net, role, closing: false });
+    table.live.insert(id, Session { net, role, closing: false, farms: None });
     id
 }
 
@@ -274,7 +331,7 @@ fn client_record() -> EeGamecppClientTail {
 }
 
 /// Allocate the server before installing its network callbacks.
-pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) -> *mut c_void {
+pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
     let id = create_session(comms, Role::Server(Box::new(server_record())));
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
@@ -318,14 +375,14 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
     );
     sessions().live.get_mut(&id).expect("new session").net.server = server;
     server_init(id);
-    core::ptr::without_provenance_mut(id)
+    publish(id, FarmTransport::Server(ee_net::net::ffi_server::downgrade(server)));
 }
 
 /// Allocates and constructs an `EEClient` (`new EEClient`).
 ///
 /// # Safety
 /// Must be called on the main thread when the network subsystem is initialized.
-pub fn client_new() -> *mut c_void {
+pub fn client_new() {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
     let id = create_session(comms, Role::Client(client_record()));
     let client = ee_net::net::ffi_client::ee_net_cl_new(
@@ -338,7 +395,7 @@ pub fn client_new() -> *mut c_void {
     );
     sessions().live.get_mut(&id).expect("new session").net.client = client;
     client_init(id);
-    core::ptr::without_provenance_mut(id)
+    publish(id, FarmTransport::Client(ee_net::net::ffi_client::downgrade(client)));
 }
 
 fn begin_close(id: P) -> Option<(Net, bool)> {
@@ -355,6 +412,7 @@ fn begin_close(id: P) -> Option<(Net, bool)> {
 /// disconnection cannot free the handles a second time.
 pub fn comms_delete(id: P) {
     let Some((net, server)) = begin_close(id) else { return };
+    detach(id);
     if server {
         server_drop(id);
         ee_net::net::ffi_server::ee_net_sv_free(net.server);

@@ -720,10 +720,11 @@ pub fn plan_wall(
     end_y: f32,
     class: u64,
     player: u64,
-    foundation: bool,
+    placement: uu_world::WallPlacement<'_>,
     skip_player_checks: bool,
     pieces: &mut Vec<u64>,
 ) {
+    let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
     let n = Note::begin(74);
     n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
     n.i(i64::from(skip_player_checks)).us(pieces);
@@ -733,7 +734,7 @@ pub fn plan_wall(
         [end_x, end_y],
         class,
         player,
-        foundation,
+        placement,
         skip_player_checks,
         pieces,
     );
@@ -779,8 +780,9 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    let view =
-        uu_world::sound_view(|w, l, o| (crate::host::game().ee_units_uu_host_sound_view)(w, Some(l), Some(o)), at);
+    let view = uu_world::sound_view(crate::units::uu_host::sound_camera(Some(at)), || {
+        uu_world::project_sound(&crate::world::game_hooks::shared().camera, at)
+    });
     let _n = Note::begin(82);
     uu_world::sound_parameters(&view, volume, at)
 }

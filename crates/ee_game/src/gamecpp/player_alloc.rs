@@ -26,6 +26,8 @@ mod game {
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
     pub fn new(kind: NewKind, name: P, id: u32) -> P {
         let mut player = Box::new(Player::new());
+        // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
+        player.rts.mSlot = 0xff;
         use ee_sim::units::player_objects::CivilizationFile;
         use ee_sim::wide_text::WideText;
         player.names.mName = WideText::new();
@@ -41,7 +43,6 @@ mod game {
         let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
         // the constructor's body
         ee_sim::units::player::ee_units_player_set_host(crate::gamecpp::player_hosts::ee_plcpp_host);
-        crate::rts::units::ffi::ee_rts_player_reset(pv);
         if name != 0 {
             let name = crate::gamecpp::wstr::bytes(name);
             with_player_mut(p as u64, |pl| {

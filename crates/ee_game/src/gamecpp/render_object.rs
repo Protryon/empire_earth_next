@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
@@ -378,7 +377,7 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     super::gfxops_direct::light_set_attenuation(2, 0.0);
     effect_queues_clear(false);
     super::globals::set!(gB529066, false);
-    super::globals::set!(gCameraFollowing, false);
+    crate::sim_world::shared().camera.set_following(false);
     super::globals::set!(gB529068, false);
     super::globals::set!(gF4BE374, 1.0);
     with_pools(|p| {
@@ -543,9 +542,10 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
     ee_ge_viewport_set_camera(super::records::ref_mut(game), &super::records::g_rts().mTransformation);
-    r.set_viewport(game);
+    super::rast::publish_projection(super::records::ref_of(game));
+    r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));
-    ee_ge_viewport_copy(super::rast::frame_viewport_mut(), super::records::ref_of(game));
+    crate::sim_world::shared().camera.frame.publish(*super::records::ref_of(game));
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
@@ -589,7 +589,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     } else {
         with_env(|e| e.env.time_of_day_changed = false);
     }
-    if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
+    if (changed || step.fade_changed) && crate::sim_world::shared().camera.following() {
         apply_lighting(EeGfxLighting::Terrain);
         let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
@@ -609,7 +609,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     let viewport = game_viewport();
     let now = now();
     let elapsed = now.wrapping_sub(last);
-    if !super::globals::get!(gCameraFollowing) {
+    if !crate::sim_world::shared().camera.following() {
         ee_gamecpp_ro_fn10c036(ro);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
             && world_render_terrain().space_cliff_texture_count() < 1
@@ -628,13 +628,13 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
-    if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
-        let following = super::globals::get!(gCameraFollowing);
+    if !crate::sim_world::shared().camera.following() || elapsed >= 100 {
+        let following = crate::sim_world::shared().camera.following();
         let ripple = super::rast::transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
         super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
-    super::globals::set!(gCameraFollowing, true);
+    crate::sim_world::shared().camera.set_following(true);
 }
 
 /// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (16 bits with alpha and MIP
@@ -976,7 +976,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
     let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
-        free_camera: crate::gamecpp::globals::get!(gFreeCamera),
+        free_camera: crate::sim_world::shared().camera.free(),
         sway_clock: SWAY_CLOCK.load(Relaxed),
         player: crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
@@ -1245,7 +1245,7 @@ fn fill_doppelganger_unit(d: ee_sim::ids::DoppelgangerId, out: P, map: i64, x: i
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
-    super::ghost_lock(true);
+    let _guard = crate::sim_world::shared().ghost_units.lock();
     let (count, changed) = ee_sim::app::ghosts::status();
     if changed {
         for i in 0..count {
@@ -1297,7 +1297,6 @@ fn fill_ghost_records() {
             with_pools(|p| p.ghosts.push(record.clone()));
         }
     }
-    super::ghost_lock(false);
 }
 
 /// The unit picker's and the drawn set's questions of IsUnitDrawn (ee_gfx fill.rs, walk.rs).
@@ -1403,7 +1402,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     clear_lists();
     unload_ghost_records();
     with_pools(|p| p.label_unit = 0);
-    let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
+    let free_camera = crate::sim_world::shared().camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
         let ids = super::picker::pick_ids(rectangle, player == 0, player as *mut c_void, 0);
@@ -1638,19 +1637,10 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     key.add(cx.complex.mNextFrame as u32);
                     key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
                     key.add(cx.complex.mAnimation);
-                    Some((
-                        cx.as_handle() as P,
-                        ee_sim::ids::ActionHandle::opt_raw(cx.complex.mCommand),
-                        cx.complex.mIsBuilt,
-                    ))
+                    key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
+                    Some((cx.as_handle() as P, cx.complex.mIsBuilt))
                 });
-                if let Some((complex, command, built)) = complex {
-                    let kind = if command == 0 {
-                        0
-                    } else {
-                        super::records::at_head_mut::<ee_sim::units::script::Action>(command as P, 0).kind
-                    };
-                    key.add(kind);
+                if let Some((complex, built)) = complex {
                     let selected = crate::gamecpp::sim_calls::selected_contains(player, complex);
                     key.add(built as u32 | (selected as u32) << 1);
                 }

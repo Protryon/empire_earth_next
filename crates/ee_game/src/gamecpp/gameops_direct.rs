@@ -30,6 +30,10 @@ mod stubs {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
+    pub(crate) fn unit_position(_: P) -> ee_base::math::types::Ge3DPoint {
+        unreachable!("unit position requires a running world")
+    }
+
     pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
@@ -58,20 +62,8 @@ mod stubs {
         unreachable!("CxLocation: no C++ in the tests")
     }
 
-    pub(crate) fn pw_complex_create() -> P {
-        unreachable!("the loaded ghost's complex unit: no C++ in the tests")
-    }
-
-    pub(crate) fn pw_cx_init_unit(_: P, _: P, _: P) {
-        unreachable!("EEUnit::Init: no C++ in the tests")
-    }
-
     pub(crate) fn pw_cx_set_placement(_: P, _: &ee_base::math::types::GeTransformation) {
         unreachable!("SetLocation: no C++ in the tests")
-    }
-
-    pub(crate) fn pw_unit_create(_: P, _: i64, _: i64, _: P) -> P {
-        unreachable!("EEUnit::Create: no C++ in the tests")
     }
 
     pub(crate) fn pw_gather_goal(_: P) -> P {
@@ -330,10 +322,6 @@ mod stubs {
         unreachable!("WorldUnit: no C++ in the tests")
     }
 
-    pub(crate) fn world_tile_blocked(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("WorldTileBlocked: no C++ in the tests")
-    }
-
     pub(crate) fn map_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("MapTile: no C++ in the tests")
     }
@@ -346,24 +334,8 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn map_area_on_map(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MapAreaOnMap: no C++ in the tests")
-    }
-
-    pub(crate) fn map_is_edge_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("MapIsEdgeTile: no C++ in the tests")
-    }
-
-    pub(crate) fn tile_free(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("TileFree: no C++ in the tests")
-    }
-
     pub(crate) fn ae_has(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("AeHas: no C++ in the tests")
-    }
-
-    pub(crate) fn ae_has2(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeHas2: no C++ in the tests")
     }
 
     pub(crate) fn ae_create(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -380,10 +352,6 @@ mod stubs {
 
     pub(crate) fn continent_of_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("ContinentOfUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn continent_of_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("ContinentOfTile: no C++ in the tests")
     }
 
     pub(crate) fn viewport_inverse_apply(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -546,10 +514,6 @@ mod stubs {
         unreachable!("GfxEffectSize: no C++ in the tests")
     }
 
-    pub(crate) fn uc_inner_sphere_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("UcInnerSphere: no C++ in the tests")
-    }
-
     pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("UnStatsAttack: no C++ in the tests")
     }
@@ -570,10 +534,8 @@ mod imp {
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
     use ee_sim::world::view::{UnitView, WorldRead};
 
-    use crate::screens::area_effect_ffi::{
-        ee_screens_ae_dereference, ee_screens_ae_radius, ee_screens_ael_add, ee_screens_aem_create,
-    };
-    use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
+    use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
+    use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
@@ -588,7 +550,6 @@ mod imp {
     use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_body::game::ee_units_eu_body;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
-    use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goal_calls::ee_units_goal_new_call;
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
     use ee_sim::units::goal_calls::ee_units_goal_new_point;
@@ -616,7 +577,7 @@ mod imp {
     use ee_sim::units::cls_dispatch::{
         EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
     };
-    use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_BUILT, EE_UNITS_CU_DO_START_ACTION};
+    use ee_sim::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
     use ee_sim::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
     use ee_sim::units::cu_misc::{
         EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, EE_UNITS_CU_DO_HALT, EE_UNITS_CU_DO_PLAY_EFFECT, EE_UNITS_CU_DO_SET_DISABLED,
@@ -629,7 +590,7 @@ mod imp {
     use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
     use ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY;
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
-    use ee_sim::units::uc_rest::{EE_UNITS_UC_DO_R_LAST_LINKED, EE_UNITS_UC_DO_R_TILE_FREE};
+    use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
@@ -681,7 +642,7 @@ mod imp {
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    fn unit_position(u: P) -> Ge3DPoint {
+    pub(crate) fn unit_position(u: P) -> Ge3DPoint {
         if complex_cast(u) != 0 {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
@@ -865,39 +826,9 @@ mod imp {
 
     // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
 
-    /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, ...)`: a new complex unit (one reference).
-    pub(crate) fn pw_complex_create() -> P {
-        // SAFETY: the units' own constructor (no unit, no arguments)
-        {
-            ee_units_cu_tiny(
-                ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-            ) as P
-        }
-    }
-
-    /// `cx->EEUnit::Init(class, player)`.
-    pub(crate) fn pw_cx_init_unit(cx: P, class: P, player: P) {
-        // SAFETY: the new complex unit, a live class and player
-        {
-            ee_units_eu_more(ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, v(cx), v(class), 0, player as i64)
-        }
-    }
-
     /// `cx->mPhysicalModel.SetLocation(t)`.
     pub(crate) fn pw_cx_set_placement(cx: P, t: &GeTransformation) {
         *location(cx) = *t;
-    }
-
-    /// `EEUnit::Create(class, x, y, player)`: a new simple unit (`new EEUnit`, then its Init; the class host's case).
-    pub(crate) fn pw_unit_create(class: P, x: i64, y: i64, player: P) -> P {
-        ee_sim::units::eu_more::game::create_unit(class as u64, [x as i32, y as i32], player as u64) as P
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
@@ -1023,14 +954,15 @@ mod imp {
     /// `CxSetBuilt`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_built(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, v(p), l(a[0]) as i64, l(a[1]) as i64, l(a[2]) as i64);
-                0
-            }
-        }
+        let (a, _) = pad(a, f);
+        ee_sim::units::cu_body::game::set_built_with_input(
+            p as u64,
+            l(a[0]) != 0,
+            l(a[1]) != 0,
+            l(a[2]) == 1,
+            crate::gamecpp::unit_ai_host::replant,
+        );
+        0
     }
 
     /// `CxSetIsTinted`.
@@ -1688,13 +1620,6 @@ mod imp {
         map::world_unit(a[0] as u32 as i64) as i64
     }
 
-    /// `WorldTileBlocked`.
-    #[allow(unused_variables)]
-    pub(crate) fn world_tile_blocked(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        (map::tile_height(map::map_tile(map::world_map(), a[0], a[1])) < 0.0) as i64
-    }
-
     /// `MapTile`.
     #[allow(unused_variables)]
     pub(crate) fn map_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1716,51 +1641,20 @@ mod imp {
         rast::world_terrain().is_space_map() as i64
     }
 
-    /// `MapAreaOnMap`.
-    #[allow(unused_variables)]
-    pub(crate) fn map_area_on_map(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let (x, y, radius) = (a[0] as u32, a[1] as u32, a[2] as u32);
-                let diagonal = ((radius.wrapping_mul(radius)) as f64 * 2.0).sqrt() as f32;
-                let r = ee_base::math::um::floor_unsigned(diagonal + 0.5) as u32;
-                let m = map::world_map();
-                let has = |x: u32, y: u32| map::map_tile(m, x as i64, y as i64) != 0;
-                (has(x.wrapping_sub(r), y)
-                    && has(x.wrapping_add(r), y)
-                    && has(x, y.wrapping_sub(r))
-                    && has(x, y.wrapping_add(r))) as i64
-            }
-        }
-    }
-
-    /// `MapIsEdgeTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn map_is_edge_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(map::is_edge_tile(&rec::world_map_rts(), l(a[0]), l(a[1])))
-    }
-
-    /// `TileFree`.
-    #[allow(unused_variables)]
-    pub(crate) fn tile_free(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        (uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, 0), (0, a[0] as u32 as i64, a[1] as u32 as i64)) != 0) as i64
-    }
-
     /// `AeHas`.
     #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, false, None).is_some())
-    }
-
-    /// `AeHas2`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, true, None).is_some())
+        i64::from(
+            ee_sim::world::game_hooks::area_records()
+                .find(
+                    ee_sim::tech::area_records::Search::Effect(l(a[0])),
+                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
+                    l(a[3]) as u32,
+                    None,
+                )
+                .is_some(),
+        )
     }
 
     /// `AeCreate`.
@@ -1768,7 +1662,10 @@ mod imp {
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
-            ee_screens_aem_create(a[0] as u32 as u64, a[1] as usize) as i64
+            ee_sim::ids::AreaEffectHandle::opt_raw(
+                ee_sim::world::game_hooks::area_records()
+                    .create(a[0] as u32, ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize)),
+            ) as i64
         }
     }
 
@@ -1778,7 +1675,9 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                ee_screens_ae_dereference(ee_sim::ids::AreaEffectHandle::from_raw(p));
+                if let Some(effect) = ee_sim::ids::AreaEffectHandle::from_raw(p) {
+                    ee_sim::world::game_hooks::area_records().release(effect);
+                }
                 0
             }
         }
@@ -2200,13 +2099,6 @@ mod imp {
     pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(GraphicEffect(p).fields().mSize)
-    }
-
-    /// `UcInnerSphere`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_inner_sphere_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(rec::uc(p).mInnerCollisionSphere)
     }
 
     /// `UnStatsAttack`.

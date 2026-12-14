@@ -1698,7 +1698,12 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
 /// its selection (0 for the orders that take none); a path's point as the body moved it, a hacked unit's class (its
 /// bits in `.0`).
 #[cfg(not(test))]
-fn unit_order(player: u64, group: u64, order: Order) -> OrderResult {
+fn unit_order(
+    player: u64,
+    group: u64,
+    order: Order,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
+) -> OrderResult {
     use crate::units::ffi::*;
     use Order::*;
     let p = core::ptr::with_exposed_provenance_mut(player as usize);
@@ -1707,7 +1712,7 @@ fn unit_order(player: u64, group: u64, order: Order) -> OrderResult {
         AddPatrolPoint { x, y } => ee_units_add_patrol_point(p, g, x, y),
         AttackGround { x, y } => ee_units_attack_ground(p, g, x, y),
         AttackUnit { target, queued, convert } => ee_units_attack_unit(p, g, target, queued, convert),
-        BuildUnit { technology, x, y, queued } => ee_units_build_unit(p, g, technology, x, y, queued),
+        BuildUnit { technology, x, y, queued } => ee_units_build_unit(p, g, technology, x, y, queued, commands),
         BuildWall { technology, start, end } => ee_units_build_wall(p, g, technology, start.0, start.1, end.0, end.1),
         CastCalamity { caster, target, x, y, technology } => {
             ee_units_cast_calamity(p, g, caster, target, x, y, technology)
@@ -1717,7 +1722,7 @@ fn unit_order(player: u64, group: u64, order: Order) -> OrderResult {
         Explore => ee_units_explore(p, g),
         Gather { target, queued } => ee_units_gather(p, g, target, queued),
         HackNewUnit { unit_type, x, y, player_id } => {
-            return (f32::from_bits(ee_units_hack_new_unit(p, unit_type, x, y, player_id) as u32), 0.0)
+            return (f32::from_bits(ee_units_hack_new_unit(p, unit_type, x, y, player_id, commands) as u32), 0.0)
         }
         HealUnit { target } => ee_units_heal_unit(p, g, target),
         LoadGarrison { target } => ee_units_load_garrison(p, g, target),
@@ -1741,7 +1746,12 @@ fn unit_order(player: u64, group: u64, order: Order) -> OrderResult {
 }
 
 #[cfg(test)]
-fn unit_order(_player: u64, _group: u64, _order: Order) -> OrderResult {
+fn unit_order(
+    _player: u64,
+    _group: u64,
+    _order: Order,
+    _commands: impl FnMut(crate::units::uu_body::UnitAction),
+) -> OrderResult {
     (0.0, 0.0)
 }
 
@@ -1830,9 +1840,12 @@ pub fn player_trade_price(player: usize, resource: i32, buy: bool) -> i64 {
 }
 
 /// The host callback and the units module's orders.
-struct GameHost(EeNetMsgHostFn);
+struct GameHost<C> {
+    host: EeNetMsgHostFn,
+    commands: C,
+}
 
-impl MsgHost for GameHost {
+impl<C: FnMut(crate::units::uu_body::UnitAction)> MsgHost for GameHost<C> {
     fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
         let field = call.i[0];
         match op {
@@ -1854,12 +1867,12 @@ impl MsgHost for GameHost {
             }
             EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_NUM_PLAYERS => Fact::PlayerCount.read(),
             EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_CURRENT_INDEX => Fact::CurrentIndex.read(),
-            _ => (self.0)(op, call, ids),
+            _ => (self.host)(op, call, ids),
         }
     }
 
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(player, group, order)
+        unit_order(player, group, order, &mut self.commands)
     }
 }
 
@@ -1868,6 +1881,7 @@ impl MsgHost for GameHost {
 #[allow(clippy::too_many_arguments)]
 pub fn ee_netmsg_execute(
     host: EeNetMsgHostFn,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
     message: u64,
     message_type: u8,
     slot: u8,
@@ -1876,7 +1890,7 @@ pub fn ee_netmsg_execute(
     list: &[u8],
     framing: u8,
 ) {
-    let mut h = GameHost(host);
+    let mut h = GameHost { host, commands };
     match framing {
         0 => execute(&mut h, message, message_type, slot, record, list),
         f => execute_framed(&mut h, message, message_type, slot, fast_id, record, list, f == 1),

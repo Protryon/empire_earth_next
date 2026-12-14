@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use super::P;
+use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 
 use ee_sim::scenario::effect::{
     EE_SCENARIO_WORLD_CAL_CAN_CAST, EE_SCENARIO_WORLD_CAL_GLOBAL, EE_SCENARIO_WORLD_CAL_LOCATION,
@@ -27,9 +28,9 @@ use ee_sim::scenario::world_compose::{
     EE_SCENARIO_WC_FLUSH, EE_SCENARIO_WC_PLACE_ON_GROUND, EE_SCENARIO_WC_T_ORIENT,
     EE_SCENARIO_WX_CAL_IS_VALID_LOCATION, EE_SCENARIO_WX_CAL_IS_VALID_TARGET, EE_SCENARIO_WX_CIV_ADD,
     EE_SCENARIO_WX_CIV_BLINK, EE_SCENARIO_WX_ENV_SET, EE_SCENARIO_WX_FACE_ORIENT, EE_SCENARIO_WX_FADE_IN,
-    EE_SCENARIO_WX_FADE_OUT, EE_SCENARIO_WX_MAIN_FORM, EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_POST_424,
-    EE_SCENARIO_WX_REFRESH_GROUP, EE_SCENARIO_WX_REMOVE_PLAYER, EE_SCENARIO_WX_TERRAIN_PITCH,
-    EE_SCENARIO_WX_TERRAIN_ROLL, EE_SCENARIO_WX_TRUMPETS, EE_SCENARIO_WX_TRUMPETS_PLAY,
+    EE_SCENARIO_WX_FADE_OUT, EE_SCENARIO_WX_MAIN_FORM, EE_SCENARIO_WX_MINIMAP_REDRAW, EE_SCENARIO_WX_REFRESH_GROUP,
+    EE_SCENARIO_WX_REMOVE_PLAYER, EE_SCENARIO_WX_TERRAIN_PITCH, EE_SCENARIO_WX_TERRAIN_ROLL, EE_SCENARIO_WX_TRUMPETS,
+    EE_SCENARIO_WX_TRUMPETS_PLAY,
 };
 use ee_sim::scenario::world_route::{ee_scenario_bits_f32 as fb, ee_scenario_f32_bits as bits};
 
@@ -70,12 +71,18 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // the run's calamity class (units by id)
             EE_SCENARIO_WX_CAL_IS_VALID_TARGET => {
                 let class = run().mCalamity as P;
-                return Some(cal::calamity_class_valid_target(class, complex(a[0]) as P, unit(a[1]) as P) as i64);
+                return Some(ee_sim::tech::calamity_cast_world::target(
+                    class as u64,
+                    complex(a[0]) as u64,
+                    unit(a[1]) as u64,
+                ) as i64);
             }
             EE_SCENARIO_WX_CAL_IS_VALID_LOCATION => {
                 let class = run().mCalamity as P;
                 let (x, y) = (a[1] as i32 as u32, a[2] as i32 as u32);
-                return Some(cal::calamity_class_valid_location(class, complex(a[0]) as P, x, y) as i64);
+                return Some(
+                    ee_sim::tech::calamity_cast_world::location(class as u64, complex(a[0]) as u64, x, y) as i64
+                );
             }
             EE_SCENARIO_WORLD_CAL_TRY_UNIT => {
                 let handle = a[1] as usize;
@@ -87,17 +94,18 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 let state = run();
                 let class = state.mCalamity as u64;
                 let p = state.mPoint;
-                if cal::ee_gamecpp_calamity_class_can_cast([class, 0, handle as u64], &[p.x, p.y, p.z], tile, true) != 0
+                if ee_sim::tech::calamity_cast_world::check([class, 0, handle as u64], &[p.x, p.y, p.z], tile, true)
+                    != 0
                 {
                     return Some(0);
                 }
-                cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, u32::MAX, id, 0, 0, 0);
+                CastOrder { class: a[0] as u32, caster: u32::MAX, player: 0, target: CastTarget::Unit(id) }.execute();
                 return Some(1);
             }
             EE_SCENARIO_WORLD_CAL_CAN_CAST => {
                 let s = run();
                 let (x, y) = (a[0] as i32 as u32, a[1] as i32 as u32);
-                let refused = cal::ee_gamecpp_calamity_class_can_cast(
+                let refused = ee_sim::tech::calamity_cast_world::check(
                     [s.mCalamity as u64, 0, unit_or_null(a[2]) as usize as u64],
                     &*point(s),
                     [x, y],
@@ -105,14 +113,13 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 );
                 return Some((refused == 0) as i64);
             }
-            EE_SCENARIO_WORLD_CAL_GLOBAL => {
-                cal::ee_gamecpp_calamity_create(manager, 0, a[0] as u32, 0, 0, 0, 0, 0);
-            }
-            EE_SCENARIO_WORLD_CAL_LOCATION => {
-                cal::ee_gamecpp_calamity_create(manager, 1, a[0] as u32, -1i32 as u32, 0, a[1] as i32, a[2] as i32, 0);
-            }
-            EE_SCENARIO_WORLD_CAL_UNIT => {
-                cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, -1i32 as u32, a[1] as u32, 0, 0, 0);
+            EE_SCENARIO_WORLD_CAL_GLOBAL | EE_SCENARIO_WORLD_CAL_LOCATION | EE_SCENARIO_WORLD_CAL_UNIT => {
+                let (caster, target) = match op {
+                    EE_SCENARIO_WORLD_CAL_GLOBAL => (0, CastTarget::Global),
+                    EE_SCENARIO_WORLD_CAL_LOCATION => (u32::MAX, CastTarget::Location(a[1] as i32, a[2] as i32)),
+                    _ => (u32::MAX, CastTarget::Unit(a[1] as u32)),
+                };
+                CastOrder { class: a[0] as u32, caster, player: 0, target }.execute();
             }
             EE_SCENARIO_WY_CAL_CLASS => {
                 let class = cal::ee_gamecpp_calamity_class_of(manager, a[0] as i32 as u32);
@@ -166,7 +173,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)))
             }
             EE_SCENARIO_WC_FLUSH => {
-                crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world);
+                ee_sim::units::placement::flush();
             }
             // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
             EE_SCENARIO_WC_PLACE_ON_GROUND => ee_sim::units::cu_more::game::place_unit_on_ground(a[0] as u64),
@@ -226,10 +233,6 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_FADE_IN => super::scenario_host::graphics_post(0x506, 3000),
             EE_SCENARIO_WX_FADE_OUT => super::scenario_host::graphics_post(0x507, 3000),
-            EE_SCENARIO_WX_POST_424 => {
-                #[cfg(not(test))]
-                crate::screens::ui_objects::post_icon_bar_once();
-            }
             EE_SCENARIO_WY_SOUND_REGISTER => {
                 let sm = super::globals::get!(gSoundManager) as usize;
                 ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(sm, a[0] as u32, a[1] as u32);

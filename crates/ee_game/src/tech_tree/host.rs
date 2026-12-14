@@ -50,19 +50,13 @@ fn media(player: P, what: i32, id: i32, load: bool) {
     let id = id as i64;
     let op = match what {
         EE_TECH_MEDIA_BUTTON => {
-            // EEButtonObject::Get(id)->Acquire() / Release() (ee_game's bodies)
-            let button = ob::button_get(id) as *mut c_void;
-            if load {
-                crate::gamecpp::db_media::ee_gamecpp_db_button_acquire(button);
-            } else {
-                crate::gamecpp::db_media::ee_gamecpp_db_button_release(button);
-            }
+            ee_sim::world::unit_class_fields::ButtonHandle::from_index(id as i32).load_media(load);
             return;
         }
         EE_TECH_MEDIA_AREA_EFFECT => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
             #[cfg(not(test))]
-            crate::screens::area_effect_ffi::ee_screens_aem_template_media(id as u64, load);
+            ee_sim::world::game_hooks::area_records().template_media(id as u32, load);
             return;
         }
         EE_TECH_MEDIA_ITEM => {
@@ -182,6 +176,7 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
                 v[1] as i32,
                 player as *mut c_void,
                 unit as *mut c_void,
+                crate::gamecpp::unit_ai_host::apply_unit_action,
             );
         }
         EE_TECH_HOST_UPDATE_INTERFACE => ee_gamecpp_tech_update_interface(tree as *mut c_void, v[0] != 0),

@@ -66,7 +66,9 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             0
         }
         EE_UNITS_UPD_UPDATE_CONVERSION => {
-            ucp(EE_UNITS_UCP_DO_UPDATE_CONVERSION, class, unit, 0, 0);
+            // The sequence ends here. Run the conversion from the caller
+            // that owns the command handler, after dropping the update host.
+            x.conversion_due = true;
             0
         }
         EE_UNITS_UPD_CAMOUFLAGE_TIMER => {
@@ -185,7 +187,7 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             0
         }
         EE_UNITS_ACT_FLY_OFF_MAP => {
-            uca(EE_UNITS_UCA_DO_FLY_OFF_MAP, [ch, uh], 0);
+            crate::units::uca_air::game::depart(ch, uh);
             0
         }
         EE_UNITS_UPD_X_HELICOPTER_TRANSPORT_PATH => {

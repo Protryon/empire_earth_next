@@ -49,7 +49,9 @@ pub(crate) fn ui_close_form() {
 
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
 pub(crate) fn ui_update_jit() {
-    post(0x416, 0, 0);
+    if let Some(ui) = crate::screens::ui_objects::ui() {
+        ui.posts.update_jit();
+    }
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, 1, NULL, NULL, true)` (EEUserInterface.cpp's shim).
@@ -92,7 +94,7 @@ pub(crate) fn main_form_set_ui_state(state: i64) {
 
 /// Reset the panel only if the command group is still current.
 pub(crate) fn main_group_reset(group: P) {
-    crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset = true);
+    crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset.set(true));
 }
 
 /// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).
@@ -193,12 +195,6 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
     crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
 }
 
-/// `gDataPreLoading->Post*(player, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
-/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
-pub(crate) fn preload_post(post: ee_sim::host::PreloadPost) {
-    crate::preload::post(post.message, post.player as isize as usize, post.value as isize as usize);
-}
-
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).
 pub(crate) fn voting_propose(edict: u16) {
     let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
@@ -248,15 +244,6 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     let st = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64));
     let stats = super::records::ref_mut(st.mStats.as_ptr());
     ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
-}
-
-/// `pl->AddTribute(direction, resource, amount)`: the tribute statistics (direction 0 paid, 1 received).
-pub(crate) fn add_tribute(pl: P, direction: i32, resource: i32, amount: i32) {
-    // SAFETY: the live player's saved record
-    let saved = records::saved(pl);
-    let at = (direction * 5 + resource - 2) as usize;
-    saved.mTributes[at] = saved.mTributes[at].wrapping_add(amount as u32);
-    statistics_record(pl, 1, (direction != 0) as i32 + 0x11, amount);
 }
 
 /// `ee_units_player_econ(EEPlayerRefs(pl), kind, object, a, b, c, d, e, f, text)` (EEPlayer.cpp's forwarders).

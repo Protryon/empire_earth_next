@@ -11,7 +11,6 @@ use crate::combat::{
 };
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
-use crate::units::uc_body::game::uc_host;
 use crate::units::uc_body::*;
 use crate::units::uc_class::*;
 use crate::units::uc_create::*;
@@ -124,10 +123,6 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-    uc_host(op, [x.class, x.unit, a], [b, c], f)
-}
-
 /// `(int32_t)` of a `long` member, as the formulas' inputs took them.
 fn i(v: i32) -> i32 {
     v as i32
@@ -194,13 +189,15 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
         }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
-            if let Some(part) = (crate::host::game().graphic_turret)(model, index) {
+            if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
                 *out = part.transform;
             }
             0
         }
         UcTypedOp::WorldLine { out, .. } => {
-            *out = (crate::host::game().world_line)();
+            *out = crate::units::rec::with_read(|token| {
+                crate::world::WorldView::global(token).expect("active world").rts().get().mLine
+            });
             0
         }
         UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
@@ -222,7 +219,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 .filter(|_| list != 0)
                 .map(|tag| {
                     let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
-                    matrix.apply_point((crate::host::game().tag_chain)(tag, frame).offset())
+                    matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
@@ -326,7 +323,7 @@ pub(crate) fn scratch_view(
             } else {
                 (model.animation, Tags::Weapon)
             };
-            let part = (crate::host::game().graphic_part)(model.handle, animation, selection);
+            let part = crate::world::game_hooks::shared().graphics.part(model.handle, animation, selection);
             let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
                 part.turret_for(model.weapon_tag).map_or(-1, i64::from)
             } else {
@@ -351,7 +348,7 @@ pub(crate) fn scratch_view(
                 .tags
                 .get(index)
                 .filter(|_| x.a != 0)
-                .map(|&tag| (crate::host::game().tag_chain)(tag, frame).offset())
+                .map(|&tag| crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
                 .unwrap_or_default();
             f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
@@ -447,20 +444,12 @@ pub(crate) fn scratch_view(
                     != 0,
             )
         }
-        // effect a's `Covers(owner's player id, unit b, the owner's location's x and y)` (its owner `mUnit` from the
-        // C++ host; `EEAreaEffect::Covers` is ee_game's, out of ee_sim's reach)
         EE_UNITS_UC_EFFECT_COVERS => {
-            let owner = host(x, EE_UNITS_UC_EFFECT_OWNER, x.a, 0, 0, &mut [0.0; 4]) as u64;
-            let o = unit_view(x.t, owner)?;
-            let (player, at) = (u64::from(o.player()?.id()), o.location());
-            // the C++ statement with the owner's player id in c and its x and y in f
-            f[0] = at[0];
-            f[1] = at[1];
-            host(x, op, x.a, b, player as i64, f)
+            i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
-        // Units use safe arena-checked refcounting; graphic effects still use raw refcounting.
+        // The unit arena and effect registry each own their references.
         EE_UNITS_UC_REFERENCE => {
             crate::units::cu_fwd_view::unit_reference(x.a);
             0
@@ -470,13 +459,10 @@ pub(crate) fn scratch_view(
             0
         }
         EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
-            // SAFETY: live counted graphic effect handle
-            unsafe {
-                if op == EE_UNITS_UC_EFFECT_REFERENCE {
-                    ee_base::util::refcount::reference(ptr_mut(x.a));
-                } else {
-                    ee_base::util::refcount::release(ptr_mut(x.a));
-                }
+            if op == EE_UNITS_UC_EFFECT_REFERENCE {
+                crate::world::effects::retain_media(x.a as usize);
+            } else {
+                crate::world::effects::release_media(x.a as usize);
             }
             0
         }
@@ -576,7 +562,9 @@ pub(crate) fn scratch_view(
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
-        EE_UNITS_UC_SAMPLE_ID => crate::world::game_hooks::sound_sample_id(x.a) as u64 as i64,
+        EE_UNITS_UC_SAMPLE_ID => {
+            crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
+        }
         // tile a's `GetHeight()`
         crate::units::uca_air::EE_UNITS_UCA_TILE_HEIGHT_OF => {
             f[0] = x.ot()?.height();
@@ -584,37 +572,22 @@ pub(crate) fn scratch_view(
         }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
-            i64::from((crate::host::game().ee_screens_ui_in_scenario_editor)() && !x.world()?.game_screen_active())
+            i64::from(crate::world::game_hooks::shared().editor.in_editor() && !x.world()?.game_screen_active())
         }
         crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
             crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
             0
         }
-        // the unit utilities' bodies (uu_body.rs) the C++ statements called: EEMovePassengers(a, unit, false),
-        // EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's
-        // player id, true) / EEConvertUnit(unit, 0, false)
-        EE_UNITS_UC_MOVE_PASSENGERS
-        | crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
-        | crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT
-        | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
-            use crate::units::uu_body::*;
-            let (what, a, bb, cc, dd, ee) = match op {
-                EE_UNITS_UC_MOVE_PASSENGERS => (EE_UNITS_UB_DO_MOVE_PASSENGERS, x.a, x.unit, 0, 0, 0),
-                crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
-                    EE_UNITS_UB_DO_FIND_TARGET_NEAR,
-                    x.unit,
-                    0,
-                    b as i32 as i64,
-                    c as i32 as i64,
-                    i64::from(f[0].to_bits()),
-                ),
-                crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT => {
-                    (EE_UNITS_UB_DO_CONVERT_UNIT, x.a, 0, i64::from(x.u()?.player()?.id()), 1, 0)
-                }
-                _ => (EE_UNITS_UB_DO_CONVERT_UNIT, x.unit, 0, 0, 0, 0),
-            };
-            ub_body(what, [a, bb], [cc, dd, ee])
+        // A direct passenger transfer never converts ownership.
+        EE_UNITS_UC_MOVE_PASSENGERS => {
+            crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
+            0
         }
+        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => ub_body(
+            crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR,
+            [x.unit, 0],
+            [b as i32 as i64, c as i32 as i64, i64::from(f[0].to_bits())],
+        ),
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64

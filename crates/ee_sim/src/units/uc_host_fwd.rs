@@ -1,11 +1,11 @@
-//! Resolve unit class statements using simulation-owned records. Only asset
-//! loading, visibility, area coverage and group-panel updates call the game.
+//! Unit class statements use simulation-owned records and the live camera snapshot.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::units::audio::{self, Playback};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -16,13 +16,15 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
+use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
+use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
+use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -137,8 +139,8 @@ fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
 }
 
 /// The live node `node`'s `mButton`
-fn node_button(node: u64) -> Option<*mut c_void> {
-    crate::units::rec::with_node(node, |n| n.fields().mButton.cast())
+fn node_button(node: u64) -> Option<ButtonHandle> {
+    crate::units::rec::with_node(node, |n| n.fields().mButton)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -158,11 +160,6 @@ fn between_units(from: u64, to: u64, effect: u64) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let place = EffectPlace::BetweenUnits { from, to };
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
-}
-
-/// `EEGraphicEffect::Get(index)`
-fn graphic_effect(index: u32) -> u64 {
-    crate::world::effects::effects().graphic_effect(index)
 }
 
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
@@ -205,13 +202,7 @@ pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::uni
         [class, unit, sound],
         outs,
     );
-    let mut cam_out = [0.0f32; 4];
-    (crate::host::game().ee_units_uu_host_sound_view)(
-        crate::units::uu_world::EE_UNITS_UU_SOUND_CAMERA,
-        Some(&[0.0; 3]),
-        Some(&mut cam_out),
-    );
-    let cam = [cam_out[0], cam_out[1], cam_out[2]];
+    let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
     let (loc, vel) =
         crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))
             .unwrap_or_default();
@@ -312,30 +303,16 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
         EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
-        EE_UNITS_UC_SET_AI_SCRIPT => {
-            if let Some(row) = ClassRow::get(unit) {
-                // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
-                // Script loading can call back into the world.
-                let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
-                let script = (crate::host::game().ee_units_uc_host)(UnitClassRequest::Script(
-                    String::from_utf8_lossy(bytes).as_bytes(),
-                ));
-                class_op(ClassOp::Script(script as usize));
-            }
-            0
-        }
         EE_UNITS_UC_VERIFY => {
             if b == 0 {
                 ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
             }
             0
         }
-        EE_UNITS_UC_DB_LOAD => (crate::host::game().ee_units_uc_host)(UnitClassRequest::LoadObjects),
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
         EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
-        EE_UNITS_UC_NEW_CLASS => crate::units::uc_class::game::new_class(a, b),
         EE_UNITS_UC_REFERENCE_RELATED => 0,
         EE_UNITS_UC_DB_CLEAR => {
             ee_data::tables::ee_data_objects_clear();
@@ -358,14 +335,28 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
                 as i64
         }
-        EE_UNITS_UC_EFFECT_COVERS => (crate::host::game().ee_units_uc_host)(UnitClassRequest::EffectCovers {
-            effect: a as usize,
-            player: c as u32,
-            unit: b as usize,
-            point: [f[0], f[1]],
-        }),
-        EE_UNITS_UC_IN_VIEW => (crate::host::game().ee_units_uc_host)(UnitClassRequest::InView(unit as usize)),
-        EE_UNITS_UC_RESET_GROUP_PANEL => (crate::host::game().ee_units_uc_host)(UnitClassRequest::ResetGroupPanel),
+        EE_UNITS_UC_IN_VIEW => {
+            // Query at the sound refresh point, after its tick filters. Never
+            // hold the unit arena while taking camera or model reader locks.
+            use crate::geom::visibility::{frame_visible, volumes_visible};
+            let (location, scale, model, frame, built) = with_unit(unit, |u| {
+                let m = &u.physical_model;
+                (m.location, m.scale, m.model, m.frame, m.built_volumes)
+            })
+            .expect("live sound unit");
+            let shared = crate::world::game_hooks::shared();
+            let (viewport, ortho) = shared.camera.projection();
+            i64::from(match built {
+                Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
+                None => model
+                    .and_then(|id| shared.models.info(id))
+                    .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
+            })
+        }
+        EE_UNITS_UC_RESET_GROUP_PANEL => {
+            crate::world::game_hooks::shared().ui.reset_panel();
+            0
+        }
         EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
         EE_UNITS_UC_SET_MEDIA_LOADED => {
             class_op(ClassOp::MediaLoaded(b != 0));
@@ -384,9 +375,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCP_TILE_SEEN
         | EE_UNITS_UCP_CONVERSION_EVENT
         | EE_UNITS_UCP_RESEARCH_NODE
+        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT
         | EE_UNITS_UCA_HOME_LOAD => {
             enum LinkedData {
                 Home(u64),
+                Death { owner: u32, death: u64, tx: i32, ty: i32 },
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
                 Research(u64, i64),
@@ -395,6 +388,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 use crate::units::rec::{player_handle_in, unit_in};
                 let source = unit_in(w, unit);
                 Some(match op {
+                    EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+                        let owner = WorldView::from_world(w)?.player(0)?.id();
+                        let unit = source?;
+                        let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
+                        let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
+                        LinkedData::Death { owner, death, tx: unit.rts.mTileX, ty: unit.rts.mTileY }
+                    }
                     EE_UNITS_UCA_HOME_LOAD => {
                         LinkedData::Home(w.units().handle_of_opt(source.and_then(|u| u.complex.mHomeBase)))
                     }
@@ -422,6 +422,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 })
             })?;
             match action {
+                LinkedData::Death { owner, death, tx, ty } => {
+                    crate::units::uck_dispatch::game::run_dispatch(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                        (death, 0),
+                        (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
+                        None,
+                    );
+                    0
+                }
                 LinkedData::Home(home) => {
                     use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
                     ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(home), unit as i64, 1, 0);
@@ -446,14 +455,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         | EE_UNITS_UC_R_IS_SEEN
         | EE_UNITS_UC_IS_SEEN
         | EE_UNITS_UC_R_DOPPLER_PITCH
-        | EE_UNITS_UCA_FIGHTER_CLASS
-        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+        | EE_UNITS_UCA_FIGHTER_CLASS => {
             enum WorldData {
                 Cinematic(bool),
                 Viewer(u64),
                 Camera([f32; 3]),
                 Fighter(u64),
-                DeathOwner(u32),
             }
             let view = with_read(|t| {
                 let w = WorldView::global(t)?;
@@ -464,7 +471,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                         WorldData::Camera([m[0][3], m[1][3], m[2][3]])
                     }
                     EE_UNITS_UCA_FIGHTER_CLASS => WorldData::Fighter(w.player(b as usize)?.handle()),
-                    EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => WorldData::DeathOwner(w.player(0)?.id()),
                     _ => WorldData::Viewer(w.current_player().map_or(0, |p| p.handle())),
                 })
             })?;
@@ -480,19 +486,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
                 WorldData::Fighter(player) => tech_node(player, c, node_unit_class)?? as i64,
-                WorldData::DeathOwner(owner) => {
-                    let (death, tx, ty) = crate::units::host_fwd::with_world_unit(unit, |w, u| {
-                        let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
-                        Some((id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle()), u.rts.mTileX, u.rts.mTileY))
-                    })??;
-                    crate::units::uck_dispatch::game::run_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                        (death, 0),
-                        (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                        None,
-                    );
-                    0
-                }
             }
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
@@ -502,79 +495,88 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_SOUND_VOLUME => {
-            f[0] = (crate::host::game().ee_units_snd_volume)(a);
+            f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_R_LOAD_INDICATOR => {
-            let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, true);
-            0
-        }
-        EE_UNITS_UC_R_UNLOAD_INDICATOR => {
-            let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, false);
+        EE_UNITS_UC_R_LOAD_INDICATOR
+        | EE_UNITS_UC_R_UNLOAD_INDICATOR
+        | EE_UNITS_UC_EFFECT_LOAD_ID
+        | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
+            let shared = crate::world::game_hooks::shared();
+            let id = if matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR) {
+                crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32
+            } else {
+                b as u32
+            };
+            let fx = shared.graphic_effects.get(id);
+            let loading = matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_EFFECT_LOAD_ID);
+            shared.graphic_effects.load(&shared.graphics, fx, loading, false);
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
-            (crate::host::game().ee_units_snd_play_sample)(a, 0.0, 0.0, 1.0, true, false);
+            audio::play(a, Playback::DefaultVolume);
             0
         }
         EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let snd = with_unit(unit, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-            let node = crate::host::game().ee_units_snd_node_op;
+            let node = with_unit(unit, |u| u.complex.mSound)
+                .flatten()
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
             match op {
-                EE_UNITS_UC_SOUND_NONE => node(snd, 5, 0.0, 0.0, 0.0),
-                EE_UNITS_UC_SOUND_SAMPLE => node(snd, 6, 0.0, 0.0, 0.0),
-                _ => node(snd, 7, f[0], f[1], f[2]),
+                EE_UNITS_UC_SOUND_NONE => i64::from(node.is_none_or(|n| n.instance() == u32::MAX)),
+                EE_UNITS_UC_SOUND_SAMPLE => i64::from(node.map_or(u32::MAX, |n| n.sample())),
+                _ => {
+                    if let Some(n) = node {
+                        n.parameters([f[0], f[1], f[2]]);
+                    }
+                    0
+                }
             }
         }
         EE_UNITS_UC_PLAY_SOUND => {
-            (crate::host::game().ee_units_snd_play_sample)(a, f[0], f[1], f[2], false, true);
+            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]));
             0
         }
-        EE_UNITS_UC_STOP_SOUND => (crate::host::game().ee_units_snd_node_op)(a as usize, 3, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_IS_LOOPING => (crate::host::game().ee_units_snd_node_op)(a as usize, 4, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_PLAY_REFERENCED => (crate::host::game().ee_units_snd_play_node)(a, f[0], f[1], f[2]) as i64,
-        EE_UNITS_UC_NODE_DEREFERENCE => (crate::host::game().ee_units_snd_node_op)(a as usize, 1, 0.0, 0.0, 0.0),
-        EE_UNITS_UC_SOUND_LOAD => {
-            (crate::host::game().ee_units_snd_media)(a, true);
+        EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
+            let node = crate::ids::SoundInstanceHandle::from_u64(a)
+                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
+            if let Some(node) = node {
+                let looping = node.looping();
+                if op == EE_UNITS_UC_IS_LOOPING {
+                    return Some(i64::from(looping));
+                }
+                node.stop(!looping);
+            }
             0
         }
-        EE_UNITS_UC_SOUND_UNLOAD => {
-            (crate::host::game().ee_units_snd_media)(a, false);
+        EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
+        EE_UNITS_UC_NODE_DEREFERENCE => {
+            if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
+                crate::world::game_hooks::shared().sounds.release(id);
+            }
             0
         }
-        EE_UNITS_UC_EFFECT_LOAD_ID => {
-            let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, true);
+        EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
+            let sound = SoundObjectHandle::from_raw(a as usize);
+            crate::units::audio::load_media(sound.raw(), op == EE_UNITS_UC_SOUND_LOAD);
             0
         }
-        EE_UNITS_UC_EFFECT_UNLOAD_ID => {
-            let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, false);
-            0
-        }
-        EE_UNITS_UC_EFFECT_LOAD => {
-            (crate::host::game().ee_units_fx_media)(a, true);
-            0
-        }
-        EE_UNITS_UC_EFFECT_UNLOAD => {
-            (crate::host::game().ee_units_fx_media)(a, false);
+        EE_UNITS_UC_EFFECT_LOAD | EE_UNITS_UC_EFFECT_UNLOAD => {
+            crate::world::effects::load_media(a as usize, op == EE_UNITS_UC_EFFECT_LOAD);
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
-            (crate::host::game().ee_units_snd_play)(a, f[0], f[1], f[2]);
+            audio::one_shot(a as usize, [f[0], f[1], f[2]]);
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
-            (crate::host::game().ee_units_snd_play_sample)(a, 1.0, 0.0, 1.0, false, false);
+            audio::play(a, Playback::Once([1.0, 0.0, 1.0]));
             0
         }
         EE_UNITS_UCP_TOWER_SOUND_AT => {
-            let snd =
-                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32)
-                    as usize as u64;
-            let vol = (crate::host::game().ee_units_snd_volume)(snd);
+            let snd = crate::world::game_hooks::shared()
+                .sounds
+                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
+            let vol = audio::volume(snd);
             let loc = [f[0], f[1], f[2]];
             let out = crate::units::uu_ffi::compute_sound(vol, loc);
             f[0] = out[0];
@@ -583,10 +585,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCP_PLAY_TOWER_SOUND => {
-            let snd =
-                (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32)
-                    as usize as u64;
-            (crate::host::game().ee_units_snd_play_sample)(snd, f[0], f[1], f[2], false, false);
+            let snd = crate::world::game_hooks::shared()
+                .sounds
+                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
+            audio::play(snd, Playback::Once([f[0], f[1], f[2]]));
             0
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
@@ -614,8 +616,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
                 (u.rts.mTileX, u.rts.mTileY, w.player_by_handle(player).map_or(0, |p| p.raw_id()))
             })?;
-            crate::ids::AreaEffectHandle::opt_raw((crate::host::game().ee_screens_aem_find)(
-                8, tx as f32, ty as f32, pid, false, None,
+            crate::ids::AreaEffectHandle::opt_raw(crate::world::game_hooks::area_records().find(
+                crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
+                ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
+                pid,
+                None,
             )) as i64
         }
         EE_UNITS_UC_PHYSICS_STEP => {
@@ -698,27 +703,50 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         ),
         // The calamity manager's class media for player a.
         EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
-            (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
+            use crate::tech::calamity_class::{ClassAsset, ClassKey};
+            use crate::units::host_fwd::player_class_media;
+            use crate::units::upgrade_media::{
+                EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+            };
+            let load = op == EE_UNITS_UC_CALAMITY_LOAD;
+            if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
+                for asset in class.assets(load) {
+                    match asset {
+                        ClassAsset::Effect(effect) => {
+                            crate::world::effects::load_media(effect as usize, load);
+                        }
+                        ClassAsset::Sound(sound) => {
+                            crate::units::upgrade_media::object_media(sound as usize, load);
+                        }
+                        ClassAsset::Unit(index) => player_class_media(
+                            a,
+                            index,
+                            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
+                        ),
+                        ClassAsset::Buttons(index) => player_class_media(
+                            a,
+                            index,
+                            if load {
+                                EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS
+                            } else {
+                                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS
+                            },
+                        ),
+                    }
+                }
+            }
             0
         }
         EE_UNITS_UCS_DECAL => {
-            (crate::host::game().ee_gamecpp_fx_place_impact_decal)(p(unit), f.as_ptr().cast());
+            crate::units::pm_host::impact_decal(unit, ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] });
             0
         }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from((crate::host::game().ee_units_g_in_storm)(tx, ty))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
-        // `EEReplaceUnit(a, b, class c)` (uu_body.rs)
-        EE_UNITS_UCB_REPLACE_UNIT => crate::units::uu_body::game::ee_units_ub_body(
-            crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
-            a,
-            c as u64,
-            b as i32 as u32 as i64,
-            0,
-            0,
-        ),
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
         EE_UNITS_UC_R_COMPUTE_SOUND | EE_UNITS_UCP_SOUND_AT => {
             let at = [f[0], f[1], f[2]];
@@ -1017,15 +1045,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::units::host_fwd::with_player(player, |pl| pl.fields.mShiftMode).unwrap_or(false))
         }
         EE_UNITS_UCB_REMOVE_KILLED => {
-            (crate::host::game().ee_rts_player_remove_killed_units)(p(a));
+            crate::units::player_roster::remove_killed_units(a);
             0
         }
         EE_UNITS_UCB_FLUSH_PLACEMENTS => {
-            (crate::host::game().ee_rts_world_flush_queued_placements)();
+            crate::units::placement::flush();
             0
         }
         EE_UNITS_UC_ADD_UNIT_ENTRY => {
-            (crate::host::game().ee_rts_world_add_unit_entry)(a, b as u64);
+            crate::units::placement::queue(a, b as u64);
             0
         }
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
@@ -1039,7 +1067,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
-        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCA_POSITION | EE_UNITS_UCB_POSITION_OF => {
+        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCB_POSITION_OF => {
             let of = match op {
                 EE_UNITS_UC_POSITION => a,
                 EE_UNITS_UCB_POSITION_OF => crate::units::rec::complex_handle(a),
@@ -1057,11 +1085,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
             let target = crate::units::upd_entry::UpdateTarget::of(unit);
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
-            0
-        }
-        crate::units::uck_kinds::EE_UNITS_UCK_UPDATE => {
-            let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            crate::units::upd_entry::ee_units_class_update(b as i32, class, target);
             0
         }
         crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
@@ -1141,30 +1164,26 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let class = tech_node(a, b as i32 as i64, node_unit_class)??;
             class_at(class as usize) as i64
         }
-        // the buttons' counts (ee_game gamecpp)
-        EE_UNITS_UC_BUTTON_ACQUIRE => {
-            (crate::host::game().ee_gamecpp_db_button_acquire)(p(a));
-            0
-        }
-        EE_UNITS_UC_BUTTON_RELEASE => {
-            (crate::host::game().ee_gamecpp_db_button_release)(p(a));
-            0
-        }
-        EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => {
-            let button = node_button(a)?;
-            if op == EE_UNITS_UC_NODE_BUTTON_ACQUIRE {
-                (crate::host::game().ee_gamecpp_db_button_acquire)(button);
-            } else {
-                (crate::host::game().ee_gamecpp_db_button_release)(button);
-            }
+        EE_UNITS_UC_BUTTON_ACQUIRE
+        | EE_UNITS_UC_BUTTON_RELEASE
+        | EE_UNITS_UC_NODE_BUTTON_ACQUIRE
+        | EE_UNITS_UC_NODE_BUTTON_RELEASE
+        | EE_UNITS_UC_COMMAND_ACQUIRE
+        | EE_UNITS_UC_COMMAND_RELEASE => {
+            let button = match op {
+                EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => node_button(a)?,
+                EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => ButtonHandle::from_index(b as i32),
+                _ => ButtonHandle::from_raw(a as usize),
+            };
+            let load = matches!(
+                op,
+                EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
+            );
+            button.load_media(load);
             0
         }
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_UC_MODEL_LOAD);
-            0
-        }
-        EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => {
-            (crate::host::game().ee_units_btn_acquire)(b as i32, op == EE_UNITS_UC_COMMAND_ACQUIRE);
+            crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_UC_MODEL_LOAD);
             0
         }
         EE_UNITS_UC_SET_CLASS_MEDIA => {
@@ -1198,28 +1217,31 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 m.animation
             };
-            (crate::host::game().graphic_part)(m.handle, index, crate::geom::graphic::Tags::Count).sounds
+            crate::world::game_hooks::shared().graphics.part(m.handle, index, crate::geom::graphic::Tags::Count).sounds
                 [usize::from(second)] as i64
         }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            let tags =
-                (crate::host::game().graphic_part)(m, b as u8 as usize, crate::geom::graphic::Tags::Kind(c as i32));
+            let tags = crate::world::game_hooks::shared().graphics.part(
+                m,
+                b as u8 as usize,
+                crate::geom::graphic::Tags::Kind(c as i32),
+            );
             i64::from(tags.tag_count.is_some())
         }
         EE_UNITS_UC_TURRET_PART_COUNT => {
             let m = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets as i64
+            crate::world::game_hooks::shared().graphics.turret_count(m) as i64
         }
         EE_UNITS_UC_TURRET_PART_POSITION => {
             let m = crate::units::host_fwd::unit_model(unit);
-            let part = (crate::host::game().graphic_turret)(m, b as usize);
+            let part = crate::world::game_hooks::shared().graphics.turret(m, b as usize);
             f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
             0
         }
         EE_UNITS_UCB_UPDATE_TURRETS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            if (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets != 0 {
+            if crate::world::game_hooks::shared().graphics.turret_count(m) != 0 {
                 crate::units::uc_create::game::call(
                     crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
                     [crate::units::rec::unit_class_handle(unit), unit, 0],
@@ -1265,7 +1287,7 @@ pub(crate) fn cls(
             0
         }
         crate::units::cls_level_host::EE_UNITS_CLS_LV_CAMERA_OFF => {
-            (crate::host::game().stop_camera_following)();
+            crate::world::game_hooks::shared().camera.set_following(false);
             0
         }
         EE_UNITS_CLS_MV_CLOSEST_TILE => crate::terrain::ground::closest_tile(io.p).0 as i64,
@@ -1346,12 +1368,14 @@ pub(crate) fn cls(
         // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
         crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
         | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
-            let (x, y) = with_unit(a, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, x, y, -10000, -10000);
-            } else {
-                (crate::host::game().ee_gamecpp_minimap_move_unit)(a, -10000, -10000, x, y);
-            }
+            move_unit(
+                a,
+                if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
+                    Movement::Hide
+                } else {
+                    Movement::Show
+                },
+            );
             0
         }
         crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => i64::from(
@@ -1406,8 +1430,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
-            let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, tx, ty, -10000, -10000);
+            move_unit(unit, Movement::Hide);
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
@@ -1454,14 +1477,23 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_CREATE_CALAMITY => {
-            let cx_h = crate::units::rec::complex_handle(unit);
-            let goal =
-                crate::units::rec::with_unit(cx_h, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
-            let target = attack_of(goal).target;
-            let tid = crate::units::rec::with_unit(target, |u| u.rts.mUnitID as u32).unwrap_or(0);
-            let pid = crate::units::host_fwd::player_id_of(crate::units::rec::unit_player_handle(unit));
-            (crate::host::game().ee_units_g_calamity_create)(2, 0x18, u32::MAX, tid, 0, 0, pid);
+            use crate::tech::calamity_record::{CastOrder, CastTarget};
+            use crate::world::goal::GoalKind;
+            // The owner and attack target must refer to the same world as the cast.
+            CastOrder::execute_from(|w| {
+                let source = crate::units::rec::unit_in(w, unit);
+                let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
+                let goal = source
+                    .and_then(|s| s.unit.mComplexUnit)
+                    .and_then(|id| w.units().get(id))
+                    .and_then(|cx| cx.complex.mGoalState);
+                let target = match w.goals().kind_state(goal.map_or(0, crate::ids::GoalId::to_raw)) {
+                    Some(GoalKind::AttackUnit(a)) => a.target,
+                    _ => 0,
+                };
+                let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
+                CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+            });
             0
         }
         EE_COMBAT_SHOT_STEP_PHYSICS => {
@@ -1481,7 +1513,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
     let at = [f[0], f[1], f[2], 0.0];
     Some(match op {
         EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(0x17))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
                 .map_or(0, |c| i64::from(c.unit_set))
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
@@ -1553,7 +1585,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_PLAY => {
-            (crate::host::game().ee_units_snd_play_sample)(a, at[0], at[1], at[2], false, true);
+            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]));
             0
         }
         _ => return None,

@@ -97,6 +97,9 @@ pub(super) fn replace_group(form: usize, create: bool) {
     let mut slot = hud.group.lock().unwrap_or_else(|e| e.into_inner());
     let key = if create { NEXT.fetch_add(1, Ordering::Relaxed) } else { 0 };
     *slot = create.then(|| EEUIFMGMainGroup { owner: form, fields: Default::default(), status: Default::default() });
+    if let Some(group) = slot.as_ref() {
+        crate::sim_world::shared().ui.register_panel(&group.fields.mReset);
+    }
     hud.group_key.store(key, Ordering::Release);
 }
 
@@ -242,9 +245,8 @@ pub(crate) fn op(r: &mut EeScreensMainFormFields, op: u32, a: i64, b: i64) -> Op
     }
 }
 
-/// `EEUIFMGMainGroup`'s plain members (ee/EEUIFMGMainGroup.h, the original's +0x0c `mMode` .. +0x25 `mReset`), a
-/// Rust record the C++ class derives from as `EeScreensMainFormFields` is the form's.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Only the reset flag is shared with simulation, through a weak registration.
+#[derive(Debug, Default)]
 pub struct EeScreensMainGroupFields {
     /// the mode: 0, 3, 4 (the market's unit type 0x321); 1, 2 tested
     pub mMode: i32,
@@ -257,7 +259,7 @@ pub struct EeScreensMainGroupFields {
     pub mL20: i32,
     /// a unit is shown; the group was reset (`Reset`)
     pub mHasUnit: bool,
-    pub mReset: bool,
+    pub mReset: std::sync::Arc<ee_sim::world::ui_posts::PanelReset>,
 }
 
 /// The main group host's `EE_SCREENS_MGR_OP_FIELD` / `SET_FIELD` on the record (the C++'s
@@ -292,9 +294,9 @@ pub(crate) fn group_op(r: &mut EeScreensMainGroupFields, op: u32, a: i64, b: i64
         }
         EE_SCREENS_MGR_FIELD_RESET => {
             if let Some(v) = set {
-                r.mReset = v != 0;
+                r.mReset.set(v != 0);
             }
-            r.mReset as i64
+            r.mReset.pending() as i64
         }
         // (the C++ answered 0 for another field)
         _ => 0,
@@ -404,6 +406,6 @@ mod tests {
         assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_FIELD, EE_SCREENS_MGR_FIELD_HAS_UNIT, 0), Some(0));
         assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_FIELD, 99, 0), Some(0));
         assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
-        assert!(r.mReset && r.mHitPoints == -3);
+        assert!(r.mReset.pending() && r.mHitPoints == -3);
     }
 }

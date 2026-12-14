@@ -153,7 +153,7 @@ pub(crate) fn first_min_range(rec: &FormCallHead) -> f32 {
     r::uc(class_of(r::unit_handle_opt(rec.o.mFirst))).mMinRange
 }
 pub(crate) fn mf_group_reset(rec: &FormCallHead) {
-    update_group(form(rec), |group| group.mReset = true)
+    update_group(form(rec), |group| group.mReset.set(true))
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead) {
     ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_REFRESH, 0, 0);
@@ -343,7 +343,7 @@ pub(crate) fn sbt_main_group_l1c(value: i64) {
     update_group(main_game_form(), |group| group.mL1C = value as i32)
 }
 pub(crate) fn sbt_main_group_reset() {
-    update_group(main_game_form(), |group| group.mReset = true)
+    update_group(main_game_form(), |group| group.mReset.set(true))
 }
 
 // ---- the main panel group's (EEUIFMGMainGroup.cpp)
@@ -497,7 +497,7 @@ pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -
 
 /// `EEButtonObject::Get(index)` (NULL past the table).
 fn button_at(index: u32) -> usize {
-    ee_data::db_tables::buttons().at(index as usize) as usize
+    ee_data::db_tables::buttons().at(index as usize)
 }
 use super::uit_direct::button_fields;
 pub(crate) fn mg_button_object(index: u32) -> usize {

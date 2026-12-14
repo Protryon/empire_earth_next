@@ -580,10 +580,6 @@ pub(crate) fn civh_effect(kind: i64) -> usize {
     ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as i32 as u32) as usize
 }
 
-fn effect_to_media(effect: usize) -> usize {
-    effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
-}
-
 pub(crate) fn civh_effect_load(effect: usize) {
     if effect != 0 {
         crate::preload_media::effect_load(effect, false);
@@ -598,7 +594,7 @@ pub(crate) fn civh_add_effect(player: i32, effect: usize) {
     ee_sim::units::player_lists::player_op(
         p,
         ee_sim::units::player_lists::EE_UNITS_LISTS_MEDIA,
-        ee_sim::units::player_lists::ListOp::Add(effect_to_media(effect) as u64),
+        ee_sim::units::player_lists::ListOp::Add(effect as u64),
     );
 }
 

@@ -15,47 +15,18 @@ use super::{records as rec, P};
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 #[cfg(not(test))]
-use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body};
+use sys::{ee_units_dm_dop, ee_units_ub_body};
 #[cfg(test)]
 fn ee_units_dm_dop(_: i32, _: u64, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
 }
 #[cfg(test)]
-fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
-    unreachable!("ee_scenario_en_manager: no game in the tests")
-}
-#[cfg(test)]
 fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
     unreachable!("ee_units_ub_body: no game in the tests")
-}
-
-/// `&w->mUnits`: the world's unit chain's head (an RTSDummyUnit: its one member is `mFirst`).
-pub(crate) fn world_units_head(w: P) -> P {
-    w + core::mem::offset_of!(super::global_objects::WorldM, mUnits)
-}
-
-/// `w->mUnits.mFirst`.
-pub(crate) fn world_first_unit(w: P) -> P {
-    *rec::at_head_mut::<P>(world_units_head(w), 0)
-}
-
-/// `w->mUnits.mFirst = unit`.
-pub(crate) fn world_set_first_unit(w: P, unit: P) {
-    *rec::at_head_mut::<P>(world_units_head(w), 0) = unit;
-}
-
-/// `RTSDummyHead(link)`: the link when it is the world's chain head (`&gWorld.mUnits`), else 0.
-pub(crate) fn dummy_head(link: P) -> P {
-    if link != 0 && link == world_units_head(rec::g_world()) {
-        link
-    } else {
-        0
-    }
 }
 
 /// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
@@ -72,12 +43,6 @@ pub(crate) fn num_pending(player: P) -> i64 {
 pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
     ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag);
-}
-
-/// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
-pub(crate) fn influence_add_unit(table: P, unit: P, x: i32, y: i32) {
-    let t = *rec::at_head_mut::<P>(table, 0);
-    ee_sim::cp::ffi::ee_cp_influence_unit(rec::at_head_mut(t, 0), true, unit as u64, x as i32, y as i32);
 }
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
@@ -217,7 +182,13 @@ pub(crate) fn doppelgangers_release() {
 
 /// `gWorld.mScenarioManager->Prepare()`.
 pub(crate) fn scenario_prepare() {
-    ee_scenario_en_manager(rec::g_fields().mScenarioManager.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE);
+    #[cfg(test)]
+    unreachable!("no game in the tests");
+    #[cfg(not(test))]
+    ee_sim::scenario::entry::ee_scenario_en_manager::<crate::gamecpp::scenario_host::Game>(
+        rec::g_fields().mScenarioManager.cast(),
+        ee_sim::scenario::entry::EE_SCENARIO_MN_PREPARE,
+    );
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
@@ -271,21 +242,6 @@ pub(crate) fn server_migration_action() -> P {
 /// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
 pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
-}
-
-/// `world->mGhostUnitsLock->Enter()` (`enter`) or `Leave()`.
-pub(crate) fn ghost_lock(w: P, enter: bool) {
-    let section = rec::at_head_mut::<ee_base::ts::EeTsSection>(rec::world(w).mGhostUnitsLock as P, 0);
-    if enter {
-        section.enter(&ee_base::ts::PlatHost);
-    } else {
-        section.leave(&ee_base::ts::PlatHost);
-    }
-}
-
-/// `TSScheduler::CreateCriticalSection(world->mGhostUnitsLock)`.
-pub(crate) fn ghost_lock_create(w: P) {
-    rec::world(w).mGhostUnitsLock = ee_base::ts::ee_ts_section_new().cast();
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).

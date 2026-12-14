@@ -179,13 +179,10 @@ pub const EE_UNITS_EUM_DO_REGROW_FOREST: i32 = 7;
 pub const EE_UNITS_EUM_DO_SET_LAST_ATTACKER: i32 = 8;
 pub const EE_UNITS_EUM_DO_CLEAR: i32 = 9;
 pub const EE_UNITS_EUM_DO_LAST_DEREFERENCE: i32 = 10;
-pub const EE_UNITS_EUM_DO_CONSTRUCT: i32 = 11;
-pub const EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX: i32 = 12;
-pub const EE_UNITS_EUM_DO_DESTROY: i32 = 13;
 
 /// The C++ statements of the bodies.
 pub trait EumHost {
-    /// Destroy and unlink a simple unit at its last reference.
+    /// Destroy and unlink the base unit at its last reference.
     fn delete_unit(&mut self, unit: u64);
 
     /// one statement (`EE_UNITS_EUM_*`) on the unit `unit`
@@ -354,11 +351,59 @@ pub fn run<H: EumHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: u64, b: i64,
         EE_UNITS_EUM_DO_SET_LAST_ATTACKER => set_last_attacker(h, unit, a),
         EE_UNITS_EUM_DO_CLEAR => clear(h, unit),
         EE_UNITS_EUM_DO_LAST_DEREFERENCE => last_dereference(h, unit),
-        EE_UNITS_EUM_DO_CONSTRUCT => construct(h, unit),
-        EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX => construct_complex(h, unit),
-        EE_UNITS_EUM_DO_DESTROY => destroy(h, unit),
         _ => {}
     }
+}
+
+/// Both kinds start with the RTS constructor's off-map, unlinked defaults.
+/// Publish the allocation before the EE constructors, which look it up again.
+pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
+    let mut unit = Box::new(crate::world::unit::Unit::new(complex));
+    unit.rts.mUnitID = u32::MAX;
+    unit.rts.mTileX = -10000;
+    unit.rts.mTileY = -10000;
+    unit.rts.mIsNodeFreed = true;
+    let (id, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, pooled));
+    #[cfg(not(test))]
+    construct(&mut game::Game, handle);
+    if complex {
+        crate::units::rec::with_units_mut(|arena| {
+            let record = arena.get_mut(id).expect("new complex unit");
+            record.waypoints = Some(Box::default());
+            crate::world::unit_arrays::clear(&mut record.complex);
+        });
+        #[cfg(not(test))]
+        construct_complex(&mut game::Game, handle);
+    }
+    handle
+}
+
+/// Final base destruction is shared by plain and complex units. Keep the
+/// original generation visible until verification and store removal finish.
+pub(super) fn retire_unit(id: crate::ids::UnitId) {
+    use crate::units::rec::with_units_mut;
+    #[cfg(not(test))]
+    let unit = crate::units::rec::unit_handle(Some(id));
+    #[cfg(not(test))]
+    {
+        if unit == 0 {
+            return;
+        }
+        destroy(&mut game::Game, unit);
+    }
+    let Some(valid) = with_units_mut(|units| {
+        let record = units.get_mut(id)?;
+        record.rts.mObjectKind.mValue = 0;
+        Some(record.rts.mIsValid)
+    }) else {
+        return;
+    };
+    if valid {
+        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
+    }
+    #[cfg(not(test))]
+    crate::units::us_fill::game::ee_units_store_remove_object(unit);
+    drop(with_units_mut(|units| unlink_unit(units, id)));
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
@@ -383,9 +428,8 @@ pub mod game {
 
     impl EumHost for Game {
         fn delete_unit(&mut self, unit: u64) {
-            if unit != 0 {
-                destroy(self, unit);
-                crate::units::cu_fwd_view::retire_simple_unit(unit);
+            if let Some(id) = crate::units::rec::unit_id(unit) {
+                retire_unit(id);
             }
         }
 
@@ -401,17 +445,8 @@ pub mod game {
         }
     }
 
-    /// Allocate a plain unit with the RTS constructor's off-map, unlinked
-    /// defaults, then run its EE constructor outside the arena borrow.
     pub fn new_unit() -> u64 {
-        let mut unit = Box::new(crate::world::unit::Unit::new(false));
-        unit.rts.mUnitID = u32::MAX;
-        unit.rts.mTileX = -10000;
-        unit.rts.mTileY = -10000;
-        unit.rts.mIsNodeFreed = true;
-        let (_, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, false));
-        run_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, handle, (0, 0, 0));
-        handle
+        allocate_unit(false, false)
     }
 
     /// Allocate before initialization, which may invoke other unit operations.
@@ -423,11 +458,6 @@ pub mod game {
 
     /// Safe internal entry for `EE_UNITS_EUM_DO_*` bodies on `unit`.
     pub(crate) fn run_eu_more(action: i32, unit: u64, args: (u64, i64, i64)) {
-        if action == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
-            crate::units::rec::with_unit_mut(unit, |u| {
-                crate::world::unit_arrays::clear(&mut u.complex);
-            });
-        }
         run(&mut Game, action, unit, args.0, args.1, args.2)
     }
 

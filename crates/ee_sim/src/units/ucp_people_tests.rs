@@ -1,6 +1,12 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
+const EE_UNITS_UCP_CONVERT_UNIT: i32 = 1449;
+
+fn convert(h: &mut Mock, target: u64) -> u64 {
+    h.uc(EE_UNITS_UCP_CONVERT_UNIT, 1, 2, target, 0, 0, &mut [0.0; 4]) as u64
+}
+
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let mut h = Mock::default()
@@ -76,7 +82,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
 #[test]
 fn a_priest_stops_converting_an_ally() {
     let mut h = Mock::default().answer(EE_UNITS_UCP_CONVERSION_TARGET, 7).answer(EE_UNITS_UCP_SAME_PLAYER, 1);
-    update_conversion(&mut h, 1, 2);
+    update_conversion(&mut h, 1, 2, convert);
     assert!(h.has(EE_UNITS_UCP_CLEAR_GOALS));
     assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
     assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
@@ -90,7 +96,7 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
         .answer(EE_UNITS_UCP_NO_CONVERSION_EFFECT, 1)
         .answer(EE_UNITS_UCP_HANDLE_DIFFERS, 1)
         .answer(EE_UNITS_UCP_TOO_SOON, 1);
-    update_conversion(&mut h, 1, 2);
+    update_conversion(&mut h, 1, 2, convert);
     assert!(h.has(EE_UNITS_UCP_KEEP_HANDLE));
     assert_eq!(h.args(EE_UNITS_UCP_CONVERSION_EVENT), [(7, 0, 0)]);
     assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
@@ -103,7 +109,7 @@ fn a_conversion_not_due_advances_the_work_timer() {
         .answer(EE_UNITS_UCP_ENEMY_STATE, 1)
         .answer(EE_UNITS_UCP_WORK_TIMER_INT, 60)
         .float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0.0, 0.0, 0.0]);
-    update_conversion(&mut h, 1, 2);
+    update_conversion(&mut h, 1, 2, convert);
     assert_eq!(h.args(EE_UNITS_UCP_SET_WORK_TIMER), [(0, 185, 0)]);
     assert!(!h.has(EE_UNITS_UCP_RANDOM));
 }
@@ -115,7 +121,7 @@ fn a_conversion_converts_and_spends_the_faith() {
         .answer(EE_UNITS_UCP_STATS_OF, 60)
         .answer(EE_UNITS_UCP_STATS_CREATION_SOUND, 70)
         .answer(EE_UNITS_UCP_UNIT_PLAYER_CURRENT, 1);
-    convert_target(&mut h, 1, 2, 7);
+    convert_target(&mut h, 1, 2, 7, convert);
     assert_eq!(h.args(EE_UNITS_UCP_CONVERT_UNIT), [(7, 0, 0)]);
     assert!(h.at(EE_UNITS_UCP_SPEND_FAITH) > h.at(EE_UNITS_UCP_CONVERT_UNIT));
     assert_eq!(h.args(EE_UNITS_UCP_PLAY_FULL), [(70, 0, 0)]);
@@ -130,7 +136,7 @@ fn area_conversion_walks_the_seen_units_backwards() {
         .sequence(EE_UNITS_UCP_UNITS_AT, &[11, 12])
         .answer(EE_UNITS_UC_COMPLEX_OF, 13)
         .answer(EE_UNITS_UCP_TILE_SEEN, 1);
-    convert_target(&mut h, 1, 2, 7);
+    convert_target(&mut h, 1, 2, 7, convert);
     // the can-convert decision ran for each (the second listed first); none converts with no faith
     assert_eq!(h.count(EE_UNITS_UCP_CAN_CONVERT_CAPTURE), 2);
     assert_eq!(h.args(EE_UNITS_UC_COMPLEX_OF)[0].0, 12);

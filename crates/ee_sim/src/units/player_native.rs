@@ -652,18 +652,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let what = crate::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER;
                         crate::units::dm_body::game::ee_units_dm_body(what, pv, 0, 0, 0);
                     }
-                    EE_UNITS_PLAYER_BODY_CIV_REAPPLY => {
-                        (crate::host::game().ee_gamecpp_civ_reapply)(p);
-                    }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
                         crate::units::player_units::repair_pointers(p, (b as u32, c as u32));
                     }
                     EE_UNITS_PLAYER_BODY_ADD_TO_TOWN => {
                         let refs = crate::units::player::refs_of(p)?;
                         return Some(i64::from(crate::units::player_areas::run_areas(&refs, 0, a as i64)));
-                    }
-                    EE_UNITS_PLAYER_BODY_CIV_BLINK => {
-                        return Some((crate::host::game().ee_screens_cb_set_blinking)(true) as i64)
                     }
                     EE_UNITS_PLAYER_BODY_REGISTER_HERDS => {
                         pr::game::run_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, (0, 1, 0));
@@ -701,11 +695,9 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
                         return Some(i64::from(kind_of(p) == EeUnitsPlayerKindTag::Human));
                     }
-                    EE_UNITS_PLAYER_BODY_BUTTON_RELEASE => {
-                        (crate::host::game().ee_gamecpp_db_button_release)(av);
-                    }
-                    EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE => {
-                        (crate::host::game().ee_gamecpp_db_button_acquire)(av);
+                    EE_UNITS_PLAYER_BODY_BUTTON_RELEASE | EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE => {
+                        let button = crate::world::unit_class_fields::ButtonHandle::from_raw(a as usize);
+                        button.load_media(op == EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE);
                     }
                     pr::EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE => {
                         let what = crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
@@ -767,11 +759,6 @@ fn null() -> *mut c_void {
     std::ptr::null_mut()
 }
 
-/// `gPhysics`.
-fn physics() -> *mut c_void {
-    ptr(crate::world::game_hooks::physics_ptr())
-}
-
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
@@ -783,6 +770,7 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    ShareBonus { remove: bool },
     Kill { player: u64, unit: u64, force: bool },
     Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
@@ -795,6 +783,25 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<i64> {
         match self {
+            Self::ShareBonus { remove } => {
+                let view = crate::world::WorldView::from_world(world)?;
+                let players = view.num_players() as usize;
+                if players == 0 {
+                    return Some(0);
+                }
+                let limit = view.player_population_limit() as i32;
+                let bonus = ee_data::tables::ee_data_world_entry(
+                    ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
+                );
+                crate::units::player_units::apply_share_bonus(
+                    world,
+                    players,
+                    remove,
+                    bonus.mFloatValue,
+                    bonus.mFloatValue2,
+                    limit,
+                );
+            }
             Self::Kill { player, unit, force } => {
                 return crate::units::player_units::queue_kill_in(world, player, unit, force)
             }
@@ -820,6 +827,7 @@ impl PlayerEdit {
 /// while these player and unit references are live.
 enum PlayerRead {
     TechnologyCost,
+    LogLost,
     Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
@@ -848,6 +856,10 @@ impl PlayerRead {
                 return Some(crate::units::player_upgrades::Reply::TechnologyCost(
                     crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
                 ));
+            }
+            Self::LogLost => {
+                world.shared.log.unit_lost(world, p, a);
+                0
             }
             Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
@@ -889,6 +901,7 @@ pub fn player(
     use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
         crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
+        crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
@@ -951,7 +964,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
-                    (crate::host::game().ee_rts_player_add_unit)(pv, uv, a1 != 0);
+                    crate::units::player_roster::add_unit(p, u0, a1 != 0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {
@@ -960,10 +973,6 @@ pub fn player(
                 }
                 pu::EE_UNITS_PLAYER_UNIT_PLACED => {
                     crate::units::player_kind::unit_placed(p, u0);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_LOG_LOST => {
-                    (crate::host::game().ee_game_log_unit_lost)(p, u0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {
@@ -978,9 +987,7 @@ pub fn player(
                     crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
                     return Some(0);
                 }
-                pu::EE_UNITS_PLAYER_SWAP_KIND => {
-                    return Some((crate::host::game().ee_physics_unit_swap_kind)(physics(), uv) as i64)
-                }
+                pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }

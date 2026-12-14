@@ -1,17 +1,17 @@
 //! The tile sight's world in the game (tile_sight.rs): the map, tiles and players read through the world views
 //! (ee_sim::world), the visibility words written through each tile's `mVisibility`, and the C++ calls through
 //! the sight host `ee_units_sight_host` (EEComplexUnit.cpp; units round 14: was `ee_units_tile_sight_host`). The entry
-//! points the C++ forwarders and the sight bodies call, each inside its TSGT capture scope (ee_game sight_capture.rs;
+//! points the C++ forwarders and the sight bodies call, each inside its TSGT capture scope (app/sight_capture.rs;
 //! units round 14: were EESightRings.cpp's helpers). Absent from a test binary.
 
 #![cfg(not(test))]
 
+use crate::app::sight_capture::{Scope, Sight};
 use crate::units::sight_host::{
     EE_UNITS_SIGHT_SHOW, EE_UNITS_SIGHT_SHOW_OFF, EE_UNITS_SIGHT_SHOW_TILE, EE_UNITS_SIGHT_SHOW_TILE_OFF,
 };
 use crate::units::tile_sight::{self, SightWorld};
-use crate::world::{MapView, WorldView};
-use std::ffi::c_void;
+use crate::world::{WorldRead, WorldView};
 
 /// `gDoppelgangerManager.TileShown(tile a, x c, y d, player b)`
 pub const EE_UNITS_TILE_SIGHT_SHOWN: i32 = 14040;
@@ -21,9 +21,9 @@ pub const EE_UNITS_TILE_SIGHT_HIDDEN: i32 = 14041;
 pub const EE_UNITS_TILE_SIGHT_FIRST: i32 = 14042;
 // (the minimap's and the terrain mesh's counts are the sight host's EE_UNITS_SIGHT_SHOW* statements)
 
-struct Game<'t> {
-    world: Option<WorldView<'t>>,
-    map: Option<MapView<'t>>,
+pub(crate) struct Game<'t> {
+    pub(crate) world: Option<WorldView<'t>>,
+    pub(super) token: &'t WorldRead,
 }
 
 impl<'t> Game<'t> {
@@ -37,13 +37,13 @@ impl<'t> Game<'t> {
 
 impl SightWorld for Game<'_> {
     fn tile(&mut self, x: i64, y: i64) -> u64 {
-        self.map.and_then(|m| m.tile(x, y)).map_or(0, |t| t.handle())
+        self.world.and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map_or(0, |t| t.handle())
     }
     fn map_size(&mut self) -> i64 {
-        self.map.map_or(0, |m| m.size())
+        self.world.and_then(|w| w.map()).map_or(0, |m| m.size())
     }
     fn map_players(&mut self) -> u64 {
-        self.map.map_or(0, |m| m.player_count())
+        self.world.and_then(|w| w.map()).map_or(0, |m| m.player_count())
     }
     fn word(&mut self, tile: u64, w: usize) -> u32 {
         crate::units::rec::with_tile(tile, |t| t.visibility_word(w)).flatten().unwrap_or(0)
@@ -92,100 +92,128 @@ impl SightWorld for Game<'_> {
     }
 }
 
-/// `map` 0: the world's (`gWorld.mMap`)
-fn with_game(_world: u64, _map: u64, f: impl FnOnce(&mut Game<'_>)) {
+pub(crate) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
     crate::units::rec::with_read(|token| {
-        let w = WorldView::global(token);
-        let m = w.and_then(|w| w.map());
-        let mut game = Game { world: w, map: m };
-        f(&mut game);
+        let world = WorldView::global(token);
+        f(&mut Game { world, token });
     });
 }
 
-/// `RTSTile::AddSight(player)` (`on` 1) / `RemoveSight(player)` of tile `tile`, in the TSGT scope `scope`
-/// (`kSightTileAdd`, `kSightTileRemove`)
-pub fn ee_units_tile_sight_tile(world: u64, scope: u32, on: u8, tile: u64, player: u64) {
-    (crate::host::game().ee_app_sight_open_tile)(
-        scope,
-        player as usize as *const c_void,
-        tile as usize as *const c_void,
-        -1,
-        -1,
-        0,
-    );
-    with_game(world, 0, |g| tile_sight::tile_sight(g, on != 0, tile, player));
-    (crate::host::game().ee_app_sight_close)();
+pub(super) fn tile(g: &mut Game<'_>, on: bool, tile: u64, player: u64) {
+    let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
+    Scope::tile(sight, player, tile, [-1, -1]).run(|| tile_sight::tile_sight(g, on, tile, player));
 }
 
-/// EEPlayer's `AddSharedSight(tile, x, y)` (`on` 1, `shared` 1), `RemoveSharedSight(tile)` (0, 1), `AddOwnSight`
-/// (1, 0), `RemoveOwnSight` (0, 0), in the TSGT scope `scope` (a removal names no coordinates: -1 to the capture, 0
-/// to the body, as the original's calls)
-#[allow(clippy::too_many_arguments)] // the C++ signatures'
-pub fn ee_units_tile_sight_player(world: u64, scope: u32, on: u8, shared: u8, player: u64, tile: u64, x: i64, y: i64) {
-    (crate::host::game().ee_app_sight_open_tile)(
-        scope,
-        player as usize as *const c_void,
-        tile as usize as *const c_void,
-        x as i32,
-        y as i32,
-        0,
-    );
-    let (x, y) = if on != 0 { (x, y) } else { (0, 0) };
-    with_game(world, 0, |g| tile_sight::player_sight(g, on != 0, shared != 0, player, tile, x, y));
-    (crate::host::game().ee_app_sight_close)();
-}
-
-/// EEPlayer's sight calls (ee/EESightCapture.h's scopes): `AddSharedSight(tile, x, y)`, `RemoveSharedSight(tile)`,
-/// `AddOwnSight(tile, x, y)`, `RemoveOwnSight(tile)`
-pub const EE_UNITS_SIGHT_PLAYER_ADD_SHARED: u32 = 4;
-pub const EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED: u32 = 5;
-pub const EE_UNITS_SIGHT_PLAYER_ADD_OWN: u32 = 6;
-pub const EE_UNITS_SIGHT_PLAYER_REMOVE_OWN: u32 = 7;
-
-/// Player `player`'s sight call `scope` (one of the four above) at tile (`x`, `y`) of the world's map
-/// (`gWorld.mMap->GetTileAtLocation`: none off the map); the removals name no coordinates (were EEPlayer's
-/// `AddSharedSightAt`, `RemoveSharedSightAt`, `AddOwnSightAt`, `RemoveOwnSightAt`, EEComplexUnit.cpp).
-pub fn player_sight_at(scope: u32, player: u64, x: i64, y: i64) {
-    let Some((world, tile)) = crate::units::uu_host::read(|t| {
-        let w = WorldView::global(t)?;
-        Some((w.handle(), w.map().and_then(|m| m.tile(x, y)).map_or(0, |v| v.handle())))
-    }) else {
-        return;
+pub(super) fn player_change(g: &mut Game<'_>, player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
+    let sight = match (shared, add) {
+        (true, true) => Sight::SharedAdd,
+        (true, false) => Sight::SharedRemove,
+        (false, true) => Sight::OwnAdd,
+        (false, false) => Sight::OwnRemove,
     };
-    let on = u8::from(scope == EE_UNITS_SIGHT_PLAYER_ADD_SHARED || scope == EE_UNITS_SIGHT_PLAYER_ADD_OWN);
-    let shared = u8::from(scope == EE_UNITS_SIGHT_PLAYER_ADD_SHARED || scope == EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED);
-    let (x, y) = if on != 0 { (x, y) } else { (-1, -1) };
-    ee_units_tile_sight_player(world, scope, on, shared, player, tile, x, y);
+    Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(|| {
+        let [x, y] = if add { at } else { [0, 0] };
+        tile_sight::player_sight(g, add, shared, player, tile, x.into(), y.into());
+    });
 }
 
-/// `EEAddSightCircle` (kind 0) / `EERemoveSightCircle` (1) of (x0, y0); `EEAddSightRingStep` (2),
-/// `EERemoveSightRingStep` (3), `EEMoveSightCircle` (4) from (x0, y0) to (x1, y1); in the TSGT scope `scope`
-#[allow(clippy::too_many_arguments)] // the C++ signatures'
-pub fn ee_units_tile_sight_circle(
-    world: u64,
-    scope: u32,
-    kind: u32,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    radius: f32,
-    player: u64,
-) {
-    (crate::host::game().ee_app_sight_open_circle)(scope, player as usize as *const c_void, x0, y0, x1, y1, radius, 0);
-    with_game(world, 0, |g| match kind {
-        0 | 1 => tile_sight::circle(g, kind == 0, x0, y0, radius, player),
-        2 | 3 => tile_sight::ring_step(g, kind == 2, x0, y0, x1, y1, radius, player),
-        _ => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
+pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: bool) {
+    with_game(|g| player_change(g, player, tile, at, shared, add));
+}
+
+pub fn player_sight_at(player: u64, at: [i32; 2], shared: bool, add: bool) {
+    with_game(|g| {
+        if g.world.is_none() {
+            return;
+        }
+        let tile = g.tile(at[0].into(), at[1].into());
+        player_change(g, player, tile, at, shared, add);
     });
-    (crate::host::game().ee_app_sight_close)();
+}
+
+/// A circle change and its capture share one set of arguments.
+pub(super) fn circle(g: &mut Game<'_>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
+    Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(|| match sight {
+        Sight::CircleAdd | Sight::CircleRemove => {
+            tile_sight::circle(g, sight == Sight::CircleAdd, x0, y0, radius, player)
+        }
+        Sight::RingAdd | Sight::RingRemove => {
+            tile_sight::ring_step(g, sight == Sight::RingAdd, x0, y0, x1, y1, radius, player)
+        }
+        Sight::CircleMove => tile_sight::move_circle(g, x0, y0, x1, y1, radius, player),
+        _ => unreachable!("expected a sight circle operation"),
+    });
 }
 
 /// `RTSMap::FogSeen(player)` (kind 0), `ExploreUnseen(player)` (1), `EEMap::PrepareSave`'s visibility pass (2)
 /// of map `map`
-pub fn ee_units_tile_sight_map(world: u64, map: u64, kind: u32, player: u64) {
-    with_game(world, map, |g| match kind {
-        0 | 1 => tile_sight::fog_or_explore(g, kind == 0, player),
-        _ => tile_sight::prepare_save(g),
+pub fn map_sight(kind: Sight, player: u64) {
+    with_game(|g| match kind {
+        Sight::FogSeen | Sight::ExploreUnseen => tile_sight::fog_or_explore(g, kind == Sight::FogSeen, player),
+        Sight::PrepareSave => tile_sight::prepare_save(g),
+        _ => unreachable!("expected a whole-map operation"),
+    });
+}
+
+/// Explore previously unseen tiles in a single whole-map sight capture.
+pub fn explore_unseen(player: u64) {
+    crate::app::sight_capture::whole(Sight::ExploreUnseen, player, || map_sight(Sight::ExploreUnseen, player));
+}
+
+/// Hold only handles across player changes. Each terrain borrow ends before the next
+/// operation, as changing visibility can trigger other map updates.
+struct Nearby<'a, 't> {
+    game: &'a mut Game<'t>,
+    source: crate::units::rec::MapSource,
+    player: u64,
+}
+
+impl crate::app::map::SightMap for Nearby<'_, '_> {
+    fn sight_enabled(&mut self) -> bool {
+        crate::units::uu_cases::sight_updates_enabled()
+    }
+
+    fn local_sees(&mut self, shared: bool) -> bool {
+        let local = self.game.current_player();
+        local == self.player
+            || (shared
+                && crate::world::player_fields::allied_with(local, self.player)
+                && [local, self.player]
+                    .into_iter()
+                    .all(|p| crate::world::PlayerView::of(self.game.token, p).is_some_and(|pl| pl.shared_los())))
+    }
+
+    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>) {
+        crate::units::uu_ffi::tiles_near_point([x, y, 0.0], radius, out);
+    }
+
+    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
+        self.source.read(|m| m.terrain.is_valid_tile(x, y) && m.terrain.is_water_tile(x, y)).expect("sight terrain")
+    }
+
+    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
+        let tile = self.game.tile(x.into(), y.into());
+        player_change(self.game, self.player, tile, [x, y], shared, add);
+    }
+
+    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
+        crate::app::minimap::live::count_cell(x, y, on);
+    }
+
+    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
+        self.source
+            .edit(|m| if on { m.terrain.reference_tile(x, y) } else { m.terrain.dereference_tile(x, y) })
+            .expect("sight terrain");
+    }
+}
+
+/// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
+pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
+    Scope::near(player, [x, y], radius, shared, add).run(|| {
+        with_game(|game| {
+            let map = game.world.and_then(|w| w.map()).map_or(0, |m| m.handle());
+            let mut near = Nearby { game, source: crate::units::rec::MapSource::Installed(map), player };
+            crate::app::map::sight(&mut near, x, y, radius, shared, add);
+        })
     });
 }

@@ -54,7 +54,6 @@ pub mod calamity_hosts;
 pub mod effect_host;
 pub mod map;
 pub mod minimap;
-pub mod pm_host;
 pub mod tile;
 //
 //
@@ -108,6 +107,7 @@ pub(crate) mod rmap_host;
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
+pub(crate) mod scenario_text;
 #[cfg(not(test))]
 pub(crate) mod scenario_world;
 pub mod utilities;
@@ -133,8 +133,6 @@ pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
 pub mod unit_gfx;
-pub mod unit_map;
-pub mod unit_media;
 //
 //
 
@@ -232,11 +230,7 @@ pub enum EeGameCpp {
     FileSpecNew,
     FileSpecSetStartupData,
     FileSpecSetVolumeStartup,
-    FwGeffDeref,
-    FwGeffLoad,
-    FwGeffRef,
-    FwGeffUnload,
-    FxFileSpecDelete,
+    FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
     MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
@@ -573,7 +567,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_client_start_threads();
             0
         }
-        O::EntryDereferenceEvent | O::FwGeffDeref => {
+        O::EntryDereferenceEvent => {
             release_counted(p);
             0
         }
@@ -601,18 +595,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::FileSpecSetVolumeStartup => {
             set_volume_startup(p);
-            0
-        }
-        O::FwGeffLoad => {
-            crate::preload_media::effect_load(p, a0 != 0);
-            0
-        }
-        O::FwGeffRef => {
-            reference_counted(p);
-            0
-        }
-        O::FwGeffUnload => {
-            crate::preload_media::effect_unload(p);
             0
         }
         O::FxFileSpecDelete => {
@@ -761,7 +743,10 @@ pub(crate) fn str_free(p: P) {
 
 /// Loads or unloads a player's class media/buttons.
 pub(crate) fn player_class_media(pl: P, class_id: i32, op: ee_sim::units::upgrade_media::Request) {
-    ee_sim::units::host_fwd::player_class_media(pl as u64, class_id, op);
+    let upg = ee_sim::units::player_upgrades::at(pl as u64, class_id as u32 as usize);
+    if upg != 0 {
+        ee_sim::units::upgrade_media::game::player_media(upg, pl as u64, op);
+    }
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -855,13 +840,13 @@ pub(crate) fn new_scenario_manager() -> P {
 
 /// Creates a new client communications object in `gCommunications`.
 pub(crate) fn entry_new_client() {
-    globals::set!(gCommunications, session_objs::client_new());
+    session_objs::client_new();
 }
 
 /// Creates a new server communications object in `gCommunications`.
 pub(crate) fn entry_new_server() {
     let adapter = global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-    globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
+    session_objs::server_new(b"EEName", adapter, 0, 0, true, true);
 }
 
 /// Deletes `gCommunications` (clearing the global when `detach` is true).
@@ -895,6 +880,7 @@ pub(crate) fn viewport_set_view_rect(rect: &ee_base::math::types::GeRectangle) {
     let vp =
         records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
     ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
+    rast::publish_projection(vp);
 }
 
 pub(crate) enum ColorTarget {
@@ -966,11 +952,6 @@ pub(crate) fn window_os_op(op: u8) {
 /// Returns a shared reference to a live `EeTsLock` handle.
 pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::EeTsLock {
     records::at_head_mut::<ee_base::ts::EeTsLock>(lock, 0)
-}
-
-/// Returns a shared reference to a live `EeTsSection` handle.
-pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
-    records::at_head_mut::<ee_base::ts::EeTsSection>(sec, 0)
 }
 
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
@@ -1055,16 +1036,6 @@ impl Drop for WorldReadGuard {
 pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
     let _guard = WorldReadGuard::acquire();
     f()
-}
-
-/// Enters or leaves `gWorld.mGhostUnitsLock`.
-pub(crate) fn ghost_lock(enter: bool) {
-    let s = ts_section(records::g_fields().mGhostUnitsLock as P);
-    if enter {
-        s.enter(&ee_base::ts::PlatHost);
-    } else {
-        s.leave(&ee_base::ts::PlatHost);
-    }
 }
 
 /// `gOrthographicView`.

@@ -26,8 +26,6 @@ pub const EE_UNITS_CU_PLAYER_AT: i32 = 7;
 pub const EE_UNITS_CU_ENEMY_STATE: i32 = 8;
 /// player `a`'s `UpdateFreeUnitPower()`
 pub const EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: i32 = 9;
-/// the dead citizen's debug line
-pub const EE_UNITS_CU_DEBUG_DEAD_CITIZEN: i32 = 10;
 /// `GetUnitClass()->mIsInactive`
 pub const EE_UNITS_CU_CLASS_INACTIVE: i32 = 11;
 /// `gWorld.ActivateUnit(this)`
@@ -80,8 +78,6 @@ pub const EE_UNITS_CU_HOLDER: i32 = 36;
 pub const EE_UNITS_CU_HOLDER_RELEASE: i32 = 37;
 /// `mHolder = NULL`
 pub const EE_UNITS_CU_CLEAR_HOLDER_FIELD: i32 = 38;
-/// `gPathManager.CancelPaths(this, true)`
-pub const EE_UNITS_CU_CANCEL_PATHS: i32 = 40;
 /// `DropPath()`
 pub const EE_UNITS_CU_DROP_PATH: i32 = 41;
 /// `GetUnitClass()->mAirTrafficType`
@@ -242,8 +238,6 @@ pub const EE_UNITS_CU_INSTANT_BUILD: i32 = 120;
 pub const EE_UNITS_CU_NODE_BUILD_TIME: i32 = 121;
 /// `mProductionTime = b`
 pub const EE_UNITS_CU_SET_PRODUCTION_TIME: i32 = 122;
-/// `gUserInterface->UpdateJITManufacturing()`
-pub const EE_UNITS_CU_UI_UPDATE_JIT: i32 = 123;
 /// `mBuildQueue.erase(mBuildQueue.begin())`
 pub const EE_UNITS_CU_QUEUE_POP_FRONT: i32 = 124;
 /// `GetPlayer()->RefundTechnology(node a, GetUnitClass()->GetUnitType(), float of the bits b)`
@@ -270,8 +264,6 @@ pub const EE_UNITS_CU_PART_ATC_ADD_AIRPORT: i32 = 134;
 pub const EE_UNITS_CU_PART_UNIT_COMPLETED: i32 = 135;
 /// unit `a`'s `mUnitClass->GetUnitType()`
 pub const EE_UNITS_CU_PART_UNIT_TYPE: i32 = 136;
-/// the replant message of unit `a` (`kMessageReplantFarms`)
-pub const EE_UNITS_CU_PART_REPLANT: i32 = 137;
 /// unit `a`'s `mPlayer->LoadUnitClassButtons(its type)`
 pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
 /// unit `a`'s `mIsPaidFor = true`
@@ -375,7 +367,6 @@ pub const EE_UNITS_CU_ADD_CONTACT: i32 = 189;
 pub const EE_UNITS_CU_DO_KILL: i32 = 1;
 pub const EE_UNITS_CU_DO_INVALIDATE: i32 = 2;
 pub const EE_UNITS_CU_DO_START_PRODUCTION: i32 = 3;
-pub const EE_UNITS_CU_DO_SET_BUILT: i32 = 4;
 pub const EE_UNITS_CU_DO_START_ACTION: i32 = 5;
 pub const EE_UNITS_CU_DO_SET_ANIMATION: i32 = 6;
 pub const EE_UNITS_CU_DO_PAY_INSURANCE: i32 = 7;
@@ -404,12 +395,82 @@ const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000,
 /// `kMinimumFootprint` (FindContacts)
 const MINIMUM_FOOTPRINT: f32 = 1.0;
 
-/// The C++ statements of the bodies.
 pub trait CuHost {
-    /// Complete a single lifecycle phase before any callback can reenter the host.
+    fn post_jit(&mut self) {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.update_jit();
+        }
+    }
+
+    fn affecting_template(
+        &mut self,
+        effect: crate::ids::AreaEffectHandle,
+    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
+        crate::world::game_hooks::area_records().affecting_template(effect)
+    }
+
+    #[cfg(not(test))]
+    fn cancel_paths(&mut self, unit: u64) {
+        crate::units::waypoints::cancel_paths(unit);
+    }
+
+    #[cfg(test)]
+    fn cancel_paths(&mut self, _unit: u64) {}
+
+    #[cfg(not(test))]
+    fn affecting_effects(&mut self, unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
+        crate::units::rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items().to_vec()).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
+        Vec::new()
+    }
+
+    #[cfg(not(test))]
+    fn effect_origin(&mut self, unit: u64) -> Option<[f32; 2]> {
+        crate::units::rec::with_unit(unit, |u| {
+            let loc = &u.physical_model.location;
+            [loc.m[0][3], loc.m[1][3]]
+        })
+    }
+
+    #[cfg(test)]
+    fn effect_origin(&mut self, _unit: u64) -> Option<[f32; 2]> {
+        None
+    }
+
+    /// Finish the local edit before invoking any goal destructor. If an earlier
+    /// callback populated excess queues, remove them last-first, one at a time.
     #[cfg(not(test))]
     fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        crate::units::rec::with_unit_mut(unit, |u| change.apply(&mut u.complex));
+        use crate::units::cu_life::QueueCleanup;
+        let mut first = Some(change);
+        let mut remaining = 0;
+        loop {
+            let Some(removed) = crate::units::rec::with_unit_mut(unit, |u| match first.take() {
+                Some(change) => change.apply_to_unit(u),
+                None => QueueCleanup::pop(u, remaining),
+            }) else {
+                return;
+            };
+            match removed {
+                QueueCleanup::Done => return,
+                QueueCleanup::Removed(queues) => {
+                    for mut queue in queues {
+                        queue.clear_owned(&mut crate::units::goals::Goals);
+                    }
+                    return;
+                }
+                QueueCleanup::Excess(mut queue, count) => {
+                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    if count == 0 {
+                        return;
+                    }
+                    remaining = count;
+                }
+            }
+        }
     }
 
     #[cfg(test)]
@@ -492,7 +553,7 @@ pub trait CuHost {
 
     #[cfg(not(test))]
     fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
-        (crate::host::game().graphic_components)(graphic)
+        crate::world::game_hooks::shared().graphics.components(graphic)
     }
 
     #[cfg(test)]
@@ -690,7 +751,6 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
                 }
                 i = i.wrapping_add(1);
             }
-            s(h, EE_UNITS_CU_DEBUG_DEAD_CITIZEN, unit);
         }
     }
     if s(h, EE_UNITS_CU_CLASS_INACTIVE, unit) != 0 {
@@ -752,7 +812,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     } else {
         crate::units::cu_world::release_held_units(h, unit);
     }
-    s(h, EE_UNITS_CU_CANCEL_PATHS, unit);
+    h.cancel_paths(unit);
     s(h, EE_UNITS_CU_DROP_PATH, unit);
     let traffic = s(h, EE_UNITS_CU_AIR_TRAFFIC_TYPE, unit);
     if traffic != 0 {
@@ -962,7 +1022,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             };
             sb(h, EE_UNITS_CU_SET_PRODUCTION_TIME, unit, i64::from(time));
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                s(h, EE_UNITS_CU_UI_UPDATE_JIT, unit);
+                h.post_jit();
             }
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             return;
@@ -971,7 +1031,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             // every dropped entry is refunded, the last one too
             s(h, EE_UNITS_CU_QUEUE_POP_FRONT, unit);
             if sa(h, EE_UNITS_CU_NODE_UNIT_CLASS, unit, node) as i32 <= 0 {
-                s(h, EE_UNITS_CU_UI_UPDATE_JIT, unit);
+                h.post_jit();
             }
             sab(h, EE_UNITS_CU_REFUND_TECHNOLOGY, unit, node, bits(1.0));
             if s(h, EE_UNITS_CU_QUEUE_EMPTY, unit) != 0 {
@@ -986,18 +1046,37 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// `SetBuilt(built, update_sight, load_buttons)` over the unit and its parts (its `long` arguments as the C++ takes
-/// them: tested for zero, `load_buttons` against 1).
-pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_sight: i64, load_buttons: i64) {
-    let (built, update_sight) = (built as i32 != 0, update_sight as i32 != 0);
+// Clearing a foundation does not need a command stream. Walk the same part
+// chain and retain the original player read and flag write for each part.
+fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    let mut part = unit;
+    loop {
+        sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
+        sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 0);
+        part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
+        if part == 0 {
+            return;
+        }
+    }
+}
+
+// A fresh completion can send local input before the next part is visited.
+// Do not defer submission until the loop returns.
+fn set_built_with<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    update_sight: bool,
+    load_buttons: bool,
+    mut replant: impl FnMut(&mut H, u32),
+) {
     let mut part = unit;
     loop {
         let player = sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
-        if built && sa(h, EE_UNITS_CU_PART_IS_BUILT, unit, part) == 0 {
+        if sa(h, EE_UNITS_CU_PART_IS_BUILT, unit, part) == 0 {
             if sa(h, EE_UNITS_CU_PART_IS_LAND_BUILDING, unit, part) != 0 && update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_OFF, unit, part);
             }
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, i64::from(built));
+            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
             if update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_ON, unit, part);
             }
@@ -1009,18 +1088,17 @@ pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_si
                 sab(h, EE_UNITS_CU_PART_UNIT_COMPLETED, unit, part, player);
                 let kind = sa(h, EE_UNITS_CU_PART_UNIT_TYPE, unit, part);
                 if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    sa(h, EE_UNITS_CU_PART_REPLANT, unit, part);
+                    let unit_id = s(h, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, part) as u32;
+                    replant(h, unit_id);
                 }
             }
-            if load_buttons == 1 {
+            if load_buttons {
                 sa(h, EE_UNITS_CU_PART_LOAD_BUTTONS, unit, part);
             }
         } else {
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, i64::from(built));
+            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
         }
-        if built {
-            sa(h, EE_UNITS_CU_PART_PAID, unit, part);
-        }
+        sa(h, EE_UNITS_CU_PART_PAID, unit, part);
         part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
         if part == 0 {
             return;
@@ -1218,7 +1296,6 @@ pub fn run<H: crate::units::cu_cargo::CuCargoHost + ?Sized>(
         EE_UNITS_CU_DO_KILL => kill(h, unit, a & 1 != 0, a & 2 != 0, a & 4 != 0),
         EE_UNITS_CU_DO_INVALIDATE => invalidate(h, unit),
         EE_UNITS_CU_DO_START_PRODUCTION => start_production(h, unit),
-        EE_UNITS_CU_DO_SET_BUILT => set_built(h, unit, a, b, c),
         EE_UNITS_CU_DO_START_ACTION => start_action(h, unit, a),
         EE_UNITS_CU_DO_SET_ANIMATION => set_animation(h, unit, a, b, c != 0),
         EE_UNITS_CU_DO_PAY_INSURANCE => pay_insurance(h, unit, float(a)),
@@ -1280,7 +1357,11 @@ pub mod game {
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
-            (crate::host::game().insurance_notice)(player, text);
+            if let Some(colour) = crate::units::rec::with_player(player, |p| p.color()) {
+                crate::world::game_hooks::shared()
+                    .ui
+                    .post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            }
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
@@ -1290,10 +1371,9 @@ pub mod game {
             match op {
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {
-                    let e = crate::world::effects::effects()
-                        .graphic_effect_fields(
-                            crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32,
-                        )
+                    let e = crate::world::game_hooks::shared()
+                        .graphic_effects
+                        .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
                         .unwrap_or_default();
                     if op == EE_UNITS_CU_FANATICISM_PERIOD {
                         return e.mIntParam1 as i64;
@@ -1324,7 +1404,8 @@ pub mod game {
             if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
                 return v;
             }
-            (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))
+            // Unhandled statements were no-ops in the legacy dispatcher.
+            0
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
@@ -1389,6 +1470,26 @@ pub mod game {
     /// Safe typed `UnloadCargoByID(id, location)` entry point.
     pub fn unload_cargo_by_id_matrix(unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
         crate::units::cu_world::unload_cargo_by_id(&mut Game::default(), unit, id, location)
+    }
+
+    /// Removing the built flag does not update sight, load buttons or send local input.
+    pub fn clear_built(unit: u64) {
+        clear_built_parts(&mut Game::default(), unit);
+    }
+
+    /// Complete the unit using the initiating command's synchronous local input.
+    pub fn set_built_with_input(
+        unit: u64,
+        built: bool,
+        update_sight: bool,
+        load_buttons: bool,
+        mut input: impl FnMut(u32),
+    ) {
+        if built {
+            set_built_with(&mut Game::default(), unit, update_sight, load_buttons, |_, id| input(id));
+        } else {
+            clear_built(unit);
+        }
     }
 
     /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.

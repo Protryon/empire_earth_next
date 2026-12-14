@@ -249,11 +249,15 @@ impl GroupHost for GameGroups {
         ee_base::time::ee_time_get() as i32
     }
     fn post_selection(&mut self) {
-        (crate::host::game().ee_screens_ui_post_icon_bar_once)();
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.icon_bar_once();
+        }
     }
     fn post_saved_group(&mut self, index: i32) {
         // (the C++ tests `gUserInterface != NULL` first)
-        (crate::host::game().ui_post_saved_group)(i64::from(index));
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.saved_group(i64::from(index));
+        }
     }
     fn current_selection(&mut self) -> Option<(u64, u64)> {
         read(|t| {
@@ -388,10 +392,15 @@ impl crate::units::selection::SelectionHost for GameGroups {
             let slot = w.sound_turns.slot(which == 0, -1);
             let unit = w.units().get_by_handle(unit)?;
             let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
-            Some(w.upgrade(stats)?.links.media_slot(slot))
-        })
-        .unwrap_or(0);
-        (crate::host::game().ee_gamecpp_play_for_local)(player as usize as *mut c_void, sound as *mut c_void);
+            // Advance the sound turn even for a remote player. Only playback
+            // is local, and must run after releasing the unit arena.
+            let sound = w.upgrade(stats)?.links.media_slot(slot);
+            let local = WorldView::from_world(w)?.current_player().map_or(0, |p| p.handle());
+            (player == local && sound != 0).then_some(sound)
+        });
+        if let Some(sound) = sound {
+            crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume);
+        }
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
@@ -477,14 +486,6 @@ impl crate::units::selection::UpgradesHost for GameGroups {
             (0, 0, 0),
         );
     }
-    fn add_civilization_upgrades(&mut self, player: u64) {
-        // Snapshot purchased upgrades before the callback, including for staged players.
-        if let Some((pid, purchased)) = crate::units::player_objects::with_player_civ(player, |id, civ| {
-            (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec())
-        }) {
-            (crate::host::game().ee_gamecpp_civ_add_upgrades)(player, &purchased, pid, false);
-        }
-    }
 }
 
 /// Safe internal entry for player selection actions (`ee_units_selection`).
@@ -501,7 +502,6 @@ pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &
         7 => sel::deselect_unit(h, p, u),
         8 => sel::remove_unit_from_selected(h, p, id),
         9 => sel::play_acknowledgement(h, p, u),
-        10 => sel::refresh_upgrades(h, p),
         _ => {}
     }
     false
@@ -510,7 +510,7 @@ pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &
 /// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1
 /// `TrySelectUnit(unit, flag)`, 2 `SelectUnit(id, flag, flag2)`, 3 `AddUnitToSelectedGroup(id, flag)`, 4
 /// `AddUnitsToSelectedGroup(ids)`, 5 `AddAndRemoveUnitsFromSelectedGroup(ids)`, 6 `SelectUnits(ids)`, 7
-/// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`, 10 `RefreshUpgrades()`;
+/// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`;
 /// TrySelectUnit's answer.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_selection(

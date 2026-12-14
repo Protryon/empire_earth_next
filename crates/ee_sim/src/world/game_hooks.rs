@@ -8,12 +8,35 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock};
 
-/// A recorder is independent of the current state borrow. Reentrant callbacks
-/// may obtain the recorder, but cannot take a second borrow of the world.
+/// Independently synchronized records shared with the presentation thread.
+/// Each World has its own allocation. Ordered teardown can access these
+/// records while the unit arena is already borrowed.
+#[derive(Default, Debug)]
+pub struct SharedWorld {
+    pub farms: super::farm_orders::FarmInput,
+    pub restorables: super::restore::Restorables,
+    pub ui: super::ui_posts::UiRegistration,
+    pub preload: super::preload::PreloadQueue,
+    pub editor: super::ui_posts::EditorRegistration,
+    pub log: Arc<super::game_log::GameLog>,
+    pub graphic_effects: super::graphic_effects::GraphicEffects,
+    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub models: crate::geom::model_library::ModelReader,
+    pub areas: Arc<AreaRecords>,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: super::camera_targets::CameraTargets,
+    pub minimap: crate::app::minimap_state::MiniMap,
+    /// Recursive section shared by simulation placement, the editor and rendering.
+    /// Never wait on it while borrowing the arena.
+    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    pub sounds: crate::units::audio::Sounds,
+}
+
+/// Reading shared records or a recorder does not borrow the unit arena.
 pub enum ReadRequest<'a> {
     State(&'a mut dyn FnMut(&crate::World)),
     Recording(&'a mut Option<Arc<Recording>>),
-    Areas(&'a mut Option<Arc<AreaRecords>>),
+    Shared(&'a mut Option<Arc<SharedWorld>>),
 }
 
 pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
@@ -63,10 +86,6 @@ pub struct GameHooks {
     pub world_game_options: fn(u64) -> u64,
     /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
     pub world_lobby_options: fn(u64) -> u64,
-    /// `gWorld.mUnits.mFirst` (first unit in the world's unit chain, 0 if none).
-    pub world_units_first: fn() -> u64,
-    /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-    pub is_world_units_head: fn(u64) -> bool,
     /// `EETechHost`: the tech tree walk host callback.
     pub tech_host: crate::tech::nodes::EeTechHostFn,
     /// `gPhysics` pointer (0 before physics exists).
@@ -77,10 +96,6 @@ pub struct GameHooks {
     pub physics_generate: fn() -> f32,
     /// `gEffectDetail` preference value.
     pub effect_detail: fn() -> u32,
-    /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*`.
-    pub graphic_effect_fields: fn(u64) -> *const ee_data::tables::EeDataGraphicEffectFields,
-    /// `((EESoundObject*)sound)->mSampleID`.
-    pub sound_sample_id: fn(u64) -> u32,
 }
 
 // The registration stores only immutable dispatch and whether capture is enabled.
@@ -91,23 +106,32 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// The live simulation's area effect records, independent of the unit arena borrow.
-/// Test sessions use the same owner as their units.
+/// Retrieve only the independent records of this simulation.
 #[track_caller]
-pub fn area_records() -> Arc<AreaRecords> {
+pub fn shared() -> Arc<SharedWorld> {
     if let Some(game) = hooks() {
         let mut owner = None;
-        (game.world_read)(Location::caller(), ReadRequest::Areas(&mut owner));
-        return owner.expect("game must supply its area records");
+        (game.world_read)(Location::caller(), ReadRequest::Shared(&mut owner));
+        return owner.expect("game must supply its shared records");
     }
     #[cfg(any(test, feature = "test-world"))]
     {
-        TEST_WORLD.with(WorldAccess::areas)
+        TEST_WORLD.with(WorldAccess::shared)
     }
     #[cfg(not(any(test, feature = "test-world")))]
     {
-        panic!("game world unavailable, use WorldAccess::areas for standalone simulations")
+        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
+}
+
+pub fn area_records() -> Arc<AreaRecords> {
+    Arc::clone(&shared().areas)
 }
 
 /// Legacy producers that do not yet receive a recording explicitly use the
@@ -143,7 +167,7 @@ thread_local! {
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
     recording: Arc<Recording>,
-    areas: Arc<AreaRecords>,
+    shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
@@ -152,7 +176,7 @@ impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
             recording: Arc::clone(&world.recording),
-            areas: Arc::clone(&world.area_records),
+            shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
         }
@@ -163,10 +187,14 @@ impl WorldAccess {
         Arc::clone(&self.recording)
     }
 
+    pub fn shared(&self) -> Arc<SharedWorld> {
+        Arc::clone(&self.shared)
+    }
+
     /// The area tables have their own synchronization. They stay accessible
     /// during final release, which can run inside unit teardown.
     pub fn areas(&self) -> Arc<AreaRecords> {
-        Arc::clone(&self.areas)
+        Arc::clone(&self.shared.areas)
     }
 
     /// Read this owner directly, without consulting registered hooks.
@@ -338,12 +366,16 @@ pub fn world_lobby_options(world: u64) -> u64 {
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
 pub fn world_units_first() -> u64 {
-    hooks().map_or(0, |h| (h.world_units_first)())
+    if is_installed() {
+        crate::units::uu_cases::chain_first()
+    } else {
+        0
+    }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits` (`false` if unregistered).
+/// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
-    hooks().is_some_and(|h| (h.is_world_units_head)(link))
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EETechHost`: the tech tree walk host callback (`None` if unregistered).
@@ -369,16 +401,6 @@ pub fn physics_generate() -> f32 {
 /// `gEffectDetail` preference value (0 if unregistered).
 pub fn effect_detail() -> u32 {
     hooks().map_or(0, |h| (h.effect_detail)())
-}
-
-/// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*` (null if unregistered).
-pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
-}
-
-/// `((EESoundObject*)sound)->mSampleID` (0 if unregistered).
-pub fn sound_sample_id(sound: u64) -> u32 {
-    hooks().map_or(0, |h| (h.sound_sample_id)(sound))
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).

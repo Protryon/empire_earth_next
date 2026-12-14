@@ -82,7 +82,7 @@ pub fn reset() {
         e.collision_model = set_entry_model(&mut e.model, None);
     }
     k.count = 0;
-    k.viewport = *super::records::at_head_mut::<GeViewport>(super::rast::frame_viewport() as P, 0);
+    k.viewport = super::rast::frame_viewport();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_pref(|p| p.mL5BC);
 }
@@ -93,7 +93,7 @@ pub fn reset() {
 pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
     let mut picker = unit_picker();
     let index = picker.count;
-    let free_camera = super::globals::get!(gFreeCamera);
+    let free_camera = crate::sim_world::shared().camera.free();
     let (add, id, model) = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
         let class = &world.class(u.unit.mUnitClass?)?.fields;
         let add = EeGfxPickAdd {
@@ -276,7 +276,7 @@ fn find_unit(point: Ge2DPoint, prefer_resources: i32) -> P {
         viewport: k.viewport,
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
-        free_camera: super::globals::get!(gFreeCamera),
+        free_camera: crate::sim_world::shared().camera.free(),
         window_width: super::global_objects::with_pref(|p| p.mGameWindowWidth),
     };
     let (mut host, entries) = k.walk();

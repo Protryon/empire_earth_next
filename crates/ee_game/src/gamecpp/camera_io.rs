@@ -18,7 +18,6 @@ use crate::app::camera::{
     EE_APP_CAMERA_EXISTS, EE_APP_CAMERA_FAR_REAR, EE_APP_CAMERA_FREE, EE_APP_CAMERA_HAS_MAP, EE_APP_CAMERA_NO_UNIT,
     EE_APP_CAMERA_ON_MAP, EE_APP_CAMERA_ORTHOGRAPHIC, EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_UNIT_B,
 };
-use crate::app::camera_ffi::{ee_app_camera_unit, set_unit};
 
 use super::records::{read_unit, UnitKey};
 use super::P;
@@ -38,21 +37,16 @@ pub(crate) struct CameraSnapshot {
 /// HUD and sound callbacks read these scalars independently. They must not
 /// borrow the writable camera record across a physics or UI update.
 struct CameraReadings {
-    zoom: super::globals::AtomicF32,
     mode: AtomicI32,
     snapshot: std::sync::Mutex<Option<CameraSnapshot>>,
 }
 impl CameraReadings {
     const fn empty() -> Self {
-        Self {
-            zoom: super::globals::AtomicF32::new(0.0),
-            mode: AtomicI32::new(0),
-            snapshot: std::sync::Mutex::new(None),
-        }
+        Self { mode: AtomicI32::new(0), snapshot: std::sync::Mutex::new(None) }
     }
 
-    fn publish(&self, fields: &EeAppCameraFields) {
-        self.zoom.store(fields.mZoom);
+    fn publish(&self, fields: &EeAppCameraFields, targets: &ee_sim::world::camera_targets::CameraTargets) {
+        targets.set_zoom(fields.mZoom);
         self.mode.store(fields.mMode, Ordering::Relaxed);
         let snapshot = CameraSnapshot {
             focus: camera::location(fields, fields.mFraction),
@@ -84,11 +78,13 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
     let initial = EeAppCameraFields::default();
     *super::records::ref_mut(rec) = initial;
-    READINGS.publish(&initial);
+    let state = crate::sim_world::shared();
+    READINGS.publish(&initial, &state.camera);
     CAMERA.store(camera as usize, Ordering::Relaxed);
     FIELDS.store(rec as usize, Ordering::Relaxed);
-    set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
-    set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
+    state.camera.take_target_reset();
+    state.camera.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
+    state.camera.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
     ee_sim::scenario::world_views::register_camera(scenario_camera);
 }
 
@@ -96,8 +92,8 @@ pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
 pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost) -> R) -> R {
     let mut c = *fields_mut();
     let r = body(&mut c, &mut CameraIoHost);
-    *fields_mut() = c;
-    READINGS.publish(&c);
+    *super::records::at_head_mut(fields() as P, 0) = c;
+    READINGS.publish(&c, &crate::sim_world::shared().camera);
     r
 }
 
@@ -151,7 +147,11 @@ pub(crate) fn fields() -> *mut EeAppCameraFields {
 }
 
 fn fields_mut<'a>() -> &'a mut EeAppCameraFields {
-    super::records::at_head_mut(fields() as P, 0)
+    let c = super::records::at_head_mut(fields() as P, 0);
+    if crate::sim_world::shared().camera.take_target_reset() {
+        camera::reset_target(c);
+    }
+    c
 }
 
 fn cam() -> *mut c_void {
@@ -160,13 +160,13 @@ fn cam() -> *mut c_void {
 
 /// The followed unit in `slot` (`mUnitA.Get()`): NULL for none or one that no longer resolves.
 pub fn unit(slot: u32) -> P {
-    crate::rts::units::ee_rts_unit_resolve(ee_app_camera_unit(slot)) as P
+    crate::rts::units::ee_rts_unit_resolve(crate::sim_world::shared().camera.unit(slot)) as P
 }
 
 /// The camera's followed unit's handle in `slot`: its saved id, or none.
 fn slot_unit(slot: u32) -> u32 {
     if unit(slot) != 0 {
-        ee_app_camera_unit(slot)
+        crate::sim_world::shared().camera.unit(slot)
     } else {
         EE_APP_CAMERA_NO_UNIT
     }
@@ -223,7 +223,7 @@ pub fn set_changed() {
 
 /// `GetZoom`.
 pub fn zoom() -> f32 {
-    READINGS.zoom.load()
+    crate::sim_world::shared().camera.zoom()
 }
 
 /// Last committed camera mode.
@@ -310,14 +310,8 @@ pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
     follow(unit, flag, 1.0, 0.0, 0.0);
 }
 
-/// `ClearUnitA`.
-pub fn ee_screenscpp_camera_clear_unit_a() {
-    clear_unit_a();
-}
-
-/// `ClearUnitB`.
-pub fn ee_screenscpp_camera_clear_unit_b() {
-    clear_unit_b();
+pub(super) fn snapshot_fields() -> EeAppCameraFields {
+    *fields_mut()
 }
 
 /// `Update(seconds)`.
@@ -356,7 +350,7 @@ impl CameraHost for CameraIoHost {
         slot_unit(slot)
     }
     fn set_unit(&mut self, slot: u32, id: u32) {
-        set_unit(slot, id);
+        crate::sim_world::shared().camera.set_unit(slot, id);
     }
     fn reference(&mut self, id: u32) {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
@@ -413,7 +407,7 @@ impl CameraHost for CameraIoHost {
     }
     fn flags(&mut self) -> u32 {
         switches(
-            crate::gamecpp::globals::get!(gFreeCamera),
+            crate::sim_world::shared().camera.free(),
             super::records::settings().mB5C6, // gFarRearClipping
             super::records::g_fields().mInCinematic,
             super::orthographic(),
@@ -474,6 +468,7 @@ impl CameraHost for CameraIoHost {
         let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
+        super::rast::publish_projection(viewport);
     }
 }
 
@@ -538,10 +533,11 @@ mod reading_tests {
     #[test]
     fn camera_readings_change_only_after_publication() {
         let readings = CameraReadings::empty();
-        assert_eq!(readings.zoom.load(), 0.0);
+        let targets = ee_sim::world::camera_targets::CameraTargets::default();
+        assert_eq!(targets.zoom(), 0.0);
         assert!(readings.snapshot().is_none());
         let mut camera = EeAppCameraFields::default();
-        readings.publish(&camera);
+        readings.publish(&camera, &targets);
         let before = (camera.mZoom, camera.mMode);
         camera.mZoom = 0.8125;
         camera.mMode = 3;
@@ -550,9 +546,9 @@ mod reading_tests {
         camera.mFraction = 0.25;
         let old = readings.snapshot().unwrap();
         assert_eq!((old.zoom, old.mode), before);
-        assert_eq!((readings.zoom.load(), readings.mode.load(Ordering::Relaxed)), before);
-        readings.publish(&camera);
-        assert_eq!(readings.zoom.load(), 0.8125);
+        assert_eq!((targets.zoom(), readings.mode.load(Ordering::Relaxed)), before);
+        readings.publish(&camera, &targets);
+        assert_eq!(targets.zoom(), 0.8125);
         assert_eq!(readings.mode.load(Ordering::Relaxed), 3);
         let updated = readings.snapshot().unwrap();
         assert_eq!((updated.zoom, updated.mode), (0.8125, 3));

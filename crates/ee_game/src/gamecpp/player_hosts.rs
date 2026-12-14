@@ -55,8 +55,8 @@ mod game {
                 EE_UNITS_EVENTS_STOP_PING => {
                     crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
                 }
-                EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev.x, ev.y, true),
-                EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev.x, ev.y, false),
+                EE_UNITS_EVENTS_X_CELL_ON => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, true),
+                EE_UNITS_EVENTS_X_CELL_OFF => ee_sim::app::minimap::live::count_cell(ev.x, ev.y, false),
                 EE_UNITS_EVENTS_X_TILE_ON => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
                     .reference_tile(ev.x as _, ev.y as _),
                 EE_UNITS_EVENTS_X_TILE_OFF => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
@@ -98,24 +98,15 @@ mod game {
 /// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
 pub(crate) mod hosts {
-    use crate::gamecpp::{pa, records, P};
-    use ee_base::math::types::GeTransformation;
+    use crate::gamecpp::{records, P};
     use ee_sim::units::player::with_player;
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_split::*;
     use ee_sim::units::player_split_more::*;
     use ee_sim::units::player_units::*;
-    use std::ffi::c_void;
 
-    use ee_sim::units::tile_sight_host::ee_units_tile_sight_map;
-    /// `kSightExploreUnseen` (ee/EESightCapture.h).
-    const SIGHT_EXPLORE_UNSEEN: u32 = 16;
     /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-
-    fn ptr(p: P) -> *mut c_void {
-        p as *mut c_void
-    }
 
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
@@ -136,17 +127,7 @@ pub(crate) mod hosts {
     /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
     /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
     pub fn share_bonus(remove: bool) {
-        let n = crate::gamecpp::map::num_players() as usize;
-        if n == 0 {
-            return;
-        }
-        let e = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
-        );
-        let limit = records::g_rts().mPlayerPopulationLimit;
-        crate::sim_world::with_world_mut(|world| {
-            ee_sim::units::player_units::apply_share_bonus(world, n, remove, e.mFloatValue, e.mFloatValue2, limit);
-        });
+        ee_sim::units::player_units::share_bonus(remove);
     }
 
     // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
@@ -199,44 +180,5 @@ pub(crate) mod hosts {
             _ => {}
         }
         0
-    }
-
-    /// The graphic effect embeds its media tag.
-    pub fn effect_media(index: u32) -> usize {
-        let effect = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-        if effect == 0 {
-            0
-        } else {
-            effect + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)
-        }
-    }
-
-    /// Preserve the orientation when a unit is moved out of a building footprint.
-    pub fn move_unit_to(unit: P, point: [f32; 3]) {
-        let mut t = GeTransformation::default();
-        crate::gamecpp::gameops_direct::cx_location(unit, &[pa(&mut t as *mut GeTransformation as P)], &[]);
-        for (row, value) in t.m.iter_mut().zip(point) {
-            row[3] = value;
-        }
-        let at = pa(&t as *const GeTransformation as P);
-        crate::gamecpp::gameops_direct::cx_set_transformation(unit, &[at, 1], &[]);
-    }
-
-    // ---- the computer player's and the herds' hosts (ee_sim cp)
-
-    pub fn player_chat_result(title: &[u8], line: &[u8]) {
-        let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
-        crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], title, line, time, 0);
-    }
-
-    pub fn apply_computer_civilization(player: u64, file: &[u8]) {
-        crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
-    }
-
-    pub fn explore_unseen(player: u64) {
-        let map = crate::gamecpp::map::world_map();
-        crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, ptr(player as P));
-        ee_units_tile_sight_map(records::g_world() as u64, map as u64, 1, player);
-        crate::sight_capture::ee_app_sight_close();
     }
 }

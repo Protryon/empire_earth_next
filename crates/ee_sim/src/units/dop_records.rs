@@ -6,6 +6,7 @@ use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
 use crate::units::dop_repair::RepairBuffers;
 use crate::units::obj_fields::doppelganger_id;
 use crate::units::rec;
+use crate::units::waypoints::EeUnitsWaypoint;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsProductionEntry, EeUnitsTilePoint};
 use crate::world::Unit;
@@ -13,6 +14,10 @@ use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 
 pub(super) enum UnitEdit<'a> {
+    Location(GeTransformation),
+    Scale(f32),
+    ClearWaypoints,
+    PushWaypoint(EeUnitsWaypoint),
     ClearBuild,
     RestoreResearch(&'a mut RepairBuffers),
     ClearCitizens,
@@ -74,6 +79,18 @@ impl UnitEdit<'_> {
     pub(super) fn apply(self, u: &mut Unit) {
         let x = &mut u.complex;
         match self {
+            Self::Location(t) => u.physical_model.location = t,
+            Self::Scale(v) => u.physical_model.scale = v,
+            Self::ClearWaypoints => {
+                if let Some(ws) = u.waypoints.as_deref_mut() {
+                    ws.clear();
+                }
+            }
+            Self::PushWaypoint(point) => {
+                if let Some(ws) = u.waypoints.as_deref_mut() {
+                    ws.push_back(point);
+                }
+            }
             Self::ClearBuild => x.mBuildQueue.clear(),
             Self::RestoreResearch(buffer) => buffer.assign_research(x),
             Self::ClearCitizens => {
@@ -525,6 +542,26 @@ mod tests {
         assert_eq!((d.mTileX, d.mTileY, d.mScale, d.mPackedHitPoints), (-10000, 8, 0.0, i32::MIN | 9));
         let m = &d.mTransformation.m;
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn loaded_waypoints_require_complex_storage_and_keep_the_model_transform() {
+        use UnitEdit::*;
+        let mut u = Unit::new(true);
+        let mut t = GeTransformation::IDENTITY;
+        t.m[1][3] = -4.0;
+        Location(t).apply(&mut u);
+        Scale(1.25).apply(&mut u);
+        let point = EeUnitsWaypoint { distance: 5.0, ..Default::default() };
+        PushWaypoint(point).apply(&mut u);
+        assert!(u.waypoints.is_none());
+        u.waypoints = Some(Box::default());
+        PushWaypoint(point).apply(&mut u);
+        assert_eq!(u.waypoints.as_ref().unwrap().front().unwrap().distance, 5.0);
+        ClearWaypoints.apply(&mut u);
+        assert!(u.waypoints.as_ref().unwrap().is_empty());
+        assert_eq!(u.physical_model.location.m[1][3], -4.0);
+        assert_eq!(u.physical_model.scale, 1.25);
     }
 
     #[test]

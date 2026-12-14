@@ -60,10 +60,10 @@ fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
 fn graphic_effect_reference(e: u64) {
-    super::reference_counted(e as P);
+    crate::sim_world::shared().graphic_effects.retain(e as P);
 }
 fn graphic_effect_release(e: u64) {
-    super::release_counted(e as P);
+    crate::sim_world::shared().graphic_effects.release(e as P);
 }
 fn graphic_effect_load(e: u64, on_demand: bool) {
     crate::preload_media::effect_load(e as P, on_demand);
@@ -152,7 +152,7 @@ fn tick() -> EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
-        free_camera: super::globals::get!(gFreeCamera),
+        free_camera: crate::sim_world::shared().camera.free(),
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
         game_time,
@@ -230,8 +230,11 @@ fn set_farm_model(ask: *mut c_void, ground: EeGfxModel) {
         super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
     }
 }
-fn draw_blood(_: *mut c_void) -> bool {
-    super::global_objects::with_pref(|p| p.mShowBlood)
+fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
+    super::global_objects::with_pref(|p| ee_render::gfx::effect_obj::EffectVisibility {
+        blood: p.mShowBlood,
+        battlefield: p.mDisplayBattlefieldAmbients,
+    })
 }
 fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
@@ -308,7 +311,7 @@ fn world() -> EeGfxEffectWorld {
         answers2d: EeGfxEffectAnswers2D {
             confirm_goal: ee_gamecpp_fx_confirm_goal,
             animation_sound: ee_gamecpp_fx_part_sound,
-            draw_blood,
+            effect_visibility,
             tile_blocked,
             area_effect,
             area_effects,
@@ -390,7 +393,7 @@ fn manager_world() -> EeGfxManagerWorld {
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
 pub(crate) fn register_gfx_layout() {
-    use crate::preload_media::{EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp};
+    use crate::preload_media::EeGameGraphicObject as Go;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit::Unit;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
@@ -406,12 +409,6 @@ pub(crate) fn register_gfx_layout() {
         gobj_model: offset_of!(Go, mModel) as u64,
         gobj_default_point: offset_of!(Go, mDefaultPoint) as u64,
         gobj_top_point: offset_of!(Go, mTopPoint) as u64,
-        gobj_turret_parts: offset_of!(Go, mTurretParts) as u64,
-        gobj_orbitals: offset_of!(Go, mOrbitals) as u64,
-        turret_part_model: offset_of!(Tp, mModel) as u64,
-        orbital_model: offset_of!(Or, mModel) as u64,
-        orbital_speed: offset_of!(Or, mSpeed) as u64,
-        orbital_angle: offset_of!(Or, mAngle) as u64,
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
         gobj_file_name_hash: offset_of!(Go, file_name_hash) as u64,

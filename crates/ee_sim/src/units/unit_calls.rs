@@ -20,8 +20,6 @@ use crate::units::rec;
 
 /// `Invalidate()`
 pub const EE_UNITS_VC_INVALIDATE: i32 = 1;
-/// `CopyFrom(a)` (`a` the `RTSUnit*`)
-pub const EE_UNITS_VC_COPY_FROM: i32 = 2;
 /// `SightOnHere()`
 pub const EE_UNITS_VC_SIGHT_ON_HERE: i32 = 3;
 /// `SightOffHere()`
@@ -94,7 +92,7 @@ pub mod game {
 
     use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::cu_body::{EE_UNITS_CU_DO_INVALIDATE, EE_UNITS_CU_DO_KILL};
-    use crate::units::cu_life::{EE_UNITS_CU_DO_COPY_FROM, EE_UNITS_CU_DO_FREE_NODE, EE_UNITS_CU_DO_GET_CHECKSUM};
+    use crate::units::cu_life::{EE_UNITS_CU_DO_FREE_NODE, EE_UNITS_CU_DO_GET_CHECKSUM};
     use crate::units::cu_misc::EE_UNITS_CU_DO_LOAD_MEDIA;
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR, EE_UNITS_CU_S_DO_LAST_DEREFERENCE};
@@ -112,36 +110,65 @@ pub mod game {
     };
     use crate::units::sight_host::ee_units_sight;
 
+    /// Copying a transport can recursively convert its passengers. Resolve
+    /// object kinds first, then compare the players only at the transfer step.
+    pub(crate) fn copy_from(unit: u64, source: u64, transfer: impl FnOnce(u64, bool)) {
+        let other = rec::with_world_unit(unit, |w, dst| {
+            if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+                return None;
+            }
+            Some(if rec::unit_in(w, source).is_some_and(|src| src.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) {
+                source
+            } else {
+                0
+            })
+        })
+        .flatten();
+        let Some(other) = other else {
+            ee_units_eu_more(
+                EE_UNITS_EUM_DO_COPY_FROM,
+                std::ptr::with_exposed_provenance_mut(unit as usize),
+                std::ptr::with_exposed_provenance_mut(source as usize),
+                0,
+                0,
+            );
+            return;
+        };
+        crate::units::cu_life::copy_from(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            other,
+            source,
+            |_| {
+                let different = rec::with_units(|units| {
+                    let player = |u| units.id_of_handle(u).and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
+                    player(other) != player(unit)
+                });
+                transfer(other, different);
+            },
+        );
+    }
+
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, unit: u64, args: [i64; 4]) -> i64 {
         let [a, b, c, d] = args;
         let u = unit;
         let unit = std::ptr::with_exposed_provenance_mut(u as usize);
-        let complex = stmt & EE_UNITS_VC_AS_UNIT == 0
-            && rec::with_unit(u, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false);
+        let (complex, tx, ty) = if stmt & EE_UNITS_VC_AS_UNIT != 0 {
+            (false, 0, 0)
+        } else {
+            rec::with_unit(u, |unit| {
+                (unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, unit.rts.mTileX as u32, unit.rts.mTileY as u32)
+            })
+            .unwrap_or_default()
+        };
         let call = stmt & !EE_UNITS_VC_AS_UNIT;
-        let p = |v: i64| v as usize as *mut c_void;
         match (call, complex) {
             (EE_UNITS_VC_INVALIDATE, true) => {
                 ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, unit, 0, 0, 0);
             }
             (EE_UNITS_VC_INVALIDATE, false) => ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, unit, null_mut(), 0, 0),
-            (EE_UNITS_VC_COPY_FROM, true) => {
-                // EEUnitCast<EEComplexUnit>(a), a
-                let other = if a != 0
-                    && rec::with_unit(a as u64, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-                        .unwrap_or(false)
-                {
-                    a
-                } else {
-                    0
-                };
-                ee_units_cu_body(EE_UNITS_CU_DO_COPY_FROM, unit, other, a, 0);
-            }
-            (EE_UNITS_VC_COPY_FROM, false) => ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, unit, p(a), 0, 0),
             (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
-                let (tx, ty) =
-                    rec::with_unit(u, |unit| (unit.rts.mTileX as u32, unit.rts.mTileY as u32)).unwrap_or((0, 0));
                 ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
             }
             (EE_UNITS_VC_REPAIR_POINTERS, true) => return ee_units_dop_repair_pointers(unit, a as u32, b as u32),

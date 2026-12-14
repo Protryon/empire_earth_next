@@ -12,10 +12,11 @@ use crate::World;
 /// other hosts without entering the arena. Linked records are resolved within the same read.
 #[derive(Clone, Copy)]
 enum Field {
+    ChainFirst,
     SightEnabled,
     SightReady,
     WorldUnit(u32, Option<u32>),
-    PowerSet(i32),
+    PowerSet(i32, usize),
     SamePlayer(u64),
     EnemyOf(u64),
     Player,
@@ -60,6 +61,7 @@ enum Field {
     Wall,
     Tower,
     Category,
+    GateSidePart,
     PreviousPart,
     ProductionTime,
     NextPart,
@@ -90,6 +92,13 @@ fn read_field(field: Field, a: u64) -> i64 {
     crate::world::game_hooks::with_world(|w| field.read_in(w, a))
 }
 
+pub(super) fn change_chain(unit: u64, change: super::placement::Change) {
+    edit_field(Edit::Chain(change), unit);
+}
+pub(crate) fn chain_first() -> u64 {
+    read_field(Field::ChainFirst, 0) as u64
+}
+
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
     read_field(Field::SightEnabled, 0) != 0
@@ -105,14 +114,22 @@ pub(super) fn sight_ready(unit: u64) -> i64 {
     read_field(Field::SightReady, unit)
 }
 
+pub(super) fn gate_side_part(unit: u64) -> i64 {
+    read_field(Field::GateSidePart, unit)
+}
+
+pub(super) fn class_type(class: u64) -> i32 {
+    read_field(Field::ClassType, class) as i32
+}
+
 /// The same class tech drives both the production check and payment.
 pub(super) fn class_technology(class: u64) -> i32 {
     read_field(Field::Technology, class) as i32
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set(power: i32) -> i64 {
-    read_field(Field::PowerSet(power), 0)
+pub(super) fn power_set(power: i32, missing: usize) -> i64 {
+    read_field(Field::PowerSet(power, missing), 0)
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -146,6 +163,7 @@ impl Field {
         let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
         let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
         match self {
+            ChainFirst => super::placement::first_in(w.units()) as i64,
             SightEnabled => i64::from(w.sight_updates_enabled),
             SightReady => i64::from(
                 w.sight_updates_enabled
@@ -167,8 +185,8 @@ impl Field {
                 }
                 handle as i64
             }
-            PowerSet(power) => {
-                let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+            PowerSet(power, missing) => {
+                let index = w.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
                 crate::app::unit_sets::set_handle_in(w, index) as i64
             }
             EnemyOf(other) => {
@@ -247,6 +265,12 @@ impl Field {
             Wall => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsWall)),
             Tower => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsTower)),
             Category => by_handle(a).map_or(0, |c| c.fields.mCategory as i64),
+            GateSidePart => i64::from(unit().is_some_and(|u| {
+                u.complex.mPreviousPart.is_some()
+                    && u.complex
+                        .mNextPart
+                        .is_none_or(|id| w.units().get(id).is_some_and(|next| next.complex.mNextPart.is_none()))
+            })),
             PreviousPart => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mPreviousPart) as i64),
             ProductionTime => unit().map_or(0, |u| u.complex.mProductionTime as i64),
             NextPart => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mNextPart) as i64),
@@ -283,6 +307,7 @@ impl Field {
 }
 
 enum Edit {
+    Chain(super::placement::Change),
     SightEnabled(bool),
     ClearProduction,
     Paid,
@@ -319,6 +344,9 @@ impl Edit {
     }
 
     fn apply_in(self, w: &mut World, a: u64) {
+        if let Self::Chain(change) = self {
+            return change.apply_in(w, a);
+        }
         if let Self::SightEnabled(enabled) = self {
             w.sight_updates_enabled = enabled;
             return;
@@ -340,7 +368,7 @@ impl Edit {
             Self::Height(value) => u.complex.mHeight = value,
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(&mut u.complex),
             Self::ClearResource => u.unit.mResourceAmount = 0,
-            Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
+            Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
 }
@@ -818,6 +846,8 @@ mod tests {
         assert_eq!(Field::Id.read_in(&w, a), i64::from(u32::MAX));
         assert_eq!(Field::SignedId.read_in(&w, a), -1);
         assert_eq!(Field::SignedId.read_in(&w, 0), -2);
+        assert_eq!(Field::GateSidePart.read_in(&w, a), 0);
+        assert_eq!(Field::GateSidePart.read_in(&w, b), 1);
         assert_eq!(Field::NextPart.read_in(&w, a), b as i64);
         assert_eq!(Field::PreviousPart.read_in(&w, b), a as i64);
         assert_eq!(Field::ComplexBuilt.read_in(&w, a), 1);

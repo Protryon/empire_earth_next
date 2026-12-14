@@ -30,6 +30,13 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, sqrt, um_arccos, um_arctan2, um_cos};
 use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
 
+/// Builders place paid foundations. The editor and scenario scripts finish
+/// each piece immediately, before activating energy walls and marking it paid.
+pub enum WallPlacement<'a> {
+    Foundation,
+    Complete(&'a mut dyn FnMut(u64)),
+}
+
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
 pub mod k2 {
@@ -61,7 +68,7 @@ const PAN_DEAD_ZONE: f32 = 0.25;
 const EDGE_FALLOFF: f32 = 0.25;
 const BEHIND_LIMIT: f32 = 4.0;
 
-/// The camera's view of a sound's location (gathered by the C++ forwarder): whether the current player
+/// The camera's view of a sound's location: whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
 /// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -103,7 +110,15 @@ pub trait UuWorld: UuHost {
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
-    fn make_wall_piece(&mut self, class: u64, player: u64, x: i32, y: i32, corner: i32, foundation: bool) -> u64;
+    fn make_wall_piece(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64;
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
     fn wall_rise(&mut self, wall: u64) -> f32;
@@ -713,7 +728,7 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     end: [f32; 2],
     class: u64,
     player: u64,
-    foundation: bool,
+    mut placement: WallPlacement<'_>,
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
@@ -727,10 +742,10 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     let mut placed = Vec::new();
     for (i, &[x, y]) in tiles.iter().enumerate() {
         let mut flag = None;
-        if (!foundation || h.can_produce(player, class))
+        if (!matches!(placement, WallPlacement::Foundation) || h.can_produce(player, class))
             && can_place_unit_on_tile(h, player, 0, unit_type as i32, x, y, skip_player_checks, false, &mut flag)
         {
-            let piece = h.make_wall_piece(class, player, x, y, corners[i], foundation);
+            let piece = h.make_wall_piece(class, player, x, y, corners[i], &mut placement);
             placed.push([x, y]);
             out.push(piece);
         } else if h.map_tile(map, x, y) != 0 {
@@ -987,34 +1002,30 @@ pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile
 
 // ---- the sound ----
 
-/// The view's reads of [`EeUnitsUuSoundView`] (`EE_UNITS_UU_SOUND_*`, the C++ host `ee_units_uu_host_sound_view`):
-/// whether the current player sees the location's tile, `EEGetCameraPoint` (the screen point and depth into the four
-/// outputs), the camera's position, the viewport's y clipping plane, the camera control's zoom.
-pub const EE_UNITS_UU_SOUND_SEEN: i32 = 0;
-pub const EE_UNITS_UU_SOUND_CAMERA_POINT: i32 = 1;
-pub const EE_UNITS_UU_SOUND_CAMERA: i32 = 2;
-pub const EE_UNITS_UU_SOUND_Y_CLIP: i32 = 3;
-pub const EE_UNITS_UU_SOUND_ZOOM: i32 = 4;
+/// Values maintained by the renderer and camera control.
+pub struct SoundProjection {
+    pub screen: [f32; 3],
+    pub depth: f32,
+    pub y_clip: f32,
+    pub zoom: f32,
+}
 
-/// `EEComputeSoundParameters`' view of `location`, read in the C++ forwarder's order over `host(which, location,
-/// out)` (its answer, `out` four floats it may write): the tile first, the camera's reads only when it is seen.
-pub fn sound_view(
-    mut host: impl FnMut(i32, &[f32; 3], &mut [f32; 4]) -> f32,
-    location: [f32; 3],
-) -> EeUnitsUuSoundView {
-    let mut v = EeUnitsUuSoundView::default();
-    let mut out = [0.0f32; 4];
-    v.seen = u8::from(host(EE_UNITS_UU_SOUND_SEEN, &location, &mut out) != 0.0);
-    if v.seen != 0 {
-        host(EE_UNITS_UU_SOUND_CAMERA_POINT, &location, &mut out);
-        v.screen = [out[0], out[1], out[2]];
-        v.depth = out[3];
-        host(EE_UNITS_UU_SOUND_CAMERA, &location, &mut out);
-        v.camera = [out[0], out[1], out[2]];
-        v.y_clip = host(EE_UNITS_UU_SOUND_Y_CLIP, &location, &mut out);
-        v.zoom = host(EE_UNITS_UU_SOUND_ZOOM, &location, &mut out);
-    }
-    v
+/// Use the frame's inverse transform and scales, but the live game
+/// clipping plane, projection mode and camera zoom.
+pub fn project_sound(camera: &crate::world::camera_targets::CameraTargets, at: [f32; 3]) -> SoundProjection {
+    let frame = camera.frame.snapshot();
+    let point = frame.camera_inverse.apply_point(vec3(at));
+    let (y_clip, orthographic) = camera.clipping_and_mode();
+    let (p, depth) = frame.normalize_camera_point(point, !orthographic);
+    let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
+    SoundProjection { screen: [p.x * scale, p.y * scale, p.z * scale], depth, y_clip, zoom: camera.zoom() }
+}
+
+/// Project only sources on a tile the player can see.
+pub fn sound_view(camera: Option<[f32; 3]>, project: impl FnOnce() -> SoundProjection) -> EeUnitsUuSoundView {
+    let Some(camera) = camera else { return EeUnitsUuSoundView::default() };
+    let SoundProjection { screen, depth, y_clip, zoom } = project();
+    EeUnitsUuSoundView { seen: 1, screen, depth, camera, y_clip, zoom }
 }
 
 /// `EEComputeSoundParameters` (0x2449ca): the volume, pan and pitch (always 1) of a sound at `location`, as the

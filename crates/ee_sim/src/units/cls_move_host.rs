@@ -341,7 +341,7 @@ impl MoveHost for ClsGame {
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
         let from = tile_of(unit);
-        let map = crate::units::host_fwd::world_map();
+        let map = crate::units::rec::MapSource::Active(0).read(|m| m.as_handle()).unwrap_or(0);
         // SAFETY: as above
         let (_, path) = {
             crate::astar::pm_entry::find_bounded_path(

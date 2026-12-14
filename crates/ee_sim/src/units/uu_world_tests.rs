@@ -382,7 +382,16 @@ impl UuWorld for World {
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
     }
-    fn make_wall_piece(&mut self, _class: u64, player: u64, x: i32, y: i32, corner: i32, _foundation: bool) -> u64 {
+    fn make_wall_piece(
+        &mut self,
+        _class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64 {
+        assert!(matches!(placement, WallPlacement::Foundation));
         self.acts.push(format!("piece {x} {y} {corner}"));
         self.add(x, y, 0x60, player, |c| c.mIsWall = true)
     }
@@ -576,14 +585,14 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut out);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut again);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }
@@ -699,45 +708,14 @@ fn the_heading_between_two_points_is_the_arctangent_of_the_ground_step() {
 
 #[test]
 fn the_sound_view_reads_the_tile_first_and_the_camera_only_when_seen() {
-    let mut calls = Vec::new();
-    let v = sound_view(
-        |w, l, _| {
-            calls.push((w, *l));
-            0.0
-        },
-        [3.0, 4.0, 5.0],
-    );
-    assert_eq!(calls, vec![(EE_UNITS_UU_SOUND_SEEN, [3.0, 4.0, 5.0])]);
+    let v = sound_view(None, || panic!("hidden source requested a projection"));
     assert_eq!(v, EeUnitsUuSoundView::default());
-
-    let mut calls = Vec::new();
-    let v = sound_view(
-        |w, _, o| {
-            calls.push(w);
-            match w {
-                EE_UNITS_UU_SOUND_CAMERA_POINT => *o = [1.0, 2.0, 3.0, 9.0],
-                EE_UNITS_UU_SOUND_CAMERA => *o = [4.0, 5.0, 6.0, 0.0],
-                _ => {}
-            }
-            match w {
-                EE_UNITS_UU_SOUND_SEEN => 1.0,
-                EE_UNITS_UU_SOUND_Y_CLIP => 70.0,
-                EE_UNITS_UU_SOUND_ZOOM => 1.5,
-                _ => 0.0,
-            }
-        },
-        [0.0; 3],
-    );
-    assert_eq!(
-        calls,
-        vec![
-            EE_UNITS_UU_SOUND_SEEN,
-            EE_UNITS_UU_SOUND_CAMERA_POINT,
-            EE_UNITS_UU_SOUND_CAMERA,
-            EE_UNITS_UU_SOUND_Y_CLIP,
-            EE_UNITS_UU_SOUND_ZOOM
-        ]
-    );
+    let v = sound_view(Some([4.0, 5.0, 6.0]), || SoundProjection {
+        screen: [1.0, 2.0, 3.0],
+        depth: 9.0,
+        y_clip: 70.0,
+        zoom: 1.5,
+    });
     assert_eq!(
         v,
         EeUnitsUuSoundView {
@@ -749,4 +727,33 @@ fn the_sound_view_reads_the_tile_first_and_the_camera_only_when_seen() {
             zoom: 1.5
         }
     );
+}
+
+#[test]
+fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
+    use crate::geom::viewport::GeViewport;
+    use crate::world::camera_targets::CameraTargets;
+    let camera = CameraTargets::default();
+    let game = GeViewport { y_clipping_plane: 70.0, ..Default::default() };
+    let frame = GeViewport {
+        perspective_scale: 1.0,
+        perspective_depth_offset: 8.0,
+        orthographic_scale: 3.0,
+        ..Default::default()
+    };
+    camera.frame.publish(frame);
+    camera.set_projection(game, false);
+    camera.set_zoom(1.5);
+    let p = project_sound(&camera, [2.0, 2.0, 4.0]);
+    assert_eq!((p.screen, p.depth, p.y_clip, p.zoom), ([1.0, 2.0, 4.0], 2.0, 70.0, 1.5));
+    let p = project_sound(&camera, [2.0, 0.0, 4.0]);
+    assert_eq!((p.screen, p.depth), ([2.0, 4.0, 8.0], 0.0));
+    camera.frame.set_depth_range(0.25, 0.75);
+    camera.set_projection(game, true);
+    let p = project_sound(&camera, [2.0, 2.0, 4.0]);
+    assert_eq!((p.screen, p.depth), ([6.0, 12.0, 0.0], 1.0));
+    let changed = camera.frame.snapshot();
+    assert_eq!((changed.near_depth, changed.far_depth), (0.25, 0.75));
+    assert_eq!(camera.projection().0, game);
+    assert_eq!(CameraTargets::default().frame.snapshot(), GeViewport::default());
 }

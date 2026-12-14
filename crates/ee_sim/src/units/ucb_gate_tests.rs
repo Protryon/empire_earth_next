@@ -1,6 +1,12 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
+const EE_UNITS_UCB_REPLACE_UNIT: i32 = 1120;
+
+fn replace(h: &mut Mock, request: crate::units::uu_body::Replacement) -> u64 {
+    h.uc(EE_UNITS_UCB_REPLACE_UNIT, 0, 0, request.unit, request.player, request.class as i64, &mut [0.0; 4]) as u64
+}
+
 /// A mock whose unit vector `v` lists `units`
 fn with_wall_units(mut h: Mock, v: i64, units: &[i64]) -> Mock {
     h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, v as u64), units.len() as i64);
@@ -40,17 +46,21 @@ fn a_gate_is_built_from_the_five_walls() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCB_UNITS_VEC, 60)
         .answer(EE_UNITS_UCB_PLAYER_AT, 5)
-        .answer(EE_UNITS_UCB_TECH_CLASS, 6)
         .answer(EE_UNITS_UCB_CLASS_IS_WALL, 1)
         .answer(EE_UNITS_UCB_WALL_GATE_FIT, 1)
+        .answer(EE_UNITS_UCB_TECH_CLASS, 42)
+        .answer(EE_UNITS_UCB_PLAYER_ID, -1)
         .sequence(EE_UNITS_UCB_HIT_RATIO, &[])
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[20, 21, 22, 23, 24])
         .sequence(EE_UNITS_UCB_MESH_Z, &[]);
     h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, 60), 6);
     h.sequences.insert(EE_UNITS_UCB_UNITS_AT, vec![10, 11, 12, 13, 14, 15]);
     h.floats.insert(EE_UNITS_UCB_HIT_RATIO, [0.5, 0.0, 0.0, 0.0]);
-    build_gate(&mut h, [7, 8], 1, 99, 3);
-    assert_eq!(h.count(EE_UNITS_UCB_REPLACE_UNIT), 5);
+    build_gate(&mut h, [7, 8], 1, 99, 3, replace);
+    assert_eq!(
+        h.args(EE_UNITS_UCB_REPLACE_UNIT),
+        (10..15).map(|wall| (wall, i64::from(u32::MAX), 42)).collect::<Vec<_>>()
+    );
     assert_eq!(h.args(EE_UNITS_UCB_TURN_GATE_PART).iter().map(|e| e.2).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
     let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
     assert_eq!(links, [(24, 20), (20, 23), (23, 21), (21, 22)]);
@@ -68,7 +78,7 @@ fn a_gate_is_built_from_the_five_walls() {
 #[test]
 fn no_wall_no_gate() {
     let mut h = Mock::default().answer(EE_UNITS_UCB_UNITS_VEC, 60);
-    build_gate(&mut h, [7, 8], 1, 99, 3);
+    build_gate(&mut h, [7, 8], 1, 99, 3, replace);
     assert!(!h.has(EE_UNITS_UCB_WALL_GATE_FIT));
     assert!(!h.has(EE_UNITS_UCB_REPLACE_UNIT));
 }
@@ -79,7 +89,7 @@ fn a_replaced_gate_piece_takes_its_four_pieces_along() {
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 31, 33, 34])
         .sequence(EE_UNITS_UCB_GET_PART, &[10, 11, 13, 14])
         .answer(EE_UNITS_UCB_COMMAND_TYPE_OF, 15002);
-    gate_replaced(&mut h, 1, 2, 32);
+    gate_replaced(&mut h, 1, 2, 32, replace);
     assert_eq!(h.args(EE_UNITS_UCB_GET_PART).iter().map(|e| e.1).collect::<Vec<_>>(), [0, 1, 3, 4]);
     let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
     assert_eq!(links, [(34, 30), (30, 33), (33, 31), (31, 32)]);
@@ -94,7 +104,7 @@ fn a_missing_gate_piece_is_skipped() {
         .sequence(EE_UNITS_UCB_GET_PART, &[10, 11, 0, 14])
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 31, 34])
         .answer(EE_UNITS_UCB_COMMAND_TYPE_OF, 15002);
-    gate_replaced(&mut h, 1, 2, 32);
+    gate_replaced(&mut h, 1, 2, 32, replace);
     assert_eq!(h.args(EE_UNITS_UCB_REPLACE_UNIT).iter().map(|e| e.0).collect::<Vec<_>>(), [10, 11, 14]);
     let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
     assert_eq!(links, [(34, 30), (31, 32)]);
@@ -109,7 +119,7 @@ fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
         .answer(EE_UNITS_UCB_COMPLEX_OF, 7)
         .sequence(EE_UNITS_UCB_GET_PART, &[10, 7, 13, 10])
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 33]);
-    gate_replaced(&mut h, 1, 2, 32);
+    gate_replaced(&mut h, 1, 2, 32, replace);
     assert_eq!(h.args(EE_UNITS_UCB_REPLACE_UNIT).iter().map(|e| e.0).collect::<Vec<_>>(), [10, 13]);
     let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
     assert_eq!(links, [(30, 33)]);

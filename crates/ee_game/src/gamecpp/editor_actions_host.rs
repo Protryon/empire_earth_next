@@ -112,8 +112,8 @@ pub(crate) fn seax(
                 let pl = rec::g_player(iv(0) as usize);
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::global_tree(), iv(1) as i32)
                     .expect("the database tree's node");
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
+                crate::gamecpp::player_class_media(
+                    pl,
                     crate::tech_tree::objects::nd(node).mUnitClass,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 );
@@ -126,8 +126,8 @@ pub(crate) fn seax(
                 let pl = rec::g_player(iv(0) as usize);
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::global_tree(), iv(1) as i32)
                     .expect("the database tree's node");
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
+                crate::gamecpp::player_class_media(
+                    pl,
                     crate::tech_tree::objects::nd(node).mUnitClass,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                 );
@@ -138,8 +138,8 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let pl = rec::g_player(iv(0) as usize);
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
+                crate::gamecpp::player_class_media(
+                    pl,
                     iv(1) as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 );
@@ -199,6 +199,7 @@ pub(crate) fn seax(
             let old = wf.mEnvironmentManager as P;
             wf.mEnvironmentManager =
                 (crate::gamecpp::app_direct_ops::st_new_environment_manager() as *mut c_void).cast();
+            super::weather::install_manager(wf.mEnvironmentManager as P);
             if old != 0 {
                 crate::gamecpp::delete_environment(old);
             }
@@ -287,8 +288,8 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let Some(ut) = rec::try_with_unit_class(q as usize, |class| class.fields.mUnitType) else { return 0 };
-                ee_sim::units::host_fwd::player_class_media(
-                    p as usize as u64,
+                crate::gamecpp::player_class_media(
+                    p as usize,
                     ut as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
                 );
@@ -315,7 +316,15 @@ pub(crate) fn seax(
                     fv(3),
                     cls as u64,
                     pl as u64,
-                    false,
+                    ee_sim::units::uu_world::WallPlacement::Complete(&mut |unit| {
+                        ee_sim::units::cu_body::game::set_built_with_input(
+                            unit,
+                            true,
+                            false,
+                            true,
+                            super::unit_ai_host::replant,
+                        );
+                    }),
                     true,
                     &mut walls,
                 );
@@ -343,8 +352,8 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
             #[cfg(not(test))]
-            ee_sim::units::host_fwd::player_class_media(
-                p as usize as u64,
+            crate::gamecpp::player_class_media(
+                p as usize,
                 iv(0) as i32,
                 ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
             );

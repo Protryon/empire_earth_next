@@ -39,6 +39,10 @@ pub enum EffectPlace<'a> {
     UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
     /// `CreatePlacedEffect`: at a point
     Placed { at: Ge3DPoint },
+    /// Scatter impact variants or renew a nearby shell hole immediately.
+    ImpactDecal { at: Ge3DPoint },
+    /// Place a blood stain, offset by the animal's heading for horses and giraffes.
+    TrackDecal { at: Ge3DPoint, unit_type: u32, heading: [f32; 2] },
     /// `CreateTransformationEffect`: at a transformation
     Transformation(GeTransformation),
     /// `CreateLineEffect`: along a line
@@ -84,22 +88,6 @@ pub trait Effects: Sync {
     fn exists(&self, handle: EffectHandle) -> bool {
         self.kind(handle).is_some()
     }
-    /// `EEGraphicEffect::Get(index)`: the graphic effects table's entry (an `EEGraphicEffect*`; 0 past the table and
-    /// before it is loaded)
-    fn graphic_effect(&self, index: u32) -> u64 {
-        let _ = index;
-        0
-    }
-    /// `EEGraphicEffect::Get(index)`'s fields copy, if the index is in range and populated.
-    fn graphic_effect_fields(&self, index: u32) -> Option<ee_data::tables::EeDataGraphicEffectFields> {
-        let _ = index;
-        None
-    }
-    /// Copies the `EeDataGraphicEffectFields` of `handle` if `handle` is a registered graphic effect.
-    fn graphic_effect_fields_by_handle(&self, handle: u64) -> Option<ee_data::tables::EeDataGraphicEffectFields> {
-        let _ = handle;
-        None
-    }
 }
 
 /// The effects before any are registered (and in the tests that register none): every entry point makes nothing
@@ -134,6 +122,18 @@ impl Provider {
         const { assert!(std::mem::size_of::<T>() == 0, "effects adapter must be stateless") };
         Self(adapter)
     }
+}
+
+/// Load the unit's graphic effect and its linked media.
+pub fn load_media(effect: usize, load: bool) {
+    let shared = super::game_hooks::shared();
+    shared.graphic_effects.load(&shared.graphics, effect, load, false);
+}
+pub fn release_media(effect: usize) {
+    super::game_hooks::shared().graphic_effects.release(effect);
+}
+pub fn retain_media(effect: usize) {
+    super::game_hooks::shared().graphic_effects.retain(effect);
 }
 
 /// The registered effects, else [`NoEffects`].
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn no_effects_make_nothing() {
         let e = NoEffects;
-        assert_eq!(e.graphic_effect(15), 0);
+        assert_eq!(super::super::game_hooks::shared().graphic_effects.get(15), 0);
         let r = e.create(&EffectRequest { graphic_effect: 5, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
         assert_eq!(r, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
         assert_eq!(e.kind(EffectHandle(1)), None);

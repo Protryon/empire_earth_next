@@ -1084,6 +1084,12 @@ pub struct ShareView {
     pub enemies: [u32; 17],
 }
 
+/// Apply or withdraw the current wonder bonus in one player roster edit.
+#[cfg(not(test))]
+pub fn share_bonus(remove: bool) {
+    crate::units::player_native::PlayerEdit::ShareBonus { remove }.apply();
+}
+
 /// `EEWorld::ApplyShareBonus`'s balance for player `i` of `players` (indexed by player id; `None`: no player): 1
 /// when it holds power 4 and no enemy (stance 1) holds it, or it holds none and only allies (stance 0) hold it; -1
 /// when it holds none and only enemies hold it; else 0.

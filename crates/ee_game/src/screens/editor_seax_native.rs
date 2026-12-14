@@ -14,7 +14,7 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
-use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_SET_BUILT};
+use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION;
 use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
 use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
@@ -28,7 +28,6 @@ mod sys {
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
-    pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     pub(crate) use ee_sim::units::uck_dispatch::game::call as class_call;
     pub(crate) use ee_sim::units::ucn_noted::ee_units_ucn_facing;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
@@ -154,7 +153,7 @@ pub(crate) fn native(
         // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
         EE_SCREENS_SEAX_GHOST => ee_sim::app::ghosts::at(i(0) as usize).map_or(0, |g| g.to_raw() as isize),
         CLEAR_GHOSTS => {
-            crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(g_world() as *mut c_void);
+            crate::gamecpp::world::clear_ghosts();
             0
         }
         SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
@@ -219,9 +218,9 @@ pub(crate) fn native(
             ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
         }
         EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-            let unit =
-                ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as *mut c_void;
-            crate::rts::world::ffi::ee_rts_world_add_unit_entry(g_world() as *mut c_void, unit, core::ptr::null_mut());
+            if let Some(unit) = ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize) {
+                ee_sim::units::placement::queue(unit, 0);
+            }
             0
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
@@ -263,7 +262,13 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
-            sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, crate::gamecpp::records::complex_ptr(p), 1, 0, 1);
+            ee_sim::units::cu_body::game::set_built_with_input(
+                crate::gamecpp::records::complex_of(p) as u64,
+                true,
+                false,
+                true,
+                crate::gamecpp::unit_ai_host::replant,
+            );
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
@@ -351,7 +356,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
-            crate::gamecpp::globals::set!(gCameraFollowing, false);
+            crate::sim_world::shared().camera.set_following(false);
             0
         }
         EE_SCREENS_SEAX_FOLLOW_529068 => {
@@ -454,22 +459,20 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_GHOST_ENTER => {
-            crate::gamecpp::ghost_lock(true);
+            crate::sim_world::shared().ghost_units.enter();
             0
         }
         EE_SCREENS_SEAX_GHOST_LEAVE => {
-            crate::gamecpp::ghost_lock(false);
+            crate::sim_world::shared().ghost_units.leave();
             0
         }
         EE_SCREENS_SEAX_BUILD_GATE => {
-            let xy0 = ((i(0) as i32 as u32) as i64) | (((i(1) as i32 as u32) as u64 as i64) << 32);
-            let xy1 = ((i(3) as i32 as u32) as i64) | (((i(4) as i32 as u32) as u64 as i64) << 32);
-            sys::ee_units_ucb_gate(
-                ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
-                (0, 0),
-                (i(2) as i32 as u64, xy0, xy1),
-                0.0,
-                None,
+            ee_sim::units::ucb_gate::game::build(
+                [i(0) as i32, i(1) as i32],
+                i(2) as i32,
+                i(3) as i32,
+                i(4) as i32,
+                crate::gamecpp::unit_ai_host::apply_unit_action,
             );
             0
         }

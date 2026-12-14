@@ -322,21 +322,6 @@ pub fn ee_gamecpp_play_animation_sound(
     result as *mut c_void
 }
 
-/// The camera-space point divided by its depth (1 at depth 0).
-pub fn by_depth(p: Ge3DPoint, depth: f32) -> Ge3DPoint {
-    let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
-    Ge3DPoint::new(p.x * scale, p.y * scale, p.z * scale)
-}
-
-/// `EEGetCameraPoint`: a world point in camera space, divided by its depth, and the depth.
-pub fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *mut f32) {
-    let vp = super::records::ref_of(super::rast::frame_viewport());
-    let camera = vp.camera_inverse.apply_point(*super::records::at_head_mut::<Ge3DPoint>(point as P, 0));
-    let (normalized, d) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
-    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = by_depth(normalized, d);
-    *super::records::ref_mut(depth) = d;
-}
-
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
 pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
@@ -486,11 +471,9 @@ mod tests {
     }
 
     #[test]
-    fn the_report_and_the_depth_scale() {
+    fn the_report() {
         assert_eq!(checksum_verdict(true, true), b" (checksum OK)");
         assert_eq!(checksum_verdict(false, true), b" (wrong checksum, see error log)");
-        assert_eq!(by_depth(Ge3DPoint::new(2.0, 4.0, 8.0), 2.0), Ge3DPoint::new(1.0, 2.0, 4.0));
-        assert_eq!(by_depth(Ge3DPoint::new(2.0, 4.0, 8.0), 0.0), Ge3DPoint::new(2.0, 4.0, 8.0));
         assert_eq!(c_string(b"a\0b").as_bytes(), b"a");
     }
 }

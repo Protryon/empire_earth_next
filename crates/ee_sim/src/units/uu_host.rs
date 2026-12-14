@@ -82,7 +82,9 @@ pub struct Game;
 
 impl UuHost for Game {
     fn map(&mut self) -> u64 {
-        read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
+        // Random map generation installs terrain before publishing it to RTS.
+        // LevelGround must see no world map until start_game attaches it.
+        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or(0)
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
         crate::units::rec::MapSource::Active(map)
@@ -507,8 +509,16 @@ impl UuWorld for Game {
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
         world(WORLD_CAN_PRODUCE, player, class, 0, 0, 0, 0.0) != 0
     }
-    fn make_wall_piece(&mut self, class: u64, player: u64, x: i32, y: i32, corner: i32, foundation: bool) -> u64 {
-        uu_world_ops::make_wall_piece(&mut Ops, class, player, x, y, corner, foundation)
+    fn make_wall_piece(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut crate::units::uu_world::WallPlacement<'_>,
+    ) -> u64 {
+        uu_world_ops::make_wall_piece(&mut Ops, class, player, x, y, corner, placement)
     }
     fn wall_rise(&mut self, wall: u64) -> f32 {
         uu_world_ops::wall_rise(&mut Ops, wall)
@@ -591,4 +601,21 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
     let mut tiles = Vec::new();
     crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, &mut tiles, corners, false);
     tiles
+}
+
+/// The unprojected camera position for Doppler, or for a visible sound source.
+/// A spectator still needs a valid tile. Do not borrow the world while projecting.
+pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    read(|t| {
+        let w = WorldView::global(t)?;
+        if let Some(at) = source {
+            let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
+            let player = w.current_player()?;
+            if !player.sees_all() && tile.visibility(player.id() as usize) <= 1 {
+                return None;
+            }
+        }
+        let m = &w.rts().get().mTransformation.m;
+        Some([m[0][3], m[1][3], m[2][3]])
+    })
 }

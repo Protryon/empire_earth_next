@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::audio::{self, Playback};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -64,47 +65,29 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 );
                 0
             }
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                2,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                io.i[2] as u32,
-                0,
-                0,
-                io.i[3] as u32,
-            )),
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                1,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                0,
-                io.i[2] as i32,
-                io.i[3] as i32,
-                io.i[4] as u32,
-            )),
-            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => i64::from((crate::host::game()
-                .ee_units_g_calamity_create)(
-                0,
-                io.i[0] as u32,
-                io.i[1] as u32,
-                0,
-                0,
-                0,
-                io.i[3] as u32,
-            )),
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY
+            | crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY
+            | crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY => {
+                use crate::tech::calamity_record::{CastOrder, CastTarget};
+                let (target, player) = match op {
+                    crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY => {
+                        (CastTarget::Unit(io.i[2] as u32), io.i[3])
+                    }
+                    crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY => {
+                        (CastTarget::Location(io.i[2] as i32, io.i[3] as i32), io.i[4])
+                    }
+                    _ => (CastTarget::Global, io.i[3]),
+                };
+                let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
+                i64::from(order.execute())
+            }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
                 crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CAN_CAST_AT => i64::from(
-                (crate::host::game().ee_gamecpp_calamity_class_can_cast)(
-                    [a, b, 0],
-                    &[0.0; 3],
-                    [io.i[0] as u32, io.i[1] as u32],
-                    true,
-                ) == 0,
+                crate::tech::calamity_cast_world::check([a, b, 0], &[0.0; 3], [io.i[0] as u32, io.i[1] as u32], true)
+                    == 0,
             ),
             crate::units::goal_more::EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT => {
                 crate::units::host_fwd::create_unit_to_point_effect(
@@ -151,22 +134,26 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
                 let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
-                crate::units::host_fwd::preload_post(0x409, rec::unit_player_handle(a), unit_type);
+                crate::units::host_fwd::preload_post(
+                    crate::world::preload::MediaPost::UnloadClass,
+                    rec::unit_player_handle(a),
+                    unit_type,
+                );
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
-                (crate::host::game().ee_units_snd_get)(io.i[0] as i32 as u32) as usize as i64
+                crate::world::game_hooks::shared().sounds.handle(io.i[0] as i32 as u32) as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
-                (crate::host::game().ee_units_snd_play)(a, io.f[0], io.f[1], io.f[2]);
+                audio::one_shot(a as usize, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
-                (crate::host::game().ee_units_snd_play)(a, 1.0, 0.0, 1.0);
+                audio::one_shot(a as usize, [1.0, 0.0, 1.0]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
-                (crate::host::game().ee_units_snd_play_sample)(a, 0.0, 0.0, 1.0, true, false);
+                audio::play(a, Playback::DefaultVolume);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
@@ -380,20 +367,6 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
                 0
             }
-            // `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
-            goal_split::EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
-                let id = crate::units::host_fwd::with_player(cu_fwd_view::owner(a), |pl| pl.rts.mPlayerID as i64)
-                    .unwrap_or(0);
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
-                    a,
-                    b,
-                    id,
-                    0,
-                    0,
-                );
-                0
-            }
             goal_split::EE_UNITS_GOAL_HOST_X_IS_HUMAN => cu_fwd_view::human(cu_fwd_view::owner(a)),
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT => {
                 let at = crate::cp::town_game::ee_cp_area_random_point(p(a));
@@ -482,7 +455,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // `gWorld.mMap`'s `GetTile(i[0], i[1])`, `IsEdgeTile(i[0], i[1])`, `mL195614`, `mL195610`
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_TILE => {
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                world_map(|m| m.tile(x, y).map_or(0, |t| t.handle()) as i64)
+                crate::units::rec::with_published_map(|m| m.tile(x, y).map_or(0, |t| t.handle())).unwrap_or(0) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_EDGE_TILE => {
                 let (x, y) = (io.i[0] as i32, io.i[1] as i32);
@@ -524,7 +497,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // the calamity manager's class of the enum i[0]
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
                 use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
-                let Some(class) = (crate::host::game().calamity_class)(ClassKey::Index(io.i[0] as u32)) else {
+                let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(io.i[0] as u32)) else {
                     return Some(0);
                 };
                 io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));
@@ -540,7 +513,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::host_fwd::find_loaded_ghost(a as u32) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
-                (crate::host::game().ee_gamecpp_find_loaded_ghost_unit)(a as u32) as usize as i64
+                crate::units::world_save::loaded_ghost(a as u32) as i64
             }
             _ => return None,
         })
@@ -558,11 +531,6 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
     crate::units::rec::MapSource::Active(0).read(|m| m.rts)
-}
-
-/// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)
-pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
-    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, f))
 }
 
 /// The answer of the tree gathering's host's statement `op` when its member's body is Rust (None: the C++ host's).

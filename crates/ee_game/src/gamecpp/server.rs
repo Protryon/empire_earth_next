@@ -591,18 +591,11 @@ fn world(v: &[i64; 8]) -> i64 {
                     );
                 }
                 _ => {
-                    use ee_sim::units::player_body::{
-                        game::ee_units_player_body, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION,
-                    };
                     let cur = super::records::world_current_player(super::records::g_world());
-                    // SAFETY: the current player; the selection message
-                    ee_units_player_body(
-                        cur as *mut c_void,
-                        EE_UNITS_PLAYER_DO_EXECUTE_SELECTION,
-                        v[1] as u64,
-                        0,
-                        0,
-                        0.0,
+                    ee_sim::units::player_body::execute_selection_message(
+                        &mut ee_sim::units::group_host::GameGroups,
+                        cur as u64,
+                        |_| crate::lle::nemsg::execute(v[1] as usize),
                     );
                 }
             }

@@ -594,7 +594,7 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
 pub(crate) fn set_game_view(input: GeRectangle) {
-    let r = if crate::gamecpp::globals::get!(gFreeCamera) {
+    let r = if crate::sim_world::shared().camera.free() {
         input
     } else {
         let settings = super::records::settings();
@@ -607,7 +607,7 @@ pub(crate) fn set_game_view(input: GeRectangle) {
     super::viewport_set_view_rect(&r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
-    crate::gamecpp::globals::set!(gCameraFollowing, false);
+    crate::sim_world::shared().camera.set_following(false);
     crate::gamecpp::globals::set!(gB529068, false);
 }
 
@@ -1095,6 +1095,7 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
 pub fn ee_gamecpp_startup_delete_sound_manager() {
+    crate::sim_world::shared().sounds.clear_voices();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
     ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
     ee_audio::sound::objects::ee_sound_pool_cleanup();
@@ -1365,7 +1366,11 @@ pub fn ee_gamecpp_startup_database() {
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
-    let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(events as *mut c_void, effects as *mut c_void));
+    let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(
+        events as *mut c_void,
+        effects as *mut c_void,
+        super::unit_ai_host::apply_unit_action,
+    ));
     verify(r == KESE_OK, 0x3e8);
     super::file_spec_delete(events);
     super::file_spec_delete(effects);
@@ -1534,10 +1539,8 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    super::calamity_objects::calamity_manager_destroy();
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
-    crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.

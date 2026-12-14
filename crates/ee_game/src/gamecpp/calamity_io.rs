@@ -1,9 +1,5 @@
-//! The calamities' C++ glue in Rust (were EECalamity.cpp's `EECalamityIoCall` and the Load/Save frames,
-//! EECalamityUpdate.cpp's `EECalamityRun`, EEContagionManager.cpp's `ee_contagion_world`): the saved game's I/O
-//! switch of a calamity's record, a class's run over its host (the class, the calamity, the two sounds, the searches'
-//! vectors: a C++ `EECalamityUpdateHost` made and deleted around the run, the calamity's members in and out), and
-//! the world under the Rust contagion manager. The calamity's members are its records (game core 26: were
-//! EEContagionManager.cpp's `EECore11OpC5` cases).
+//! Calamity serialization, updates, and the game implementation of the
+//! simulation's typed contagion operations.
 
 use std::ffi::c_void;
 
@@ -197,132 +193,116 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
     r
 }
 
-/// Two complex units' locations' squared distance (`mPhysicalModel.GetLocation().DistanceSquaredTo(..)`).
-#[cfg_attr(test, allow(dead_code))]
-fn location_distance_squared(a: u64, b: u64) -> f32 {
-    use ee_base::math::types::GeTransformation;
-    // SAFETY: a read of two live complex units (the contagion's units)
-    let t = crate::gamecpp::records::world_read();
-    // SAFETY: as above
-    let at = |u: u64| { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
-    GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
-}
+/// Simulation owns the helpers and runs the spread algorithm. Game operations
+/// run synchronously so capture events and unit reference changes stay ordered.
+pub(crate) struct GameContagion;
 
-/// A float's bits as the world answers it.
-fn float_bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
-/// The contagion manager's file I/O (`ContagionNumber`).
-fn contagion_file(f: Pf, number: ContagionNumber<'_>) -> i64 {
-    match number {
-        ContagionNumber::ReadUlong(v) => f.read_ulong(v),
-        ContagionNumber::ReadLong(v) => f.read_long(v),
-        ContagionNumber::ReadFloat(v) => f.read_f32(v),
-        ContagionNumber::WriteUlong(v) => f.write_ulong(v),
-        ContagionNumber::WriteLong(v) => f.write_long(v),
-        ContagionNumber::WriteFloat(v) => f.write_f32(v),
+impl ContagionWorld for GameContagion {
+    fn reference(&mut self, unit: u64, on: bool) {
+        if on {
+            super::unit_reference(unit as P)
+        } else {
+            super::unit_dereference(unit as P)
+        }
     }
-}
 
-/// The contagion world's export, out of the generated headers (ee_sim's tech.h declares it: the Rust store calls it).
-/// cbindgen:ignore
-pub(crate) mod world {
-    use super::*;
-
-    /// The world under the Rust contagion manager and helpers (ee_sim contagion_store.rs `EE_CONTAGION_WORLD_*`): each
-    /// op the original helper's or manager's statement on the units, functors and calamities by address.
-    #[cfg_attr(test, allow(dead_code))]
-    pub fn ee_contagion_world(op: u32, a: u64, b: u64, c: u64, x: f32, io: EeContagionWorldIo<'_>) -> i64 {
-        use crate::gamecpp::calamity_objects as fo;
-        let (pa, ia, ib) = (a as P, a as i64, b as i64);
-        match op {
-            EE_CONTAGION_WORLD_REFERENCE => ee_gamecpp_contagion_reference(a, b),
-            EE_CONTAGION_WORLD_MARK => ee_gamecpp_contagion_mark(a, b, c),
-            // the functor's steps by path (calamity_objects.rs)
-            EE_CONTAGION_WORLD_INFECT => {
-                fo::functor_infect(a as P, b as P, c as P);
-                0
-            }
-            EE_CONTAGION_WORLD_CURE => {
-                fo::functor_cure(a as P, b as P, c as P);
-                0
-            }
-            EE_CONTAGION_WORLD_APPLY => {
-                fo::functor_apply(a as P, b as P, x, c as P);
-                0
-            }
-            EE_CONTAGION_WORLD_FUNCTOR_UPDATE => {
-                fo::functor_update(a as P, x, c as P);
-                0
-            }
-            EE_CONTAGION_WORLD_NEAR => {
-                if let EeContagionWorldIo::Near(out) = io {
-                    ee_gamecpp_contagion_near(a, x, out)
-                } else {
-                    0
-                }
-            }
-            EE_CONTAGION_WORLD_CAN_INFECT => fo::functor_can_infect(pa, b as P) as i64,
-            EE_CONTAGION_WORLD_IMMUNE => ee_gamecpp_contagion_immune(a),
-            EE_CONTAGION_WORLD_RANDOM => float_bits(crate::gamecpp::physics_random()),
-            EE_CONTAGION_WORLD_DISTANCE => float_bits(location_distance_squared(a, b)),
-            EE_CONTAGION_WORLD_UNIT => crate::gamecpp::map::world_unit(ia) as i64,
-            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => {
-                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64
-            }
-            EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
-            EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
-                crate::gamecpp::records::at_head_mut::<ee_sim::tech::calamity_class::EeCalamityClassFields>(
-                    crate::gamecpp::records::cal_links(pa).mClass as P,
-                    0,
-                )
-                .mFunctor as P as i64
-            }
-            EE_CONTAGION_WORLD_CALAMITY_DUMP => {
-                crate::gamecpp::calamity_objects::calamity_dump(pa, ib as P);
-                0
-            }
-            EE_CONTAGION_WORLD_TEXT => {
-                if let EeContagionWorldIo::Text(text) = io {
-                    crate::gamecpp::write_dump_text(b as P, text);
-                }
-                0
-            }
-            EE_CONTAGION_WORLD_FILE => {
-                if let EeContagionWorldIo::Number(number) = io {
-                    contagion_file(Pf(b as P), number)
-                } else {
-                    ERROR_FAILED as i64
-                }
-            }
-            EE_CONTAGION_WORLD_CAPTURE => {
-                // CONT (TEST ONLY)
-                if let EeContagionWorldIo::Capture(y) = io {
-                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(
-                        a as i32, b as i32, c as i32, x, y,
-                    );
-                }
-                0
-            }
-            _ => {
-                ee_base::error::verify("C:\\EEX\\Empire Earth\\Calamities\\EEContagionManager.cpp", 1, "false");
-                0
+    fn mark(&mut self, unit: u64, calamity: u64, on: bool) {
+        let cx = super::records::complex_of(unit as P);
+        if cx != 0 {
+            let class = super::records::cal_links(calamity as P).mClass as P;
+            let flags = super::records::kl_mut(class).mClassFlags;
+            let bits = &mut super::records::cx(cx).mCalamityFlags;
+            if on {
+                *bits |= flags;
+            } else {
+                *bits &= !flags;
             }
         }
+    }
+
+    fn infect(&mut self, functor: u64, unit: u64, calamity: u64) {
+        super::calamity_objects::functor_infect(functor as P, unit as P, calamity as P);
+    }
+    fn cure(&mut self, functor: u64, unit: u64, calamity: u64) {
+        super::calamity_objects::functor_cure(functor as P, unit as P, calamity as P);
+    }
+    fn apply(&mut self, functor: u64, unit: u64, calamity: u64, elapsed: f32) {
+        super::calamity_objects::functor_apply(functor as P, unit as P, elapsed, calamity as P);
+    }
+    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
+        super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
+    }
+    fn near(&mut self, unit: u64, radius: f32, out: &mut Vec<u64>) {
+        let at = super::gameops_direct::unit_position(unit as P);
+        if super::records::cx(unit as P).mContainer.is_some() {
+            return;
+        }
+        let [bottom, left, right, top] = near_area(at, radius);
+        ee_sim::units::uu_ffi::collect_units((left, top, right, bottom), |_| true, out);
+    }
+    fn can_infect(&mut self, functor: u64, unit: u64) -> bool {
+        super::calamity_objects::functor_can_infect(functor as P, unit as P)
+    }
+    fn immune(&mut self, unit: u64) -> bool {
+        let record = self.unit(unit);
+        let Some(effect) = ee_sim::units::cu_world::immunity_graphic(record.complex) else { return false };
+        self.capture(EE_CONTAGION_EVENT_NEW, record.id as i32, 2, 0.0, 0.0);
+        if effect != 0 {
+            super::gameops_direct::eff_unit(record.complex as P, &[effect as i64, 0, 0, 0, 0], &[]);
+        }
+        true
+    }
+    fn random(&mut self) -> f32 {
+        super::physics_random()
+    }
+    fn distance_squared(&mut self, a: u64, b: u64) -> f32 {
+        use ee_base::math::types::GeTransformation;
+        // SAFETY: a read of two live complex units (the contagion's units)
+        let t = crate::gamecpp::records::world_read();
+        // SAFETY: as above
+        let at = |u: u64| { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
+        GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
+    }
+
+    fn unit_by_id(&mut self, id: u32) -> u64 {
+        super::map::world_unit(i64::from(id)) as u64
+    }
+    fn calamity_checksum(&mut self, calamity: u64) -> i32 {
+        super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
+    }
+    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
+        let manager = super::calamity_objects::calamity_manager();
+        super::calamity_objects::calamity_index(manager, calamity as P, false).and_then(|i| u32::try_from(i).ok())
+    }
+    fn calamity_functor(&mut self, calamity: u64) -> u64 {
+        let class = super::records::cal_links(calamity as P).mClass as P;
+        super::records::kl_mut(class).mFunctor as P as u64
+    }
+    fn calamity_dump(&mut self, calamity: u64, file: u64) {
+        super::calamity_objects::calamity_dump(calamity as P, file as P);
+    }
+    fn text(&mut self, file: u64, text: &str) {
+        super::write_dump_text(file as P, text);
+    }
+    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
+        let f = Pf(file as P);
+        (match number {
+            ContagionNumber::ReadUlong(v) => f.read_ulong(v),
+            ContagionNumber::ReadLong(v) => f.read_long(v),
+            ContagionNumber::ReadFloat(v) => f.read_f32(v),
+            ContagionNumber::WriteUlong(v) => f.write_ulong(v),
+            ContagionNumber::WriteLong(v) => f.write_long(v),
+            ContagionNumber::WriteFloat(v) => f.write_f32(v),
+        }) as i32
+    }
+    fn capture(&mut self, kind: i32, a: i32, b: i32, x: f32, y: f32) {
+        super::calamity_capture::ee_gamecpp_capture_contagion_event(kind, a, b, x, y);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_float_bits_are_the_unsigned_word() {
-        assert_eq!(float_bits(1.0), 0x3f80_0000);
-        assert_eq!(float_bits(-0.0), 0x8000_0000);
-        assert!(float_bits(-1.0) > 0);
-    }
 
     #[test]
     fn an_unknown_calamity_io_op_fails_without_a_host_call() {

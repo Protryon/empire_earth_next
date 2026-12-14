@@ -1,5 +1,5 @@
 use super::*;
-use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
+use crate::geom::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
 use ee_base::math::types::GeVector;
 
 fn frame(target: u32, radius: Option<f32>, tags: &[f32], ty: f32, bbox: &[f32]) -> CemFrame {

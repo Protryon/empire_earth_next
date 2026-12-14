@@ -104,9 +104,6 @@ pub fn ee_rust_abi_version() -> u32 {
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
     ee_base::panic::install(log);
-    // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
-    #[cfg(not(test))]
-    sim_host::register();
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
@@ -160,8 +157,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         },
         world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
         world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
-        world_units_first: || gamecpp::records::world_units_first() as u64,
-        is_world_units_head: |link| gamecpp::app_direct::dummy_head(link as usize) != 0,
         tech_host: tech_tree::host::ee_gamecpp_tech_host,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
@@ -174,12 +169,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
         },
         physics_generate: physics::random_generate,
         effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
-        graphic_effect_fields: |fx| {
-            core::ptr::with_exposed_provenance(
-                fx as usize + core::mem::offset_of!(preload_media::EeGameGraphicEffect, fields),
-            )
-        },
-        sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
@@ -339,8 +328,6 @@ pub mod game_log;
 pub mod iced_ui;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
-// the capture's tile sight record, TSGT (TEST ONLY; ee/EESightCapture.h)
-pub mod sight_capture;
 // the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
 pub mod gamecpp;
 // the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:
@@ -367,9 +354,6 @@ pub mod campaign;
 pub(crate) mod campaign_host;
 // the path manager's host (was EEPathManager.cpp; player/tech round 8)
 pub mod path_host;
-// the table of the game's functions the simulation calls (ee_sim host.rs), registered by ee_rust_init
-#[cfg(not(test))]
-mod sim_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)

@@ -9,6 +9,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -136,7 +137,7 @@ fn sunk_top_z(unit: u64) -> f32 {
     let position = unit_position(unit);
     let model = unit_pm_model(unit);
     let frame = unit_frame(unit);
-    let snapshot = (crate::host::game().model_frame)(crate::geom::graphic::FrameSource::Physical(model), frame);
+    let snapshot = crate::world::game_hooks::shared().models.frame(model, frame);
     let location = GeTransformation { m: unit_transform(unit) };
     let transform =
         crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));
@@ -199,9 +200,12 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
-        crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
-            i64::from(m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
-        }),
+        crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => i64::from(
+            crate::units::rec::with_published_map(|m| {
+                m.tile(c as i32 as i64, d as i32 as i64).is_some_and(|t| t.terrain_type() == 12)
+            })
+            .unwrap_or(false),
+        ),
         // units round 21 (fork G): `((EEHerd*)b)->GetAnimal()`'s group attack, parental vengeance, group flee
         crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_ATTACK => i64::from(herd_animal_fields(b).mHasGroupAttack),
         crate::units::uai_cond::EE_UNITS_UAI_HERD_PARENTAL => i64::from(herd_animal_fields(b).mHasParentalVengeance),
@@ -310,7 +314,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
         }
         // the calamity manager's `IsCalamityActive(0x17)`
         crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => {
-            i64::from((crate::host::game().ee_units_g_calamity_active)(0x17))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17)))
         }
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
@@ -330,7 +334,22 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {
         crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
-            (crate::host::game().ee_gamecpp_fx_place_track_decal)(p(unit));
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            if let Some(request) = crate::units::rec::with_unit_class(unit, |u, c| {
+                let t = &u.physical_model.location;
+                EffectRequest {
+                    graphic_effect: c.links.mBloodStainEffect.raw() as u64,
+                    place: EffectPlace::TrackDecal {
+                        at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
+                        unit_type: c.fields.mUnitType,
+                        heading: [t.m[0][0], t.m[1][0]],
+                    },
+                }
+            })
+            .filter(|r| r.graphic_effect != 0)
+            {
+                effects().create(&request);
+            }
             0
         }
         crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
@@ -353,15 +372,15 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_PLAY_SAMPLE => {
             let fp = ctx.sound_params;
-            (crate::host::game().ee_units_snd_play_sample)(a as u64, fp[0], fp[1], fp[2], false, true);
+            audio::play(a as u64, Playback::Spatial([fp[0], fp[1], fp[2]]));
             0
         }
         EE_UNITS_UPD_X_GATE_SOUND => {
-            (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as u32) as usize as i64
+            crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as i64
         }
         EE_UNITS_UPD_X_PLAY_SOUND => {
             let fp = ctx.sound_params;
-            (crate::host::game().ee_units_snd_play)(a as u64, fp[0], fp[1], fp[2]);
+            audio::one_shot(a as usize, [fp[0], fp[1], fp[2]]);
             0
         }
         crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {

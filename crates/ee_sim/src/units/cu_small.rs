@@ -5,7 +5,9 @@
 //! the unit's host ([`CuHost::cu`], `ee_units_cu_host`: the `EE_UNITS_CU_S_*` below), asked in the original's
 //! order; the CBXR records stay C++ statements, each right after the world call it records.
 
+use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
+use crate::units::rec;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values.
 /// `mSound != NULL`
@@ -68,8 +70,6 @@ pub const EE_UNITS_CU_S_SET_INVALID: i32 = 4027;
 pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 /// `mReferenceCount = 0`
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
-/// `EEComplexUnit::sMemoryPool.Delete(this)`
-pub const EE_UNITS_CU_S_POOL_DELETE: i32 = 4030;
 /// Marker for the insurance chat line sent to the player.
 pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
@@ -98,9 +98,55 @@ pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
 pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES, EE_UNITS_CU_S_POOL_DELETE] {
+    let Some(id) = rec::unit_id(unit) else { return };
+    for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES] {
         q(h, op, unit);
     }
+    destroy_complex(h, id, unit);
+}
+
+fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: u64) {
+    // FreeNode runs again at the start of the complex destructor, before
+    // releasing the affecting list and then the unit's own effects.
+    #[cfg(not(test))]
+    crate::units::unit_calls::game::call(crate::units::unit_calls::EE_UNITS_VC_FREE_NODE, unit, [0; 4]);
+    for kind in [UnitEffectList::Affecting, UnitEffectList::Generated] {
+        let Some(items) = take_effects(id, kind) else { return };
+        #[cfg(not(test))]
+        crate::tech::area_records::release_effects(items);
+        #[cfg(test)]
+        assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
+    }
+    let Some(()) = rec::with_units_mut(|units| {
+        let u = units.get_mut(id)?;
+        crate::world::unit_arrays::free(&mut u.complex);
+        u.waypoints = None;
+        Some(())
+    }) else {
+        return;
+    };
+    q(h, crate::units::cu_life::EE_UNITS_CU_PM_CLEAR_MODEL, unit);
+    // Goal destruction can dereference other units. Keep this unit registered
+    // until every queue has finished, without retaining the arena borrow.
+    let Some(queues) = rec::with_units_mut(|units| {
+        let u = units.get_mut(id)?;
+        u.clear_contacts();
+        Some(u.drain_owned_goal_queues())
+    }) else {
+        return;
+    };
+    for mut queue in queues {
+        queue.clear_owned(&mut crate::units::goals::Goals);
+    }
+    crate::units::eu_more::retire_unit(id);
+}
+
+/// Detach one list at a time. Its destructors can inspect the other list.
+fn take_effects(id: crate::ids::UnitId, kind: UnitEffectList) -> Option<Vec<crate::ids::AreaEffectHandle>> {
+    rec::with_units_mut(|units| {
+        let u = units.get_mut(id)?;
+        Some(std::mem::take(&mut kind.get_mut(&mut u.complex).items))
+    })
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -260,6 +306,32 @@ pub mod game {
     use crate::units::cu_body::game::Game;
     use std::os::raw::c_void;
 
+    /// Destructors use the arena, and releasing one unit's references may
+    /// retire another. Snapshot keys in slot order and recheck each generation
+    /// before running its destructor, outside the arena borrow.
+    pub fn release_pool() {
+        let ids = rec::with_units(|units| units.iter().map(|(id, _)| id).collect::<Vec<_>>());
+        for id in ids.into_iter().rev() {
+            let Some((unit, complex)) = rec::with_units(|units| {
+                let u = units.get(id)?;
+                Some((u.as_handle(), u.is_complex_alloc()))
+            }) else {
+                continue;
+            };
+            if complex {
+                destroy_complex(&mut Game::default(), id, unit);
+            } else {
+                crate::units::eu_more::retire_unit(id);
+            }
+        }
+        // Reset pool storage and the unit chain only once all entries are gone.
+        rec::with_units_mut(|units| {
+            if units.is_empty() {
+                units.drain_all();
+            }
+        });
+    }
+
     /// Safe internal entry for `EE_UNITS_CU_S_DO_*` bodies on `unit`.
     pub(crate) fn run_small(action: i32, unit: u64, args: (u64, i64)) -> i64 {
         run(&mut Game::default(), action, unit, args.0, args.1)
@@ -280,6 +352,7 @@ mod tests {
 
     #[derive(Default)]
     struct Rec {
+        live: Option<u64>,
         log: Vec<(i32, u64, i64, i64)>,
         answers: Vec<(i32, i64)>,
         queues: i64,
@@ -287,7 +360,16 @@ mod tests {
 
     impl CuHost for Rec {
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
-            assert_eq!(unit, 1);
+            assert_eq!(unit, self.live.unwrap_or(1));
+            if self.live.is_some() {
+                rec::with_unit(unit, |u| {
+                    let cleared = op == crate::units::cu_life::EE_UNITS_CU_PM_CLEAR_MODEL;
+                    assert_eq!(u.waypoints.is_none(), cleared);
+                    assert_eq!(u.contacts(), &[2]);
+                    assert_eq!(u.goal_queues().len(), 1);
+                })
+                .unwrap();
+            }
             self.log.push((op, a, b, c));
             if op == EE_UNITS_CU_S_NUM_GOAL_QUEUES {
                 return self.queues;
@@ -308,9 +390,41 @@ mod tests {
             ops(&r),
             [EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_SET_INVALID]
         );
-        let mut r = Rec::default();
-        last_dereference(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES, EE_UNITS_CU_S_POOL_DELETE]);
+        let unit = crate::units::eu_more::allocate_unit(true, true);
+        let id = rec::unit_id(unit).unwrap();
+        rec::with_unit_mut(unit, |u| {
+            u.add_contact_head(2);
+            u.push_owned_goal_queue(Box::default());
+        })
+        .unwrap();
+        let mut r = Rec { live: Some(unit), ..Rec::default() };
+        last_dereference(&mut r, unit);
+        assert_eq!(
+            ops(&r),
+            [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES, crate::units::cu_life::EE_UNITS_CU_PM_CLEAR_MODEL]
+        );
+        assert!(rec::unit_id(unit).is_none());
+        assert!(!rec::with_units(|units| units.contains(id)));
+    }
+
+    #[test]
+    fn effects_are_detached_in_order_and_only_from_the_original_generation() {
+        use crate::ids::AreaEffectHandle;
+        let unit = crate::units::eu_more::allocate_unit(true, false);
+        let id = rec::unit_id(unit).unwrap();
+        let a = AreaEffectHandle::from_raw(1).unwrap();
+        let b = AreaEffectHandle::from_raw(2).unwrap();
+        rec::with_unit_mut(unit, |u| {
+            u.complex.mAffectingAreaEffects.items = vec![a, b, a];
+            u.complex.mAreaEffects.items = vec![b];
+        })
+        .unwrap();
+        assert_eq!(take_effects(id, UnitEffectList::Affecting).unwrap(), [a, b, a]);
+        assert_eq!(take_effects(id, UnitEffectList::Generated).unwrap(), [b]);
+        rec::with_units_mut(|units| units.remove(id)).unwrap();
+        let next = crate::units::eu_more::allocate_unit(true, false);
+        assert!(take_effects(id, UnitEffectList::Generated).is_none());
+        rec::with_units_mut(|units| units.remove_by_handle(next)).unwrap();
     }
 
     #[test]

@@ -54,8 +54,6 @@ pub const EE_UNITS_UCB_TECH_CLASS: i32 = 1117;
 pub const EE_UNITS_UCB_HIT_RATIO: i32 = 1118;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UCB_PLAYER_ID: i32 = 1119;
-/// `EEReplaceUnit(complex unit a, b, class c)`
-pub const EE_UNITS_UCB_REPLACE_UNIT: i32 = 1120;
 /// `EETurnGatePart(the transformation at a, b, c)`
 pub const EE_UNITS_UCB_TURN_GATE_PART: i32 = 1121;
 /// complex unit `a`'s `SetTransformation(the transformation at b, true)`
@@ -158,8 +156,6 @@ pub const EE_UNITS_UCB_ACTION_CHANGED: i32 = 1174;
 pub const EE_UNITS_UCB_SPACE_SET_BUILT: i32 = 1175;
 
 // ---- the bodies (`ee_units_ucb_gate`'s `what`)
-pub const EE_UNITS_UCB_DO_BUILD_GATE: i32 = 1;
-pub const EE_UNITS_UCB_DO_GATE_REPLACED: i32 = 2;
 pub const EE_UNITS_UCB_DO_WALL_GATE_FIT: i32 = 3;
 pub const EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS: i32 = 4;
 pub const EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS: i32 = 5;
@@ -228,7 +224,14 @@ fn link<H: UcHost + ?Sized>(s: &mut S<'_, H>, p: &[u64]) {
 /// `EEBuildGate(tile, player, technology, direction)`: the five wall pieces across a tile turned into a closed gate
 /// of the technology's class for a player (the weakest wall's health, the posts on the lower ground); the energy
 /// wall once space gates are available.
-pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, technology: i32, direction: i32) {
+fn build_gate<H: UcHost + ?Sized>(
+    h: &mut H,
+    tile: [i32; 2],
+    player: i32,
+    technology: i32,
+    direction: i32,
+    mut replace: impl FnMut(&mut H, crate::units::uu_body::Replacement) -> u64,
+) {
     let mut s = S { h, class: 0, unit: 0 };
     let (tile_vec, unit_vec, side) =
         (tiles(&mut s, T_BUILD_TILES), units(&mut s, U_BUILD_UNITS), units(&mut s, U_BUILD_SIDE));
@@ -263,7 +266,8 @@ pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, te
             health = ratio;
         }
         let id = s.a(EE_UNITS_UCB_PLAYER_ID, p);
-        let piece = s.abc(EE_UNITS_UCB_REPLACE_UNIT, wall, id, class as i64) as u64;
+        let piece =
+            replace(s.h, crate::units::uu_body::Replacement { unit: wall, player: i64::from(id as u32), class });
         gate.push(turn_piece(&mut s, piece, i64::from(direction), j as i64));
     }
     let mut post4 = [0.0f32; 3];
@@ -306,7 +310,13 @@ pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, te
 /// skipped too, and a replacement inside a replacement (a piece left without a previous part looks like a gate
 /// head to `EEReplaceUnit`) does nothing, where both recursed until the stack overflowed. A gate with all five
 /// pieces is unchanged.
-pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit: u64) {
+fn gate_replaced<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    gate: u64,
+    unit: u64,
+    mut replace_child: impl FnMut(&mut H, crate::units::uu_body::Replacement) -> u64,
+) {
     let mut s = S { h, class, unit: 0 };
     let mut taken: Vec<u64> = Vec::with_capacity(4);
     let new_class = s.a(EE_UNITS_UCB_UNIT_CLASS_OF, unit) as u64;
@@ -324,11 +334,10 @@ pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit:
         }
         taken.push(old);
         let id = s.a(EE_UNITS_UCB_UNIT_PLAYER_ID, unit);
-        let piece = s.h.replace_gate_child(crate::units::uu_body::Replacement {
-            unit: old,
-            player: i64::from(id as u32),
-            class: new_class,
-        });
+        let piece = replace_child(
+            s.h,
+            crate::units::uu_body::Replacement { unit: old, player: i64::from(id as u32), class: new_class },
+        );
         pieces[i as usize] = turn_piece(&mut s, piece, direction, i);
     }
     link(&mut s, &pieces);
@@ -536,8 +545,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
     let tile = [b as u32 as i32, (b >> 32) as u32 as i32];
     match what {
-        EE_UNITS_UCB_DO_BUILD_GATE => build_gate(h, tile, a as i32, c as u32 as i32, (c >> 32) as u32 as i32),
-        EE_UNITS_UCB_DO_GATE_REPLACED => gate_replaced(h, class, a, unit),
         EE_UNITS_UCB_DO_WALL_GATE_FIT => {
             return i64::from(wall_gate_fit(h, tile, c as u32 as i32, i64::from((c >> 32) as u32), a))
         }
@@ -572,11 +579,39 @@ pub mod game {
         *tiles = host.scratch.surrounding;
     }
 
-    impl UcHost for GameG {
-        fn replace_gate_child(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
-            crate::units::uu_body::game::replace_gate_child(request)
-        }
+    /// Replace the five wall pieces in order, synchronously issuing any inputs
+    /// before measuring and turning the next one.
+    pub fn build(
+        tile: [i32; 2],
+        player: i32,
+        technology: i32,
+        direction: i32,
+        mut commands: impl FnMut(crate::units::uu_body::UnitAction),
+    ) {
+        build_gate(&mut GameG::default(), tile, player, technology, direction, |_, request| {
+            crate::units::uu_body::game::replace_for_player(request, &mut commands)
+        });
+    }
 
+    /// Child replacements share the parent conversion's command sink. Resolve
+    /// the class before replacing any parts, outside the world borrow.
+    pub(crate) fn on_replaced(
+        gate: u64,
+        unit: u64,
+        mut replace_child: impl FnMut(crate::units::uu_body::Replacement) -> u64,
+    ) {
+        use crate::units::cls_dispatch::{EE_UNITS_BODY_GATE_REPLACED, EE_UNIT_CLASS_BODIES};
+        let class = crate::units::rec::with_unit_class(gate, |_, class| {
+            let row = &EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GATE_REPLACED];
+            (row.get(class.fields.mCategory as usize) == Some(&1)).then(|| class.as_handle())
+        })
+        .flatten();
+        if let Some(class) = class {
+            gate_replaced(&mut GameG::default(), class, gate, unit, |_, request| replace_child(request));
+        }
+    }
+
+    impl UcHost for GameG {
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }

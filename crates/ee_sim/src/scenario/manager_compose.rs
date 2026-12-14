@@ -26,10 +26,7 @@ pub const EE_SCENARIO_ROUND_DELETE_PENDING: u32 = 82;
 /// `ee_scenario_timed_free(m->mTimedEffects)`, `m->mTimedEffects = NULL`.
 pub const EE_SCENARIO_ROUND_TIMED_FREE: u32 = 83;
 pub const EE_SCENARIO_ROUND_TIMED_FORGET: u32 = 84;
-/// `new EESMEffect` (its handle), effect a's `Copy(*effect b)`, `m->mPendingEffects.push_back(effect a)`.
-pub(crate) const EE_SCENARIO_ROUND_EFFECT_NEW: u32 = 85;
-pub(crate) const EE_SCENARIO_ROUND_EFFECT_COPY: u32 = 86;
-pub const EE_SCENARIO_ROUND_PENDING_PUSH: u32 = 87;
+
 /// `m->mEffects.size()`, `m->mEffects[a]` (a handle).
 pub const EE_SCENARIO_ROUND_EFFECTS: u32 = 88;
 pub const EE_SCENARIO_ROUND_EFFECT_AT: u32 = 89;
@@ -115,16 +112,6 @@ pub fn destroy<H: Round>(h: &mut H) {
     h.op(EE_SCENARIO_ROUND_DELETE_PENDING, 0, 0, 0.0);
 }
 
-/// `AddV134Effect`: a copy of `effect` kept pending (none while `mB234`).
-pub fn add_pending<H: Round>(h: &mut H, effect: i64) {
-    if h.fields(|f| f.mB234) {
-        return;
-    }
-    let copy = h.op(EE_SCENARIO_ROUND_EFFECT_NEW, 0, 0, 0.0);
-    h.op(EE_SCENARIO_ROUND_EFFECT_COPY, copy, effect, 0.0);
-    h.op(EE_SCENARIO_ROUND_PENDING_PUSH, copy, 0, 0.0);
-}
-
 /// `SetTimedEffectHasRun`: the effect's `mEffects` index (the first holding it), its timed entries' flag.
 pub fn set_timed_has_run<H: Round>(h: &mut H, effect: i64, flag: bool) {
     let count = h.op(EE_SCENARIO_ROUND_EFFECTS, 0, 0, 0.0) as u32;
@@ -169,11 +156,6 @@ pub fn compose<H: Round>(h: &mut H, op: u32, a: i64) -> Option<i64> {
 /// `EEScenarioManager::~EEScenarioManager`.
 pub fn ee_scenario_manager_destroy(mut host: EeScenarioRoundHost) {
     destroy(&mut host);
-}
-
-/// `EEScenarioManager::AddV134Effect` (`effect` the `const EESMEffect*`).
-pub fn ee_scenario_add_pending(mut host: EeScenarioRoundHost, effect: *const c_void) {
-    add_pending(&mut host, effect as usize as i64);
 }
 
 /// `EEScenarioManager::SetTimedEffectHasRun` (`effect` the `EESMEffect*`).

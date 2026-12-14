@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` (popped front first); the placement searches answer `placed`.
 #[derive(Default)]
 struct Mock {
+    jit_at: Option<usize>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
@@ -31,6 +32,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn post_jit(&mut self) {
+        self.jit_at = Some(self.log.len());
+    }
+
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
         assert_eq!(unit, 1);
         self.log.push((op, a, b, c));
@@ -69,7 +74,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
     assert_eq!(heroes, [1, 0]);
     assert_eq!(h.count(EE_UNITS_CU_REFUND_TECHNOLOGY), 2);
     assert_eq!(h.count(EE_UNITS_CU_QUEUE_POP_BACK), 2);
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_CU_UI_UPDATE_JIT));
+    assert_eq!(h.jit_at, Some(h.log.len()));
 }
 
 #[test]

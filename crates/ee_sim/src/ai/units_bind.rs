@@ -179,6 +179,7 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 /// World or a reference into its arenas. Reentrant calls receive a fresh input.
 #[derive(Clone, Copy)]
 struct BindingWorld<'t> {
+    commands: Option<&'t dyn CommandExecutor>,
     token: &'t WorldRead,
     world: Option<WorldView<'t>>,
     player: CpHandle,
@@ -186,7 +187,7 @@ struct BindingWorld<'t> {
 
 impl<'t> BindingWorld<'t> {
     fn new(token: &'t WorldRead, player: CpHandle) -> Self {
-        Self { token, world: WorldView::global(token), player }
+        Self { token, world: WorldView::global(token), player, commands: None }
     }
 
     fn map(self) -> Option<crate::world::MapView<'t>> {
@@ -200,11 +201,12 @@ impl<'t> BindingWorld<'t> {
     fn game(self) -> Option<Game<'t>> {
         let world = self.world?;
         let me = crate::ai::player_view(self.token, self.player)?;
-        Some(Game { t: self.token, world, me, me_ptr: self.player })
+        Some(Game { commands: self.commands, t: self.token, world, me, me_ptr: self.player })
     }
 }
 
 struct Game<'t> {
+    commands: Option<&'t dyn CommandExecutor>,
     t: &'t WorldRead,
     world: WorldView<'t>,
     me: PlayerView<'t>,
@@ -2584,7 +2586,7 @@ fn lua_enemy_force(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !(1..=4).all(|i| is_int(l, i)) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2631,7 +2633,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    if !crate::ai::next_game::engine_entry(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
+    if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) || !is_int(l, 1) {
         return 0;
     }
     let Some(g) = input.game() else { return 0 };
@@ -2870,13 +2872,13 @@ enum Binding {
 }
 
 impl Binding {
-    fn call(self, l: LuaCtx<'_>) -> i32 {
+    fn call(self, l: LuaCtx<'_>, commands: &dyn CommandExecutor) -> i32 {
         match self {
             Self::Local(f) => f(l),
             Self::World(f) => {
                 // The simulation thread owns these views. WorldRead takes no lock.
                 let token = WorldRead::begin();
-                f(l, BindingWorld::new(&token, me_of(l)))
+                f(l, BindingWorld { commands: Some(commands), ..BindingWorld::new(&token, me_of(l)) })
             }
         }
     }
@@ -2983,42 +2985,26 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"civ", Binding::Local(more::unsupported_identity)),
 ];
 
-unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn untraced<E: CommandExecutor + Copy + Default, const K: usize>(l: *mut lua_State) -> c_int {
     let (_, f) = UNITS_FUNCTIONS[K];
-    f.call(LuaCtx::from_raw(l)) as c_int
+    f.call(LuaCtx::from_raw(l), &E::default()) as c_int
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE, binding_trace.rs): each binding's arguments and results, the port's golden
-unsafe extern "C-unwind" fn traced<const K: usize>(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn traced<E: CommandExecutor + Copy + Default, const K: usize>(l: *mut lua_State) -> c_int {
     let ctx = LuaCtx::from_raw(l);
     let (name, f) = UNITS_FUNCTIONS[K];
     let session = crate::ai::lua_host::session(ctx);
     crate::ai::binding_trace::trace_enter(&session, ctx, name);
     drop(session);
-    let n = f.call(ctx) as c_int;
+    let n = f.call(ctx, &E::default()) as c_int;
     crate::ai::binding_trace::trace_leave(&crate::ai::lua_host::session(ctx), ctx, name, n);
     n
 }
 
-macro_rules! dispatch_table {
-    ($fn:ident; $($k:literal),* $(,)?) => {
-        [$($fn::<$k>,)*]
-    };
-}
-
-static UNITS_UNTRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
-    untraced;
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
-);
-
-static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
-    traced;
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
-);
-
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
-pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
+pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_>, player: *mut c_void) {
     state_of(CpHandle::from_ptr(player));
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
@@ -3026,10 +3012,26 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
         crate::ai::binding_trace::ee_ai_binding_trace_set_out(&session, crate::ai::next_game::debug_out);
     }
     drop(session);
+    // Each C entry is specialized to the caller. Copy excludes destructors
+    // across a Lua budget error, which exits the binding via longjmp.
+    macro_rules! dispatch_table {
+        ($($k:literal),* $(,)?) => {
+            if trace {
+                &const { [$(traced::<E, $k> as lua_CFunction,)*] }
+            } else {
+                &const { [$(untraced::<E, $k> as lua_CFunction,)*] }
+            }
+        };
+    }
+    let functions: &[lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+        30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+        58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+        86, 87, 88, 89, 90, 91, 92, 93, 94, 95
+    );
     for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
         l.push_lightuserdata(player);
-        let f = if trace { UNITS_TRACED[k] } else { UNITS_UNTRACED[k] };
-        l.push_cclosure(f, 1);
+        l.push_cclosure(functions[k], 1);
         l.set_field(-2, name);
     }
 }

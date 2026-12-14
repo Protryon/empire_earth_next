@@ -55,8 +55,6 @@ pub const EE_UNITS_CU_CAMOUFLAGE_POWER_SET: i32 = 534;
 pub const EE_UNITS_CU_SET_CONTAINS_UNIT: i32 = 535;
 /// `UpdateCamouflage(mCommand != NULL ? mCommand->mType : 0)`
 pub const EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND: i32 = 537;
-/// `EEMovePassengers(this, a, a->GetPlayer() != GetPlayer())`
-pub const EE_UNITS_CU_MOVE_PASSENGERS: i32 = 541;
 /// `EETakeOverLoad(this, a)`
 pub const EE_UNITS_CU_TAKE_OVER_LOAD: i32 = 542;
 /// unit `a`'s `mGoalQueues.size()`
@@ -88,10 +86,6 @@ pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
 pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-/// `mWaypoints.clear()`
-pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
-/// `mGoalQueues.clear()`
-pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
 /// `mConversionEffect.mValue = -1`
@@ -104,8 +98,6 @@ pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
 pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
 /// `mPhysicalModel.SetFrame(0)`
 pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
-/// `mGoalQueues.resize(b, EEUnitVectorItem(this))`
-pub const EE_UNITS_CU_RESIZE_GOAL_QUEUES: i32 = 594;
 // FreeNode's
 /// `EEUnit::FreeNode()`
 pub const EE_UNITS_CU_UNIT_FREE_NODE: i32 = 603;
@@ -355,7 +347,6 @@ pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
 }
 
 // ---- the bodies (`ee_units_cu_body`'s `what`)
-pub const EE_UNITS_CU_DO_COPY_FROM: i32 = 60;
 pub const EE_UNITS_CU_DO_RESET: i32 = 61;
 pub const EE_UNITS_CU_DO_FREE_NODE: i32 = 63;
 pub const EE_UNITS_CU_DO_SWAP_GRAPHIC: i32 = 64;
@@ -429,7 +420,13 @@ fn bits(v: f32) -> i64 {
 
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
-pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64) {
+pub fn copy_from<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    other: u64,
+    rts: u64,
+    transfer_passengers: impl FnOnce(&mut H),
+) {
     let s = &mut S { h, unit };
     let pair = [unit, other];
     s.h.copy_step(pair, CopyStep::ProjectileStart);
@@ -484,7 +481,7 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
     s.h.copy_step(pair, CopyStep::Scaled(input));
     s.q(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND);
     s.h.copy_step(pair, CopyStep::Movement);
-    s.qa(EE_UNITS_CU_MOVE_PASSENGERS, other);
+    transfer_passengers(s.h);
     s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
     let mut i = 0;
     while i < s.qa(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT, other) && i < s.qa(EE_UNITS_CU_UNIT_GOAL_QUEUE_COUNT, unit) {
@@ -550,8 +547,6 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
     for op in [
-        EE_UNITS_CU_RESET_WAYPOINTS,
-        EE_UNITS_CU_RESET_GOAL_QUEUES,
         EE_UNITS_CU_AREA_EFFECTS_CLEAR,
         EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
         EE_UNITS_CU_AFFECTING_CLEAR,
@@ -579,8 +574,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
     s.q(EE_UNITS_CU_PM_RESET_LOCATION);
     s.q(EE_UNITS_CU_PM_RESET_FRAME);
-    s.h.update_life(unit, LifeUpdate::ResetAppearance);
-    s.qb(EE_UNITS_CU_RESIZE_GOAL_QUEUES, goal_queues);
+    s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
@@ -907,11 +901,6 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
 /// Runs body `what` (`EE_UNITS_CU_DO_*` of this module) on `unit`; None for another module's.
 pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, _c: i64) -> Option<i64> {
     Some(match what {
-        // a: the other unit as an EEComplexUnit*, b: as the RTSUnit*
-        EE_UNITS_CU_DO_COPY_FROM => {
-            copy_from(h, unit, a as u64, b as u64);
-            0
-        }
         // a: the goal queue count, b: the random heading
         EE_UNITS_CU_DO_RESET => {
             reset(h, unit, a, b != 0);
@@ -969,7 +958,7 @@ pub enum LifeUpdate {
     ResetMapState,
     ResetRecord(EeUnitsComplexResetIn),
     ResetLinks,
-    ResetAppearance,
+    ResetAppearance { queues: usize },
     ResetAfterRelease,
     Initialize(InitialProperties),
     FreeParts,
@@ -979,14 +968,53 @@ pub enum LifeUpdate {
     Wheels(Vec<EeUnitsWheel>),
 }
 
+/// Detached goal queues are destroyed only after the arena borrow ends.
+/// An initial clear detaches the full list, while shrinking removes one tail
+/// queue at a time so its destructor can observe the remaining queues.
+#[allow(clippy::vec_box)]
+pub(super) enum QueueCleanup {
+    Done,
+    Removed(Vec<Box<crate::units::goals::EeUnitsGoalQueue>>),
+    Excess(Box<crate::units::goals::EeUnitsGoalQueue>, usize),
+}
+
+impl QueueCleanup {
+    pub(super) fn pop(unit: &mut crate::world::Unit, count: usize) -> Self {
+        unit.pop_owned_goal_queue().map_or(Self::Done, |queue| Self::Excess(queue, count - 1))
+    }
+}
+
 impl LifeUpdate {
+    pub(super) fn apply_to_unit(self, unit: &mut crate::world::Unit) -> QueueCleanup {
+        let queues = match &self {
+            Self::ResetCollections => {
+                reset_collections(&mut unit.complex);
+                if let Some(path) = &mut unit.waypoints {
+                    path.clear();
+                }
+                return QueueCleanup::Removed(unit.drain_owned_goal_queues());
+            }
+            Self::ResetAppearance { queues } => Some(*queues),
+            _ => None,
+        };
+        self.apply(&mut unit.complex);
+        if let Some(len) = queues {
+            let current = unit.goal_queues().len();
+            if len < current {
+                return QueueCleanup::pop(unit, current - len);
+            }
+            crate::units::goals::resize_unit_goal_queues(unit, len);
+        }
+        QueueCleanup::Done
+    }
+
     pub fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
             Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
             Self::ResetLinks => reset_links(cx),
-            Self::ResetAppearance => reset_appearance(cx),
+            Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::Initialize(props) => {
                 cx.mCargoRoom = props.cargo_room;

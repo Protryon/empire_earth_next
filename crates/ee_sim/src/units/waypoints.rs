@@ -281,17 +281,7 @@ mod game {
                 }
                 0
             }
-            _ => {
-                let mut f = [0.0f32; 4];
-                if let Some(p) = point.as_deref() {
-                    f[..3].copy_from_slice(p);
-                }
-                let r = (crate::host::game().ee_units_cu_host)(op, unit, arg, 0, 0, Some(&mut f));
-                if let Some(p) = point {
-                    p.copy_from_slice(&f[..3]);
-                }
-                r
-            }
+            _ => 0,
         }
     }
 
@@ -670,8 +660,12 @@ mod game {
         add_safe(unit, at, snap);
     }
 
+    fn remove_waypoints(unit: u64, removal: PathRemoval) -> i32 {
+        with_unit_mut(unit, |u| take_waypoints(u, removal)).unwrap_or(EE_UNITS_WAYPOINTS_NONE)
+    }
+
     pub(crate) fn next_safe(unit: u64) -> i32 {
-        with_unit_mut(unit, |u| take_waypoints(u, PathRemoval::Next)).unwrap_or(EE_UNITS_WAYPOINTS_NONE)
+        remove_waypoints(unit, PathRemoval::Next)
     }
 
     /// `NextWaypoint()`: the first dropped (7: none); the collision count reset either way.
@@ -680,7 +674,7 @@ mod game {
     }
 
     pub(crate) fn drop_path_safe(unit: u64) {
-        with_unit_mut(unit, |u| take_waypoints(u, PathRemoval::All));
+        remove_waypoints(unit, PathRemoval::All);
     }
 
     /// `DropPath()`

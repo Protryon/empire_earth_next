@@ -9,7 +9,6 @@ use ee_base::fs::spec::{EeFsString, TempSpec};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
 use ee_sim::rmap::object::EeRmapCpp as O;
 use ee_sim::rmap::rmv::EeRmapScriptBytes;
-use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_BUILT;
 
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
@@ -20,11 +19,10 @@ use super::records as rec;
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
 }
 #[cfg(not(test))]
-use sys::{ee_units_cu_body, ee_units_uc_create_at};
+use sys::ee_units_uc_create_at;
 #[cfg(test)]
 fn ee_units_uc_create_at(
     _: *mut c_void,
@@ -37,10 +35,6 @@ fn ee_units_uc_create_at(
     _: f32,
 ) -> *mut c_void {
     unreachable!("ee_units_uc_create_at: no game in the tests")
-}
-#[cfg(test)]
-fn ee_units_cu_body(_: i32, _: *mut c_void, _: i64, _: i64, _: i64) -> i64 {
-    unreachable!("ee_units_cu_body: no game in the tests")
 }
 
 /// The world a random map is made in (`EERMWorld`, `rmap_host`'s `p`): `map` is first.
@@ -240,14 +234,19 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::CxSetBuilt => {
-            ee_units_cu_body(
-                EE_UNITS_CU_DO_SET_BUILT,
-                p as *mut c_void,
-                a[0] as i32 as i64,
-                a[1] as i32 as i64,
-                a[2] as i32 as i64,
-            );
-            0
+            #[cfg(test)]
+            unreachable!("CxSetBuilt: no game in the tests");
+            #[cfg(not(test))]
+            {
+                ee_sim::units::cu_body::game::set_built_with_input(
+                    p as u64,
+                    a[0] as i32 != 0,
+                    a[1] as i32 != 0,
+                    a[2] as i32 == 1,
+                    super::unit_ai_host::replant,
+                );
+                0
+            }
         }
         O::CxAnimation => rec::cx(p).mAnimation as u32 as i64,
         O::ScriptDirectory => {

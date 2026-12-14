@@ -21,7 +21,12 @@ use ee_sim::World;
 type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
 fn owned_world() -> WorldStore {
-    WorldStore::new(WorldAccess::new(World::new()))
+    let mut world = World::new();
+    // The cache may contain assets loaded before the game hooks were registered.
+    // Bind this session to its existing slots before the first shared borrow.
+    std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
+        ee_render::model_cache::cache().model_reader();
+    WorldStore::new(WorldAccess::new(world))
 }
 
 #[derive(Default)]
@@ -95,6 +100,8 @@ pub struct WorldCell {
     gate: RwGate,
     #[cfg(not(test))]
     world: WorldStore,
+    #[cfg(not(test))]
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
     #[cfg(not(test))]
@@ -103,10 +110,16 @@ pub struct WorldCell {
 
 impl WorldCell {
     fn new() -> Self {
+        #[cfg(not(test))]
+        let world = owned_world();
+        #[cfg(not(test))]
+        let shared = world.lock().shared();
         Self {
             gate: RwGate::new(),
             #[cfg(not(test))]
-            world: owned_world(),
+            shared,
+            #[cfg(not(test))]
+            world,
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
             #[cfg(not(test))]
@@ -132,6 +145,18 @@ thread_local! {
 
 fn cell() -> &'static WorldCell {
     WORLD.get_or_init(WorldCell::new)
+}
+
+/// Records that remain available during drawing and reentrant teardown.
+pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+    #[cfg(not(test))]
+    {
+        std::sync::Arc::clone(&cell().shared)
+    }
+    #[cfg(test)]
+    {
+        ee_sim::world::game_hooks::shared()
+    }
 }
 
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
@@ -274,14 +299,14 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-/// State requests retain all draw-pass and guard checks. Recording requests
+/// State requests retain all draw-pass and guard checks. Other requests
 /// clone only the independent session handle while under the reentrant lock.
 #[cfg(not(test))]
 pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::world::game_hooks::ReadRequest<'_>) {
     use ee_sim::world::game_hooks::ReadRequest;
     match request {
         ReadRequest::State(f) => with_world_at(caller, f),
-        ReadRequest::Areas(slot) => *slot = Some(cell().world.lock().areas()),
+        ReadRequest::Shared(slot) => *slot = Some(shared()),
         ReadRequest::Recording(slot) => *slot = Some(cell().world.lock().recording()),
     }
 }

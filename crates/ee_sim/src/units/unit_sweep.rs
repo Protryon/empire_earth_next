@@ -39,8 +39,6 @@ pub const EE_UNITS_SWEEP_OP_CREATE_UNIT: i32 = 14;
 pub const EE_UNITS_SWEEP_OP_ADD_PENDING: i32 = 15;
 /// `gWorld.FlushQueuedPlacements()`
 pub const EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS: i32 = 16;
-/// unit `a`'s `GetComplexUnit()->SetBuilt(1, 0, 1)`
-pub const EE_UNITS_SWEEP_OP_SET_BUILT: i32 = 17;
 /// `gWorld.mMap->PlaceUnitOnGround(a)`
 pub const EE_UNITS_SWEEP_OP_PLACE_ON_GROUND: i32 = 18;
 /// producer `a`'s class `ProduceUnit(a, class b, false)` -> 1 done
@@ -238,15 +236,25 @@ fn class_info(h: &mut dyn SweepHost, class: u64) -> u32 {
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
 /// activates it, and the active list holds ids), the queued placements flushed, built when it has a tile node, put
 /// on the ground -> its id (0: none).
-fn create(h: &mut dyn SweepHost, t: &WorldRead, class: u64, player: u64, x: i64, y: i64) -> i64 {
+fn create(
+    h: &mut dyn SweepHost,
+    t: &WorldRead,
+    class: u64,
+    player: u64,
+    (x, y): (i64, i64),
+    finish: &mut impl FnMut(u64),
+) -> i64 {
     let unit = h.op(EE_UNITS_SWEEP_OP_CREATE_UNIT, class, player, x, y) as u64;
     if unit == 0 {
         return 0;
     }
     h.op(EE_UNITS_SWEEP_OP_ADD_PENDING, player, 0, 0, 0);
     h.op(EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS, 0, 0, 0, 0);
-    if crate::units::rec::unit_view(t, unit).is_some_and(|u| u.has_tile_node()) {
-        h.op(EE_UNITS_SWEEP_OP_SET_BUILT, unit, 0, 0, 0);
+    // Placement and completion can both change the arena. Resolve the unit
+    // after the flush, release the borrow, then finish it before grounding it.
+    let placed = crate::units::rec::unit_view(t, unit).filter(UnitView::has_tile_node);
+    if let Some(producer) = placed {
+        finish(producer.complex_unit_handle());
     }
     h.op(EE_UNITS_SWEEP_OP_PLACE_ON_GROUND, unit, 0, 0, 0);
     crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.id()))
@@ -333,6 +341,7 @@ fn make_producers(
     p: usize,
     player: u64,
     anchor: u64,
+    finish: &mut impl FnMut(u64),
 ) {
     for (i, &ty) in PRODUCER_TYPES.iter().enumerate() {
         if producer(t, producers, p, i) != 0 {
@@ -340,7 +349,7 @@ fn make_producers(
         }
         let Some(class) = ClassView::by_index(t, ty as usize) else { continue };
         let Some((x, y)) = find_spot(t, player, ty, anchor) else { continue };
-        let id = create(h, t, class.handle(), player, x, y);
+        let id = create(h, t, class.handle(), player, (x, y), finish);
         if id != 0 {
             producers[p][i] = id as u32;
         }
@@ -373,15 +382,16 @@ pub struct UnitSweep {
 }
 
 impl UnitSweep {
-    pub fn run(&mut self) {
+    /// Finish each placed producer synchronously on the invoking driver's input stream.
+    pub fn run(&mut self, finish: impl FnMut(u64)) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut Game::default(), call);
+        let (made, failed) = self.sweep(&mut Game::default(), call, finish);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 
     /// One call of the sweep -> (made, failed).
-    pub fn sweep(&mut self, h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
+    pub fn sweep(&mut self, h: &mut dyn SweepHost, call: i64, mut finish: impl FnMut(u64)) -> (i64, i64) {
         let t = crate::units::rec::read_token();
         let Some(world) = WorldView::global(&t) else { return (0, 0) };
         let n = world.num_players() as usize;
@@ -394,7 +404,7 @@ impl UnitSweep {
             let Some(player) = world.player(p) else { continue };
             *a = anchor(h, &player);
             if *a != 0 {
-                make_producers(h, &t, producers, p, player.handle(), *a);
+                make_producers(h, &t, producers, p, player.handle(), *a, &mut finish);
             }
         }
         let (mut made, mut failed) = (0, 0);
