@@ -27,55 +27,70 @@ fn debug(text: &str) {
     ee_base::error::debug_out_str(text);
 }
 
-/// Every player's towns (`k` 0) or herds (1), in the players' order: (player index, its list).
-fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
-    let t = crate::astar::world_view::token();
-    let Some(w) = WorldView::global(&t) else { return Vec::new() };
-    (0..w.num_players() as usize)
-        .filter_map(|p| {
-            let v: PlayerView<'_> = w.player(p)?;
-            let list = if k == 0 {
-                (0..v.towns_len()).map(|i| v.town_handle(i)).collect()
-            } else {
-                (0..v.herds_len()).map(|i| v.herd_handle(i)).collect()
-            };
-            Some((p, list))
-        })
-        .collect()
+/// Keep the legacy RTS player slots in save order, including during staged loads.
+/// Resolve them before borrowing the simulation's area tables.
+fn players(t: &crate::world::WorldRead) -> Vec<(usize, PlayerView<'_>)> {
+    let Some(w) = WorldView::global(t) else { return Vec::new() };
+    (0..w.num_players() as usize).filter_map(|p| Some((p, w.player(p)?))).collect()
 }
 
-/// A town's (`k` 0) or herd's id.
-fn id_of(k: usize, h: u64) -> i32 {
-    if k == 0 {
-        crate::astar::objects::with_town_fields(h, |f| f.mTownID).unwrap_or(-1)
-    } else {
-        crate::world::view::herd_id(h) as i32
-    }
+#[derive(Clone, Copy)]
+struct OwnedArea {
+    player: i64,
+    kind: usize,
+    handle: u64,
+    id: i64,
+}
+
+/// Collect in player order, towns before herds. Saving only needs the first
+/// matching handle. Restoring needs every id before calls to AddObjectArea.
+fn owned(find: Option<u64>) -> Vec<OwnedArea> {
+    let t = crate::astar::world_view::token();
+    let players = players(&t);
+    crate::world::game_hooks::with_world(|world| {
+        let mut out = Vec::new();
+        for (p, v) in players {
+            let player = p as i64;
+            for i in 0..v.towns_len() {
+                let handle = v.town_handle(i);
+                if find.is_some_and(|h| h != handle) {
+                    continue;
+                }
+                let id = world.towns().get(handle).map_or(-1, |obj| i64::from(obj.town.mTownID));
+                out.push(OwnedArea { player, kind: 0, handle, id });
+                if find.is_some() {
+                    return out;
+                }
+            }
+            for i in 0..v.herds_len() {
+                let handle = v.herd_handle(i);
+                if find.is_some_and(|h| h != handle) {
+                    continue;
+                }
+                let id = world.areas().herd_fields(handle).map_or(0, |herd| i64::from(herd.mID));
+                out.push(OwnedArea { player, kind: 1, handle, id });
+                if find.is_some() {
+                    return out;
+                }
+            }
+        }
+        out
+    })
 }
 
 /// `EE_ASTAR_CM_OWNER`'s answer (was TownOrHerd): 7, the town's id and its player for a town; 8 for a herd; 0 else.
 pub(crate) fn owner(h: u64, io: &mut EeAStarCmIo) {
-    io.i[0] = 0;
-    io.i[1] = -1;
-    io.i[2] = -1;
-    let (towns, herds) = (owned(0), owned(1));
-    for ((p, ts), (_, hs)) in towns.iter().zip(herds.iter()) {
-        if ts.contains(&h) {
-            io.i = [7, id_of(0, h) as i64, *p as i64, io.i[3]];
-            return;
-        }
-        if hs.contains(&h) {
-            io.i = [8, id_of(1, h) as i64, *p as i64, io.i[3]];
-            return;
-        }
-    }
+    io.i = match owned(Some(h)).first() {
+        Some(a) => [7 + a.kind as i64, a.id, a.player, io.i[3]],
+        None => [0, -1, -1, io.i[3]],
+    };
 }
 
 impl EeAStarCmRecord {
     /// `EERestoreContinentRegions`: the regions of the save being loaded put back (its block taken: `cm_file.rs`);
     /// false without one.
     pub fn restore_loaded(&mut self) -> bool {
-        let bytes = crate::astar::cm_file::take_loaded();
+        let bytes = crate::world::game_hooks::with_world_mut(|world| std::mem::take(&mut world.cm_loaded_regions));
         !bytes.is_empty() && restore_regions(self, &bytes)
     }
 }
@@ -87,7 +102,8 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
         debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
         host(EE_ASTAR_CM_CLEAR_MAP, 0, [0; 4]);
         host(EE_ASTAR_CM_BUILD_MAP, 0, [0; 4]);
-        for (p, _) in owned(0) {
+        let slots: Vec<_> = players(&crate::astar::world_view::token()).into_iter().map(|(p, _)| p).collect();
+        for p in slots {
             host(EE_ASTAR_CM_REGISTER, 0, [p as i64, 0, 0, 0]);
             host(EE_ASTAR_CM_REGISTER, 0, [p as i64, 1, 0, 0]);
         }
@@ -110,22 +126,17 @@ fn restore_regions(r: &mut EeAStarCmRecord, block: &[u8]) -> bool {
         }
     }
     let mut unmatched: u32 = 0;
-    let (towns, herds) = (owned(0), owned(1));
-    for ((p, ts), (_, hs)) in towns.iter().zip(herds.iter()) {
-        for (k, list) in [ts, hs].into_iter().enumerate() {
-            for &area in list {
-                if area == 0 {
-                    continue;
-                }
-                match saved[k].remove(&(*p as i64, id_of(k, area) as i64)) {
-                    Some(serial) => {
-                        crate::astar::objects::with_area(area, |a, _| a.serial = serial);
-                    }
-                    None => unmatched += 1,
-                }
-                r.add_object_area(area);
-            }
+    for area in owned(None) {
+        if area.handle == 0 {
+            continue;
         }
+        match saved[area.kind].remove(&(area.player, area.id)) {
+            Some(serial) => {
+                crate::astar::objects::with_area(area.handle, |a, _| a.serial = serial);
+            }
+            None => unmatched += 1,
+        }
+        r.add_object_area(area.handle);
     }
     if unmatched != 0 || !saved[0].is_empty() || !saved[1].is_empty() {
         debug(&format!(

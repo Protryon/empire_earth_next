@@ -67,11 +67,6 @@ pub fn ee_astar_cm_regions_pending() -> bool {
     crate::world::game_hooks::with_world(|w| !w.cm_loaded_regions.is_empty())
 }
 
-/// The loaded block, taken (none left).
-pub fn take_loaded() -> Vec<u8> {
-    crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.cm_loaded_regions))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
