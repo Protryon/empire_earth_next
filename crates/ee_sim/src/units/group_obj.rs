@@ -20,7 +20,7 @@
 use crate::formations::units::FormationSource;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
-use crate::units::player_save::PlayerSaveHost;
+use crate::units::save_prim::SaveIo;
 use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
@@ -1014,7 +1014,7 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
-pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
+pub fn load<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
@@ -1042,7 +1042,7 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
 
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
-pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
+pub fn save<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
     let formation = with_group(g, |gr| gr.formation);
     let kind = if formation != 0 { h.formation_kind(formation) as u32 } else { KEEP_FORMATION };
     let units = units(g);
@@ -1663,13 +1663,13 @@ pub trait SavedPaths {
     fn load_path(&mut self) -> (i32, u64);
 }
 
-fn write_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &[f32; 3]) {
+fn write_point<F: SaveIo + ?Sized>(file: &mut F, p: &[f32; 3]) {
     for &v in p {
         file.write_float(v);
     }
 }
 
-fn read_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
+fn read_point<F: SaveIo + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32 {
     let mut result = file.read_float(&mut p[0]);
     if result == OK {
         result = file.read_float(&mut p[1]);
@@ -1681,7 +1681,7 @@ fn read_point<F: PlayerSaveHost + ?Sized>(file: &mut F, p: &mut [f32; 3]) -> i32
 }
 
 /// One active group into the saved game (`EESaveActiveGroup`; every write's error ignored, as the original).
-pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
+pub fn save_active<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, g: G, file: &mut F) {
     let units = units(g);
     file.write_ulong(units.len() as u32);
     for &u in &units {
@@ -1746,7 +1746,7 @@ pub fn save_active<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mu
 }
 
 /// One active group from the saved game (`EELoadActiveGroup`): the first read error.
-pub fn load_active<F: PlayerSaveHost + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedGroup) -> i32 {
+pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedGroup) -> i32 {
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
     let mut i = 0;
@@ -1964,7 +1964,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
 }
 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
-pub fn save_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
+pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
     let players = h.world_players();
     file.write_ulong(players.len() as u32);
     for &player in &players {
@@ -1987,7 +1987,7 @@ pub fn save_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(h: &mut H
 
 /// `EELoadActiveGroups`: the saved groups per player and list (running, then pending), or the first read error
 /// (the loaded requests released).
-pub fn load_all<H: GroupHost, F: PlayerSaveHost + SavedPaths + ?Sized>(
+pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
     h: &mut H,
     file: &mut F,
 ) -> Result<Vec<Vec<SavedGroup>>, i32> {
