@@ -1,7 +1,7 @@
 //! `EEGetPursuerOf` (R5b.2, third round): the nearest unit chasing a unit, along the x-sorted unit list, over the
 //! searches' host (`SearchHost`).
 
-use crate::combat::search::{SearchHost, EE_COMBAT_SEARCH_TEST_PURSUES};
+use crate::combat::search::SearchHost;
 use crate::combat::walks::EeCombatHandle;
 
 /// `EEGetPursuerOf`: the nearest unit (by the squared tile distance to its nearest footprint tile of the unit, the
@@ -15,7 +15,7 @@ pub fn pursuer_of(unit: EeCombatHandle, x: i32, y: i32, host: &mut dyn SearchHos
     let mut forward_done = forward == 0 || host.dummy_head(forward);
     let mut backward_done = backward == 0;
     let mut visit = |host: &mut dyn SearchHost, other: EeCombatHandle| {
-        if host.test(EE_COMBAT_SEARCH_TEST_PURSUES, other) {
+        if host.pursues(other) {
             let (tile_x, tile_y) = host.footprint_tile(other);
             let (dy, dx) = (y.wrapping_sub(tile_y), x.wrapping_sub(tile_x));
             let distance = dy.wrapping_mul(dy).wrapping_add(dx.wrapping_mul(dx));

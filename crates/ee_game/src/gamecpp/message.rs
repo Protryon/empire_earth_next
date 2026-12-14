@@ -34,7 +34,6 @@ use super::wstr::{self, WStr};
 use super::{cptr, pa, ptr, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
-use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
@@ -354,8 +353,16 @@ fn civ_upgrades(m: P) -> Vec<u32> {
     super::mrecord::with_list(m, |bytes| bytes.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect())
 }
 
-/// The server validates a player's requested civilization upgrades (`EECBRequestUpgrades`: ee_sim tech civ_file.rs
-/// `request_upgrades` over [`CivRequest`]).
+#[cfg(test)]
+fn civ_upgrades_requested(_m: P) {
+    unreachable!("live civilization request in a message replay")
+}
+
+#[cfg(not(test))]
+use crate::screens::game_cpp::{Cpp, Ffi};
+
+/// Validate the same immutable message snapshot used for grant or refusal.
+#[cfg(not(test))]
 fn civ_upgrades_requested(m: P) {
     let index = get_byte(m, 1);
     let mut request = CivRequest {
@@ -367,8 +374,7 @@ fn civ_upgrades_requested(m: P) {
     ee_sim::tech::civ_file::request_upgrades(&mut request);
 }
 
-/// A player's civilization upgrade request (was EECBRequestUpgrades' C++ context, EECivFileContext, until game core
-/// round 26): the player and its index, the request's name snapshot and upgrades.
+#[cfg(not(test))]
 struct CivRequest {
     index: u8,
     player: P,
@@ -376,79 +382,54 @@ struct CivRequest {
     upgrades: Vec<u32>,
 }
 
-#[cfg(test)]
-impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
-    fn call(&mut self, op: u32, _: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
-        unreachable!(
-            "civ request op {op}: no C++ in the tests ({}, {}, {}, {})",
-            self.index,
-            self.player,
-            self.name.len(),
-            self.upgrades.len()
-        )
-    }
-}
-
 #[cfg(not(test))]
-impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
-    fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
-        use crate::screens::game_cpp::{Cpp, Ffi};
-        use ee_sim::tech::civ_file::*;
-        let mut r = EeTechCivFileReply::default();
-        match op {
-            EE_TECH_CIVF_OP_CAN_BUY => r.value = Ffi.civf_can_buy() as i64,
-            EE_TECH_CIVF_OP_PURCHASED => r.value = psaved(self.player).mCivUpgradesPurchased as i64,
-            EE_TECH_CIVF_OP_ANY_CIV => {
-                r.value = (Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()) as i64
-            }
-            EE_TECH_CIVF_OP_STATE => {
-                r.text = self.name.to_vec();
-                r.characters = ee_base::plat_core::utf8::char_len(&self.name) as u32;
-                r.upgrades = self.upgrades.clone();
-            }
-            EE_TECH_CIVF_OP_CAN_AFFORD_ALL => {
-                r.value = crate::civilization::ee_gamecpp_civ_can_afford_all(self.player as u64, &self.upgrades) as i64
-            }
-            // `new EEMRecord(kMessageCivUpgradesPurchased, {index, points, upgrades, name})`, sent in multiplayer
-            EE_TECH_CIVF_OP_GRANT => {
-                use super::mrecord::{new_record, EeGamecppMrValue as V};
-                let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
-                let message = new_record(
-                    ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
-                    &[V::integer(i64::from(self.index)), V::integer(a as i32 as i64), list, V::string(&self.name)],
-                );
-                if Ffi.civf_multiplayer() {
-                    Ffi.civf_send(message);
-                } else {
-                    Ffi.civf_execute(message);
-                    Ffi.civf_release(message);
-                }
-            }
-            // the chat line naming the refused civilization (`sprintf(text, format, player's name, the request's,
-            // the local player's)`), then the original's random draw
-            EE_TECH_CIVF_OP_REFUSE => {
-                use crate::screens::scratch::WideSlot as S;
-                use crate::screens::str_direct::scratch;
-                Ffi.civf_strings_clear();
-                Ffi.civf_text_clear();
-                Ffi.civf_refuse_format();
-                let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
-                let names = [
-                    crate::gamecpp::player_name(self.player),
-                    self.name.to_vec(),
-                    crate::gamecpp::player_name(current()),
-                ];
-                use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-                let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-                let text = c_format(&format, &args);
-                super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
-                Ffi.civf_chat_type();
-                Ffi.civf_chat();
-                Ffi.civf_random();
-            }
-            _ => {}
+impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
+    fn can_buy(&mut self) -> bool {
+        Ffi.civf_can_buy()
+    }
+    fn purchased(&mut self) -> bool {
+        psaved(self.player).mCivUpgradesPurchased
+    }
+    fn accepts_custom(&mut self) -> bool {
+        Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()
+    }
+    fn details(&self) -> (&[u8], u32, &[u32]) {
+        (&self.name, ee_base::plat_core::utf8::char_len(&self.name) as u32, &self.upgrades)
+    }
+    fn can_afford_all(&mut self) -> bool {
+        crate::civilization::ee_gamecpp_civ_can_afford_all(self.player as u64, &self.upgrades)
+    }
+    fn grant(&mut self, name_id: i32) {
+        use super::mrecord::{new_record, EeGamecppMrValue as V};
+        let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
+        let message = new_record(
+            ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
+            &[V::integer(i64::from(self.index)), V::integer(i64::from(name_id)), list, V::string(&self.name)],
+        );
+        if Ffi.civf_multiplayer() {
+            Ffi.civf_send(message);
+        } else {
+            Ffi.civf_execute(message);
+            Ffi.civf_release(message);
         }
-        r
+    }
+
+    fn refuse(&mut self) {
+        use crate::screens::scratch::WideSlot as S;
+        use crate::screens::str_direct::scratch;
+        Ffi.civf_strings_clear();
+        Ffi.civf_text_clear();
+        Ffi.civf_refuse_format();
+        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+        let names =
+            [crate::gamecpp::player_name(self.player), self.name.to_vec(), crate::gamecpp::player_name(current())];
+        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+        let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
+        let text = c_format(&format, &args);
+        super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
+        Ffi.civf_chat_type();
+        Ffi.civf_chat();
+        Ffi.civf_random();
     }
 }
 
@@ -934,7 +915,7 @@ pub fn msg_world_act(m: P, command: WorldCommand) {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
             let server = super::globals::get!(gCommunications) as P;
-            super::session_objs::session(server, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0);
+            super::session_objs::send_slot_info(server);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
@@ -1278,8 +1259,8 @@ pub fn msg_player_act(command: PlayerCommand, pl: P) {
         PlayerCommand::Report { first, second } => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
             {
-                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x14, first);
-                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x15, second);
+                ee_sim::units::player_stats::series(pl as u64, 0x14).set(first as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x15).set(second as i32);
             }
         }
         PlayerCommand::ClearSaved { index } => {

@@ -265,11 +265,6 @@ pub fn next_in_handle_in(w: &crate::World, handle: u64, after: u32) -> u32 {
     handle_index(handle).map_or(0, |index| next_type_in(w, index, after))
 }
 
-/// Collect the members once so scenario callbacks can enter the world freely.
-pub(crate) fn members(handle: u64) -> impl Iterator<Item = u32> {
-    handle_index(handle).into_iter().flat_map(unit_types)
-}
-
 /// Whether the slot is visible in the editor.
 pub fn set_shown_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_some_and(|s| s.show_in_editor)
@@ -390,9 +385,9 @@ mod tests {
         let s = set_handle(0);
         assert_eq!(s, 1, "an id, not an address");
         assert!(contains_handle(s, 12) && !contains_handle(s, 13) && !contains_handle(0, 12));
-        let snapshot: Vec<_> = members(s).collect();
+        let snapshot: Vec<_> = unit_types(0).collect();
         assert_eq!(snapshot, [12, 14]);
-        assert_eq!(members(0).next(), None);
+        assert_eq!(unit_types(1).next(), None);
         let mut w = crate::World::new();
         load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));

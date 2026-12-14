@@ -1,4 +1,4 @@
-//! The tech tree's views over nodes in the world's tech store and a fake tree host.
+//! The tech tree's views over nodes in the world's tech store.
 
 use super::*;
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
@@ -9,33 +9,6 @@ fn fake_player(tree: Option<TechTreeId>, cp: EeCpFields) -> Box<crate::world::pl
     player.objects.mTechnologies = tree;
     player.computer_mut().unwrap().fields = cp;
     player
-}
-
-/// The fake tree's host: reads epochs and nodes from the world's tech store.
-fn fake_host(tree: crate::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
-    let Some(tid) = TechTreeId::from_raw(tree.0 as u64) else { return 0 };
-    match op {
-        EE_TECH_HOST_EPOCHS => io.v[0] = store::with_tree(tid, |t| t.epochs().len() as i32),
-        EE_TECH_HOST_EPOCH => io.node = store::with_tree(tid, |t| t.epoch(io.v[0] as i64)),
-        EE_TECH_HOST_NODE => {
-            let found = store::with(|s| {
-                let epochs = s.tree(tid)?.epochs().to_vec();
-                for e in epochs {
-                    if s.node_data(e).is_some_and(|d| d.fields.mID == io.v[0]) {
-                        return Some(e);
-                    }
-                    if let Some(&n) = s.lists(e).and_then(|l| l.nodes.get(&io.v[0])) {
-                        return Some(n);
-                    }
-                }
-                None
-            });
-            io.node = found;
-            return i32::from(found.is_some());
-        }
-        _ => {}
-    }
-    0
 }
 
 /// A node (or an epoch) in the store with its data and unit classes.
@@ -77,10 +50,12 @@ fn tree_and_nodes() {
     let p = PlayerView::of(&t, &*player as *const crate::world::player::Player as u64).unwrap();
     let cpf = p.computer_fields();
     assert_eq!(cpf.get().mDifficulty, 2);
-    let plain = p.tech_tree().unwrap();
-    let tv = TechTreeView { host: Some(fake_host), ..plain };
-    assert_eq!(plain.epochs(), 0);
-    assert!(plain.node(1000).is_none());
+    let tv = p.tech_tree().unwrap();
+    assert!(tv.node(1000).is_none());
+    for id in 1000..=1002 {
+        crate::tech::tech_ids::ee_tech_register_node(id, 1);
+    }
+    assert!(tv.epoch(-1).is_none());
     assert_eq!(tv.current_epoch(), 1);
     assert_eq!(tv.epochs(), 2);
     assert!(tv.epoch(2).is_none());

@@ -127,7 +127,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         crate::combat::leaves::EE_COMBAT_W_FOOTPRINT => {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::unit_tiles(0, object, &mut tiles);
+            crate::units::uu_ffi::footprint_tiles(object, &mut tiles);
             let len = tiles.len() as u64;
             ctx.borrow_mut().footprint = tiles;
             len

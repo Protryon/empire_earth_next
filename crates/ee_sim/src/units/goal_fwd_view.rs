@@ -65,7 +65,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(order.execute())
             }
             GoalOp::ResetSavedGroup => {
-                crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);
+                crate::units::player_stats::series(rec::unit_player_handle(a), 6).raise(1);
                 0
             }
             GoalOp::CanCastAt => i64::from(
@@ -310,10 +310,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                     x,
                     y,
                 ))
-            }
-            GoalOp::Step => {
-                crate::combat::cg_goal::game::ee_units_cg_step(io.i[0] as i32, a, io.i[2] as u64, io.i[1] as u64);
-                0
             }
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);

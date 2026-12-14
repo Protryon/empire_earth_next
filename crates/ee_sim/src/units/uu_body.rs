@@ -1204,7 +1204,7 @@ pub mod game {
         }
 
         fn reset_stats(&mut self, player: u64, series: i32) {
-            crate::units::player_stats::player_record(player, 1, i64::from(series), 1);
+            crate::units::player_stats::series(player, series).raise(1);
         }
 
         fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
@@ -1212,7 +1212,7 @@ pub mod game {
             if series == 0 {
                 return None;
             }
-            crate::units::player_stats::player_record(self.placement(unit).player, 2, i64::from(series), 1);
+            crate::units::player_stats::series(self.placement(unit).player, series).lower(1);
             Some(series)
         }
 
@@ -1391,7 +1391,7 @@ pub mod game {
             }
             let mut tiles = Vec::new();
             let mut units = Vec::new();
-            crate::units::uu_ffi::unit_tiles(1, unit, &mut tiles);
+            crate::units::uu_ffi::resource_spots(unit, &mut tiles);
             crate::units::uu_ffi::units_on(&tiles, &mut units);
             // The random draw is required even when the list is empty.
             let random = crate::units::uc_view::physics_generate();

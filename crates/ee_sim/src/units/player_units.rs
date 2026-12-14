@@ -129,7 +129,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
     fn reset_deaths(&mut self, unit: u64) {
         let series = super::player_rest::game::ee_units_dead_unit_statistic(unit);
         if series != 0 {
-            super::player_stats::player_record(self.player as u64, 1, i64::from(series), 1);
+            super::player_stats::series(self.player as u64, series).raise(1);
         }
     }
     fn join_town(&mut self, unit: i64) {
@@ -185,7 +185,12 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         let player = self.player as u64;
         player_op(player, PlayerList::Wonders, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
         super::player_native::PlayerEdit::WonderTimer { unit, add }.apply();
-        super::player_stats::player_record(player, if add { 1 } else { 2 }, 0x10, 1);
+        let wonders = super::player_stats::series(player, 0x10);
+        if add {
+            wonders.raise(1)
+        } else {
+            wonders.lower(1)
+        }
     }
     fn heal_set(&mut self, index: Option<u32>) {
         super::player_native::PlayerEdit::Healed { player: self.player as u64, index: index.map(|i| i as usize) }

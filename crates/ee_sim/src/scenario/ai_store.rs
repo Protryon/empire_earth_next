@@ -1,21 +1,13 @@
-//! Set AI Variable's stores on a computer player (`EE_SCENARIO_WORLD_AI_STORE`, effect.rs) answered here: the
-//! fields written through the record the C++ class derives from (`class EEComputerPlayer : public EEPlayer, public
-//! EeCpFields`), by the field numbers of aivar.rs (the original's 34 inline setters, COMDATs 0x1c1ca9..0x1c24c8;
-//! `EESMStoreAI` with its tables and ee/EESMAIFields.h's lists, moved here in the scenario editor lane's round 4).
-//! The difficulty setters are ee_sim's computer player's (cp player.rs); the next attack time is one C++ statement
-//! (`EE_SCENARIO_WK_AI_*`, `SMEClassWorld` in Scenario Manager/EESMEffect.cpp).
+//! Apply Set AI Variable writes to the computer player. The variable
+//! table in aivar.rs selects the field. Difficulty and attack timing
+//! use the computer player's dedicated setters.
 
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::cp::fields::EeCpFields;
 use crate::scenario::aivar::*;
-use crate::scenario::effect::EE_SCENARIO_WORLD_AI_STORE;
-
-/// Player a0 (`SMEPlayer`, as the original's unchecked `EEComputerPlayer*`) as its `EeCpFields*`; its
-/// `SetNextAttackTime(gPhysics->mGameTime)`.
-pub const EE_SCENARIO_WK_AI_FIELDS: u32 = 764;
-pub const EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW: u32 = 765;
+use crate::scenario::world_route::WorldOp;
 
 /// `EE_SM_AI_LONGS`' field `k` (aivar.rs `long`).
 fn long_field(f: &mut EeCpFields, k: u32) -> Option<&mut i32> {
@@ -244,15 +236,15 @@ pub fn store(fields: &mut EeCpFields, write: &EeScenarioAiWrite, next_attack_now
     }
 }
 
-/// The world operation `op` composed (`EE_SCENARIO_WORLD_AI_STORE`: player a0, kind a1, field a2, long_value a3,
+/// The world operation `op` composed (`WorldOp::AiStore`: player a0, kind a1, field a2, long_value a3,
 /// float_value bits a4), or `None` for the others.
 pub fn compose(
-    cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64,
+    cpp: &mut dyn FnMut(WorldOp, [i64; 6]) -> i64,
     with_fields: impl FnOnce(i64, &mut dyn FnMut(&mut EeCpFields)),
-    op: u32,
+    op: WorldOp,
     a: [i64; 6],
 ) -> Option<i64> {
-    if op != EE_SCENARIO_WORLD_AI_STORE {
+    if op != WorldOp::AiStore {
         return None;
     }
     let write = EeScenarioAiWrite {
@@ -262,7 +254,7 @@ pub fn compose(
         float_value: f32::from_bits(a[4] as u32),
     };
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
-        cpp(EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW, [a[0], 0, 0, 0, 0, 0]);
+        cpp(WorldOp::AiNextAttackNow, [a[0], 0, 0, 0, 0, 0]);
         return Some(0);
     }
     with_fields(a[0], &mut |fields| {
@@ -333,7 +325,7 @@ mod tests {
         let now = write(EE_SCENARIO_AI_KIND_CALL, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, 0, 0.0);
         let ops = std::cell::RefCell::new(Vec::new());
         {
-            let mut cpp = |op: u32, a: [i64; 6]| -> i64 {
+            let mut cpp = |op: WorldOp, a: [i64; 6]| -> i64 {
                 ops.borrow_mut().push((op, a[0]));
                 0
             };
@@ -344,18 +336,18 @@ mod tests {
                 compose(
                     &mut cpp,
                     |p, cb| {
-                        ops.borrow_mut().push((EE_SCENARIO_WK_AI_FIELDS, p));
+                        ops.borrow_mut().push((WorldOp::AiFields, p));
                         cb(&mut f);
                     },
-                    EE_SCENARIO_WORLD_AI_STORE,
+                    WorldOp::AiStore,
                     args(4, &w)
                 ),
                 Some(0)
             );
-            assert_eq!(compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_AI_STORE + 1, [0; 6]), None);
-            compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_AI_STORE, args(4, &now));
+            assert_eq!(compose(&mut cpp, |_, _| {}, WorldOp::AddPendingPlayer, [0; 6]), None);
+            compose(&mut cpp, |_, _| {}, WorldOp::AiStore, args(4, &now));
         }
-        assert_eq!(ops.into_inner(), vec![(EE_SCENARIO_WK_AI_FIELDS, 4), (EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW, 4)]);
+        assert_eq!(ops.into_inner(), vec![(WorldOp::AiFields, 4), (WorldOp::AiNextAttackNow, 4)]);
         assert_eq!(f.mMaxFlameThrowers, 12);
     }
 }

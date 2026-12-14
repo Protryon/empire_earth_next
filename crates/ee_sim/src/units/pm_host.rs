@@ -4,7 +4,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rust_goal::GoalAction;
+use crate::unit_ids::EEUnitGoalKind;
+use crate::units::rust_goal::{EeUnitsGoalIo, GoalAction};
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
@@ -18,23 +19,6 @@ use crate::units::rec::with_unit_class;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 
-/// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
-/// resource, the build goal's target, the cast-calamity goal's cast and target location, the goal's location, whether
-/// it has a location (a location or heal goal) and its yaw
-const ASK_ATTACK_CAST: i32 = 0;
-const ASK_ATTACK_TARGET: i32 = 1;
-const ASK_HEAL_CAST: i32 = 2;
-const ASK_HEAL_TARGET: i32 = 3;
-const ASK_GATHER_RESOURCE: i32 = 4;
-const ASK_BUILD_TARGET: i32 = 5;
-const ASK_CAST_CALAMITY: i32 = 6;
-const ASK_CALAMITY_LOCATION: i32 = 7;
-const ASK_LOCATION: i32 = 8;
-const ASK_HAS_LOCATION: i32 = 9;
-const ASK_YAW: i32 = 10;
-/// The goals' kinds (`kGoalGather`, `kGoalBuildRepair`)
-const GOAL_GATHER: u8 = 6;
-const GOAL_BUILD_REPAIR: u8 = 4;
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 /// a gate's `mCommand->mType` that leaves it open
 const GATE_OPEN_COMMAND: u32 = 0x3a99;
@@ -51,57 +35,21 @@ pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
     }
 }
 
-/// A goal's kind (`mKind`; the goal is live).
-fn goal_kind_of(goal: u64) -> u8 {
-    crate::units::goal_obj::goal_kind_at(goal as usize)
+/// Finish resolving the goal before dispatching behavior on it.
+fn active_goal(obj: u64) -> Option<(u64, u8)> {
+    let goal = goal_state(obj);
+    (goal != 0).then(|| (goal, crate::units::goal_obj::goal_kind_at(goal as usize)))
 }
 
-/// The goal ask `which` (`ASK_*`) of `goal` (the unit's `mGoalState`, or a cast an ask answered); a point ask's
-/// point in `out`. The C++ was `EEAttackUnitCast`, `GetAttackTarget()`, `EEHealGoalCast`, `GetHealTarget()`,
-/// `GetGatherResource()`, `GetBuildTarget()`, `EECastCalamityGoalCast`, `GetCalamityTargetLocation`,
-/// `GetGoalLocation`, `EEGoalHasLocation`, the location's yaw.
-fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
-    use crate::unit_ids::EEUnitGoalKind as K;
-    let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
-    let fields = |op: GoalAction| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
-    let point = |op: GoalAction, seed: bool, out: &mut [f32; 3]| {
-        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        if seed {
-            io.f[..3].copy_from_slice(out);
-        }
-        crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
-        out.copy_from_slice(&io.f[..3]);
-        0
-    };
-    match which {
-        ASK_ATTACK_CAST => cast(K::kGoalAttackUnit),
-        ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
-        ASK_HEAL_CAST => cast(K::kGoalHealUnit),
-        ASK_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(goal),
-        ASK_GATHER_RESOURCE => fields(GoalAction::GatherFields),
-        ASK_BUILD_TARGET => fields(GoalAction::BuildFields),
-        ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
-        ASK_CALAMITY_LOCATION => point(GoalAction::CalamityTargetLocation, false, out),
-        ASK_LOCATION => point(GoalAction::Location, true, out),
-        ASK_HAS_LOCATION => {
-            let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
-            u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
-        }
-        _ => {
-            out[0] = crate::units::goal_calls::ee_units_goal_location_yaw_any(goal);
-            0
-        }
-    }
+fn goal_of_kind(obj: u64, kind: EEUnitGoalKind) -> Option<u64> {
+    let (goal, actual) = active_goal(obj)?;
+    (actual == kind as u8).then_some(goal)
 }
 
-fn goal(which: i32, goal: u64) -> u64 {
-    goal_ask(which, goal, &mut [0.0; 3])
-}
-
-fn goal_point(which: i32, goal: u64) -> Ge3DPoint {
-    let mut p = [0.0f32; 3];
-    goal_ask(which, goal, &mut p);
-    point(p)
+fn goal_point(goal: u64, action: GoalAction) -> Ge3DPoint {
+    let mut io = EeUnitsGoalIo::default();
+    crate::units::goal_obj::invoke_io(goal, action, (0, 0), &mut io);
+    Ge3DPoint::new(io.f[0], io.f[1], io.f[2])
 }
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
@@ -432,61 +380,45 @@ impl PmHost for Game {
         crate::units::rec::unit_tile_handle(obj)
     }
     fn goal_kind(&mut self, obj: u64) -> u8 {
-        with_unit(obj, |u| u.goal().map_or(0, |g| g.0))
+        active_goal(obj).map_or(0, |(_, kind)| kind)
     }
     fn attack_target(&mut self, obj: u64) -> u64 {
-        let cast = goal(ASK_ATTACK_CAST, goal_state(obj));
-        if cast == 0 {
-            return 0;
-        }
-        goal(ASK_ATTACK_TARGET, cast)
+        goal_of_kind(obj, EEUnitGoalKind::kGoalAttackUnit)
+            .map_or(0, |goal| crate::combat::goal_attack::ee_combat_attack_of(goal).target)
     }
     fn heal_target(&mut self, obj: u64) -> u64 {
-        let cast = goal(ASK_HEAL_CAST, goal_state(obj));
-        if cast == 0 {
-            return 0;
-        }
-        goal(ASK_HEAL_TARGET, cast)
+        goal_of_kind(obj, EEUnitGoalKind::kGoalHealUnit).map_or(0, crate::combat::goal_heal::ee_combat_heal_target)
     }
     fn is_cast_goal(&mut self, obj: u64) -> bool {
-        goal(ASK_CAST_CALAMITY, goal_state(obj)) != 0
+        goal_of_kind(obj, EEUnitGoalKind::kGoalCastCalamity).is_some()
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
         let g = goal_state(obj);
         if g == 0 {
             return Ge3DPoint::default();
         }
-        goal_point(ASK_LOCATION, g)
+        goal_point(g, GoalAction::Location)
     }
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
-        let cast = goal(ASK_CAST_CALAMITY, goal_state(obj));
-        if cast == 0 {
-            return Ge3DPoint::default();
-        }
-        goal_point(ASK_CALAMITY_LOCATION, cast)
+        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalCastCalamity) else { return Ge3DPoint::default() };
+        goal_point(goal, GoalAction::CalamityTargetLocation)
     }
     fn goal_facing(&mut self, obj: u64, yaw: &mut f32) -> bool {
-        // `GetGoal()`: a location goal or a heal goal (yaw 0)
-        let g = goal_state(obj);
-        if goal(ASK_HAS_LOCATION, g) == 0 {
+        // A location goal or a heal goal (yaw 0).
+        let Some((goal, kind)) = active_goal(obj) else { return false };
+        if kind != EEUnitGoalKind::kGoalLocation as u8 && kind != EEUnitGoalKind::kGoalHealUnit as u8 {
             return false;
         }
-        *yaw = goal_point(ASK_YAW, g).x;
+        *yaw = crate::units::goal_calls::ee_units_goal_location_yaw_any(goal);
         true
     }
     fn gather_resource(&mut self, obj: u64) -> u64 {
-        let g = goal_state(obj);
-        if g == 0 || goal_kind_of(g) != GOAL_GATHER {
-            return 0;
-        }
-        goal(ASK_GATHER_RESOURCE, g)
+        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalGather) else { return 0 };
+        crate::units::goal_obj::invoke(goal, GoalAction::GatherFields, (0, 0)) as u64
     }
     fn build_target(&mut self, obj: u64) -> u64 {
-        let g = goal_state(obj);
-        if g == 0 || goal_kind_of(g) != GOAL_BUILD_REPAIR {
-            return 0;
-        }
-        goal(ASK_BUILD_TARGET, g)
+        let Some(goal) = goal_of_kind(obj, EEUnitGoalKind::kGoalBuildRepair) else { return 0 };
+        crate::units::goal_obj::invoke(goal, GoalAction::BuildFields, (0, 0)) as u64
     }
     fn resource_type(&mut self, unit: u64) -> u32 {
         with_unit(unit, |u| u.resource_type() as u32)
@@ -719,7 +651,7 @@ impl PmHost for Game {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_ffi::seabed(1, obj, p);
+        io.z = crate::units::uu_ffi::adjust_dive_depth(obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
         let graphic_effect = with_unit_class(obj, |_, c| c.links.mSplashEffect.raw() as u64).unwrap_or_default();

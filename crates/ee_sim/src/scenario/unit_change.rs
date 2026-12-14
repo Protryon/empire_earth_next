@@ -1,20 +1,13 @@
-//! `EEChangeUnit`: one unit's attribute (hit points, a resource, flight time, garrison, ammunition, animation pause,
-//! reload time, scale, power, rotting time, construction, the three unit variables) raised, lowered or set by a fixed,
-//! random or percent amount (the Unit-Attribute effect, a Create effect's attribute check). The random draws, the
-//! clamps and which value changes are here; the unit's reads and writes are the world's calls on the C++ context's
-//! unit (`EE_SCENARIO_WORLD_CU_*`, answered in `Scenario Manager/EESMEffect.cpp`).
+//! Apply a fixed, random or percentage change to a unit attribute.
+//! Reads, draws and writes are ordered so later changes see earlier results.
 
 use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
 use crate::scenario::ftol;
 use crate::scenario::host::Host;
-
-/// `gPhysics->GetRandom(a, b)` (both inclusive; the physics stream).
-pub const EE_SCENARIO_WORLD_CU_RANDOM: u32 = 190;
-/// The context unit's value `a` (`EE_SCENARIO_CU_*`; floats as their bits).
-pub const EE_SCENARIO_WORLD_CU_VALUE: u32 = 191;
-/// The context unit's value `a` set to `b` (`EE_SCENARIO_CU_*`, the writable ones; the C++ statement of each).
-pub const EE_SCENARIO_WORLD_CU_SET: u32 = 192;
+#[cfg(test)]
+use crate::scenario::host::ScenarioRead;
+use crate::scenario::world_route::WorldOp;
 
 /// `inUnit != NULL`.
 pub const EE_SCENARIO_CU_EXISTS: i64 = 0;
@@ -79,15 +72,15 @@ const MODE_INCREASE: i32 = 0;
 const MODE_DECREASE: i32 = 1;
 
 fn value<H: Host>(h: &mut H, field: i64) -> i64 {
-    h.world(EE_SCENARIO_WORLD_CU_VALUE, [field, 0, 0, 0, 0, 0])
+    h.world(WorldOp::CuValue, [field, 0, 0, 0, 0, 0])
 }
 
 fn set<H: Host>(h: &mut H, field: i64, v: i64) {
-    h.world(EE_SCENARIO_WORLD_CU_SET, [field, v, 0, 0, 0, 0]);
+    h.world(WorldOp::CuSet, [field, v, 0, 0, 0, 0]);
 }
 
 fn random<H: Host>(h: &mut H, low: i32, high: i32) -> i32 {
-    h.world(EE_SCENARIO_WORLD_CU_RANDOM, [low as i64, high as i64, 0, 0, 0, 0]) as i32
+    h.world(WorldOp::CuRandom, [low as i64, high as i64, 0, 0, 0, 0]) as i32
 }
 
 fn float(bits: i64) -> f32 {
@@ -261,17 +254,17 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, _op: u32, _a: i32, _b: i32, _c: i32, _d: i32) -> i64 {
+        fn read(&mut self, _op: ScenarioRead) -> i64 {
             0
         }
-        fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
+        fn world(&mut self, op: WorldOp, args: [i64; 6]) -> i64 {
             match op {
-                EE_SCENARIO_WORLD_CU_RANDOM => {
+                WorldOp::CuRandom => {
                     self.log.push(format!("random {} {}", args[0], args[1]));
                     self.draws.remove(0)
                 }
-                EE_SCENARIO_WORLD_CU_VALUE => *self.values.get(&args[0]).unwrap_or(&0),
-                EE_SCENARIO_WORLD_CU_SET => {
+                WorldOp::CuValue => *self.values.get(&args[0]).unwrap_or(&0),
+                WorldOp::CuSet => {
                     self.log.push(format!("set {} {}", args[0], args[1]));
                     if args[0] == EE_SCENARIO_CU_GARRISON {
                         *self.values.entry(args[0]).or_insert(0) += args[1];
