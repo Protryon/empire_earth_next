@@ -21,7 +21,6 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
 use crate::units::ucp_people::{EE_UNITS_UCP_GET_BUNDESWEHR, EE_UNITS_UCP_POWER_IS_PREREQUISITE};
 use crate::units::ucs_impact::EE_UNITS_UCS_GROUND_POINT;
 use crate::units::ucx_transports::EE_UNITS_UCX_UNLOAD_COST;
@@ -49,7 +48,6 @@ pub(crate) struct Scratch {
 type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
 fn ub_body(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
     crate::units::uu_body::game::call(stmt, objs, args)
@@ -167,12 +165,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             }
             0
         }
-        UcTypedOp::WorldLine { out, .. } => {
-            *out = crate::units::rec::with_read(|token| {
-                crate::world::WorldView::global(token).expect("active world").rts().get().mLine
-            });
-            0
-        }
         UcTypedOp::ScaleTags { unit, matrix, .. } => {
             let scale = crate::units::host_fwd::unit_scale(unit);
             crate::geom::graphic::scale(matrix, scale);
@@ -224,13 +216,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
-        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
-            EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
-            [class, 0, creator],
-            [(player_flag >> 1) as i32 as i64, player_flag & 1],
-            None,
-            Some(m),
-        ),
         UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
             use crate::units::uck_dispatch::game::create_unit_at;
             match op {
@@ -398,20 +383,9 @@ pub(crate) fn scratch_view(
             crate::world::effects::retain_media(x.a as usize);
             0
         }
-        // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
-        // map, which may be one being made, stays the C++ host's)
-        EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
+        EE_UNITS_UCS_GROUND_POINT => {
             let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
-            0
-        }
-        EE_UNITS_UCG_MESH_Z => {
-            f[0] = crate::terrain::ground::mesh_z(f[0], f[1]);
-            0
-        }
-        EE_UNITS_UCG_TERRAIN_Z => {
-            let map = x.world()?.map()?.handle();
-            f[0] = ee_units_uu_host_mesh_z(map, b as i32, c as i32);
             0
         }
         EE_UNITS_UCX_UNLOAD_COST => i64::from(crate::units::ucx_transports::FORTRESS_UNLOAD_COST),

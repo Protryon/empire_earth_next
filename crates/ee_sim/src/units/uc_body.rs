@@ -270,11 +270,6 @@ pub enum UcTypedOp<'a> {
         index: usize,
         out: &'a mut [[f32; 4]; 4],
     },
-    WorldLine {
-        class: u64,
-        unit: u64,
-        out: &'a mut ee_base::math::types::Ge3DLine,
-    },
     ScaleTags {
         class: u64,
         unit: u64,
@@ -312,13 +307,6 @@ pub enum UcTypedOp<'a> {
         target: u64,
         placement: &'a [[f32; 4]; 4],
         adjusted: &'a mut [[f32; 4]; 4],
-    },
-    BaseCreateAt {
-        class: u64,
-        unit: u64,
-        m: [[f32; 4]; 4],
-        player_flag: i64,
-        creator: u64,
     },
     CreateUnitAt {
         op: i32,
@@ -771,9 +759,6 @@ pub trait UcHost {
                 0,
                 &mut [0.0; 4],
             ),
-            UcTypedOp::WorldLine { class, unit, .. } => {
-                self.uc(crate::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::ScaleTags { class, unit, list, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
             }
@@ -796,15 +781,6 @@ pub trait UcHost {
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
             }
-            UcTypedOp::BaseCreateAt { class, unit, player_flag, creator, .. } => self.uc(
-                crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
-                class,
-                unit,
-                0,
-                player_flag,
-                creator as i64,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }

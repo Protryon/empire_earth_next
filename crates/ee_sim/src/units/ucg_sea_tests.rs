@@ -1,10 +1,55 @@
 use super::*;
 use crate::units::uc_mock::Mock;
 
+#[derive(Default)]
+pub(crate) struct Sea {
+    lines: usize,
+    projected: Option<[f32; 3]>,
+    mesh: f32,
+    probes: Vec<[f32; 2]>,
+    creation: Option<(i32, bool, u64)>,
+    created_at: usize,
+    location: [f32; 3],
+    placed: Option<(u64, [f32; 3])>,
+    seabed: Option<(u64, [f32; 3])>,
+    draws: usize,
+    ranges: Vec<[f32; 2]>,
+    sample: f32,
+}
 impl UcgSeaRust for Mock {
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-        self.log.push((-5, unit, at[2] as i64, 0));
+        self.sea.seabed = Some((unit, at));
         -3.0
+    }
+    fn world_line(&mut self) -> Ge3DLine {
+        self.sea.lines += 1;
+        Ge3DLine::default()
+    }
+    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
+        assert_eq!(self.sea.lines, 1);
+        self.sea.projected = Some(point);
+        [0.0, 0.0, 0.5]
+    }
+    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
+        self.sea.probes.push([x, y]);
+        self.sea.mesh
+    }
+    fn place(&mut self, unit: u64, at: [f32; 3]) {
+        self.sea.placed = Some((unit, at))
+    }
+    fn create_at(&mut self, _: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
+        self.sea.creation = Some((player, foundation, creator));
+        self.sea.created_at = self.log.len();
+        self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
+        40
+    }
+    fn random(&mut self) -> f32 {
+        self.sea.draws += 1;
+        0.1
+    }
+    fn random_range(&mut self, low: f32, high: f32) -> f32 {
+        self.sea.ranges.push([low, high]);
+        self.sea.sample
     }
 }
 
@@ -15,59 +60,54 @@ fn only_cattails_find_their_water_tile() {
     let (x, y) = out.split_at_mut(1);
     ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [-1, -1]);
-    assert!(!h.has(EE_UNITS_UCG_WORLD_LINE));
+    assert_eq!(h.sea.lines, 0);
     let mut h = Mock::default().unit_type(UNIT_TYPE_AMB_CATTAILS_1);
     let (x, y) = out.split_at_mut(1);
     ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [0, 0]);
-    assert!(h.has(EE_UNITS_UCG_WORLD_LINE));
+    assert_eq!(h.sea.lines, 1);
 }
 
 #[test]
 fn a_submarine_stays_over_the_sea_floor() {
-    let mut h = Mock::default().float(EE_UNITS_UCG_MESH_Z, [-2.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default();
+    h.sea.mesh = -2.0;
     let mut p = [1.0, 2.0, -5.0];
-    submerged_ground_location(&mut h, 1, &mut p);
+    submerged_ground_location(&mut h, &mut p);
     assert_eq!(p, [1.0, 2.0, -2.0]);
-    assert_eq!(h.floats_of(EE_UNITS_UCG_MESH_Z)[0][..2], [1.0, 2.0]);
+    assert_eq!(h.sea.probes[0], [1.0, 2.0]);
     let mut p = [1.0, 2.0, -1.0];
-    submerged_ground_location(&mut h, 1, &mut p);
+    submerged_ground_location(&mut h, &mut p);
     assert_eq!(p[2], -1.0);
 }
 
 #[test]
 fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
-    let mut h = Mock::default().cruise(1.0).float(EE_UNITS_UCG_GROUND_POINT, [0.0, 0.0, 0.5, 0.0]);
+    let mut h = Mock::default().cruise(1.0);
     let mut out: [i32; 2] = [-1, -1];
     let (x, y) = out.split_at_mut(1);
     submerged_location_to_tile(&mut h, 1, [6.5, 7.5, 3.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [0, 0]);
-    assert_eq!(h.ops(), [EE_UNITS_UCG_WORLD_LINE, EE_UNITS_UCG_GROUND_POINT]);
+    assert!(h.sea.projected.is_some());
 }
 
 #[test]
 fn a_new_submarine_is_grounded_then_put_on_the_seabed() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCG_BASE_CREATE_AT, 40)
-        .answer(EE_UNITS_UC_COMPLEX_OF, 41)
-        .float(EE_UNITS_UC_GROUND_LOCATION, [1.0, 2.0, -0.5, 0.0]);
+    let mut h =
+        Mock::default().answer(EE_UNITS_UC_COMPLEX_OF, 41).float(EE_UNITS_UC_GROUND_LOCATION, [1.0, 2.0, -0.5, 0.0]);
     let mut m = [[0.0f32; 4]; 4];
     m[0][3] = 1.0;
     m[1][3] = 2.0;
     let unit = submerged_create_unit_at(&mut h, 1, &m, -1, true, 9);
     assert_eq!(unit, 40);
-    assert_eq!(h.args(EE_UNITS_UCG_BASE_CREATE_AT)[0].1, -1);
-    assert_eq!(h.args(EE_UNITS_UCG_BASE_CREATE_AT)[0].2, 9);
-    assert_eq!(h.args(-5), [(41, 0, 0)]);
-    assert_eq!(h.floats_of(EE_UNITS_UCG_SET_LOCATION_OF)[0][..3], [1.0, 2.0, -3.0]);
-    assert_eq!(h.args(EE_UNITS_UCG_SET_LOCATION_OF)[0].0, 41);
-
-    let mut h =
-        Mock::default().answer(EE_UNITS_UCG_BASE_CREATE_AT, 40).float(EE_UNITS_UCG_TERRAIN_Z, [-4.0, 0.0, 0.0, 0.0]);
-    submerged_create_unit(&mut h, 1, 3, 4, 2, false, 0);
-    assert_eq!(h.args(EE_UNITS_UCG_TERRAIN_Z), [(0, 3, 4)]);
-    assert_eq!(h.args(EE_UNITS_UCG_BASE_CREATE_AT)[0].1, 4);
-    assert!(h.at(EE_UNITS_UC_GROUND_LOCATION) < h.at(EE_UNITS_UCG_BASE_CREATE_AT));
+    assert_eq!(h.sea.creation, Some((-1, true, 9)));
+    assert_eq!(h.sea.seabed, Some((41, [1.0, 2.0, -0.5])));
+    assert_eq!(h.sea.placed, Some((41, [1.0, 2.0, -3.0])));
+    let mut h = Mock::default();
+    submerged_create_unit(&mut h, 1, [3.0, 4.0, -4.0], 2, false, 0);
+    assert_eq!(h.floats_of(EE_UNITS_UC_GROUND_LOCATION)[0][..3], [3.0, 4.0, -4.0]);
+    assert_eq!(h.sea.creation, Some((2, false, 0)));
+    assert!(h.at(EE_UNITS_UC_GROUND_LOCATION) < h.sea.created_at);
 }
 
 #[test]
@@ -97,31 +137,30 @@ fn a_submarine_arrives_when_slow_or_sinking() {
 
 #[test]
 fn a_fish_path_stays_between_the_surface_and_the_floor() {
-    let mut h = Mock::default()
-        .float(EE_UNITS_UCG_MESH_Z, [-2.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UCG_RANDOM_RANGE, [0.4, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default();
+    h.sea.mesh = -2.0;
+    h.sea.sample = 0.4;
     let mut path = [[1.0, 1.0, 0.0], [2.0, 2.0, 0.0]];
     sea_animal_adjust_path(&mut h, 1, 2, &mut path);
     // from depth 0: target min(-0.6, -0.8) = -0.8, step 0.4 down: -0.4, capped at -0.6
     assert_eq!(path[1][2], -0.6);
     assert_eq!(path[0][2], -1.0);
-    assert!(!h.has(EE_UNITS_UCG_RANDOM_GENERATE));
-    assert_eq!(h.count(EE_UNITS_UCG_RANDOM_RANGE), 4);
+    assert_eq!(h.sea.draws, 0);
+    assert_eq!(h.sea.probes, [[2.0, 2.0], [1.0, 1.0]]);
+    assert_eq!(h.sea.ranges.len(), 4);
 }
 
 #[test]
 fn a_dolphin_may_dive_after_its_first_point() {
-    let mut h = Mock::default()
-        .unit_type(UNIT_TYPE_RES_DOLPHIN)
-        .float(EE_UNITS_UCG_MESH_Z, [-10.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UCG_RANDOM_GENERATE, [0.1, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UCG_RANDOM_RANGE, [0.5, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_RES_DOLPHIN);
+    h.sea.mesh = -10.0;
+    h.sea.sample = 0.5;
     let mut path = [[1.0, 1.0, 0.0], [2.0, 2.0, 0.0], [3.0, 3.0, 0.0]];
     sea_animal_adjust_path(&mut h, 1, 2, &mut path);
     // the last point never dives (surfaced), the middle one draws, the first never draws
-    assert_eq!(h.count(EE_UNITS_UCG_RANDOM_GENERATE), 1);
-    assert_eq!(h.floats_of(EE_UNITS_UCG_RANDOM_RANGE)[2][..2], [0.45, 0.85]);
-    assert_eq!(h.floats_of(EE_UNITS_UCG_RANDOM_RANGE)[1][..2], [0.2, 1.2]);
+    assert_eq!(h.sea.draws, 1);
+    assert_eq!(h.sea.ranges[2][..2], [0.45, 0.85]);
+    assert_eq!(h.sea.ranges[1][..2], [0.2, 1.2]);
 }
 
 #[test]
@@ -166,12 +205,14 @@ fn the_water_and_cruise_tiles() {
 
 #[test]
 fn water_units_are_made_on_the_water_plane() {
-    let mut h = Mock::default().answer(EE_UNITS_UCG_BASE_CREATE_AT, 40);
+    let mut h = Mock::default();
     assert_eq!(naval_citizen_create_unit(&mut h, 1, 3, 4, 2, true, 9), 40);
-    assert_eq!(h.args(EE_UNITS_UCG_BASE_CREATE_AT)[0].1, 5);
+    assert_eq!(h.sea.creation, Some((2, true, 9)));
+    assert_eq!(h.sea.location, [3.0, 4.0, 0.0]);
     let mut m = [[0.0f32; 4]; 4];
     m[2][3] = 5.0;
     assert_eq!(naval_priest_create_unit_at(&mut h, 1, &m, 2, false, 9), 40);
+    assert_eq!(h.sea.location[2], 0.0);
 }
 
 #[test]

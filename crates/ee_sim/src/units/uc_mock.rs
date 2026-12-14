@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub sea: crate::units::ucg_sea::tests::Sea,
     pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,

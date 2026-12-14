@@ -95,7 +95,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     Class,
-    Ground,
     Kinds,
     People,
     Shots,

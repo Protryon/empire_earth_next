@@ -11,7 +11,7 @@
 
 use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
@@ -29,7 +29,6 @@ use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
 use crate::units::ucp_people::*;
 use crate::units::ucs_impact::*;
@@ -227,10 +226,6 @@ pub(crate) fn fwd_view(
             }
             (Kind::People, EE_UNITS_UCP_RELEASE_CONVERSION) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
-            }
-            // the ground classes'
-            (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
-                done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
             }
             // the people's
             (Kind::People, EE_UNITS_UCP_UPDATE_FANATICISM) => {

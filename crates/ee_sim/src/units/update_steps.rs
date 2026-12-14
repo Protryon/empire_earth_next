@@ -268,7 +268,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn wheels(&mut self) {
         notes::update(23, 0, 0);
-        update_wheels(&mut GameG::default(), self.queries.unit);
+        update_wheels(&mut crate::units::uc_body::game::Game::default(), self.queries.unit);
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);
@@ -339,7 +339,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn resource_unit(&mut self) {
         notes::update(40, 0, 0);
-        update_resource_unit(&mut GameG::default(), self.queries.class, self.queries.unit);
+        update_resource_unit(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit);
     }
     fn next_flight_state(&mut self) -> u32 {
         notes::update(49, 0, 0);
