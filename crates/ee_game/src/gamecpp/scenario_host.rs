@@ -234,8 +234,8 @@ pub(crate) fn round_op(
             #[cfg(not(test))]
             {
                 let pl = g_player(a as u32 as usize);
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
+                crate::gamecpp::player_class_media(
+                    pl,
                     b as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                 );
@@ -599,8 +599,8 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 let pl = player(a[0]);
                 let node = crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
                 let cls_id = crate::tech_tree::objects::nd(node).mUnitClass;
-                ee_sim::units::host_fwd::player_class_media(
-                    pl as u64,
+                crate::gamecpp::player_class_media(
+                    pl,
                     cls_id,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 );

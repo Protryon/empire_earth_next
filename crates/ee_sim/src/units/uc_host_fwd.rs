@@ -20,7 +20,7 @@ use crate::units::goal_calls::{
 use crate::units::host_fwd::{destroy_effect, unit_model_state, world_float};
 use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
-use crate::units::upgrade_media::MediaRef;
+use crate::units::upgrade_media::MediaRequest;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
@@ -503,14 +503,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_R_LOAD_INDICATOR => {
+        EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR => {
             let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Load);
-            0
-        }
-        EE_UNITS_UC_R_UNLOAD_INDICATOR => {
-            let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Unload);
+            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(fx, op == EE_UNITS_UC_R_LOAD_INDICATOR));
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
@@ -556,25 +551,16 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
             let sound = SoundObjectHandle::from_raw(a as usize);
-            (crate::host::game().ee_units_media_load)(MediaRef::Sound(sound), op == EE_UNITS_UC_SOUND_LOAD);
+            (crate::host::game().ee_units_media_load)(MediaRequest::Sound(sound, op == EE_UNITS_UC_SOUND_LOAD));
             0
         }
-        EE_UNITS_UC_EFFECT_LOAD_ID => {
+        EE_UNITS_UC_EFFECT_LOAD_ID | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
             let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Load);
+            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(fx, op == EE_UNITS_UC_EFFECT_LOAD_ID));
             0
         }
-        EE_UNITS_UC_EFFECT_UNLOAD_ID => {
-            let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Unload);
-            0
-        }
-        EE_UNITS_UC_EFFECT_LOAD => {
-            (crate::host::game().ee_units_fx_media)(a, crate::host::FxMediaOp::Load);
-            0
-        }
-        EE_UNITS_UC_EFFECT_UNLOAD => {
-            (crate::host::game().ee_units_fx_media)(a, crate::host::FxMediaOp::Unload);
+        EE_UNITS_UC_EFFECT_LOAD | EE_UNITS_UC_EFFECT_UNLOAD => {
+            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(a, op == EE_UNITS_UC_EFFECT_LOAD));
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
@@ -726,15 +712,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
                 for asset in class.assets(load) {
                     match asset {
-                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(
-                            effect,
-                            if load { crate::host::FxMediaOp::Load } else { crate::host::FxMediaOp::Unload },
-                        ),
+                        ClassAsset::Effect(effect) => {
+                            (crate::host::game().ee_units_media_load)(MediaRequest::Effect(effect, load));
+                        }
                         ClassAsset::Sound(sound) => {
-                            (crate::host::game().ee_units_media_load)(
-                                crate::units::upgrade_media::MediaRef::Object(sound),
-                                load,
-                            );
+                            (crate::host::game().ee_units_media_load)(MediaRequest::Object(sound, load));
                         }
                         ClassAsset::Unit(index) => player_class_media(
                             a,
@@ -1210,11 +1192,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 op,
                 EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
             );
-            (crate::host::game().ee_units_media_load)(MediaRef::Button(button), load);
+            (crate::host::game().ee_units_media_load)(MediaRequest::Button(button, load));
             0
         }
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            (crate::host::game().ee_units_media_load)(MediaRef::Object(a), op == EE_UNITS_UC_MODEL_LOAD);
+            (crate::host::game().ee_units_media_load)(MediaRequest::Object(a, op == EE_UNITS_UC_MODEL_LOAD));
             0
         }
         EE_UNITS_UC_SET_CLASS_MEDIA => {

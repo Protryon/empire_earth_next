@@ -49,7 +49,7 @@ pub fn set_unit_class_media(player: P, unit_type: i64) {
 fn player_media(player: P, unit_type: i64, media_op: ee_sim::units::upgrade_media::Request) {
     // SAFETY: `player` is a live `EEPlayer*`
     {
-        ee_sim::units::host_fwd::player_class_media(player as u64, unit_type as i32, media_op);
+        crate::gamecpp::player_class_media(player, unit_type as i32, media_op);
     }
 }
 

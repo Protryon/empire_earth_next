@@ -13,19 +13,9 @@ use std::sync::OnceLock;
 
 use ee_base::math::types::Ge3DPoint;
 
-/// A graphic resource can be preloaded, unloaded, or released when its
-/// owning template is destroyed. Unloading alone does not release ownership.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FxMediaOp {
-    Load,
-    Unload,
-    Release,
-}
-
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_units_fx_media: fn(u64, FxMediaOp),
-    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
+    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRequest) -> i32,
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
     #[cfg(not(test))]

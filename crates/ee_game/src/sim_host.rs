@@ -23,7 +23,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
     ee_units_snd_play: crate::gamecpp::unit_media::ee_units_snd_play,
-    ee_units_fx_media: crate::gamecpp::unit_media::ee_units_fx_media,
     ee_units_media_load: crate::gamecpp::unit_media::ee_units_media_load,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
     execute_player_message: crate::lle::nemsg::execute,
