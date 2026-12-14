@@ -2,56 +2,12 @@
 //! the unit regions, `EEUUSearchTiles` in its two forms), `EESearchTargetAlongList` (along the x-sorted unit list) and
 //! `EEGetPursuerOf`.
 //!
-//! The walks' order, the scores, the ties and the done tests are here; the world stays in C++ behind `SearchHost`
-//! (the FFI table `EeCombatSearchHost`): units are opaque handles (`EeCombatHandle`, the C++ pointers), every test
-//! of a candidate is asked when the original asked it (several erase expired ignored targets or write capture
-//! records). The region order's permutation (`PermuteValues`) takes the physics' tick value, not a draw: these
-//! searches draw no random number themselves.
+//! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
+//! records. Region permutation uses the physics tick without drawing a random number.
 
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
-
-/// The tests a search asks of a candidate (`SearchHost::test`). The C++ host answers each as its search's original
-/// expression did (`EESearchTarget`'s candidate is a complex unit, `EESearchTargetAlongList`'s a list unit whose
-/// complex unit may be missing).
-/// `IsCandidate`: an enemy's live unit (not disabled unless protected).
-pub const EE_COMBAT_SEARCH_TEST_CANDIDATE: u32 = 1;
-/// The candidate's owner is player 0 (nature).
-pub const EE_COMBAT_SEARCH_TEST_NATURE: u32 = 2;
-/// `EEIsAttackedBy(unit, candidate)`.
-pub const EE_COMBAT_SEARCH_TEST_ATTACKED_BY: u32 = 3;
-/// The candidate's class is a wall and not a tower.
-pub const EE_COMBAT_SEARCH_TEST_WALL: u32 = 4;
-/// `EECanTargetClass(unit, candidate's class)`.
-pub const EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS: u32 = 5;
-/// The candidate (its complex unit) `IsFoundation`.
-pub const EE_COMBAT_SEARCH_TEST_FOUNDATION: u32 = 6;
-/// `EEIsSeenBy(candidate, unit's player, true)`.
-pub const EE_COMBAT_SEARCH_TEST_SEEN: u32 = 7;
-/// `unit->IsOnOtherContinentThan(candidate)`.
-pub const EE_COMBAT_SEARCH_TEST_OTHER_CONTINENT: u32 = 8;
-/// The candidate's class `IsPartLeftOut(candidate)`.
-pub const EE_COMBAT_SEARCH_TEST_PART_LEFT_OUT: u32 = 9;
-/// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
-pub const EE_COMBAT_SEARCH_TEST_PRIEST: u32 = 10;
-/// `EECanPriestConvert(unit, candidate)` (false for a list unit without a complex unit).
-pub const EE_COMBAT_SEARCH_TEST_CAN_PRIEST_CONVERT: u32 = 11;
-/// `unit->CanAttackClass(candidate's class)`.
-pub const EE_COMBAT_SEARCH_TEST_CAN_ATTACK_CLASS: u32 = 12;
-/// The unit has ignored targets and `IsTargetIgnored(candidate, true)` (which may drop expired ones).
-pub const EE_COMBAT_SEARCH_TEST_IGNORED: u32 = 13;
-/// The candidate's goal attacks the unit.
-pub const EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT: u32 = 14;
-/// The candidate's owner is the unit's player or not its enemy.
-pub const EE_COMBAT_SEARCH_TEST_NOT_ENEMY: u32 = 15;
-/// The candidate class's technology in its owner's tree is of kind 6.
-pub const EE_COMBAT_SEARCH_TEST_TECH_KIND_6: u32 = 16;
-/// The candidate's hit points are positive.
-pub const EE_COMBAT_SEARCH_TEST_ALIVE: u32 = 17;
-/// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
-/// gathers from it.
-pub const EE_COMBAT_SEARCH_TEST_PURSUES: u32 = 18;
 
 /// The outcome of one candidate in the capture's trace (`SearchHost::trace`).
 /// Rejected by a test.
@@ -137,8 +93,43 @@ pub trait SearchHost {
     fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle;
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
-    /// One of the `SEARCH_TEST_*` tests.
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool;
+    /// `IsCandidate`: an enemy's live unit (not disabled unless protected).
+    fn candidate(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's owner is player 0 (nature).
+    fn nature(&mut self, unit: EeCombatHandle) -> bool;
+    /// `EEIsAttackedBy(unit, candidate)`.
+    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's class is a wall and not a tower.
+    fn wall(&mut self, unit: EeCombatHandle) -> bool;
+    /// `EECanTargetClass(unit, candidate's class)`.
+    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate (its complex unit) `IsFoundation`.
+    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
+    /// `EEIsSeenBy(candidate, unit's player, true)`.
+    fn seen(&mut self, unit: EeCombatHandle) -> bool;
+    /// `unit->IsOnOtherContinentThan(candidate)`.
+    fn other_continent(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's class `IsPartLeftOut(candidate)`.
+    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    /// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
+    fn priest(&mut self, unit: EeCombatHandle) -> bool;
+    /// `EECanPriestConvert(unit, candidate)` (false for a list unit without a complex unit).
+    fn can_priest_convert(&mut self, unit: EeCombatHandle) -> bool;
+    /// `unit->CanAttackClass(candidate's class)`.
+    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    /// The unit has ignored targets and `IsTargetIgnored(candidate, true)` (which may drop expired ones).
+    fn ignored(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's goal attacks the unit.
+    fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's owner is the unit's player or not its enemy.
+    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate class's technology in its owner's tree is of kind 6.
+    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate's hit points are positive.
+    fn alive(&mut self, unit: EeCombatHandle) -> bool;
+    /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
+    /// gathers from it.
+    fn pursues(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's own values.
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
@@ -307,17 +298,15 @@ impl Search {
         }
         let distance = self.distance(i, host, unit);
         let rejected = distance > self.reach_squared
-            || (host.test(EE_COMBAT_SEARCH_TEST_NATURE, unit) && !host.test(EE_COMBAT_SEARCH_TEST_ATTACKED_BY, unit))
-            || host.test(EE_COMBAT_SEARCH_TEST_WALL, unit)
-            || !host.test(EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS, unit)
-            || host.test(EE_COMBAT_SEARCH_TEST_FOUNDATION, unit)
-            || !host.test(EE_COMBAT_SEARCH_TEST_SEEN, unit)
-            || host.test(EE_COMBAT_SEARCH_TEST_OTHER_CONTINENT, unit)
-            || host.test(EE_COMBAT_SEARCH_TEST_PART_LEFT_OUT, unit)
-            || (host.test(EE_COMBAT_SEARCH_TEST_PRIEST, unit)
-                && !host.test(EE_COMBAT_SEARCH_TEST_CAN_PRIEST_CONVERT, unit)
-                && !host.test(EE_COMBAT_SEARCH_TEST_CAN_ATTACK_CLASS, unit))
-            || host.test(EE_COMBAT_SEARCH_TEST_IGNORED, unit);
+            || (host.nature(unit) && !host.attacked_by(unit))
+            || host.wall(unit)
+            || !host.can_target_class(unit)
+            || host.foundation(unit)
+            || !host.seen(unit)
+            || host.other_continent(unit)
+            || host.part_left_out(unit)
+            || (host.priest(unit) && !host.can_priest_convert(unit) && !host.can_attack_class(unit))
+            || host.ignored(unit);
         if rejected {
             return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
         }
@@ -333,7 +322,7 @@ impl Search {
         let preferred = t.unit_type == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
-            let attacks_unit = host.test(EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT, unit);
+            let attacks_unit = host.attacks_unit(unit);
             let still = t.max_velocity == 0.0 || t.unit_type == EE_COMBAT_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
@@ -384,7 +373,7 @@ impl Search {
             let mut j = host.region_len(x, y).wrapping_sub(1);
             while j >= 0 {
                 let unit = host.region_unit(x, y, j);
-                if Self::inside(i, host.unit_tile(unit)) && host.test(EE_COMBAT_SEARCH_TEST_CANDIDATE, unit) {
+                if Self::inside(i, host.unit_tile(unit)) && host.candidate(unit) {
                     self.score(i, host, unit);
                 }
                 if self.done {
@@ -432,7 +421,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
                 while len >= 0 && j >= 0 {
                     let unit = host.region_unit(x, y, j);
                     j -= 1;
-                    if !Search::inside(i, host.unit_tile(unit)) || !host.test(EE_COMBAT_SEARCH_TEST_CANDIDATE, unit) {
+                    if !Search::inside(i, host.unit_tile(unit)) || !host.candidate(unit) {
                         continue;
                     }
                     let (px, py) = host.unit_position(unit);
@@ -449,7 +438,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
         x = x.wrapping_add(1);
     }
     for &(_, unit) in &near {
-        if host.test(EE_COMBAT_SEARCH_TEST_CANDIDATE, unit) {
+        if host.candidate(unit) {
             s.score(i, host, unit);
         }
         if s.done {
@@ -528,19 +517,17 @@ impl Search {
         row: &[i32],
     ) -> bool {
         // the technology's kind is read before the tests, as the original did
-        let kind_6 = host.test(EE_COMBAT_SEARCH_TEST_TECH_KIND_6, unit);
-        let passes = !host.test(EE_COMBAT_SEARCH_TEST_NOT_ENEMY, unit)
-            && (!host.test(EE_COMBAT_SEARCH_TEST_NATURE, unit) || host.test(EE_COMBAT_SEARCH_TEST_ATTACKED_BY, unit))
+        let kind_6 = host.tech_kind_6(unit);
+        let passes = !host.not_enemy(unit)
+            && (!host.nature(unit) || host.attacked_by(unit))
             && !kind_6
-            && host.test(EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS, unit)
-            && !host.test(EE_COMBAT_SEARCH_TEST_FOUNDATION, unit)
-            && host.test(EE_COMBAT_SEARCH_TEST_ALIVE, unit)
-            && host.test(EE_COMBAT_SEARCH_TEST_SEEN, unit)
-            && !host.test(EE_COMBAT_SEARCH_TEST_PART_LEFT_OUT, unit)
-            && (!host.test(EE_COMBAT_SEARCH_TEST_PRIEST, unit)
-                || host.test(EE_COMBAT_SEARCH_TEST_CAN_PRIEST_CONVERT, unit)
-                || host.test(EE_COMBAT_SEARCH_TEST_CAN_ATTACK_CLASS, unit))
-            && !host.test(EE_COMBAT_SEARCH_TEST_IGNORED, unit);
+            && host.can_target_class(unit)
+            && !host.foundation(unit)
+            && host.alive(unit)
+            && host.seen(unit)
+            && !host.part_left_out(unit)
+            && (!host.priest(unit) || host.can_priest_convert(unit) || host.can_attack_class(unit))
+            && !host.ignored(unit);
         if !passes {
             host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
             return false;
@@ -564,7 +551,7 @@ impl Search {
             self.done = true;
             return true;
         }
-        let attacks_unit = host.test(EE_COMBAT_SEARCH_TEST_ATTACKS_UNIT, unit);
+        let attacks_unit = host.attacks_unit(unit);
         let score = self.sum(i, &t, attacks_unit, distance, to_hit, t.max_velocity == 0.0);
         if score > self.best_score {
             if host.reachable(unit) {

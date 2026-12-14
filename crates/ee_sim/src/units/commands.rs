@@ -7,10 +7,7 @@
 //! the casters' split are host calls).
 
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
-use crate::units::host::{
-    EeGoalSpec, GoalHandle, Host, HostRef, EE_GOAL_CTOR_CAST_CALAMITY, EE_GOAL_CTOR_GATHER, EE_GOAL_CTOR_LOCATION_2D,
-    EE_UNIT_ID_NONE,
-};
+use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
 
 /// `kUnitTypeCapitol`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved` (ee/EEUnitClassIDs.h)
 pub const EE_UNIT_TYPE_CAPITOL: i64 = 0x29;
@@ -185,14 +182,11 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
             }
             let carried = host.unit(unit).map_or(0, |u| u.resource_amount);
             let (goal, action) = if carried > 0 && host.can_take(target, unit) {
-                let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_GATHER);
-                spec.unit_b = target;
-                spec.flag_a = 1;
+                let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
                 (host.goal_new(&spec), EE_ACTION_MOVE_TO_STORAGE)
             } else {
                 let (tx, ty) = tile(host, target);
-                let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_LOCATION_2D);
-                spec.point = [tx as f32, ty as f32, 0.0];
+                let spec = EeGoalSpec::Move { point: [tx as f32, ty as f32], b1c: true };
                 (host.goal_new(&spec), EE_ACTION_PREPARE_TO_MOVE)
             };
             if let Some(goal) = goal {
@@ -212,11 +206,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
 
 /// A new cast goal for the unit (`new EEUGCastCalamity(unit, target, x, y, technology, true)`).
 fn cast_goal(host: &mut impl Host, unit: u32, target: u32, x: i32, y: i32, technology: i32) -> Option<GoalHandle> {
-    let mut spec = EeGoalSpec::new(EE_GOAL_CTOR_CAST_CALAMITY);
-    spec.unit_a = unit;
-    spec.unit_b = target;
-    spec.ints = [i64::from(x), i64::from(y), i64::from(technology)];
-    spec.flag_a = 1;
+    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology, b1c: true };
     host.goal_new(&spec)
 }
 
@@ -544,14 +534,14 @@ mod tests {
             &[
                 Call::LoadFarm(a),
                 Call::CanTake(target, a),
-                Call::GoalNew(EE_GOAL_CTOR_GATHER, 1),
-                Call::Spec(EE_GOAL_CTOR_GATHER, none, target, [0; 3], 1, 0),
+                Call::GoalNew(4, 1),
+                Call::Spec(4, none, target, [0; 3], 1, 0),
                 Call::UnitSetGoal(a, 6),
                 Call::StartAction(a, EE_ACTION_MOVE_TO_STORAGE),
                 Call::LoadFarm(b),
                 Call::CanTake(target, b),
-                Call::GoalNew(EE_GOAL_CTOR_LOCATION_2D, 0),
-                Call::Spec(EE_GOAL_CTOR_LOCATION_2D, none, none, [12f32.to_bits(), 34f32.to_bits(), 0], 0, 0),
+                Call::GoalNew(11, 0),
+                Call::Spec(11, none, none, [12f32.to_bits(), 34f32.to_bits(), 0], 0, 0),
                 Call::UnitSetGoal(b, 1),
                 Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
                 Call::Random(0, 1),
@@ -601,8 +591,8 @@ mod tests {
                 Call::Contains(EE_UNIT_TYPE_CAPITOL),
                 Call::Power(b),
                 Call::Cost,
-                Call::GoalNew(EE_GOAL_CTOR_CAST_CALAMITY, 1),
-                Call::Spec(EE_GOAL_CTOR_CAST_CALAMITY, b, none, [0; 3], 1, 0),
+                Call::GoalNew(12, 1),
+                Call::Spec(12, b, none, [0; 3], 1, 0),
                 Call::Ints([5, 6, 900]),
                 Call::UnitSetGoal(b, 11),
                 Call::StartAction(b, EE_ACTION_CALAMITY_PRE_CAST),
@@ -627,7 +617,7 @@ mod tests {
             &[
                 Call::Contains(3),
                 Call::CanCast(b, 5, 6, a),
-                Call::GoalNew(EE_GOAL_CTOR_CAST_CALAMITY, 1),
+                Call::GoalNew(12, 1),
                 Call::UnitSetGoal(b, 11),
                 Call::StartAction(b, EE_ACTION_PREPARE_TO_MOVE),
                 Call::AddMember(r(G), b),
@@ -654,7 +644,7 @@ mod tests {
                 Call::NewGroup(r(P), r(G)),
                 Call::Fill(r(G), r(S), 0, 0),
                 Call::Split(r(G), 900, EE_UNIT_ID_NONE),
-                Call::GoalNew(EE_GOAL_CTOR_CAST_CALAMITY, 1),
+                Call::GoalNew(12, 1),
                 Call::RemoveUnit(r(G), b),
                 Call::ClearGoals(b),
                 Call::Clone(11),

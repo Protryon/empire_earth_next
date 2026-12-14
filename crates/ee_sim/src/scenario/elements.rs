@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn a_trigger_starts_with_one_entry_of_each_and_copies() {
-        use crate::scenario::trigger_members::{member, EE_SCENARIO_TRM_COPY, EE_SCENARIO_TRM_SET_OPERATOR};
+        use crate::scenario::trigger_members::TriggerList;
         let p = store::new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
         let q = store::new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
         store::with_trigger(p, |t| {
@@ -641,8 +641,7 @@ mod tests {
         })
         .unwrap();
         // an operator on the last effect entry appends one
-        let g = &mut crate::scenario::trigger_members::GameTrHost;
-        member(g, p.to_raw() as i64, EE_SCENARIO_TRM_SET_OPERATOR, 1, 0, 1, 0);
+        store::with_mut(|s| s.set_trigger_operator(p, TriggerList::Effects, 0, 1));
         store::with_trigger_mut(p, |t| {
             assert_eq!(t.mEffects.len(), 2);
             let mut start = WideText::from_bytes(b"Start");
@@ -651,7 +650,7 @@ mod tests {
         })
         .unwrap();
         store::set_element_id(p, 5);
-        member(g, q.to_raw() as i64, EE_SCENARIO_TRM_COPY, 0, p.to_raw() as i64, 0, 0);
+        store::with_mut(|s| s.copy_trigger(q, p));
         let first_effect = store::with_trigger(q, |c| {
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
             c.mEffects.as_slice()[0]

@@ -52,8 +52,8 @@ struct World {
     units: Vec<Unit>,
     /// (test, unit) pairs that are true; every other test is false, but `CANDIDATE`, `CAN_TARGET_CLASS`, `SEEN`
     /// and `ALIVE` are true unless listed in `negated`
-    tests: BTreeSet<(u32, EeCombatHandle)>,
-    negated: BTreeSet<(u32, EeCombatHandle)>,
+    tests: BTreeSet<(&'static str, EeCombatHandle)>,
+    negated: BTreeSet<(&'static str, EeCombatHandle)>,
     regions: BTreeMap<(i32, i32), Vec<EeCombatHandle>>,
     /// the x-sorted list (handles; 99 is the dummy head)
     list: Vec<EeCombatHandle>,
@@ -61,12 +61,7 @@ struct World {
     traces: Vec<(EeCombatHandle, i32, i32)>,
 }
 
-const POSITIVE: [u32; 4] = [
-    EE_COMBAT_SEARCH_TEST_CANDIDATE,
-    EE_COMBAT_SEARCH_TEST_CAN_TARGET_CLASS,
-    EE_COMBAT_SEARCH_TEST_SEEN,
-    EE_COMBAT_SEARCH_TEST_ALIVE,
-];
+const POSITIVE: [&str; 4] = ["candidate", "can_target_class", "seen", "alive"];
 
 impl World {
     fn unit(&self, h: EeCombatHandle) -> &Unit {
@@ -107,13 +102,59 @@ impl SearchHost for World {
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool {
         unit == 99
     }
-    fn test(&mut self, test: u32, unit: EeCombatHandle) -> bool {
-        self.log.push(format!("test {test} {unit}"));
-        if POSITIVE.contains(&test) {
-            !self.negated.contains(&(test, unit))
-        } else {
-            self.tests.contains(&(test, unit))
-        }
+    fn candidate(&mut self, t: u64) -> bool {
+        self.check("candidate", t)
+    }
+    fn nature(&mut self, t: u64) -> bool {
+        self.check("nature", t)
+    }
+    fn attacked_by(&mut self, t: u64) -> bool {
+        self.check("attacked_by", t)
+    }
+    fn wall(&mut self, t: u64) -> bool {
+        self.check("wall", t)
+    }
+    fn can_target_class(&mut self, t: u64) -> bool {
+        self.check("can_target_class", t)
+    }
+    fn foundation(&mut self, t: u64) -> bool {
+        self.check("foundation", t)
+    }
+    fn seen(&mut self, t: u64) -> bool {
+        self.check("seen", t)
+    }
+    fn other_continent(&mut self, t: u64) -> bool {
+        self.check("other_continent", t)
+    }
+    fn part_left_out(&mut self, t: u64) -> bool {
+        self.check("part_left_out", t)
+    }
+    fn priest(&mut self, t: u64) -> bool {
+        self.check("priest", t)
+    }
+    fn can_priest_convert(&mut self, t: u64) -> bool {
+        self.check("can_priest_convert", t)
+    }
+    fn can_attack_class(&mut self, t: u64) -> bool {
+        self.check("can_attack_class", t)
+    }
+    fn ignored(&mut self, t: u64) -> bool {
+        self.check("ignored", t)
+    }
+    fn attacks_unit(&mut self, t: u64) -> bool {
+        self.check("attacks_unit", t)
+    }
+    fn not_enemy(&mut self, t: u64) -> bool {
+        self.check("not_enemy", t)
+    }
+    fn tech_kind_6(&mut self, t: u64) -> bool {
+        self.check("tech_kind_6", t)
+    }
+    fn alive(&mut self, t: u64) -> bool {
+        self.check("alive", t)
+    }
+    fn pursues(&mut self, t: u64) -> bool {
+        self.check("pursues", t)
     }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         self.unit(unit).target
@@ -250,7 +291,7 @@ fn search_target_scores_a_large_unit_once_and_asks_lazily() {
     big.target.multiple = 1;
     let big = w.add(big);
     let nature = w.add(enemy((5, 7), 4.0));
-    w.tests.insert((EE_COMBAT_SEARCH_TEST_NATURE, nature));
+    w.tests.insert(("nature", nature));
     w.regions.insert((1, 1), vec![nature, big, big]);
     search_target(&input(), &mut w);
     assert_eq!(
@@ -262,8 +303,8 @@ fn search_target_scores_a_large_unit_once_and_asks_lazily() {
         ]
     );
     // the far unit was never tested past its distance, nature's attacker test was asked and the factor never
-    assert!(!w.log.iter().any(|l| l.starts_with(&format!("test {} {big}", EE_COMBAT_SEARCH_TEST_NATURE))));
-    assert!(w.log.contains(&format!("test {} {nature}", EE_COMBAT_SEARCH_TEST_ATTACKED_BY)));
+    assert!(!w.log.iter().any(|l| l.starts_with(&format!("test nature {big}"))));
+    assert!(w.log.contains(&format!("test attacked_by {nature}")));
     assert!(!w.log.iter().any(|l| l.starts_with("factor")));
 }
 
@@ -295,9 +336,8 @@ fn search_along_list_walks_both_ways() {
     assert_eq!(w.traces, vec![(left, EE_COMBAT_SEARCH_TRACE_BEST, 166), (right, EE_COMBAT_SEARCH_TRACE_REJECTED, 0)]);
     assert_eq!(out.best, left);
     // the technology's kind is asked before the enemy test
-    let kind = w.log.iter().position(|l| *l == format!("test {} {left}", EE_COMBAT_SEARCH_TEST_TECH_KIND_6)).unwrap();
-    let enemy_test =
-        w.log.iter().position(|l| *l == format!("test {} {left}", EE_COMBAT_SEARCH_TEST_NOT_ENEMY)).unwrap();
+    let kind = w.log.iter().position(|l| *l == format!("test tech_kind_6 {left}")).unwrap();
+    let enemy_test = w.log.iter().position(|l| *l == format!("test not_enemy {left}")).unwrap();
     assert!(kind < enemy_test);
 }
 
@@ -328,10 +368,21 @@ fn pursuer_of_keeps_the_first_nearest() {
     let a = w.add(Unit { footprint: (7, 5), ..Unit::default() });
     let b = w.add(Unit { footprint: (5, 3), ..Unit::default() });
     let c = w.add(Unit { footprint: (5, 6), ..Unit::default() });
-    w.tests.insert((EE_COMBAT_SEARCH_TEST_PURSUES, a));
-    w.tests.insert((EE_COMBAT_SEARCH_TEST_PURSUES, b));
+    w.tests.insert(("pursues", a));
+    w.tests.insert(("pursues", b));
     w.list = vec![99, b, a, unit, c];
     assert_eq!(pursuer_of(unit, 5, 5, &mut w), a);
     // a (4) forward first, then c does not pursue, then b ties a and is not taken
     assert_eq!(w.traces, vec![(a, 4, 0), (b, 4, 0)]);
+}
+
+impl World {
+    fn check(&mut self, test: &'static str, unit: EeCombatHandle) -> bool {
+        self.log.push(format!("test {test} {unit}"));
+        if POSITIVE.contains(&test) {
+            !self.negated.contains(&(test, unit))
+        } else {
+            self.tests.contains(&(test, unit))
+        }
+    }
 }

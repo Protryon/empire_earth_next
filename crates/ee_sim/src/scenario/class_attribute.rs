@@ -141,15 +141,15 @@ pub fn modify_unit_attribute<H: Host>(
     mode: i32,
 ) {
     let seed = h.read(ScenarioRead::CaptureSeed);
-    let upgrade = player >= 0 && unit_type >= 0 && h.world(WorldOp::CaUpgrade, [player, unit_type, 0, 0, 0, 0]) != 0;
+    let upgrade = player >= 0 && unit_type >= 0 && h.world(WorldOp::CaUpgrade(player, unit_type)) != 0;
     if upgrade {
         let at = [player, unit_type, attribute as i64];
         if let Some(kind) = kind_of(attribute) {
-            let current = h.world(WorldOp::CaValue, [at[0], at[1], at[2], 0, 0, 0]);
+            let current = h.world(WorldOp::CaValue(at[0], at[1], at[2]));
             let base = if kind == EE_SCENARIO_CA_FLAG || kind == EE_SCENARIO_CA_CAMERA {
                 0.0
             } else {
-                f32::from_bits(h.world(WorldOp::CaBase, [at[0], at[1], at[2], 0, 0, 0]) as u32)
+                f32::from_bits(h.world(WorldOp::CaBase(at[0], at[1], at[2])) as u32)
             };
             let fcurrent = f32::from_bits(current as u32);
             let v = class_value(kind, percent, mode == 0, amount, base, current as i32, fcurrent);
@@ -159,17 +159,20 @@ pub fn modify_unit_attribute<H: Host>(
                 }
                 _ => v.fvalue.to_bits() as i64,
             };
-            h.world(WorldOp::CaSet, [at[0], at[1], at[2], written, 0, 0]);
+            h.world(WorldOp::CaSet(at[0], at[1], at[2], written));
         }
-        let args = [player, unit_type, attribute as i64, percent as i64, amount as i64, mode as i64];
-        h.world(WorldOp::CaPending, args);
+        h.world(WorldOp::CaPending(player, unit_type, attribute as i64, percent as i64, amount as i64, mode as i64));
     }
     if seed >= 0 {
         let attr = attribute as i64 | (percent as i64) << 32;
-        h.world(
-            WorldOp::CaCapture,
-            [player, if upgrade { unit_type } else { -1 }, attr, amount as i64, mode as i64, seed],
-        );
+        h.world(WorldOp::CaCapture(
+            player,
+            if upgrade { unit_type } else { -1 },
+            attr,
+            amount as i64,
+            mode as i64,
+            seed,
+        ));
     }
 }
 
@@ -191,6 +194,7 @@ pub fn unit_amount(percent: bool, mode: i32, amount: i32, base: f32, current: i3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::world_route::Trace;
 
     fn int(kind: u32, percent: bool, add: bool, amount: i32, base: f32, current: i32) -> i32 {
         class_value(kind, percent, add, amount, base, current, 0.0).value
@@ -210,16 +214,17 @@ mod tests {
             assert_eq!(op, ScenarioRead::CaptureSeed);
             -1
         }
-        fn world(&mut self, op: WorldOp, a: [i64; 6]) -> i64 {
+        fn world(&mut self, request: WorldOp) -> i64 {
+            let (op, a) = request.trace();
             match op {
-                WorldOp::CaUpgrade => !self.no_upgrade as i64,
-                WorldOp::CaValue => *self.values.get(&a[2]).unwrap_or(&0),
-                WorldOp::CaBase => self.bases.get(&a[2]).copied().unwrap_or(0.0).to_bits() as i64,
-                WorldOp::CaSet => {
+                Trace::CaUpgrade => !self.no_upgrade as i64,
+                Trace::CaValue => *self.values.get(&a[2]).unwrap_or(&0),
+                Trace::CaBase => self.bases.get(&a[2]).copied().unwrap_or(0.0).to_bits() as i64,
+                Trace::CaSet => {
                     self.log.push(format!("set {} {}", a[2], a[3]));
                     0
                 }
-                WorldOp::CaPending => {
+                Trace::CaPending => {
                     self.log.push(format!("pending {:?}", a));
                     0
                 }

@@ -1,4 +1,4 @@
-//! Unit utility record queries and edits. Other operations fall through to the callback hosts.
+//! Unit utility record queries, edits and typed world operations.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
@@ -8,52 +8,23 @@
 use crate::units::rec::{player_handle_in, unit_in, unit_mut_in};
 use crate::World;
 
-/// Decode host opcodes before taking a world borrow. Unknown operations fall through to the
-/// other hosts without entering the arena. Linked records are resolved within the same read.
-#[derive(Clone, Copy)]
-enum Field {
-    ChainFirst,
-    SightEnabled,
-    SightReady,
-    WorldUnit(u32, Option<u32>),
-    PowerSet(i32, usize),
-    Player,
-    Complex,
-    HasComplex,
-    WeightAt(i64),
-    HitPoints,
-    SignedId,
-    MaxHp,
-    ComplexBuilt,
-    GateSidePart,
-    Paid,
-    LastResource,
-    UnitType,
-    Deletable,
-    Resource,
-    Capacity,
-    CargoRoom,
-    PlainWall,
-    UnitCategory,
-    ComplexHp,
-    ComplexMaxHp,
-    Scale,
-}
+use super::uu_world_ops::Records;
 
-fn read_field(field: Field, a: u64) -> i64 {
-    crate::world::game_hooks::with_world(|w| field.read_in(w, a))
+struct View<'w>(&'w World);
+fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
 
 pub(super) fn change_chain(unit: u64, change: super::placement::Change) {
     edit_field(Edit::Chain(change), unit);
 }
 pub(crate) fn chain_first() -> u64 {
-    read_field(Field::ChainFirst, 0) as u64
+    read_records(|v| super::placement::first_in(v.0.units()) as u64)
 }
 
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
-    read_field(Field::SightEnabled, 0) != 0
+    read_records(|v| v.0.sight_updates_enabled)
 }
 
 /// Suspend updates during load or editing without changing player visibility.
@@ -63,16 +34,19 @@ pub fn set_sight_updates(enabled: bool) {
 
 /// Resolve the unit, owner, sight radius and switch in a single world read.
 pub(super) fn sight_ready(unit: u64) -> i64 {
-    read_field(Field::SightReady, unit)
+    read_records(|v| i64::from(v.sight_ready(unit)))
 }
 
 pub(super) fn gate_side_part(unit: u64) -> i64 {
-    read_field(Field::GateSidePart, unit)
+    read_records(|v| i64::from(v.gate_side_part(unit)))
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
 pub(super) fn power_set(power: i32, missing: usize) -> i64 {
-    read_field(Field::PowerSet(power, missing), 0)
+    read_records(|v| {
+        let index = v.0.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
+        crate::app::unit_sets::set_handle_in(v.0, index) as i64
+    })
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -92,74 +66,138 @@ pub(crate) fn world_unit(id: u32, mask: Option<u32>) -> u64 {
     if !crate::world::game_hooks::is_installed() {
         return 0;
     }
-    read_field(Field::WorldUnit(id, mask), 0) as u64
+    read_records(|v| {
+        let handle = world_unit_in(v.0, id);
+        if let Some(bit) = mask {
+            if !v
+                .0
+                .units()
+                .get_by_handle(handle)
+                .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
+            {
+                return 0;
+            }
+        }
+        handle
+    })
 }
 
-impl Field {
-    fn read_in(self, w: &World, a: u64) -> i64 {
-        use Field::*;
-        let unit = || unit_in(w, a);
-        let player = |h| player_handle_in(w, unit_in(w, h).and_then(|u| u.rts.mPlayer)) as usize;
-        let complex = || unit().map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit));
-        let class = || w.class(unit()?.unit.mUnitClass?);
-        let by_handle = |h| w.unit_classes().by_handle(h);
-        let table = |index: i64| usize::try_from(index).ok().and_then(|i| w.unit_classes().handle_at(i));
-        let stats = |h| w.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(w, h)?.unit.mStats));
-        match self {
-            ChainFirst => super::placement::first_in(w.units()) as i64,
-            SightEnabled => i64::from(w.sight_updates_enabled),
-            SightReady => i64::from(
-                w.sight_updates_enabled
-                    && crate::world::UnitView::from_world_handle(w, a).is_some_and(|u| {
-                        u.player_in(w).is_some_and(|p| p.save_vis_map())
-                            && crate::units::unit_geom::line_of_sight(&u) > 0.0
-                    }),
-            ),
-            WorldUnit(id, mask) => {
-                let handle = world_unit_in(w, id);
-                if let Some(bit) = mask {
-                    if !w
-                        .units()
-                        .get_by_handle(handle)
-                        .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
-                    {
-                        return 0;
-                    }
-                }
-                handle as i64
-            }
-            PowerSet(power, missing) => {
-                let index = w.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-                crate::app::unit_sets::set_handle_in(w, index) as i64
-            }
-            Player => player(a) as i64,
-            Complex => complex() as i64,
-            HasComplex => i64::from(unit().is_some_and(|u| u.unit.mComplexUnit.is_some())),
-            WeightAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.fields.mWeight as i64),
-            HitPoints => unit().map_or(0, |u| u.unit.mHitPoints as i64),
-            SignedId if a == 0 => -2,
-            SignedId => unit().map_or(0, |u| u.rts.mUnitID as i32 as i64),
-            MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
-            ComplexBuilt => i64::from(unit_in(w, complex()).is_some_and(|u| u.complex.mIsBuilt)),
-            GateSidePart => i64::from(unit().is_some_and(|u| {
-                u.complex.mPreviousPart.is_some()
-                    && u.complex
-                        .mNextPart
-                        .is_none_or(|id| w.units().get(id).is_some_and(|next| next.complex.mNextPart.is_none()))
-            })),
-            Paid => i64::from(unit().is_some_and(|u| u.complex.mIsPaidFor)),
-            LastResource => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mLastResource) as i64),
-            UnitType => class().map_or(0, |c| c.fields.mUnitType as i64),
-            Deletable => i64::from(class().is_some_and(|c| c.fields.mIsDeletable)),
-            Resource => unit().map_or(0, |u| u.unit.mResourceAmount as i64),
-            Capacity => class().map_or(0, |c| c.fields.mTransportCapacity as i64),
-            CargoRoom => unit().map_or(0, |u| u.complex.mCargoRoom as i64),
-            PlainWall => i64::from(class().is_some_and(|c| c.fields.mIsWall && !c.fields.mIsTower)),
-            UnitCategory => class().map_or(0, |c| c.fields.mCategory as i64),
-            ComplexHp => unit_in(w, complex()).map_or(0, |u| u.unit.mHitPoints as i64),
-            ComplexMaxHp => stats(complex()).map_or(0, |s| s.fields.mMaxHitPoints as i64),
-            Scale => stats(a).map_or(0, |s| s.fields.mScale.to_bits() as i64),
+impl View<'_> {
+    fn sight_ready(&self, a: u64) -> bool {
+        self.0.sight_updates_enabled
+            && crate::world::UnitView::from_world_handle(self.0, a).is_some_and(|u| {
+                u.player_in(self.0).is_some_and(|p| p.save_vis_map()) && crate::units::unit_geom::line_of_sight(&u) > 0.
+            })
+    }
+    fn gate_side_part(&self, a: u64) -> bool {
+        unit_in(self.0, a).is_some_and(|u| {
+            u.complex.mPreviousPart.is_some()
+                && u.complex
+                    .mNextPart
+                    .is_none_or(|id| self.0.units().get(id).is_some_and(|next| next.complex.mNextPart.is_none()))
+        })
+    }
+    fn class(&self, unit: u64) -> Option<&crate::world::unit_class::UnitClass> {
+        self.0.class(unit_in(self.0, unit)?.unit.mUnitClass?)
+    }
+    fn stats(&self, unit: u64) -> Option<&crate::world::unit_class_upgrade::UnitClassUpgrade> {
+        self.0.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(self.0, unit)?.unit.mStats))
+    }
+    fn complex_record(&self, unit: u64) -> Option<&crate::world::Unit> {
+        self.0.units().get(unit_in(self.0, unit)?.unit.mComplexUnit?)
+    }
+}
+impl Records for View<'_> {
+    fn unit_id(&mut self, unit: u64) -> i32 {
+        if unit == 0 {
+            return -2;
         }
+        unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
+    }
+    fn class_type(&mut self, unit: u64) -> i32 {
+        self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
+    }
+    fn deletable(&mut self, unit: u64) -> bool {
+        self.class(unit).is_some_and(|c| c.fields.mIsDeletable)
+    }
+    fn resource_amount(&mut self, unit: u64) -> i32 {
+        unit_in(self.0, unit).map_or(0, |u| u.unit.mResourceAmount as i32)
+    }
+    fn complex(&mut self, unit: u64) -> u64 {
+        unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.unit.mComplexUnit))
+    }
+    fn player(&mut self, unit: u64) -> u64 {
+        player_handle_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer)) as u64
+    }
+    fn transport_capacity(&mut self, unit: u64) -> i32 {
+        self.class(unit).map_or(0, |c| c.fields.mTransportCapacity as i32)
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        unit_in(self.0, unit).map_or(0, |u| u.complex.mCargoRoom as i32)
+    }
+    fn is_wall_not_tower(&mut self, unit: u64) -> bool {
+        self.class(unit).is_some_and(|c| c.fields.mIsWall && !c.fields.mIsTower)
+    }
+    fn max_hit_points(&mut self, unit: u64) -> i32 {
+        self.stats(unit).map_or(0, |s| s.fields.mMaxHitPoints as i32)
+    }
+    fn paid(&mut self, unit: u64) -> bool {
+        unit_in(self.0, unit).is_some_and(|u| u.complex.mIsPaidFor)
+    }
+    fn category(&mut self, unit: u64) -> i32 {
+        self.class(unit).map_or(0, |c| c.fields.mCategory as i32)
+    }
+    fn complex_built(&mut self, unit: u64) -> bool {
+        self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
+    }
+    fn world_unit(&mut self, id: i32) -> u64 {
+        world_unit_in(self.0, id as u32)
+    }
+    fn type_weight(&mut self, kind: i32) -> i32 {
+        let classes = self.0.unit_classes();
+        usize::try_from(kind)
+            .ok()
+            .and_then(|i| classes.handle_at(i))
+            .and_then(|h| classes.by_handle(h))
+            .map_or(0, |c| c.fields.mWeight as i32)
+    }
+    fn type_can_enter(&mut self, unit: u64, kind: i32) -> bool {
+        let first = u16::try_from(kind).ok().and_then(|i| self.0.class(crate::ids::ClassId::new(i)));
+        match (first, self.class(unit)) {
+            (Some(first), Some(second)) => crate::units::cls_answers::can_enter(&first.fields, &second.fields),
+            _ => false,
+        }
+    }
+    fn stats_scale(&mut self, unit: u64) -> f32 {
+        self.stats(unit).map_or(0., |s| s.fields.mScale)
+    }
+    fn complex_hp(&mut self, unit: u64) -> f32 {
+        self.complex_record(unit).map_or(0., |u| u.unit.mHitPoints as f32)
+    }
+    fn complex_max_hp(&mut self, unit: u64) -> f32 {
+        let complex = self.complex(unit);
+        self.stats(complex).map_or(0., |s| s.fields.mMaxHitPoints as f32)
+    }
+    fn hit_points(&mut self, unit: u64) -> i32 {
+        unit_in(self.0, unit).map_or(0, |u| u.unit.mHitPoints as i32)
+    }
+    fn has_complex(&mut self, unit: u64) -> bool {
+        unit_in(self.0, unit).is_some_and(|u| u.unit.mComplexUnit.is_some())
+    }
+    fn is_ambient(&mut self, unit: u64) -> bool {
+        use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+        self.class(unit)
+            .and_then(|c| EE_UNIT_CLASS_KINDS.get(c.fields.mCategory as usize))
+            .is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0)
+    }
+    fn scale(&mut self, unit: u64) -> f32 {
+        self.complex_record(unit).map_or(1., |u| u.physical_model.scale)
+    }
+    fn apply(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
+        use ee_base::math::types::{Ge3DPoint, GeTransformation};
+        let m = self.complex_record(unit).map(|u| u.physical_model.location.m).unwrap_or_default();
+        let p = GeTransformation { m }.apply_point(Ge3DPoint::new(point[0], point[1], point[2]));
+        [p.x, p.y, p.z]
     }
 }
 
@@ -206,92 +244,145 @@ pub(super) fn mark_paid(unit: u64) {
     edit_field(Edit::Paid, unit);
 }
 
-/// `ee_units_uu_host_world`'s record cases (the C++ switch's numbers).
-pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
-    if matches!(which, 31 | 56) {
-        let edit = if which == 31 { Edit::ClearResource } else { Edit::Paid };
-        return Some(edit_field(edit, a) as u64);
-    }
-    let field = match which {
-        crate::units::uu_world_ops::UW_WORLD_UNIT => Field::WorldUnit(x as u32, None),
-        41 => Field::WeightAt(i64::from(x)),
-        12 => Field::LastResource,
-        20 => Field::SignedId,
-        28 => Field::UnitType,
-        29 => Field::Deletable,
-        30 => Field::Resource,
-        37 => Field::Complex,
-        38 => Field::Player,
-        39 => Field::Capacity,
-        40 => Field::CargoRoom,
-        49 => Field::PlainWall,
-        51 => Field::MaxHp,
-        55 => Field::Paid,
-        57 => Field::UnitCategory,
-        58 => Field::ComplexBuilt,
-        _ => return None,
-    };
-    Some(read_field(field, a) as u64)
+pub(super) fn last_resource(unit: u64) -> u64 {
+    read_records(|v| unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource)))
 }
 
-pub(crate) fn world_f(which: i32, a: u64) -> Option<f32> {
-    let field = match which {
-        6 => Field::Scale,
-        7 => Field::ComplexHp,
-        8 => Field::ComplexMaxHp,
-        _ => return None,
-    };
-    let value = read_field(field, a);
-    Some(if matches!(field, Field::Scale) { f32::from_bits(value as u32) } else { value as f32 })
-}
-
-pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
-    let field = match which {
-        4 => Field::HitPoints,
-        5 => Field::HasComplex,
-        _ => return None,
-    };
-    Some(read_field(field, unit) as i32)
-}
-
-/// The hosts' cases that only called back into a Rust export (a Rust -> C++ -> Rust round trip): the export is
-/// called here. Each arm is its C++ statement.
-/// cbindgen:ignore
 #[cfg(not(test))]
-pub(crate) mod calls {
-
-    use crate::units::dm_body;
-
-    /// `ee_units_uu_host_world`'s.
-    pub(crate) fn world(which: i32, a: u64, b: u64) -> Option<u64> {
-        // SAFETY: the objects are live ones the C++ gave
-        {
-            match which {
-                21 => {
-                    crate::units::cu_cargo::add_build_target(
-                        &mut crate::units::cu_body::game::Game::default(),
-                        a,
-                        b as usize as u64,
-                    );
-                    0
-                }
-                22 => {
-                    crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), a, 0);
-                    0
-                }
-                47 => {
-                    dm_body::add_for_unseen_unit(&mut dm_body::game::Game::default(), a);
-                    0
-                }
-                _ => return None,
-            };
+mod game {
+    use super::*;
+    use crate::units::{host_fwd, rec};
+    impl crate::units::uu_world_ops::UuOps for crate::units::uu_host::Ops {
+        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
+            read_records(|view| f(view))
         }
-        Some(0)
-    }
-
-    /// `ee_units_uu_host_world_f`'s.
-    pub(crate) fn world_f(which: i32, a: u64, b: u64, f: f32) -> Option<f32> {
-        (which == 1).then(|| if crate::combat::cg_query::cgq_in_gather_reach(f, a, b) { 1.0 } else { 0.0 })
+        fn add_build_target(&mut self, unit: u64, piece: u64) {
+            crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), unit, piece);
+        }
+        fn clear_goals(&mut self, unit: u64) {
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        }
+        fn start_idle(&mut self, unit: u64) {
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                crate::unit_ids::EEUnitActionID::kActionIdle as i64,
+            );
+        }
+        fn action_changed(&mut self, unit: u64) {
+            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
+        }
+        fn tile_add(&mut self, tile: u64, unit: u64) {
+            // Retain outside the map borrow. Reference accounting needs the World.
+            if tile != 0 {
+                if unit != 0 {
+                    crate::units::unit_calls::shims::reference(unit as usize);
+                }
+                if rec::with_tile_mut(tile, |t| t.add_unit_raw(unit)).is_none() && unit != 0 {
+                    crate::units::unit_calls::shims::dereference(unit as usize);
+                }
+            }
+        }
+        fn tile_remove(&mut self, tile: u64, unit: u64) {
+            if rec::with_tile_mut(tile, |t| t.remove_unit_raw(unit)).unwrap_or(false) && unit != 0 {
+                crate::units::unit_calls::shims::dereference(unit as usize);
+            }
+        }
+        fn clear_resource_amount(&mut self, unit: u64) {
+            edit_field(Edit::ClearResource, unit);
+        }
+        fn kill(&mut self, unit: u64) {
+            crate::units::unit_calls::game::kill(unit, false, false, false);
+        }
+        fn player_kill(&mut self, unit: u64) {
+            crate::units::player_units::kill_unit(rec::unit_player_handle(unit), unit, false);
+        }
+        fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
+            crate::units::cu_life::game::ee_units_cu_step_aside(
+                unit,
+                (player, class),
+                (i64::from(x), i64::from(y)),
+                force,
+            );
+        }
+        fn unit_under_mouse(&mut self) -> i32 {
+            crate::world::game_hooks::shared().editor.unit_under_mouse() as i32
+        }
+        fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
+            crate::units::uck_dispatch::game::create_unit(
+                class,
+                0,
+                [x, y],
+                host_fwd::player_id_of(player) as i32,
+                foundation,
+            ) as u64
+        }
+        fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
+            rec::MapSource::Active(0).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i32
+        }
+        fn set_hit_points(&mut self, unit: u64, amount: i32) {
+            crate::units::eu_body::game::set_hit_points(unit, i64::from(amount));
+        }
+        fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
+            use crate::units::player::PlayerQuery;
+            host_fwd::Visibility(unit).query(player) as u32
+        }
+        fn add_unseen(&mut self, unit: u64) {
+            crate::units::dm_body::add_for_unseen_unit(&mut crate::units::dm_body::game::Game::default(), unit);
+        }
+        fn pay(&mut self, class: u64, player: u64) {
+            host_fwd::pay_class(player, class);
+        }
+        fn add_construction_site(&mut self, unit: u64) {
+            use crate::units::player_lists::{player_op, ListOp, PlayerList};
+            let player = rec::unit_player_handle(unit);
+            if player_op(player, PlayerList::Sites, ListOp::Has(unit)) == 0 {
+                player_op(player, PlayerList::Sites, ListOp::Add(unit));
+            }
+        }
+        fn space_wall_available(&mut self, player: u64) -> bool {
+            crate::units::tech_cases::space_wall_available(player)
+        }
+        fn space_energy_wall(&mut self, unit: u64) {
+            crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), unit, false);
+        }
+        fn set_paid(&mut self, unit: u64) {
+            mark_paid(unit);
+        }
+        fn path_area(&mut self, x: i32, y: i32) -> u64 {
+            host_fwd::cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
+        }
+        fn path_area_id(&mut self, area: u64) -> u16 {
+            crate::astar::objects::with_path_area(area, |pa| pa.id).unwrap_or(0)
+        }
+        fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
+            let part = crate::world::game_hooks::shared().graphics.part(
+                host_fwd::unit_model(unit),
+                0,
+                crate::geom::graphic::Tags::Count,
+            );
+            part.main.is_some().then_some(part.top)
+        }
+        fn position(&mut self, unit: u64) -> [f32; 3] {
+            host_fwd::unit_position(unit)
+        }
+        fn gate_position(&mut self, unit: u64, carrier: bool) -> [f32; 3] {
+            rec::with_world_unit(unit, |w, u| host_fwd::gate_position_in(w, u, carrier)).unwrap_or_default()
+        }
+        fn box_top(&mut self, unit: u64) -> [f32; 3] {
+            let cxu = rec::complex_handle(unit);
+            let anim = rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let assets = crate::world::game_hooks::shared();
+            let source = assets.graphics.model(host_fwd::unit_model(unit), anim);
+            let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
+            [pt.x, pt.y, pt.z]
+        }
+        fn note_event(&mut self, a: i32, b: i32, c: i32) {
+            crate::units::uu_note::ee_units_uu_note_event(a, b, c);
+        }
+        fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
+            crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);
+        }
     }
 }
 
@@ -324,16 +415,16 @@ mod tests {
         unit.rts.mPlayer = Some(id);
         unit.complex.mSight = 3.0;
         let (uid, handle) = w.units_mut().insert(unit, true);
-        assert_eq!(Field::SightReady.read_in(&w, handle), 1);
+        assert!(View(&w).sight_ready(handle));
         Edit::SightEnabled(false).apply_in(&mut w, 0);
-        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
-        assert_eq!(Field::SightEnabled.read_in(&World::new(), 0), 1);
+        assert!(!View(&w).sight_ready(handle));
+        assert!(World::new().sight_updates_enabled);
         Edit::SightEnabled(true).apply_in(&mut w, 0);
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
-        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
+        assert!(!View(&w).sight_ready(handle));
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
         w.units_mut().get_mut(uid).unwrap().complex.mSight = 0.0;
-        assert_eq!(Field::SightReady.read_in(&w, handle), 0);
+        assert!(!View(&w).sight_ready(handle));
     }
 
     #[test]
@@ -370,7 +461,7 @@ mod tests {
         Change::Field(UnitField::ClearGarrison).apply(&mut w, b);
         let garrison = &w.units().get(second).unwrap().complex;
         assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
-        assert_eq!(Field::Paid.read_in(&w, b), 1);
+        assert!(View(&w).paid(b));
         use super::super::uu_body::ClassSummary;
         let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
         assert_eq!(profile.handle, w.class(unit_in(&w, a).unwrap().unit.mUnitClass.unwrap()).unwrap().as_handle());
@@ -380,30 +471,30 @@ mod tests {
             super::super::uu_search::search_stats(&w, searcher, w.class(searcher.unit.mUnitClass.unwrap())).min_range,
             12.5
         );
-        assert_eq!(Field::PlainWall.read_in(&w, a), 1);
+        assert!(View(&w).is_wall_not_tower(a));
         assert_eq!(unit_in(&w, a).unwrap().rts.mUnitID, u32::MAX);
-        assert_eq!(Field::SignedId.read_in(&w, a), -1);
-        assert_eq!(Field::SignedId.read_in(&w, 0), -2);
-        assert_eq!(Field::GateSidePart.read_in(&w, a), 0);
-        assert_eq!(Field::GateSidePart.read_in(&w, b), 1);
+        assert_eq!(View(&w).unit_id(a), -1);
+        assert_eq!(View(&w).unit_id(0), -2);
+        assert!(!View(&w).gate_side_part(a));
+        assert!(View(&w).gate_side_part(b));
         assert_eq!(Placement::read(&w, a).next, b);
         assert_eq!(Placement::read(&w, b).previous, a);
-        assert_eq!(Field::ComplexBuilt.read_in(&w, a), 1);
-        assert_eq!(Field::ComplexHp.read_in(&w, a), 15);
+        assert!(View(&w).complex_built(a));
+        assert_eq!(View(&w).complex_hp(a), 15.);
         use super::super::uu_body::{wall_state, WallState};
         let mut gate = UnitClass::new();
         gate.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
         assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
         assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
-        assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 60);
+        assert_eq!(View(&w).complex_max_hp(a), 60.);
         assert_eq!(crate::units::uu_body::Health::read(&w, b).fraction(), 0.25);
         w.units_mut().remove(second);
         Edit::Paid.apply_in(&mut w, b);
-        assert_eq!(Field::HasComplex.read_in(&w, a), 1);
-        assert_eq!(Field::Complex.read_in(&w, a), 0);
-        assert_eq!(Field::ComplexMaxHp.read_in(&w, a), 0);
+        assert!(View(&w).has_complex(a));
+        assert_eq!(View(&w).complex(a), 0);
+        assert_eq!(View(&w).complex_max_hp(a), 0.);
         assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
-        assert_eq!(Field::Paid.read_in(&w, b), 0);
+        assert!(!View(&w).paid(b));
         assert!(super::super::uu_body::ClassSummary::slot(-1).is_none());
     }
 
