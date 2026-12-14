@@ -91,7 +91,7 @@ fn launch<H: ShotHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw:
     s.h.edit_unit(unit, UnitEdit::ProjectileStart(start));
     s.h.edit_unit(unit, UnitEdit::Velocity(velocity));
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-    s.update_tile(&t.m);
+    s.h.update_unit_tile(unit, &t.m);
 }
 
 /// The unit's forward direction (its transformation's y axis) and the yaw it gives
@@ -130,17 +130,16 @@ pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 
 /// `MissileLaunchProjectile(unit, location)`: the missile tilted to its launcher's launch pitch, its launch delay and
 /// a 300 s lifetime started; true.
-pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let mut rotation = GeTransformation::IDENTITY;
-    let pitch = s.h.launcher(unit).1;
+    let pitch = h.launcher(unit).1;
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut here.m);
+    h.read_transform(unit, &mut here.m);
     let t = here.compose(&rotation);
-    s.update_tile(&t.m);
-    s.h.edit_unit(unit, UnitEdit::LaunchTimers);
-    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
+    h.update_unit_tile(unit, &t.m);
+    h.edit_unit(unit, UnitEdit::LaunchTimers);
+    h.edit_unit(unit, UnitEdit::Velocity(0.));
     true
 }
 

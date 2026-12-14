@@ -31,15 +31,8 @@ pub(crate) struct Scratch {
 
 type Tile = [i32; 2];
 
-// the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-
-#[inline]
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
         UcTypedOp::TickStart { unit, remember, out } => {
             *out = if remember {
@@ -110,10 +103,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
-            0
-        }
-        UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
-            scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
             0
         }
         UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {

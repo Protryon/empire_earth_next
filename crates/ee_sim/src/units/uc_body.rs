@@ -237,11 +237,6 @@ pub enum UcTypedOp<'a> {
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
     },
-    UpdateUnitTile {
-        class: u64,
-        unit: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
     AlignYaw {
         class: u64,
         unit: u64,
@@ -609,6 +604,13 @@ pub trait UcHost {
             complex && u.complex.mIsFoundation
         })
         .unwrap_or(false)
+    }
+    /// Apply the transformation and let the movement code repair an off-map position.
+    fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
+        #[cfg(not(test))]
+        crate::units::uu_body::game::update_tile(unit, matrix);
+        #[cfg(test)]
+        panic!("unexpected placement for {unit}: {matrix:?}");
     }
     fn step_physics(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -1104,9 +1106,6 @@ pub trait UcHost {
                 out.copy_from_slice(&coords[..3]);
                 result
             }
-            UcTypedOp::UpdateUnitTile { class, unit, .. } => {
-                self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
             }
@@ -1370,7 +1369,7 @@ pub(crate) mod game {
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
+            crate::units::uc_scratch_view::run_typed(&self.scratch, op)
         }
     }
 }

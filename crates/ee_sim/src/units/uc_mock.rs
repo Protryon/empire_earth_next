@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// Unit, edit count before placement, and resulting requested translation.
+    pub tile_updates: Vec<(u64, usize, [f32; 3])>,
     pub frame: i64,
     pub rot_time: i32,
     pub ticks: Vec<TickCall>,
@@ -283,6 +285,9 @@ impl UcHost for Mock {
     fn foundation(&mut self, unit: u64) -> bool {
         self.foundation_reads.push(unit);
         false
+    }
+    fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
     }
     fn step_physics(&mut self, class: u64, unit: u64) {
         self.ticks.push(TickCall::Physics(class, unit));

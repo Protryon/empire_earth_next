@@ -225,8 +225,6 @@ pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 pub const EE_UNITS_UC_HEIGHT_FIELD: i32 = 399;
 /// `f[0] = gWorldTable.GetFloatValue(b)`
 pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
-/// `EEUpdateUnitTile(the transformation at a, unit, the tile scratch)`
-pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
 /// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
 
@@ -331,9 +329,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         let r = self.h.uc(op, self.class, self.unit, a, b, c, &mut f);
         p.copy_from_slice(&f[..3]);
         r
-    }
-    pub(crate) fn update_tile(&mut self, matrix: &[[f32; 4]; 4]) {
-        self.h.uc_typed(UcTypedOp::UpdateUnitTile { class: self.class, unit: self.unit, matrix });
     }
 }
 
@@ -949,7 +944,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
-        s.update_tile(&t.m);
+        s.h.update_unit_tile(unit, &t.m);
     }
 }
 

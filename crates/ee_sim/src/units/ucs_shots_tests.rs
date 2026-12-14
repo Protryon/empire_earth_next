@@ -33,7 +33,7 @@ fn a_projectile_launches_at_the_ballistic_pitch() {
     assert!(h.shots.events.contains(&Event::Pitch([5., 5., 0.])));
     // the identity faces y: yaw 0; the pitch 0 (the host wrote none): full launch speed
     assert!(h.edited(2, UnitEdit::Velocity(10.)));
-    assert!(h.has(EE_UNITS_UC_UPDATE_UNIT_TILE));
+    assert_eq!(h.tile_updates, [(2, h.edits.len(), [0.; 3])]);
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn a_missile_waits_its_launch_delay() {
     assert!(missile_launch(&mut h, 1, 2));
     assert!(h.edited(2, UnitEdit::LaunchTimers));
     assert_eq!(h.edits, [(h.log.len(), 2, UnitEdit::LaunchTimers), (h.log.len(), 2, UnitEdit::Velocity(0.))]);
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_UC_UPDATE_UNIT_TILE));
+    assert_eq!(h.tile_updates, [(2, 0, [0.; 3])]);
 }
 
 #[test]
