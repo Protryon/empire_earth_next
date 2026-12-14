@@ -28,10 +28,6 @@ pub const EE_UNITS_CLS_CR_LOCATION_GOAL_POINT: i32 = 80;
 pub const EE_UNITS_CLS_CR_HOME_FIRST_SLOT: i32 = 81;
 /// class `b`'s `GetHeightAt(unit a, io.p)` into `io.f`
 pub const EE_UNITS_CLS_CR_HEIGHT_AT: i32 = 83;
-/// carrier `a`'s `GetModel()->mTagPoints[mAnimation]`
-pub const EE_UNITS_CLS_CR_TAG_LIST: i32 = 215;
-/// tag list `b`'s `mPoints.size()`
-pub const EE_UNITS_CLS_CR_TAG_COUNT: i32 = 216;
 /// unit `a`'s `GetGoal()`
 pub const EE_UNITS_CLS_CR_GOAL: i32 = 220;
 /// `EEGoalHasLocation(goal b)`
@@ -69,11 +65,7 @@ fn carrier_location(unit: u64, scaled: bool) -> GeTransformation {
     let mut m = read_unit(unit, |u| u.physical_model.location).expect("a live unit");
     if scaled {
         let s = crate::units::host_fwd::unit_stats_fields(unit).mScale;
-        for row in m.m.iter_mut().take(3) {
-            for v in row.iter_mut().take(3) {
-                *v *= s;
-            }
-        }
+        crate::geom::graphic::scale(&mut m, s);
     }
     m
 }
@@ -91,12 +83,14 @@ impl CarrierHost for ClsGame {
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
         // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
-        let tags = self.cr0(EE_UNITS_CLS_CR_TAG_LIST, carrier, 0).0 as u64;
-        if tags == 0 || self.cr0(EE_UNITS_CLS_CR_TAG_COUNT, 0, tags).0 == 0 {
+        let model = crate::units::host_fwd::unit_model_state(carrier);
+        let part =
+            (crate::host::game().graphic_part)(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+        if part.points.is_empty() {
             return None;
         }
         let location = carrier_location(carrier, true);
-        let tag = (crate::host::game().ee_units_tag_at)(tags, usize::try_from(index).ok()?)?;
+        let tag = *part.points.get(usize::try_from(index).ok()?)?;
         let frame = crate::units::host_fwd::unit_frame(plane);
         let offset = (crate::host::game().ee_gfx_tag_offset)(tag, frame);
         Some(location.apply_point(offset))

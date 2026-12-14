@@ -298,30 +298,58 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
 /// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer (the combat goals' line read, combat/cg_goal.rs).
 #[cfg(not(test))]
 pub(crate) fn line_blocked_in_game(unit: u64, target: u64) -> bool {
-    line_to_unit_blocked(&mut game::Game, unit, target).0
+    line_to_unit_blocked(&mut game::Game::default(), unit, target).0
 }
 
 /// The game's line of fire host (uu_fill.rs's bodies ask the same statements).
 #[cfg(not(test))]
 pub(crate) fn game_host() -> impl LfHost {
-    game::Game
+    game::Game::default()
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
 
-    pub(super) struct Game;
+    // Each weapon/attach query owns its graphic snapshot. The line-of-fire
+    // statement interface uses one-based point indices, reserving zero for absence.
+    #[derive(Default)]
+    pub(super) struct Game {
+        part: crate::geom::graphic::GraphicPart,
+    }
+
+    impl Game {
+        fn tag(&self, point: u64) -> Option<crate::geom::graphic::Tag> {
+            self.part.points.get(point.checked_sub(1)? as usize).copied()
+        }
+    }
 
     impl LfHost for Game {
-        fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
+        fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> i64 {
+            use crate::units::uu_fill::EE_UNITS_LF_TAG_POINT_COUNT;
             match op {
+                EE_UNITS_LF_TAG_LIST => {
+                    let anim = crate::units::rec::with_unit(b, |u| u.complex.mAnimation as usize).unwrap_or(0);
+                    self.part =
+                        (crate::host::game().graphic_part)(a, anim, crate::geom::graphic::Tags::WeaponWithTurrets);
+                    i64::from(self.part.tag_count.is_some())
+                }
+                EE_UNITS_LF_NUM_PARTS => self.part.turrets as i64,
+                EE_UNITS_LF_LIST_SIZE | EE_UNITS_LF_TAG_POINT_COUNT => self.part.points.len() as i64,
+                EE_UNITS_LF_LIST_POINT_AT | EE_UNITS_LF_LIST_TAG_POINT => {
+                    let index = if op == EE_UNITS_LF_LIST_POINT_AT { c as usize } else { c as u32 as usize };
+                    if index < self.part.points.len() {
+                        index as i64 + 1
+                    } else {
+                        0
+                    }
+                }
                 crate::units::uu_fill::EE_UNITS_LF_ALLIED => {
                     // unit `a`'s player not at war with unit `b`'s
                     i64::from(crate::units::cu_view::units_enemy_state(a, b) == 0)
                 }
                 _ => crate::units::uu_cases::lf(op, a, c, f)
-                    .or_else(|| crate::units::host_fwd::lf(op, a, b, c, d, f))
+                    .or_else(|| crate::units::host_fwd::lf(op, a, f))
                     .unwrap_or(0),
             }
         }
@@ -333,25 +361,20 @@ pub(crate) mod game {
             ]
         }
         fn find_turret(&mut self, q: LfTurretQuery) -> (i32, u32) {
-            let tag = (crate::host::game().ee_units_tag_op)(1, q.list, q.index as usize).0;
-            let tag_model = (crate::host::game().ee_units_tag_point_model)(tag).map(|(model, _)| model);
-            let mut part = 0u32;
-            let status = (crate::host::game().ee_preload_find_turret_part)(q.model, tag_model, &mut part);
-            (status, part)
+            self.part.turret_for(q.index as usize).map_or((3, 0), |index| (0, index))
         }
         fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
-            let anim = crate::units::rec::with_unit(q.complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let gm = (crate::host::game().ee_units_gobj_model)(q.model, anim);
-            (crate::host::game().ee_units_gemod_box_top)(gm, q.frame)
+            (crate::host::game().ee_units_gemod_box_top)(self.part.model, q.frame)
         }
         fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
-            let Some((tag_model, tag_index)) = (crate::host::game().ee_units_tag_point_model)(point) else {
+            let Some((tag_model, tag_index)) = self.tag(point) else {
                 return [0.0; 3];
             };
             (crate::host::game().ee_units_gemod_tag_point)(Some(tag_model), [tag_index, frame])
         }
         fn tag_chain(&mut self, point: u64, frame: u32) -> Vec<[f32; 16]> {
-            (crate::host::game().ee_units_tag_chain)(point, frame)
+            let Some((model, _)) = self.tag(point) else { return Vec::new() };
+            (crate::host::game().ee_units_tag_chain)(model, frame)
                 .into_iter()
                 .map(|m| [m[0], m[1], m[2], m[3]].concat().try_into().expect("16 floats"))
                 .collect()
@@ -369,7 +392,7 @@ pub(crate) mod game {
 
     /// `EEIsLineToUnitBlocked`: `blocker` written only when a tile was asked; `x`, `y` the last tile reached.
     pub fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: &mut u64, x: &mut i32, y: &mut i32) -> u8 {
-        let (blocked, wall, last_x, last_y) = line_to_unit_blocked(&mut Game, unit, target);
+        let (blocked, wall, last_x, last_y) = line_to_unit_blocked(&mut Game::default(), unit, target);
         if let Some(w) = wall {
             *blocker = w;
         }

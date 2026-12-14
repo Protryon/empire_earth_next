@@ -1122,51 +1122,33 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 m.animation
             };
-            (crate::host::game().ee_units_gobj_sound)(m.handle, second, index) as i64
-        }
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UCA_TAG_LIST => {
-            let m = unit_model_state(unit);
-            (crate::host::game().ee_units_gobj_tag_points)(m.handle, m.animation) as i64
-        }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE | EE_UNITS_UCA_TAG_COUNT => {
-            (crate::host::game().ee_units_tag_op)(0, a, 0).1 as i64
+            (crate::host::game().graphic_part)(m.handle, index, crate::geom::graphic::Tags::Count).sounds
+                [usize::from(second)] as i64
         }
         EE_UNITS_UC_FIND_TURRET_PART => {
             let crate::units::host_fwd::UnitModel { handle: m, animation, weapon_tag } = unit_model_state(unit);
-            let list = (crate::host::game().ee_units_gobj_tag_points)(m, animation);
-            let tag_model = (crate::host::game().ee_units_tag_at)(list, weapon_tag).map(|(model, _)| model);
-            let mut index = 0;
-            if (crate::host::game().ee_preload_find_turret_part)(m, tag_model, &mut index) == 0 {
-                i64::from(index)
-            } else {
-                -1
-            }
+            let part = (crate::host::game().graphic_part)(m, animation, crate::geom::graphic::Tags::WeaponWithTurrets);
+            part.turret_for(weapon_tag).map_or(-1, i64::from)
         }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().ee_units_gobj_find_tags)(m, b as u8, c as i32) as i64
-        }
-        EE_UNITS_UC_RIPPLE_TAGS => {
-            let m = unit_model_state(unit);
-            (crate::host::game().ee_units_gobj_find_tags)(m.handle, m.animation as u8, 0x22) as i64
+            let tags =
+                (crate::host::game().graphic_part)(m, b as u8 as usize, crate::geom::graphic::Tags::Kind(c as i32));
+            i64::from(tags.tag_count.is_some())
         }
         EE_UNITS_UC_TURRET_PART_COUNT => {
             let m = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().ee_units_gobj_vec_len)(m, 0) as i64
+            (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets as i64
         }
         EE_UNITS_UC_TURRET_PART_POSITION => {
             let m = crate::units::host_fwd::unit_model(unit);
-            let mut pos = [0.0f32; 3];
-            (crate::host::game().ee_units_gobj_turret_part)(m, b as usize, Some(&mut pos), None);
-            f[0] = pos[0];
-            f[1] = pos[1];
-            f[2] = pos[2];
+            let part = (crate::host::game().graphic_turret)(m, b as usize);
+            f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
             0
         }
-        EE_UNITS_UCB_TAGS_EMPTY => i64::from((crate::host::game().ee_units_tag_op)(0, a, 0).1 == 0),
         EE_UNITS_UCB_UPDATE_TURRETS => {
             let m = crate::units::host_fwd::unit_model(unit);
-            if (crate::host::game().ee_units_gobj_vec_len)(m, 0) != 0 {
+            if (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets != 0 {
                 crate::units::uc_create::game::call(
                     crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
                     [crate::units::rec::unit_class_handle(unit), unit, 0],
@@ -1175,14 +1157,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     None,
                 );
             }
-            0
-        }
-        EE_UNITS_UCA_TAG_OFFSET => {
-            let weapon_tag = with_unit(unit, |u| u.complex.mWeaponTagPoint as usize).unwrap_or(0);
-            let offset = (crate::host::game().ee_units_tag_at)(a, weapon_tag)
-                .map(|tag| (crate::host::game().ee_gfx_tag_offset)(tag, crate::units::host_fwd::unit_frame(unit)));
-            let pt = offset.unwrap_or_default();
-            f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
         }
         _ => return None,
@@ -1312,13 +1286,6 @@ pub(crate) fn cls(
         crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
             crate::units::u12a_small::game::cu_set_location(a, io.p[0], io.p[1], io.p[2], false);
             0
-        }
-        crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_LIST => {
-            let m = unit_model_state(a);
-            (crate::host::game().ee_units_gobj_tag_points)(m.handle, m.animation) as i64
-        }
-        crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_COUNT => {
-            (crate::host::game().ee_units_tag_op)(0, b, 0).1 as i64
         }
         crate::units::cls_host::EE_UNITS_CLS_R_HULL_CENTER => {
             let hc = crate::astar::objects::with_area(b, |ar, _| ar.hull_center).unwrap_or_default();

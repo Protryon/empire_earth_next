@@ -64,17 +64,6 @@ fn effect(which: i32, obj: u64, p: Ge3DPoint) {
     (crate::host::game().ee_units_pm_host_effect)(which, obj, &[p.x, p.y, p.z])
 }
 
-/// `ee_units_pm_host_carrier`'s: the carrier's tag point list (0: none), the list's count, its location scaled by its
-/// stats, a tag point at its frame
-const CARRIER_TAGS: i32 = 0;
-const CARRIER_TAG_COUNT: i32 = 1;
-const CARRIER_SCALE: i32 = 2;
-const CARRIER_POINT: i32 = 3;
-
-fn carrier_op(which: i32, of: u64, index: i32, m: Option<&mut [f32; 16]>, out: Option<&mut [f32; 3]>) -> u64 {
-    (crate::host::game().ee_units_pm_host_carrier)(which, of, index, m, out)
-}
-
 /// A goal's kind (`mKind`; the goal is live).
 fn goal_kind_of(goal: u64) -> u8 {
     crate::units::goal_obj::goal_kind_at(goal as usize)
@@ -774,26 +763,23 @@ impl PmHost for Game {
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
-        let tags = carrier_op(CARRIER_TAGS, carrier, 0, None, None);
-        if tags == 0 {
-            return -1;
-        }
-        carrier_op(CARRIER_TAG_COUNT, tags, 0, None, None) as i32
+        let m = crate::units::host_fwd::unit_model_state(carrier);
+        let part = (crate::host::game().graphic_part)(m.handle, m.animation, crate::geom::graphic::Tags::Count);
+        part.tag_count.map_or(-1, |n| n as i32)
     }
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
-        // point `index` at the carrier's frame in its location scaled by its stats (IsDocked's and FollowCarrier's
-        // EETagPointList::Scale and GetPoint)
-        let mut p = [0.0f32; 3];
-        let tags = carrier_op(CARRIER_TAGS, carrier, 0, None, None);
-        if tags == 0 {
-            return point(p);
-        }
-        let mut m = flat(&PmHost::location(self, carrier));
-        carrier_op(CARRIER_SCALE, carrier, 0, Some(&mut m), None);
-        let mut q = [0.0f32; 3];
-        carrier_op(CARRIER_POINT, carrier, index, Some(&mut m), Some(&mut q));
-        p = q;
-        point(p)
+        let m = crate::units::host_fwd::unit_model_state(carrier);
+        let part = (crate::host::game().graphic_part)(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
+        let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
+        let Some((mut location, scale, frame)) = with_unit_and_class(carrier, |world, u, _| {
+            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+            let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
+            (u.physical_model.location, scale, u.physical_model.frame)
+        }) else {
+            return Ge3DPoint::default();
+        };
+        crate::geom::graphic::scale(&mut location, scale);
+        location.apply_point((crate::host::game().ee_gfx_tag_offset)(tag, frame))
     }
     fn route_dock_waypoint(&mut self, obj: u64) {
         let class = crate::world::game_hooks::with_world_mut(|w| {

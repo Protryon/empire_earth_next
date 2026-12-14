@@ -282,13 +282,7 @@ pub fn point_at<M: TagModels>(
 }
 
 /// `EETagPointList::Scale` (0xe1814): the rotation rows scaled, the translation kept.
-pub fn scale(t: &mut GeTransformation, s: f32) {
-    for r in 0..3 {
-        for c in 0..3 {
-            t.m[r][c] = t.m[r][c] * s;
-        }
-    }
-}
+pub use ee_sim::geom::graphic::scale;
 
 /// The game's models: the model cache's nodes (a stale handle reads as a model as constructed).
 pub struct CacheModels<'a>(pub &'a ModelCache);
@@ -365,11 +359,6 @@ pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: Option<ModelHa
 /// Offset at one frame, using the model and index copied from a live tag list.
 pub fn cached_offset((model, index): (ModelHandle, u32), frame: u32) -> Ge3DPoint {
     offset(&CacheModels(cache()), &EeGfxTagPoint { model, index }, frame as usize, None)
-}
-
-/// `EETagPointList::Scale(transformation, scale)`.
-pub fn ee_gfx_tags_scale(t: &mut GeTransformation, s: f32) {
-    scale(t, s)
 }
 
 #[cfg(test)]

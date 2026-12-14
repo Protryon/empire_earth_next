@@ -779,7 +779,7 @@ pub(crate) mod game {
     /// vector).
     pub(crate) fn model_parts(unit: u64) -> i64 {
         let m = crate::units::host_fwd::unit_model(unit);
-        (crate::host::game().ee_units_gobj_vec_len)(m, 0) as i64
+        (crate::host::game().graphic_part)(m, 0, crate::geom::graphic::Tags::Count).turrets as i64
     }
 
     /// `EEComplexUnit::RepairPointers(major, minor)` on `unit`.

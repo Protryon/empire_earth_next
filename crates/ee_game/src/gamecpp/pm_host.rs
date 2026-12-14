@@ -11,10 +11,11 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
+#[cfg(test)]
 use ee_render::gfx::tags;
 use ee_sim::world::view::UnitView;
 
-use super::{map, rast, records as rec, P};
+use super::{map, rast, records as rec};
 
 /// `EEUnitClass::GetEffects()` indexes: the death and splash effects (ee_sim pm_host.rs' too)
 const CLASS_EFFECT_DEATH: usize = 1;
@@ -127,48 +128,8 @@ pub fn ee_units_pm_host_effect(which: i32, obj: u64, point: &[f32; 3]) {
     }
 }
 
-/// The unit's `GetModel()->mTagPoints[mAnimation]` (an `EETagPointList*`, a Rust tag list; 0: none).
-fn carrier_tags(unit: u64) -> u64 {
-    let model = super::gameops_direct::un_get_model(unit as P, &[], &[]) as u64;
-    let animation = rec::cx(unit as P).mAnimation as usize;
-    super::unit_gfx::ee_units_gobj_tag_points(model, animation)
-}
-
 fn transform(values: &[f32; 16]) -> GeTransformation {
     GeTransformation { m: std::array::from_fn(|row| std::array::from_fn(|col| values[4 * row + col])) }
-}
-
-/// The carrier's tag points (`which`): 0 the unit's tag point list (`of` the unit), 1 the list's count (`of` the
-/// list), 2 `EETagPointList::Scale(m, unit->mStats->GetScale())`, 3 the unit's tag point `index` at its frame through
-/// `m` into `out`.
-pub fn ee_units_pm_host_carrier(
-    which: i32,
-    of: u64,
-    index: i32,
-    m: Option<&mut [f32; 16]>,
-    out: Option<&mut [f32; 3]>,
-) -> u64 {
-    match which {
-        0 => carrier_tags(of),
-        1 => super::unit_gfx::ee_units_tag_op(0, of, 0).1 as u64,
-        2 => {
-            let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
-            if let Some(m) = m {
-                let mut t = transform(m);
-                tags::scale(&mut t, scale);
-                m.copy_from_slice(t.m.as_flattened());
-            }
-            0
-        }
-        _ => {
-            let (Some(m), Some(out)) = (m, out) else { return 0 };
-            let Some(tag) = super::unit_gfx::tag_at(carrier_tags(of), index as usize) else { return 0 };
-            let Some(frame) = rec::try_with_unit(of as P, |u| u.physical_model.frame) else { return 0 };
-            let point = transform(m).apply_point(tags::cached_offset(tag, frame));
-            *out = [point.x, point.y, point.z];
-            0
-        }
-    }
 }
 
 #[cfg(test)]
