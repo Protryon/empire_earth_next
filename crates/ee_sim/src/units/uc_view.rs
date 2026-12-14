@@ -18,7 +18,6 @@ use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::ucp_people::{EE_UNITS_UCP_QUEUE0_KIND, EE_UNITS_UCP_QUEUE0_LEN};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
@@ -314,8 +313,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEAL_EFFECT
         | EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UCP_QUEUE0_LEN
-        | EE_UNITS_UCP_QUEUE0_KIND
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_INSTANT_BUILD
         | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -351,8 +348,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                 EE_UNITS_UC_HEAL_EFFECT
                 | EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UCP_QUEUE0_LEN
-                | EE_UNITS_UCP_QUEUE0_KIND
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_INSTANT_BUILD
                 | EE_UNITS_UC_UNIT_PLAYER_ID
@@ -392,8 +387,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                         0
                     }
                     EE_UNITS_UC_TILE_NODE => crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64,
-                    EE_UNITS_UCP_QUEUE0_LEN => u.owned_goal_queue(0).map_or(0, |q| q.goals.len() as i64),
-                    EE_UNITS_UCP_QUEUE0_KIND => i64::from(crate::units::ucp_people::queued_kind(w, u, b as usize)),
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }

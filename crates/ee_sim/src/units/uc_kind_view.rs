@@ -186,8 +186,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
 fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
-        EE_UNITS_UCP_WORK_TIMER => long(u()?.complex_fields().mWorkTimer),
-        EE_UNITS_UCP_CURRENT_RESEARCH => long(u()?.complex_fields().mCurrentResearch),
         EE_UNITS_UCP_POWER => u()?.power(),
         EE_UNITS_UCP_ENEMY_STATE => {
             let other = o()?.player()?.id() as usize;

@@ -341,15 +341,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // Resolve linked records together. Release them before cargo
         // transfer, research lookup or conversion event dispatch.
-        EE_UNITS_UCP_TILE_SEEN
-        | EE_UNITS_UCP_CONVERSION_EVENT
-        | EE_UNITS_UCP_RESEARCH_NODE
-        | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
+        EE_UNITS_UCP_TILE_SEEN | EE_UNITS_UCP_CONVERSION_EVENT | EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             enum LinkedData {
                 Death { owner: u32, death: u64, tx: i32, ty: i32 },
                 Visibility { seen: bool, player: u64 },
                 Conversion { player: u64, tile: (i32, i32), from: (i32, i32) },
-                Research(u64, i64),
             }
             let action = crate::world::game_hooks::with_world(|w| {
                 use crate::units::rec::{player_handle_in, unit_in};
@@ -379,10 +375,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                             from: tile(source?),
                         }
                     }
-                    _ => {
-                        let u = source?;
-                        LinkedData::Research(player_handle_in(w, u.rts.mPlayer), u.complex.mCurrentResearch as i64)
-                    }
+                    _ => return None,
                 })
             })?;
             match action {
@@ -401,9 +394,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 }
                 LinkedData::Conversion { player, tile: (x, y), from } => {
                     crate::units::host_fwd::add_event(player, x, y, from, 1, -1)
-                }
-                LinkedData::Research(player, research) => {
-                    tech_node(player, research, |n| n.handle()).unwrap_or(0) as i64
                 }
             }
         }
@@ -493,10 +483,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
                 crate::world::game_hooks::shared().sounds.release(id);
             }
-            0
-        }
-        EE_UNITS_UCP_SOUND_PLAY => {
-            audio::one_shot(a as usize, [f[0], f[1], f[2]]);
             0
         }
         EE_UNITS_UCP_PLAY_FULL => {
@@ -615,9 +601,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        EE_UNITS_UC_R_COMPUTE_SOUND | EE_UNITS_UCP_SOUND_AT => {
+        EE_UNITS_UC_R_COMPUTE_SOUND => {
             let at = [f[0], f[1], f[2]];
-            let volume = if op == EE_UNITS_UC_R_COMPUTE_SOUND { f[3] } else { 1.0 };
+            let volume = f[3];
             let out = crate::units::uu_ffi::compute_sound(volume, at);
             f[..3].copy_from_slice(&out);
             0
@@ -662,10 +648,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_QUEUE_GOAL => {
             crate::units::goals::with_queue(unit, b as u32 as usize, |q| q.goal(c as usize).unwrap_or(0)).unwrap_or(0)
                 as i64
-        }
-        EE_UNITS_UCP_GOAL_WORK => {
-            call(EE_UNITS_GOAL_WORK, state(), unit, 0);
-            0
         }
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
@@ -907,10 +889,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 0x2a
             }
-        }
-        EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
-            let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
-            crate::units::host_fwd::epoch_sound(epoch, op == EE_UNITS_UCP_THUNDER_SOUND) as i64
         }
         EE_UNITS_UC_MODEL_SOUND1
         | EE_UNITS_UC_MODEL_SOUND2

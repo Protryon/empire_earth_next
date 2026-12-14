@@ -17,54 +17,8 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 
-// ---- the statements (from 1400; `unit` the citizen or priest)
-/// `unit->mGoalQueues[0].mGoals.size()`
-pub const EE_UNITS_UCP_QUEUE0_LEN: i32 = 1400;
-/// `unit->mGoalQueues[0].mGoals[b]->mKind` (an unsigned char)
-pub const EE_UNITS_UCP_QUEUE0_KIND: i32 = 1401;
-/// `unit->SetResourceAmount(0)`
-pub const EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT: i32 = 1402;
-/// `unit->mPlayer->mTechnologies->Research(b, unit)`
-pub const EE_UNITS_UCP_RESEARCH: i32 = 1403;
-/// the epoch's removal sound (`EESoundObject::Get(the epoch media's mRemovalSound)`)
-pub const EE_UNITS_UCP_REMOVAL_SOUND: i32 = 1404;
-/// the epoch media's `mRemovalEffects.size()`
-pub const EE_UNITS_UCP_REMOVAL_EFFECT_COUNT: i32 = 1405;
-/// `gWorld.GetEffectManager()->CreatePlacedEffect(GE3DPoint(f[0..3]), EEGraphicEffect::Get(the epoch media's
-/// mRemovalEffects[b]), &the handle)`
-pub const EE_UNITS_UCP_REMOVAL_EFFECT: i32 = 1406;
-/// `EEComputeSoundParameters(1.0f, GE3DPoint(f[0..3]), f[0], f[1], f[2], kUnitEffectSoundFalloff)`
-pub const EE_UNITS_UCP_SOUND_AT: i32 = 1407;
-/// `f[0] = ` the epoch media's `mRemovalPitchOffset`
-pub const EE_UNITS_UCP_REMOVAL_PITCH_OFFSET: i32 = 1408;
-/// sound `a`'s `Play(f[0], f[1], f[2])`
-pub const EE_UNITS_UCP_SOUND_PLAY: i32 = 1409;
-/// the epoch media's `mRemovalThunderEvery`
-pub const EE_UNITS_UCP_THUNDER_EVERY: i32 = 1410;
-/// `EESoundObject::Get(the epoch media's mRemovalThunder)`
-pub const EE_UNITS_UCP_THUNDER_SOUND: i32 = 1411;
 /// the handle's reset (`theHandle = {0}`)
 pub const EE_UNITS_UCP_RESET_HANDLE: i32 = 1412;
-/// `unit->mWorkTimer`
-pub const EE_UNITS_UCP_WORK_TIMER: i32 = 1413;
-/// `unit->SetWorkTimer(b)`
-pub const EE_UNITS_UCP_SET_WORK_TIMER: i32 = 1414;
-/// `unit->mGoalState->Work(unit)`
-pub const EE_UNITS_UCP_GOAL_WORK: i32 = 1415;
-/// `unit->UpdateFanaticismColor()`
-pub const EE_UNITS_UCP_UPDATE_FANATICISM: i32 = 1416;
-/// `unit->mCurrentResearch`
-pub const EE_UNITS_UCP_CURRENT_RESEARCH: i32 = 1417;
-/// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)`
-pub const EE_UNITS_UCP_RESEARCH_NODE: i32 = 1418;
-/// node `a`'s `mData->mMakesUnit`
-pub const EE_UNITS_UCP_NODE_MAKES_UNIT: i32 = 1419;
-/// node `a`'s `mData->mKind`
-pub const EE_UNITS_UCP_NODE_KIND: i32 = 1420;
-/// `gCivPowersManager.GetPower(kCivPowerBundeswehr, the power)`
-pub const EE_UNITS_UCP_GET_BUNDESWEHR: i32 = 1421;
-/// the power's `mTechnology == ` node `a`'s `mData->mPrerequisite1`
-pub const EE_UNITS_UCP_POWER_IS_PREREQUISITE: i32 = 1422;
 /// `unit->GetPower()`
 pub const EE_UNITS_UCP_POWER: i32 = 1423;
 /// `EEGetConversionCost(complex unit a)`
@@ -202,70 +156,77 @@ pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index
     crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
 }
 
+trait CitizenHost: UcHost {
+    fn queue_requires_idle(&self, unit: u64) -> bool;
+    fn research(&mut self, unit: u64, technology: i64);
+    fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia;
+    fn epoch_sound(&self, unit: u64, thunder: bool) -> u64;
+    fn place_effect(&mut self, id: u32, at: [f32; 3]);
+    fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
+    fn play_sound(&mut self, sound: u64, params: [f32; 3]);
+    fn work_timer(&self, unit: u64) -> i32;
+    fn work(&mut self, goal: u64, unit: u64);
+    fn fanaticism(&mut self, unit: u64);
+    fn current_research(&self, unit: u64) -> i64;
+    fn due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
+}
+
+fn idle_for_goal(kind: u8) -> bool {
+    let kind = i64::from(kind);
+    kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE)
+}
+
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
-pub fn play_unit_effect<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
+fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
     let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UCP_RESET_HANDLE);
-    let mut stop = false;
     if s.s(EE_UNITS_UC_HIT_POINTS) <= 0 {
         return;
     }
-    let mut i = s.s(EE_UNITS_UCP_QUEUE0_LEN) as i32 as i64 - 1;
-    while i >= 0 && !stop {
-        let kind = s.b(EE_UNITS_UCP_QUEUE0_KIND, i) & 0xff;
-        if kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE) {
-            stop = true;
-        }
-        i -= 1;
-    }
-    s.s(EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT);
+    let stop = s.h.queue_requires_idle(unit);
+    s.h.edit_unit(unit, UnitEdit::ClearResourceAmount);
     if stop {
         s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
         s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
     }
     s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
-    s.b(EE_UNITS_UCP_RESEARCH, technology);
+    s.h.research(unit, technology);
     if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
         return;
     }
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
-    let sound = s.s(EE_UNITS_UCP_REMOVAL_SOUND) as u64;
-    for k in 0..s.s(EE_UNITS_UCP_REMOVAL_EFFECT_COUNT) {
-        let mut p = position;
-        s.point(EE_UNITS_UCP_REMOVAL_EFFECT, 0, k, 0, &mut p);
+    let sound = s.h.epoch_sound(unit, false);
+    let media = s.h.removal_media(unit);
+    for effect in media.removal_effects {
+        s.h.place_effect(effect as u32, position);
     }
     if sound == 0 {
         return;
     }
-    let mut f = [position[0], position[1], position[2], 0.0];
-    s.f(EE_UNITS_UCP_SOUND_AT, 0, 0, 0, &mut f);
-    let offset = s.float(EE_UNITS_UCP_REMOVAL_PITCH_OFFSET, 0, 0);
-    if offset != 0.0 {
-        let pitch = f[2] + offset;
-        f[2] = if -1.0 < pitch { pitch } else { -1.0 };
+    let mut params = s.h.sound_at(position);
+    if media.removal_pitch_offset != 0.0 {
+        let pitch = params[2] + media.removal_pitch_offset;
+        params[2] = if -1.0 < pitch { pitch } else { -1.0 };
     }
-    s.f(EE_UNITS_UCP_SOUND_PLAY, sound, 0, 0, &mut f);
-    let every = s.s(EE_UNITS_UCP_THUNDER_EVERY) as u32;
+    s.h.play_sound(sound, params);
+    let every = media.removal_thunder_every as u32;
     if every == 0 || !(s.s(EE_UNITS_UC_UNIT_ID) as u32).is_multiple_of(every) {
         return;
     }
-    let thunder = s.s(EE_UNITS_UCP_THUNDER_SOUND) as u64;
-    if thunder == 0 {
-        return;
+    let thunder = s.h.epoch_sound(unit, true);
+    if thunder != 0 {
+        let params = s.h.sound_at(position);
+        s.h.play_sound(thunder, params);
     }
-    let mut f = [position[0], position[1], position[2], 0.0];
-    s.f(EE_UNITS_UCP_SOUND_AT, 0, 0, 0, &mut f);
-    s.f(EE_UNITS_UCP_SOUND_PLAY, thunder, 0, 0, &mut f);
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
-pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let timer = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
+    let timer = s.h.work_timer(unit);
     let mut step: i32 = 0;
     if timer > 0 {
         step = s.s(EE_UNITS_UC_TICK_MS) as i32;
@@ -273,24 +234,25 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             step = 1;
         }
         step = timer.wrapping_sub(step);
-        s.b(EE_UNITS_UCP_SET_WORK_TIMER, if step > 0 { step as i64 } else { 0 });
+        s.h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
     }
     if timer == 0 || (timer > 0 && step <= 0) {
         let action = s.s(EE_UNITS_UC_COMMAND_KIND);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            if s.s(EE_UNITS_UC_GOAL_STATE_SELF) != 0 {
-                s.s(EE_UNITS_UCP_GOAL_WORK);
+            let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
+            if goal != 0 {
+                s.h.work(goal, unit);
             }
             // Goal work may have restarted the timer.
-            let work = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
+            let work = s.h.work_timer(unit);
             if work > 0 {
                 let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
-                s.b(EE_UNITS_UCP_SET_WORK_TIMER, value as i64);
+                s.h.edit_unit(unit, UnitEdit::WorkTimer(value));
             }
         }
     }
-    s.s(EE_UNITS_UCP_UPDATE_FANATICISM);
-    if s.s(EE_UNITS_UCP_CURRENT_RESEARCH) == TECH_NONE {
+    s.h.fanaticism(unit);
+    if s.h.current_research(unit) == TECH_NONE {
         return;
     }
     let mut frame = s.s(EE_UNITS_UC_TICK_MS) as i32;
@@ -303,21 +265,14 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
-    let node = s.s(EE_UNITS_UCP_RESEARCH_NODE) as u64;
-    if node != 0 && s.a(EE_UNITS_UCP_NODE_MAKES_UNIT, node) == 0 {
-        let technology = s.s(EE_UNITS_UCP_CURRENT_RESEARCH);
-        let mut research = true;
-        if s.a(EE_UNITS_UCP_NODE_KIND, node) == 3
-            && s.s(EE_UNITS_UCP_GET_BUNDESWEHR) != 0
-            && s.a(EE_UNITS_UCP_POWER_IS_PREREQUISITE, node) != 0
-        {
+    if let Some((technology, bundeswehr)) = s.h.due_research(unit) {
+        if bundeswehr {
             play_unit_effect(s.h, class, unit, technology);
-            research = false;
         }
         s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
         s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
-        if research {
-            s.b(EE_UNITS_UCP_RESEARCH, technology);
+        if !bundeswehr {
+            s.h.research(unit, technology);
         }
     }
 }
@@ -384,10 +339,10 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         {
             convert_target(s.h, class, unit, target, convert);
         } else {
-            s.b(EE_UNITS_UCP_SET_WORK_TIMER, i64::from(o.miss_timer));
+            s.h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
         }
     } else {
-        s.b(EE_UNITS_UCP_SET_WORK_TIMER, i64::from(time));
+        s.h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
     }
 }
 
@@ -629,7 +584,7 @@ pub mod game {
     impl UcHost for GameP {
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::ucp(op, unit, a, b) {
+            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
             if let Some(v) = crate::units::uc_view::uc_view(
@@ -647,6 +602,60 @@ pub mod game {
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
+        }
+    }
+
+    impl CitizenHost for GameP {
+        fn queue_requires_idle(&self, unit: u64) -> bool {
+            crate::units::rec::with_world_unit(unit, |world, u| {
+                u.owned_goal_queue(0)
+                    .is_some_and(|q| (0..q.goals.len()).rev().any(|index| idle_for_goal(queued_kind(world, u, index))))
+            })
+            .unwrap_or(false)
+        }
+        fn research(&mut self, unit: u64, technology: i64) {
+            crate::units::tech_cases::research_unit(unit, technology);
+        }
+        fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia {
+            let epoch = crate::units::rec::with_read(|t| {
+                Some(crate::units::rec::unit_view(t, unit)?.player()?.tech_tree()?.current_epoch())
+            });
+            let Some(epoch) = epoch else { return Default::default() };
+            let epochs = &crate::tech::civ::rules().epochs;
+            epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned().unwrap_or_default()
+        }
+        fn epoch_sound(&self, unit: u64, thunder: bool) -> u64 {
+            let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
+            crate::units::host_fwd::epoch_sound(epoch, thunder)
+        }
+        fn place_effect(&mut self, id: u32, [x, y, z]: [f32; 3]) {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            effects().create(&EffectRequest {
+                graphic_effect: crate::units::host_fwd::graphic_effect(id),
+                place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
+            });
+        }
+        fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
+            crate::units::uu_ffi::compute_sound(1., at)
+        }
+        fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
+            crate::units::audio::one_shot(sound as usize, params);
+        }
+        fn work_timer(&self, unit: u64) -> i32 {
+            crate::units::rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
+        }
+        fn work(&mut self, goal: u64, unit: u64) {
+            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_WORK, (unit, 0));
+        }
+        fn fanaticism(&mut self, unit: u64) {
+            use crate::units::{cu_body::game::ee_units_cu_body, cu_life::EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR};
+            ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, crate::units::host_fwd::p(unit), 0, 0, 0);
+        }
+        fn current_research(&self, unit: u64) -> i64 {
+            crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mCurrentResearch)).unwrap_or_default()
+        }
+        fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
+            crate::units::tech_cases::due_research(unit)
         }
     }
 
