@@ -47,7 +47,7 @@ pub struct Mock {
     pub animation_speeds: (f32, f32, f32),
     pub animation_state: u32,
     pub animation_paused: bool,
-    pub terrain: i64,
+    pub terrain: i32,
     pub animations: Vec<(u64, i64)>,
 
     pub trail: i32,
@@ -62,7 +62,7 @@ pub struct Mock {
     pub ripple_emissions: Vec<(u64, [f32; 3])>,
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
-    pub command: i64,
+    pub command: u32,
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
     pub owner_id: u32,
@@ -129,7 +129,7 @@ pub struct Mock {
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
-    pub farm: Option<i64>,
+    pub farm: Option<u32>,
     pub moves: Vec<(u64, [i32; 2])>,
     pub projectile: u64,
     pub projections_to_tile: Vec<[f32; 3]>,
@@ -155,7 +155,7 @@ pub struct Mock {
     pub turret: Option<u32>,
     pub planet_units: Vec<u64>,
     pub class_by_unit: BTreeMap<u64, u64>,
-    pub class_queries: Vec<i64>,
+    pub class_queries: Vec<u32>,
     pub passengers: u32,
     pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
@@ -212,7 +212,7 @@ impl Mock {
         self.velocity = v;
         self
     }
-    pub fn with_command(mut self, command: i64) -> Self {
+    pub fn with_command(mut self, command: u32) -> Self {
         self.command = command;
         self
     }
@@ -366,7 +366,7 @@ impl UcHost for Mock {
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
-    fn ground_type(&mut self, _: u64) -> i64 {
+    fn ground_type(&mut self, _: u64) -> i32 {
         self.rest.terrain
     }
     fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
@@ -433,7 +433,7 @@ impl UcHost for Mock {
     fn animation_paused(&mut self, _: u64) -> bool {
         self.animation_paused
     }
-    fn tile_terrain(&mut self, _: u64) -> i64 {
+    fn tile_terrain(&mut self, _: u64) -> i32 {
         self.terrain
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
@@ -469,10 +469,10 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
-    fn farm_type(&mut self, _: u64) -> i64 {
+    fn farm_type(&mut self, _: u64) -> u32 {
         self.farm.unwrap_or_default()
     }
-    fn farm_owner(&mut self, _: u64, _: u64) -> Option<i64> {
+    fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
         self.farm.map(|_| 0)
     }
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
@@ -514,7 +514,7 @@ impl UcHost for Mock {
     fn special_attack(&mut self, _: u64) -> bool {
         false
     }
-    fn weapon_tag(&mut self, _: u64) -> i64 {
+    fn weapon_tag(&mut self, _: u64) -> u32 {
         0
     }
     fn unit_stats_scale(&mut self, _: u64) -> f32 {
@@ -544,7 +544,7 @@ impl UcHost for Mock {
     fn stop_unit_effect(&mut self, unit: u64) {
         self.stopped_effects.push(unit)
     }
-    fn unit_command(&mut self, unit: u64) -> i64 {
+    fn unit_command(&mut self, unit: u64) -> u32 {
         self.command_reads.push((unit, self.log.len()));
         self.command
     }
@@ -659,7 +659,7 @@ impl UcHost for Mock {
         self.coord_reads.push(unit);
         self.coords
     }
-    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
+    fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
         self.class_queries.push(unit_type);
         (0, self.creation)
     }
@@ -731,8 +731,8 @@ impl UcHost for Mock {
     fn human_owner(&mut self, _: u64) -> bool {
         self.human
     }
-    fn producer_type(&mut self, _: u64) -> i64 {
-        self.creation.unit_type
+    fn producer_type(&mut self, _: u64) -> u32 {
+        self.creation.unit_type as u32
     }
     fn paratrooper_bomber(&mut self, _: u64) -> bool {
         false

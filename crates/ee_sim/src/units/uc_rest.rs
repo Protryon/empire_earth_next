@@ -32,9 +32,9 @@ const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
 const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
-const TERRAIN_DEEP_WATER: i64 = 1;
-const TERRAIN_CLIFF: i64 = 9;
-const TERRAIN_SPACE: i64 = 12;
+const TERRAIN_DEEP_WATER: i32 = 1;
+const TERRAIN_CLIFF: i32 = 9;
+const TERRAIN_SPACE: i32 = 12;
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
 /// (the world table's rows, ee/EEWorldConstants.h)
 pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
@@ -46,10 +46,10 @@ pub trait UcRestRust {
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
-    fn target_category(&mut self, target: u64) -> i64;
-    fn elevation_launcher(&mut self, category: i64) -> bool;
-    fn launcher_category(&mut self, unit: u64) -> i64;
-    fn elevation_applies(&mut self, category: i64, target: i64) -> bool;
+    fn target_category(&mut self, target: u64) -> u32;
+    fn elevation_launcher(&mut self, category: u32) -> bool;
+    fn launcher_category(&mut self, unit: u64) -> u32;
+    fn elevation_applies(&mut self, category: u32, target: u32) -> bool;
     fn launch_height(&mut self, unit: u64) -> f32;
     fn elevation_value(&mut self, row: i64) -> f32;
     fn ground_bonus(&mut self, unit: u64) -> f32;
@@ -170,7 +170,7 @@ pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
     let mut s = UnitContext { h, class, unit };
-    let mut category = s.h.class_profile(s.class).category;
+    let mut category = s.h.class_profile(s.class).category as u32;
     let target_category = s.h.target_category(target);
     let own_height = if s.h.elevation_launcher(category) {
         category = s.h.launcher_category(unit);
@@ -548,20 +548,20 @@ pub mod game {
         fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
         }
-        fn target_category(&mut self, target: u64) -> i64 {
-            crate::units::rec::with_unit_class(target, |_, c| i64::from(c.fields.mCategory)).unwrap_or_default()
+        fn target_category(&mut self, target: u64) -> u32 {
+            crate::units::rec::with_unit_class(target, |_, c| c.fields.mCategory).unwrap_or_default()
         }
-        fn elevation_launcher(&mut self, category: i64) -> bool {
+        fn elevation_launcher(&mut self, category: u32) -> bool {
             crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
         }
-        fn launcher_category(&mut self, unit: u64) -> i64 {
+        fn launcher_category(&mut self, unit: u64) -> u32 {
             crate::units::rec::with_read(|t| {
                 let class = crate::units::rec::unit_view(t, unit)?.launcher_class_handle();
-                Some(crate::units::rec::class_view(t, class)?.category() as i64)
+                Some(crate::units::rec::class_view(t, class)?.unit_class().fields.mCategory)
             })
             .unwrap_or_default()
         }
-        fn elevation_applies(&mut self, category: i64, target: i64) -> bool {
+        fn elevation_applies(&mut self, category: u32, target: u32) -> bool {
             let combat = &crate::tech::civ::rules().combat;
             combat.elevation_attackers.contains(&(category as i32))
                 && combat.elevation_targets.contains(&(target as i32))

@@ -20,13 +20,13 @@ const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 const FAMILY_BOMBER: i64 = 0x14;
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
 const ACTION_TAKEOFF: i64 = 1000;
-const ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
-const ACTION_ATTACK_LOCATION: i64 = 2002;
-const ACTION_TRACK_ENEMY_UNIT: i64 = 2011;
-const ACTION_WAIT_FOR_RELOAD: i64 = 2021;
-const ACTION_UNIT_ROTTING: i64 = 6002;
-const ACTION_RESOURCES_ROTTING: i64 = 6001;
-const ACTION_CONVERT_ENEMY_UNIT: i64 = 2004;
+const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
+const ACTION_ATTACK_LOCATION: u32 = 2002;
+const ACTION_TRACK_ENEMY_UNIT: u32 = 2011;
+const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+const ACTION_UNIT_ROTTING: u32 = 6002;
+const ACTION_RESOURCES_ROTTING: u32 = 6001;
+const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
 const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
 const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
 const UNIT_TYPE_DOCK: i64 = 0x24;
@@ -366,7 +366,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 }
 
 /// The attack frame's fire for the attacking commands (`track`: the tracking one too)
-fn is_firing_command(command: i64, track: bool) -> bool {
+fn is_firing_command(command: u32, track: bool) -> bool {
     command == ACTION_ATTACK_ENEMY_UNIT
         || command == ACTION_ATTACK_LOCATION
         || command == ACTION_WAIT_FOR_RELOAD

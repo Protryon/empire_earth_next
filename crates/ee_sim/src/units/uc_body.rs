@@ -10,11 +10,11 @@ const HEAL_ON_TARGET_KINDS: [u32; 24] = [
 ];
 /// `kActionAttackEnemyUnit`, `kActionAttackLocation`, `kActionWaitForReload`, `kActionResourcesRotting`,
 /// `kActionUnitRotting`, `kActionAdvance`
-const ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
-const ACTION_ATTACK_LOCATION: i64 = 2002;
-const ACTION_WAIT_FOR_RELOAD: i64 = 2021;
-const ACTION_RESOURCES_ROTTING: i64 = 6001;
-const ACTION_UNIT_ROTTING: i64 = 6002;
+const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
+const ACTION_ATTACK_LOCATION: u32 = 2002;
+const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+const ACTION_RESOURCES_ROTTING: u32 = 6001;
+const ACTION_UNIT_ROTTING: u32 = 6002;
 const ACTION_ADVANCE: i64 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
@@ -501,8 +501,8 @@ pub trait UcHost {
     fn animation_paused(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, tile: u64) -> i64 {
-        crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type()))
+    fn tile_terrain(&mut self, tile: u64) -> i32 {
+        crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type() as i32))
             .unwrap_or_default()
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
@@ -604,8 +604,8 @@ pub trait UcHost {
     fn special_attack(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
     }
-    fn weapon_tag(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mWeaponTagPoint as u32)).unwrap_or_default()
+    fn weapon_tag(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
     }
     fn turret_yaw(&mut self, unit: u64, index: usize) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
@@ -686,7 +686,7 @@ pub trait UcHost {
             self.set_unit_hit_points(unit, max as i32);
         }
     }
-    fn farm_type(&mut self, player: u64) -> i64 {
+    fn farm_type(&mut self, player: u64) -> u32 {
         #[cfg(not(test))]
         {
             crate::units::uc_host_fwd::farm_type(player)
@@ -696,7 +696,7 @@ pub trait UcHost {
             panic!("unexpected farm_type {player:?}")
         }
     }
-    fn farm_owner(&mut self, player: u64, class: u64) -> Option<i64> {
+    fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32> {
         #[cfg(not(test))]
         {
             crate::units::uc_host_fwd::farm_owner(player, class)
@@ -1035,8 +1035,8 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
-    fn ground_type(&mut self, tile: u64) -> i64 {
-        crate::units::rec::with_tile(tile, |t| t.terrain_type()).unwrap_or_default()
+    fn ground_type(&mut self, tile: u64) -> i32 {
+        crate::units::rec::with_tile(tile, |t| t.terrain_type() as i32).unwrap_or_default()
     }
     fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
         #[cfg(not(test))]
@@ -1053,7 +1053,7 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
-    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
+    fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
         crate::units::rec::with_read(|token| {
             let row = crate::world::view::ClassView::by_index(token, unit_type as usize)?;
             Some((row.handle(), crate::units::uc_create::ClassProfile::from_class(row.unit_class())))
@@ -1147,10 +1147,8 @@ pub trait UcHost {
     fn previous_part(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
     }
-    fn unit_command(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.command_type()))
-        })
+    fn unit_command(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
     fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
@@ -1192,8 +1190,8 @@ pub trait UcHost {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
         kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
     }
-    fn producer_type(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    fn producer_type(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
     fn paratrooper_bomber(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
