@@ -8,7 +8,7 @@ fn a_paused_unit_only_counts_its_hold() {
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
-    assert!(!h.has(EE_UNITS_UC_GET_VELOCITY));
+    assert!(h.velocity_reads.is_empty());
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
 }
 
@@ -220,7 +220,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
             .answer(EE_UNITS_UC_FRAME, 7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
+            .with_velocity(4.5)
             .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
             .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
             .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);

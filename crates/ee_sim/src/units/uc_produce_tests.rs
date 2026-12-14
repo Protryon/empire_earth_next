@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    stopped_effects: Vec<u64>,
     handed: Vec<(u64, u64)>,
     changed: Vec<u64>,
     limit: i32,
@@ -104,6 +105,9 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
     fn human_owner(&mut self, _: u64) -> bool {
         false
     }
@@ -221,7 +225,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert_eq!(h.loaded, [(1, 9)]);
     assert_eq!(h.free_checks, 1);
     assert_eq!(h.count(EE_UNITS_UC_QUEUE_LEN), 0, "a loaded unit takes no goals");
-    assert_eq!(h.count(EE_UNITS_UC_PLAY_NO_EFFECT), 1);
+    assert_eq!(h.stopped_effects, [1]);
     // full: nothing
     let mut h = base().aircraft(40, 2, 5);
     assert!(!produce_unit(&mut h, 100, 1, 40, false));

@@ -152,7 +152,7 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
         return;
     }
     let trail = s.h.trail(class);
-    if trail != 0 && s.float(EE_UNITS_UC_VELOCITY_FIELD, 0, 0) != 0.0 && s.h.detailed(trail) {
+    if trail != 0 && s.h.unit_velocity(s.unit) != 0.0 && s.h.detailed(trail) {
         update_trail(s.h, class, unit);
     }
     let ripple = s.h.ripple(class);

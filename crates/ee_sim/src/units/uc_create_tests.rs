@@ -103,7 +103,8 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_REMAINS_CLASS, 40);
+    let mut h = Mock::default();
+    h.remains = 40;
     h.human = true;
     h.placement = true;
     create_remains_unit(&mut h, 1, 2);
@@ -118,15 +119,16 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         .answer(EE_UNITS_UC_PROJECTILE_CLASS, 30)
         .with_tile(1)
         .answer(EE_UNITS_UC_CREATE_UNIT_BY, 90)
-        .with_complex(91)
-        .answer(EE_UNITS_UC_NEW_ATTACK_UNIT, 92)
-        .answer(EE_UNITS_UC_CREATION_EFFECT, 1);
+        .with_complex(91);
+    h.attack_goal = 92;
+    h.creation.creation_effect = 1;
+    h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
     assert!(h.has(EE_UNITS_UC_CHAIN_CAPTURE));
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
-    assert!(h.has(EE_UNITS_UC_WORLD_CREATION_EFFECT_ON));
+    assert!(h.notices.contains(&CreationEvent::Attach { unit: 90, effect: 1, keep: false }));
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL), [(91, 92, 0)]);
-    assert!(h.has(EE_UNITS_UC_GET_VELOCITY));
+    assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits.iter().any(|&(pos, target, edit)| pos <= h.at(EE_UNITS_UC_LAUNCH_PROJECTILE)
         && target == 91
         && matches!(edit, UnitEdit::Height(_))));
@@ -138,6 +140,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     let mut h = Mock::default().with_complex(77);
     h.class_by_unit.insert(77, 33);
+    h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
@@ -148,6 +151,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
 #[test]
 fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
     let mut h = Mock::default().with_tile(1);
+    h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
@@ -157,23 +161,23 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
 fn the_turret_launch_fires_from_the_part() {
     let mut h = Mock::default().answer(EE_UNITS_UC_CREATE_AT_BY, 90);
     h.turret = Some(2);
+    h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UC_TURRET_ANGLE), [(0, 2, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
-    assert!(h.has(EE_UNITS_UC_CREATION_EFFECT));
-    assert!(h.has(EE_UNITS_UC_VELOCITY_FIELD));
+    assert!(h.notices.is_empty());
+    assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
 }
 
 #[test]
 fn a_dying_unit_spawns_plays_and_stops() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_DEATH_CLASS, 5)
-        .on_tile(6)
-        .answer(EE_UNITS_UC_DEATH_SOUND, 7)
-        .float(EE_UNITS_UC_SOUND_PARAMETERS, [0.5, 0.25, 1.0, 0.0]);
+    let mut h = Mock::default().float(EE_UNITS_UC_SOUND_PARAMETERS, [0.5, 0.25, 1.0, 0.0]);
+    h.death_audio = 7;
+    h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT));
-    assert_eq!(h.floats_of(EE_UNITS_UC_PLAY_SOUND)[0][..3], [0.5, 0.25, 1.0]);
+    assert_eq!(h.death_calls, [(1, 2)]);
+    assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
+    assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
     assert_eq!(h.animations, [(2, 4)]);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
 }
@@ -181,8 +185,10 @@ fn a_dying_unit_spawns_plays_and_stops() {
 #[test]
 fn an_icbm_dies_silently() {
     let mut h = Mock::default().unit_type(UNIT_TYPE_CP_ICBM).answer(EE_UNITS_UC_UNIT_IS_WALL, 1);
+    h.death_audio = 7;
+    h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
-    assert!(!h.has(EE_UNITS_UC_DEATH_SOUND));
+    assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(h.animations.is_empty());
 }
 

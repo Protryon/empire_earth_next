@@ -36,16 +36,12 @@ pub const EE_UNITS_UC_IS_LAND_BUILDING: i32 = 19;
 pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 /// `unit->mPlayer->mTechnologies->Research(unit->mCurrentResearch, unit)`
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
-/// `unit->PlayEffect(100000)`
-pub const EE_UNITS_UC_PLAY_NO_EFFECT: i32 = 22;
 /// `unit->UpdateOrbitals()`
 pub const EE_UNITS_UC_UPDATE_ORBITALS: i32 = 24;
 /// `class->UpdateCamouflageTimer(unit)`
 pub const EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER: i32 = 25;
 /// `class->UpdateEffects(unit)`
 pub const EE_UNITS_UC_UPDATE_EFFECTS: i32 = 26;
-/// `unit->mCommand != NULL ? unit->mCommand->mType : 0`
-pub const EE_UNITS_UC_COMMAND_KIND: i32 = 27;
 /// `unit->UpdateRottingAwayTime()`
 pub const EE_UNITS_UC_UPDATE_ROTTING: i32 = 28;
 /// unit `a`'s `mNextPart` (0: the unit's)
@@ -60,8 +56,6 @@ pub const EE_UNITS_UC_PHYSICS_STEP: i32 = 37;
 pub const EE_UNITS_UC_UPDATE_RELOAD_TIMER: i32 = 38;
 /// `unit->UpdateTargetSearchTimer()`
 pub const EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER: i32 = 39;
-/// `unit->GetCommandType()`
-pub const EE_UNITS_UC_COMMAND_TYPE: i32 = 42;
 /// `unit->UpdateResourcesRotting()`
 pub const EE_UNITS_UC_UPDATE_RESOURCES_ROTTING: i32 = 44;
 /// `class->UpdateDone(unit)`
@@ -611,6 +605,55 @@ pub trait UcHost {
         crate::units::rec::current_tick().number
     }
 
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
+    }
+    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
+        crate::units::goal_calls::attack(false, unit, target, false)
+    }
+    fn remains_class(&mut self, class: u64) -> u64 {
+        crate::world::game_hooks::with_world(|w| {
+            let id = w.unit_classes().by_handle(class)?.links.mRemainsClass?;
+            Some(w.class(id)?.as_handle())
+        })
+        .unwrap_or_default()
+    }
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let spec = crate::units::rec::with_world_unit(unit, |w, u| {
+                let id = w.unit_classes().by_handle(class)?.links.mDeathClass?;
+                let death = w.class(id)?.as_handle();
+                w.map()?.tile_at_pos(u.rts.mTile?)?;
+                let owner = crate::world::WorldView::from_world(w)?.player(0)?.id();
+                Some((death, owner, u.rts.mTileX, u.rts.mTileY))
+            })
+            .flatten();
+            if let Some((death, owner, x, y)) = spec {
+                crate::units::uc_fwd_view::create_unit(
+                    death,
+                    0,
+                    crate::units::uc_create::tile_pair(x.into(), y.into()),
+                    owner as i32 as i64,
+                    false,
+                );
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected death class {class} {unit}")
+    }
+    fn death_sound(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| {
+            Some(crate::units::rec::unit_view(t, unit)?.stats()?.links().mDeathSound.raw() as u64)
+        })
+        .unwrap_or_default()
+    }
+    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
+        #[cfg(test)]
+        panic!("unexpected sound {sound} {parameters:?}")
+    }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {
@@ -763,6 +806,22 @@ pub trait UcHost {
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
+    }
+    fn unit_command(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.command_type()))
+        })
+    }
+    /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+            .unwrap_or_default()
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
+        #[cfg(test)]
+        panic!("unexpected effect stop on unit {unit}");
     }
     fn start_unit_action(&mut self, unit: u64, action: i64) {
         #[cfg(not(test))]
@@ -1130,7 +1189,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 }
             } else {
                 b.s(EE_UNITS_UC_RESEARCH);
-                b.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+                b.h.stop_unit_effect(unit);
             }
         }
         b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
@@ -1138,7 +1197,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.s(EE_UNITS_UC_UPDATE_ORBITALS);
     b.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    if b.s(EE_UNITS_UC_COMMAND_KIND) == ACTION_UNIT_ROTTING {
+    if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
         let time = b.s(EE_UNITS_UC_UPDATE_ROTTING);
         let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
         while linked != 0 {
@@ -1161,7 +1220,7 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     let result = crate::units::uc_anim::animate(b.h, class, unit);
     refresh_sound(b.h, class, unit);
-    match b.s(EE_UNITS_UC_COMMAND_TYPE) {
+    match b.h.unit_command(unit) {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
             crate::units::uc_anim::fire_on_attack_frame(b.h, class, unit, result, frame);
         }

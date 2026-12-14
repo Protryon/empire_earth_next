@@ -11,6 +11,8 @@ struct Mock {
     pub number: u32,
     pub animations: Vec<(u64, i64)>,
 
+    command: i64,
+    stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
     started: Vec<(u64, i64)>,
     changed: Vec<u64>,
@@ -41,6 +43,10 @@ impl Mock {
         self
     }
 
+    fn with_command(mut self, command: i64) -> Self {
+        self.command = command;
+        self
+    }
     pub fn with_ms(mut self, ms: i32) -> Self {
         self.clock.ms = ms;
         self
@@ -87,6 +93,12 @@ impl UcHost for Mock {
         self.animations.push((unit, animation));
     }
 
+    fn unit_command(&mut self, _: u64) -> i64 {
+        self.command
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
     }
@@ -200,7 +212,7 @@ fn building_production_counts_down_and_produces() {
 #[test]
 fn a_rotting_building_rots_its_parts() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_COMMAND_KIND, 0, 6002)
+        .with_command(6002)
         .answer(EE_UNITS_UC_UPDATE_ROTTING, 0, 900)
         .answer(EE_UNITS_UC_NEXT_PART, 0, 2)
         .answer(EE_UNITS_UC_NEXT_PART, 2, 3);
@@ -210,10 +222,7 @@ fn a_rotting_building_rots_its_parts() {
 
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FRAME, 0, 12)
-        .answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021)
-        .with_coords(-10000, 0);
+    let mut h = Mock::default().answer(EE_UNITS_UC_FRAME, 0, 12).with_command(2021).with_coords(-10000, 0);
     h.physics = true;
     update_animal(&mut h, 100, 1);
     // the animation (uc_anim.rs), then the attack frame's test, in place

@@ -411,7 +411,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         }
     }
     if arg {
-        p.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+        p.h.stop_unit_effect(unit);
     }
     success
 }

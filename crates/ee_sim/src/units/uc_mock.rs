@@ -17,6 +17,12 @@ pub struct Mock {
     pub number: u32,
     pub animations: Vec<(u64, i64)>,
 
+    pub velocity: f32,
+    pub velocity_reads: Vec<u64>,
+    pub command: i64,
+    pub command_reads: Vec<(u64, usize)>,
+    pub stopped_effects: Vec<u64>,
+    pub owner_id: u32,
     pub(super) clock: crate::units::rec::Tick,
     pub health_changes: Vec<(u64, i32)>,
     pub selected_unit: Option<u64>,
@@ -75,6 +81,11 @@ pub struct Mock {
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub allocations: Vec<(u64, u64, Placement)>,
+    pub attack_goal: u64,
+    pub remains: u64,
+    pub death_calls: Vec<(u64, u64)>,
+    pub death_audio: u64,
+    pub sounds_played: Vec<(u64, [f32; 3])>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
     pub projections: Vec<[f32; 3]>,
@@ -131,6 +142,14 @@ impl Mock {
         self
     }
 
+    pub fn with_velocity(mut self, v: f32) -> Self {
+        self.velocity = v;
+        self
+    }
+    pub fn with_command(mut self, command: i64) -> Self {
+        self.command = command;
+        self
+    }
     pub fn with_ms(mut self, ms: i32) -> Self {
         self.clock.ms = ms;
         self
@@ -304,6 +323,16 @@ impl UcHost for Mock {
         self.animations.push((unit, animation));
     }
 
+    fn unit_player_id(&mut self, _: u64) -> u32 {
+        self.owner_id
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
+    fn unit_command(&mut self, unit: u64) -> i64 {
+        self.command_reads.push((unit, self.log.len()));
+        self.command
+    }
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
     }
@@ -314,6 +343,25 @@ impl UcHost for Mock {
         self.clock.number
     }
 
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        self.velocity_reads.push(unit);
+        self.velocity
+    }
+    fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
+        self.attack_goal
+    }
+    fn remains_class(&mut self, _: u64) -> u64 {
+        self.remains
+    }
+    fn place_death_class(&mut self, class: u64, unit: u64) {
+        self.death_calls.push((class, unit));
+    }
+    fn death_sound(&mut self, _: u64) -> u64 {
+        self.death_audio
+    }
+    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+        self.sounds_played.push((sound, parameters));
+    }
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move

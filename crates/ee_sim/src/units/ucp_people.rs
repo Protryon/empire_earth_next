@@ -78,7 +78,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
         s.h.start_unit_action(unit, ACTION_IDLE);
         s.h.unit_action_changed(unit);
     }
-    s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+    s.h.stop_unit_effect(s.unit);
     s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
     s.h.research(unit, technology);
     if s.h.living(unit) {
@@ -125,7 +125,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
     }
     if timer == 0 || (timer > 0 && step <= 0) {
-        let action = s.s(EE_UNITS_UC_COMMAND_KIND);
+        let action = s.h.unit_command(s.unit);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
             let goal = s.h.current_goal(s.unit);
             if goal != 0 {
@@ -157,7 +157,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if bundeswehr {
             play_unit_effect(s.h, class, unit, technology);
         }
-        s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
+        s.h.stop_unit_effect(s.unit);
         s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
         if !bundeswehr {
             s.h.research(unit, technology);
@@ -773,7 +773,7 @@ pub mod game {
         update_conversion(&mut Game::default(), class, unit, |h, target| {
             // Resolve the same live or staged owner as creation and use the
             // player's actual ID, which can differ from its staging slot.
-            let id = S { h, class, unit }.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            let id = i64::from(h.unit_player_id(unit));
             crate::units::uu_body::game::convert(target, id, true, &mut commands)
         });
     }

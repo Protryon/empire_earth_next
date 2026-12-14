@@ -30,6 +30,12 @@ impl UcHost for Citizen {
         self.base.production_time(unit)
     }
 
+    fn stop_unit_effect(&mut self, u: u64) {
+        self.base.stop_unit_effect(u)
+    }
+    fn unit_command(&mut self, u: u64) -> i64 {
+        self.base.unit_command(u)
+    }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
@@ -114,10 +120,12 @@ impl CitizenHost for Citizen {
 
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
-    let mut h = Citizen { base: Mock::default().with_life(&[true]), goals: vec![4, 1], ..Default::default() };
+    let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
     play_unit_effect(&mut h, 1, 2, 77);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
+    assert_eq!(h.base.stopped_effects, [2]);
+    assert_eq!(h.base.life_reads, [2, 2]);
     assert!(h.placed.is_empty() && h.sounds.is_empty());
 }
 
@@ -137,7 +145,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
 #[test]
 fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
     let mut h = Citizen {
-        base: Mock::default().with_ms(100).answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE).with_goal(9),
+        base: Mock::default().with_ms(100).with_command(ACTION_GATHER_RESOURCE).with_goal(9),
         timer: 50,
         research: TECH_NONE,
         ..Default::default()
