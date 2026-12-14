@@ -349,11 +349,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         self.h.uc(op, self.class, self.unit, a, b, 0, &mut f);
         f[0]
     }
-    /// a statement taking one float (`f[0]`)
-    pub(crate) fn with_float(&mut self, op: i32, a: u64, value: f32) -> i64 {
-        let mut f = [value, 0.0, 0.0, 0.0];
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut f)
-    }
     /// a statement taking (or answering) a point (`f[0..3]`)
     pub(crate) fn point(&mut self, op: i32, a: u64, b: i64, c: i64, p: &mut [f32; 3]) -> i64 {
         let mut f = [p[0], p[1], p[2], 0.0];
@@ -1082,7 +1077,7 @@ pub fn run<H: UcCreateRust + ?Sized>(
     })
 }
 
-/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's, uc_media.rs's).
+/// Every body of `ee_units_uc_call` (this module's, uc_anim.rs's).
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
     h: &mut H,
@@ -1097,7 +1092,6 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
 ) -> i64 {
     run(h, what, class, unit, a, b, c, f, m)
         .or_else(|| crate::units::uc_anim::run(h, what, class, unit, a, b, c, f))
-        .or_else(|| crate::units::uc_media::run(h, what, class, unit, a, b, c))
         .unwrap_or(0)
 }
 

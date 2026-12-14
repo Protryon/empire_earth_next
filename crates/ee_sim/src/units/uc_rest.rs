@@ -71,40 +71,20 @@ pub const EE_UNITS_UC_R_IS_SEEN: i32 = 3127;
 pub const EE_UNITS_UC_R_DOPPLER_PITCH: i32 = 3128;
 /// unit `a`'s `mTileNode != NULL`
 pub const EE_UNITS_UC_R_HAS_TILE_NODE: i32 = 3129;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Load(false)`
-pub const EE_UNITS_UC_R_LOAD_INDICATOR: i32 = 3130;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Unload()`
-pub const EE_UNITS_UC_R_UNLOAD_INDICATOR: i32 = 3131;
-/// `class->BaseLoadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_LOAD_MEDIA: i32 = 3132;
-/// `class->BaseUnloadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_UNLOAD_MEDIA: i32 = 3133;
 /// unit `a`'s `mTile`
 pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
 /// RTS tile `a`'s `mUnits = AddUnit(unit b, mUnits)`
 pub const EE_UNITS_UC_R_RTS_TILE_ADD: i32 = 3137;
 /// RTS tile `a`'s `RemoveUnit(unit b)`
 pub const EE_UNITS_UC_R_RTS_TILE_REMOVE: i32 = 3138;
-/// class `a`'s `Reference()`
-pub const EE_UNITS_UC_R_CLASS_REFERENCE: i32 = 3139;
 /// class `a`'s `Dereference()`
 pub const EE_UNITS_UC_R_CLASS_DEREFERENCE: i32 = 3140;
 /// `gUnitClassTable[b]`
 pub const EE_UNITS_UC_R_TABLE_GET: i32 = 3141;
 /// `gUnitClassTable[b] = class a`
 pub const EE_UNITS_UC_R_TABLE_SET: i32 = 3142;
-/// `EEUnitClass::sUnitTypes.push_back(b)`
-pub const EE_UNITS_UC_R_TYPES_PUSH: i32 = 3143;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_R_CLASS_COUNT: i32 = 3144;
-
-/// `sUnitTypes.push_back(unit_type)`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_types_push(unit_type: u32) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.unit_classes_mut().push_sorted_type(crate::ids::ClassId::new(unit_type as u16));
-    });
-}
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over each class's localized name in byte order.
 #[cfg_attr(test, allow(dead_code))]
@@ -168,8 +148,6 @@ pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH: i32 = 3200;
 pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED: i32 = 3201;
 pub const EE_UNITS_UC_DO_R_ELEVATION_FACTOR: i32 = 3203;
 pub const EE_UNITS_UC_DO_R_UPDATE_ORBITALS: i32 = 3204;
-pub const EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA: i32 = 3205;
-pub const EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA: i32 = 3206;
 pub const EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE: i32 = 3207;
 pub const EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE: i32 = 3208;
 pub const EE_UNITS_UC_DO_R_REGISTER_CLASS: i32 = 3209;
@@ -420,19 +398,6 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
 }
 
-/// `BasicPriestLoadMedia(player)` (`load`) / `BasicPriestUnloadMedia(player)`: the conversion indicator, then the
-/// class's media.
-pub fn priest_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: bool) {
-    let mut s = S { h, class, unit: 0 };
-    if load {
-        s.s(EE_UNITS_UC_R_LOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_LOAD_MEDIA, player);
-    } else {
-        s.s(EE_UNITS_UC_R_UNLOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, player);
-    }
-}
-
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
 pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
     let mut s = S { h, class, unit: 0 };
@@ -442,17 +407,11 @@ pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool
     }
 }
 
-/// `RegisterUnitClass(class)`: the class (referenced) in the table under its unit type, the type in the list.
-pub fn register_class<H: UcHost + ?Sized>(h: &mut H, class: u64) {
-    let mut s = S { h, class: 0, unit: 0 };
-    if class == 0 {
-        return;
+/// Register the pending class and publish its type in one world borrow.
+pub fn register_class(class: u64) {
+    if class != 0 {
+        crate::world::game_hooks::with_world_mut(|world| world.unit_classes_mut().register_pending(class));
     }
-    s.a(EE_UNITS_UC_R_CLASS_REFERENCE, class);
-    let unit_type = s.h.class_profile(class).signed_type();
-    s.ab(EE_UNITS_UC_R_TABLE_SET, class, unit_type);
-    let unit_type = s.h.class_profile(class).signed_type();
-    s.b(EE_UNITS_UC_R_TYPES_PUSH, unit_type);
 }
 
 /// `ReleaseUnitClass(type)`: the table's class for the type dereferenced and cleared.
@@ -750,11 +709,9 @@ pub fn run<H: UcHost + UcRestRust + ?Sized>(
         EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED => helicopter_priest_created(h, class, unit),
         EE_UNITS_UC_DO_R_ELEVATION_FACTOR => f[0] = elevation_factor(h, class, unit, a),
         EE_UNITS_UC_DO_R_UPDATE_ORBITALS => update_orbitals(h, unit),
-        EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA => priest_media(h, class, a, true),
-        EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA => priest_media(h, class, a, false),
         EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE => base_tile(h, class, a, true),
         EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE => base_tile(h, class, a, false),
-        EE_UNITS_UC_DO_R_REGISTER_CLASS => register_class(h, a),
+        EE_UNITS_UC_DO_R_REGISTER_CLASS => register_class(a),
         EE_UNITS_UC_DO_R_RELEASE_CLASS => release_class(h, b),
         EE_UNITS_UC_DO_R_RELEASE_CLASSES => release_classes(h),
         EE_UNITS_UC_DO_R_UNIT_REMOVED => unit_removed(h, class),

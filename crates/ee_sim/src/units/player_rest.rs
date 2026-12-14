@@ -30,11 +30,6 @@ pub const EE_UNITS_PLAYER_BODY_RTS_CHECKSUM: i32 = 203;
 pub const EE_UNITS_PLAYER_BODY_TECH_CHECKSUM: i32 = 204;
 /// `a->AddChecksum(UString("EEPlayer"), b)`
 pub const EE_UNITS_PLAYER_BODY_ADD_CHECKSUM: i32 = 205;
-/// town `a`'s `SetSerial(gContinentManager.NewSerial())`, `gContinentManager.AddArea(town a)`; the herds' two
-pub const EE_UNITS_PLAYER_BODY_TOWN_SERIAL: i32 = 209;
-pub const EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA: i32 = 210;
-pub const EE_UNITS_PLAYER_BODY_HERD_SERIAL: i32 = 242;
-pub const EE_UNITS_PLAYER_BODY_HERD_ADD_AREA: i32 = 243;
 /// complex unit `a`'s `GetNumGoalQueues()`
 pub const EE_UNITS_PLAYER_BODY_GOAL_QUEUES: i32 = 211;
 /// complex unit `a`'s `ClearGoalQueue(b)`
@@ -74,9 +69,6 @@ pub const EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: i32 = 234;
 pub const EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: i32 = 235;
 pub const EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: i32 = 236;
 // (237: the result line's chat entry, now `announce_result`)
-/// town `a`'s `GetHullPointCount()`, `GetHullPoint(b)` (packed as the closest point)
-pub const EE_UNITS_PLAYER_BODY_HULL_COUNT: i32 = 238;
-pub const EE_UNITS_PLAYER_BODY_HULL_POINT: i32 = 239;
 /// town `a`'s `mPatrolGroup = b`
 pub const EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL: i32 = 240;
 
@@ -102,8 +94,7 @@ pub const EE_UNITS_PLAYER_BODY_TECH_LOAD: i32 = 285;
 pub const EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE: i32 = 286;
 pub const EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED: i32 = 287;
 pub const EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: i32 = 288;
-/// `delete` herd `a` (the areas' delete: `EEDeletePointers`)
-pub const EE_UNITS_PLAYER_BODY_HERD_DELETE: i32 = 292;
+
 /// complex unit `a`'s `Kill(b, 0, 0)`
 pub const EE_UNITS_PLAYER_BODY_KILL_KILLED: i32 = 299;
 /// Class upgrade slots and lookup by index.
@@ -114,34 +105,11 @@ const IDS_MSG_GAME: i64 = 31813;
 const IDS_PLAYER_HAS_BEEN_DEFEATED: i64 = 31814;
 const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 
-// ---- the members (`ee_units_player_rest`'s `what`)
-pub const EE_UNITS_PLAYER_REST_NEAREST_AREA: u32 = 1;
-pub const EE_UNITS_PLAYER_REST_CHECKSUM: u32 = 2;
-pub const EE_UNITS_PLAYER_REST_REGISTER: u32 = 4;
-pub const EE_UNITS_PLAYER_REST_UNIT_REMOVED: u32 = 5;
-pub const EE_UNITS_PLAYER_REST_REMOVE_ALLY: u32 = 6;
-pub const EE_UNITS_PLAYER_REST_REMOVE_PATROL: u32 = 7;
-pub const EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD: u32 = 8;
-pub const EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA: u32 = 9;
-pub const EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA: u32 = 10;
-pub const EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE: u32 = 11;
-pub const EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS: u32 = 12;
-pub const EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS: u32 = 13;
-pub const EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS: u32 = 14;
-pub const EE_UNITS_PLAYER_REST_WONDER_TIME: u32 = 15;
-pub const EE_UNITS_PLAYER_REST_SET_ALL_RESOURCES: u32 = 16;
-pub const EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC: u32 = 17;
-pub const EE_UNITS_PLAYER_REST_REMOVING_UNIT: u32 = 18;
-pub const EE_UNITS_PLAYER_REST_SET_GAME_RESULT: u32 = 19;
-pub const EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL: u32 = 20;
-pub const EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT: u32 = 21;
-/// `CheckButtonsPreloaded(class)` (b 1) and `LoadUnitClassMedia(class)` (b 0): a media warning
-pub const EE_UNITS_PLAYER_REST_MEDIA_CHECK: u32 = 23;
-pub const EE_UNITS_PLAYER_REST_KILL_HERD_UNITS: u32 = 24;
-pub const EE_UNITS_PLAYER_REST_ADD_TO_REPATROL: u32 = 26;
-
 /// The C++ and the views these bodies read.
 pub trait RestHost {
+    fn register_area(&mut self, area: u64);
+    fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool;
+
     /// one operation of the player's body host on player `p`
     fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64;
     /// the player's lists (player_lists.rs): one operation
@@ -278,13 +246,7 @@ pub fn register<H: RestHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
         if area == 0 {
             continue;
         }
-        let (serial, add) = if kind == 0 {
-            (EE_UNITS_PLAYER_BODY_TOWN_SERIAL, EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA)
-        } else {
-            (EE_UNITS_PLAYER_BODY_HERD_SERIAL, EE_UNITS_PLAYER_BODY_HERD_ADD_AREA)
-        };
-        h.body(serial, p, area, 0, 0);
-        h.body(add, p, area, 0, 0);
+        h.register_area(area);
     }
 }
 
@@ -485,16 +447,14 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
             continue;
         }
         for point in h.pg_points(group) {
-            let hulls = h.body(EE_UNITS_PLAYER_BODY_HULL_COUNT, p, town, 0, 0) as u32;
-            for v in 0..hulls {
-                let (hx, hy) = unpack(h.body(EE_UNITS_PLAYER_BODY_HULL_POINT, p, town, v as i64, 0));
-                if h.body(EE_UNITS_PLAYER_BODY_TILE_X, p, point, 0, 0) as i32 == hx
-                    && h.body(EE_UNITS_PLAYER_BODY_TILE_Y, p, point, 0, 0) as i32 == hy
-                {
-                    h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, p, town, group as i64, 0);
-                    h.pg_reference(group);
-                    return true;
-                }
+            let tile = (
+                h.body(EE_UNITS_PLAYER_BODY_TILE_X, p, point, 0, 0) as i32,
+                h.body(EE_UNITS_PLAYER_BODY_TILE_Y, p, point, 0, 0) as i32,
+            );
+            if h.on_town_hull(town, tile) {
+                h.body(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, p, town, group as i64, 0);
+                h.pg_reference(group);
+                return true;
             }
         }
     }
@@ -719,6 +679,12 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
     }
 }
 
+pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
+    for i in 0..4 {
+        h.body(EE_UNITS_PLAYER_BODY_ATC_UPDATE, p, 0, i, 0);
+    }
+}
+
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
 pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, p: u64, herd: u64, killed: bool) {
     for u in h.herd_units(herd).into_iter().rev() {
@@ -801,42 +767,9 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
     }
 }
 
-/// Runs member `what` on player `p` (`a` an object, `b`, `c` values; the answer for those that have one).
-pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c: i64) -> i64 {
-    match what {
-        EE_UNITS_PLAYER_REST_NEAREST_AREA => return nearest_area(h, p, b as i32, c as i32, a != 0) as i64,
-        EE_UNITS_PLAYER_REST_CHECKSUM => checksum(h, p, a),
-        EE_UNITS_PLAYER_REST_REGISTER => register(h, p, b),
-        EE_UNITS_PLAYER_REST_UNIT_REMOVED => unit_removed(h, p, a),
-        EE_UNITS_PLAYER_REST_REMOVE_ALLY => remove_ally(h, p, a),
-        EE_UNITS_PLAYER_REST_REMOVE_PATROL => remove_patrol_group(h, p, a),
-        EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD => return finish_units_load(h, p, b, c),
-        EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA => unload_all_class_media(h, p),
-        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA => load_all_class_media(h, p),
-        EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE => unit_goal_done(h, p, a),
-        EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS => refresh_town_groups(h, p),
-        EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS => reset_wonder_timers(h, p, a),
-        EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS => delay_wonder_timers(h, p, b as i32),
-        EE_UNITS_PLAYER_REST_WONDER_TIME => {
-            let w = h.list_at(p, EE_UNITS_LISTS_WONDERS, b as usize);
-            return h.body(EE_UNITS_PLAYER_BODY_CLOAKED, p, w, 0, 0) as u32 as i32 as i64;
-        }
-        EE_UNITS_PLAYER_REST_SET_ALL_RESOURCES => set_all_resources(h, p, b as i32),
-        EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC => {
-            for i in 0..4 {
-                h.body(EE_UNITS_PLAYER_BODY_ATC_UPDATE, p, 0, i, 0);
-            }
-        }
-        EE_UNITS_PLAYER_REST_REMOVING_UNIT => removing_unit(h, p, a),
-        EE_UNITS_PLAYER_REST_SET_GAME_RESULT => set_game_result(h, p, b as i32),
-        EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL => return i64::from(adopt_town_patrol(h, p, a)),
-        EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT => clear_footprint(h, p, a),
-        EE_UNITS_PLAYER_REST_MEDIA_CHECK => media_check(h, p, a as i32, b != 0),
-        EE_UNITS_PLAYER_REST_KILL_HERD_UNITS => kill_herd_units(h, p, a, b != 0),
-        EE_UNITS_PLAYER_REST_ADD_TO_REPATROL => add_to_repatrol(h, p, a),
-        _ => {}
-    }
-    0
+pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32 {
+    let wonder = h.list_at(p, EE_UNITS_LISTS_WONDERS, index);
+    h.body(EE_UNITS_PLAYER_BODY_CLOAKED, p, wonder, 0, 0) as i32
 }
 
 #[cfg(not(test))]
@@ -846,13 +779,20 @@ pub mod game {
     pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
 
-    pub(crate) struct Game;
+    pub struct Game;
 
     pub fn write_media(player: u64, write: impl FnMut(&[u8])) {
         dump_media(&mut Game, player, write);
     }
 
     impl RestHost for Game {
+        fn register_area(&mut self, area: u64) {
+            crate::astar::cm_passes::register_player_area(area);
+        }
+        fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool {
+            crate::astar::objects::with_area(town, |area, _| area.hull_points().iter().any(|p| (p.x, p.y) == point))
+                .unwrap_or(false)
+        }
         fn body(&mut self, op: i32, p: u64, a: u64, b: i64, c: i64) -> i64 {
             crate::units::player_body::body_host(op, p, a, b, c)
         }
@@ -960,8 +900,7 @@ pub mod game {
             .unwrap_or((0, 0))
         }
         fn reset_tech_tree(&mut self, p: u64) {
-            use crate::units::player_body::{run, EE_UNITS_PLAYER_DO_RESET_TECH_TREE};
-            run(&mut crate::units::group_host::GameGroups, p, EE_UNITS_PLAYER_DO_RESET_TECH_TREE, 0, 0, 0, 0.0);
+            crate::units::player_body::reset_tech_tree(&mut crate::units::group_host::GameGroups, p);
         }
         fn unit_player(&mut self, u: u64) -> u64 {
             crate::units::rec::unit_player_handle(u)
@@ -1031,23 +970,6 @@ pub mod game {
     #[inline(never)]
     pub fn ee_player_set_game_result(player: *mut c_void, state: i32) {
         set_game_result(&mut Game, player as u64, state);
-    }
-
-    /// Safe internal entry for `EE_UNITS_PLAYER_REST_*` actions on `player`.
-    pub(crate) fn run_rest(player: u64, what: u32, args: (u64, i64, i64)) -> i64 {
-        if what == EE_UNITS_PLAYER_REST_SET_GAME_RESULT {
-            set_game_result(&mut Game, player, args.1 as i32);
-            return 0;
-        }
-        run(&mut Game, player, what, args.0, args.1, args.2)
-    }
-
-    /// The player's member `what` (`EE_UNITS_PLAYER_REST_*`) on `player`.
-    ///
-    /// # Safety
-    /// `player` a live player; `a` the member's object where it takes one.
-    pub fn ee_units_player_rest(player: *mut c_void, what: u32, a: u64, b: i64, c: i64) -> i64 {
-        run_rest(player as u64, what, (a, b, c))
     }
 }
 

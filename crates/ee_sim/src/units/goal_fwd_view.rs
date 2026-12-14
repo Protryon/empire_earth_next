@@ -170,16 +170,11 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::cu_fwd_view::unit_dereference(a);
                 0
             }
-            crate::units::rust_goal::EE_UNITS_GOAL_HOST_PLAYER_GROUP => {
-                crate::units::player_body::game::ee_units_player_body(
-                    crate::units::cu_fwd_view::owner(a) as usize as *mut std::ffi::c_void,
-                    crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
-                    b as u32 as u64,
-                    0,
-                    0,
-                    0.0,
-                )
-            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_PLAYER_GROUP => crate::units::player_body::patrol_group(
+                &mut crate::units::group_host::GameGroups,
+                crate::units::cu_fwd_view::owner(a),
+                b as u32 as u64,
+            ) as i64,
             EE_UNITS_GOAL_HOST_FACES_TARGET => {
                 i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class_of(a), a, b, false))
             }
@@ -292,25 +287,33 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CHECK_BUTTONS => {
-                let w = crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
-                crate::units::player_rest::game::ee_units_player_rest(p(a), w, io.i[0] as i32 as u64, 1, 0);
+                crate::units::player_rest::media_check(
+                    &mut crate::units::player_rest::game::Game,
+                    a as u64,
+                    io.i[0] as i32,
+                    true,
+                );
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_LOAD_CLASS_MEDIA => {
-                let w = crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
                 let kind = rec::with_unit_class(b, |_, c| c.fields.mUnitType as u64).unwrap_or(0);
-                crate::units::player_rest::game::ee_units_player_rest(p(cu_fwd_view::owner(a)), w, kind, 0, 0);
+                crate::units::player_rest::media_check(
+                    &mut crate::units::player_rest::game::Game,
+                    cu_fwd_view::owner(a),
+                    kind as i32,
+                    false,
+                );
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_LOAD_MEDIA => {
-                let w = crate::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA;
-                crate::units::unit_calls::game::ee_units_unit_call(w, p(a), 0, 0, 0, 0);
+                crate::units::unit_calls::game::load_media(a, false);
                 0
             }
-            rust_goal::EE_UNITS_GOAL_HOST_NEAREST_SITE => {
-                let w = crate::units::player_body::EE_UNITS_PLAYER_DO_NEAREST_SITE;
-                crate::units::player_body::game::ee_units_player_body(p(cu_fwd_view::owner(a)), w, a, 0, 0, 0.0)
-            }
+            rust_goal::EE_UNITS_GOAL_HOST_NEAREST_SITE => crate::units::player_body::nearest_construction_site(
+                &mut crate::units::group_host::GameGroups,
+                cu_fwd_view::owner(a),
+                a,
+            ) as i64,
             rust_goal::EE_UNITS_GOAL_HOST_CAN_PRODUCE => {
                 let tech = rec::with_unit_class(b, |_, c| c.fields.mTechnology).unwrap_or(0);
                 let owner = p(cu_fwd_view::owner(a));

@@ -60,8 +60,11 @@ impl GameOverHost for Game<'_> {
     }
     fn set_result(&mut self, player: u64, result: i64) {
         if let Some(p) = self.player(player) {
-            use ee_sim::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_SET_GAME_RESULT};
-            ee_units_player_rest(p.handle() as *mut _, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, result, 0);
+            ee_sim::units::player_rest::set_game_result(
+                &mut ee_sim::units::player_rest::game::Game,
+                p.handle(),
+                result as i32,
+            );
         }
     }
     fn can_train(&mut self, player: u64) -> bool {

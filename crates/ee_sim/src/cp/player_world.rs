@@ -222,14 +222,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
         }
         EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
         EE_CP_PLAYER_KILL => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, true, false, false);
             0
         }
         EE_CP_PLAYER_CLASS_IS_TRANSPORT => {
@@ -323,14 +316,9 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0,
         ) as usize as i64,
         // ---- the placement's (EE_CP_PLACE_*)
-        EE_CP_PLACE_PASSABILITY => crate::units::player_body::game::ee_units_player_body(
-            p(me),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
-            0,
-            0,
-            0,
-            0.0,
-        ) as i32 as i64,
+        EE_CP_PLACE_PASSABILITY => {
+            crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, me) as i64
+        }
         EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as u32) as i64,
         EE_CP_PLAYER_SET_EMPTY
         | EE_CP_PLAYER_SET_HAS

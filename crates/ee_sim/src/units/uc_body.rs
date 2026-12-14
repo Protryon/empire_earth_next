@@ -355,22 +355,33 @@ pub enum UnitEdit {
     RegenerationTimer(i32),
     PhysicsAction(u32),
     DisableCommands,
+    Commandable(bool),
+    Ammunition(u32),
     AnimationPaused(bool),
     AnimationTime(u32),
     NextFrame(i32),
-    AnimationFrame { next: i32, fraction: f32 },
+    AnimationFrame {
+        next: i32,
+        fraction: f32,
+    },
     TrailTimer(i32),
     RememberHitPoints,
     RememberMaxHitPoints,
     OwnLauncher,
     Launcher(u64),
     Height(f32),
+    /// Aircraft assign height unconditionally, including the sign of zero.
+    FlightHeight(f32),
     GateDirection(u32),
-    GateAppearance { tinted: bool, direction: u32 },
+    GateAppearance {
+        tinted: bool,
+        direction: u32,
+    },
     ExitingUnit(i32),
     Facing(u32),
     Tinted(bool),
     Power(i32),
+    SpendFaith(i64),
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
@@ -577,6 +588,8 @@ impl UnitEdit {
             Self::RottingTime(time) => c.mRottingAwayTime = time,
             Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
             Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
+            Self::Commandable(allowed) => c.mIsCommandable = allowed,
+            Self::Ammunition(count) => c.mAmmunition = count,
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,
@@ -593,6 +606,7 @@ impl UnitEdit {
             // Preserve the sign of zero when the previous and new heights compare equal.
             Self::Height(height) if c.mHeight != height => c.mHeight = height,
             Self::Height(_) => {}
+            Self::FlightHeight(height) => c.mHeight = height,
             Self::GateDirection(direction) => c.mGateDirection = direction,
             Self::GateAppearance { tinted, direction } => {
                 if tinted && c.mIsTinted {
@@ -606,6 +620,7 @@ impl UnitEdit {
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
+            Self::SpendFaith(cost) => c.mPower = (i64::from(c.mPower) - cost) as i32,
             Self::Power(power) => c.mPower = power,
         }
         if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
@@ -776,8 +791,7 @@ pub trait UcHost {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
-                let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
-                self.uc(op, class, unit, a, 0, 0, &mut [0.0; 4])
+                self.uc(op, class, unit, target, 0, 0, &mut [0.; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])

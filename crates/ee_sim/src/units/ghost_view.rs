@@ -1,341 +1,283 @@
-//! Placement record operations. Only copyable data crosses the borrow boundary
-//! into the dock, terrain and class callbacks, which may reenter the simulation.
-
-use crate::units::ghost_body::*;
-use crate::units::ghost_make::*;
-use crate::units::ghost_more::*;
-use crate::units::obj_fields::{ghost_id, EeUnitsGhostFields, GhostObj};
+//! Copy only owned placement data before invoking game services.
+use super::ghost_body::*;
+use super::obj_fields::ghost_id;
 use crate::World;
 
-impl GhostUpdate {
-    pub(crate) fn apply(self, ghost: &mut GhostObj) {
-        let fields = &mut ghost.fields;
-        match self {
-            Self::Reset => {
-                // Reset leaves orientation, the overlap set and the spare word intact.
-                *fields = EeUnitsGhostFields {
-                    mUnitSet: fields.mUnitSet,
-                    mU332: fields.mU332,
-                    mAnimation: RESET_ANIMATION as i32,
-                    ..Default::default()
-                };
-                Self::Position([0.0; 3]).apply(ghost);
-            }
-            Self::Position(xyz) => {
-                for (row, value) in ghost.transformation.m.iter_mut().zip(xyz) {
-                    row[3] = value;
-                }
-            }
-            Self::Animation { frame, index } => {
-                fields.mFrame = frame;
-                fields.mAnimation = index;
-            }
-            Self::Tile(x, y) => {
-                fields.mTileX = x;
-                fields.mTileY = y;
-            }
+impl Class {
+    fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+        Self {
+            handle,
+            kind: f.mUnitType as i32 as i64,
+            category: f.mCategory as i64,
+            size: f.mTileSize as i64,
+            fixed: f.mMaxAngularVelocity == 0.,
+            complex: f.mIsComplex == 1,
+            overlap: f.mOverlapUnitSet,
         }
+    }
+    #[cfg(not(test))]
+    fn resolve(handle: u64) -> Self {
+        super::host_fwd::class_fields_opt(handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
     }
 }
 
-enum Edit {
-    TileX(i32),
-    TileY(i32),
-    Height(usize, f32),
-    Footprint(usize, usize, bool),
-    Placeable(bool),
-    CopyPlacement,
-    Player(usize),
-    Class(u64),
-    NoMedia(bool),
-    Overlap(u64),
-}
-
-fn write_in(world: &mut World, ghost: u64, edit: Edit) -> Option<i64> {
-    let id = ghost_id(ghost)?;
-    // Resolve class data before borrowing the target record mutably.
-    match edit {
-        Edit::Class(handle) => {
-            let class = world.unit_classes().id_of_handle(handle);
-            world.ghost_mut(id)?.fields.mUnitClass = class;
-        }
-        Edit::Overlap(handle) => {
-            let set = world.unit_classes().by_handle(handle)?.fields.mOverlapUnitSet;
-            world.ghost_mut(id)?.fields.mUnitSet = set;
-        }
-        Edit::TileX(x) => world.ghost_mut(id)?.fields.mTileX = x,
-        Edit::TileY(y) => world.ghost_mut(id)?.fields.mTileY = y,
-        Edit::Height(i, z) => *world.ghost_mut(id)?.fields.mHeights.get_mut(i)? = z,
-        Edit::Footprint(x, y, on) => *world.ghost_mut(id)?.fields.mFootprint.get_mut(x)?.get_mut(y)? = on,
-        Edit::Placeable(on) => world.ghost_mut(id)?.fields.mCanPlace = on,
-        Edit::CopyPlacement => {
-            let f = &mut world.ghost_mut(id)?.fields;
-            f.mFootprint[0][0] = f.mCanPlace;
-        }
-        Edit::Player(handle) => {
-            world.ghost_mut(id)?.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(handle)
-        }
-        Edit::NoMedia(on) => world.ghost_mut(id)?.fields.mNoMedia = on,
+impl Placement {
+    fn read(w: &World, g: u64) -> Option<Self> {
+        let o = w.ghost(ghost_id(g)?)?;
+        let f = &o.fields;
+        let cls = f.mUnitClass.and_then(|id| w.class(id));
+        let player = f.mPlayer.raw() as u64;
+        let owner = w.player_by_handle(player);
+        let upgrade = cls.and_then(|c| owner?.objects.upgrades.get(c.fields.mUnitType as usize).copied());
+        Some(Self {
+            class: cls.map_or_else(Class::default, |c| Class::from_fields(c.as_handle(), &c.fields)),
+            tile: [f.mTileX, f.mTileY],
+            position: std::array::from_fn(|i| o.transformation.m[i][3]),
+            player,
+            player_id: owner.map(|p| p.raw_id()),
+            free_camera: w.shared.camera.free(),
+            placeable: f.mCanPlace,
+            no_media: f.mNoMedia,
+            upgrade,
+            model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
+        })
     }
-    Some(0)
+
+    #[cfg(not(test))]
+    pub(crate) fn get(g: u64) -> Self {
+        crate::world::game_hooks::with_world(|w| Self::read(w, g)).unwrap_or_default()
+    }
 }
 
-enum Query {
-    ClassAt(usize),
-    Fixed(u64),
-    ClassType(u64),
-    ClassSize(u64),
-    ClassCategory(u64),
-    AirportSize,
-    StartFrame(usize),
-    ClassMedia(Option<i32>),
-    PostUnload,
-    WritePlayer,
-    Volcano([i32; 2]),
-    TileExists(i32, i32),
-    Terrain(i64, i64),
-    TileX,
-    TileY,
-    Placeable,
-    NoMedia,
-    UnitType,
-    Category,
-    TileSize,
-    Complex,
-    Wall(u64),
-    UnitTile(u64, bool),
-    Tinted(u64),
-    GateDirection(u64),
-    LandBuilding,
-    Unblocked(i32, i32),
-}
-
-/// Media and placement calls must wait until the world borrow ends.
-#[derive(Debug, PartialEq)]
-enum Read {
-    Value(i64),
-    ClassMedia { player: u64, upgrade: u64, request: crate::units::upgrade_media::Request },
-    PostUnload { player: u32, unit_type: i32 },
-    WritePlayer(u32),
-    Volcano { player: u32, tile: [i32; 2] },
-    StartFrame { model: u64, index: usize },
-    LandBuilding(u64),
-    Unblocked { player: u64, unit_type: i32, tile: u64 },
-}
-
-fn read_in(w: &World, ghost: u64, query: Query) -> Option<Read> {
-    let fields = || Some(&w.ghost(ghost_id(ghost)?)?.fields);
-    let class = || w.class(fields()?.mUnitClass?);
-    let unit = |a| crate::units::rec::unit_in(w, a);
-    let player = || fields().map_or(0, |f| f.mPlayer.raw() as u64);
-    let owner = || w.player_by_handle(player());
-    let owner_id = || owner().map_or(0, |p| p.raw_id());
-    let unit_type = || class().map_or(0, |c| c.fields.mUnitType as i32);
-    Some(Read::Value(match query {
-        Query::ClassMedia(load_type) => {
-            let Some(owner) = owner() else { return Some(Read::Value(0)) };
-            let ty = load_type.unwrap_or_else(unit_type) as u32 as usize;
-            let Some(&upgrade) = owner.objects.upgrades.get(ty) else { return Some(Read::Value(0)) };
-            let request = if load_type.is_some() {
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
-            } else {
-                crate::units::upgrade_media::Request::Unload
-            };
-            return Some(Read::ClassMedia { player: player(), upgrade, request });
+#[cfg(not(test))]
+mod live {
+    use super::game::{PlacementQueries, Preview};
+    use super::*;
+    use crate::app::ghosts;
+    use crate::units::{
+        host_fwd,
+        obj_fields::{self, GhostObj},
+        rec, ucn_noted, uu_cloak,
+    };
+    impl<C: PlacementQueries> GhostHost for Preview<C> {
+        type Guard = ee_base::ts::safe::SectionGuard;
+        fn lock(&self) -> Self::Guard {
+            crate::world::game_hooks::shared().ghost_units.lock()
         }
-        Query::PostUnload => return Some(Read::PostUnload { player: owner_id(), unit_type: unit_type() }),
-        Query::WritePlayer => return Some(Read::WritePlayer(owner_id())),
-        Query::Volcano(tile) => {
-            let player = owner()?.raw_id();
-            return Some(Read::Volcano { player, tile });
+        fn changed(&mut self, on: bool) {
+            ghosts::set_changed(on);
         }
-        Query::StartFrame(index) => {
-            let owner = owner()?;
-            let unit_type = class()?.fields.mUnitType as usize;
-            let upgrade = *owner.objects.upgrades.get(unit_type)?;
-            return Some(Read::StartFrame { model: w.upgrade(upgrade)?.model_handle(), index });
+        fn count(&self) -> usize {
+            ghosts::ee_app_ghost_count() as usize
         }
-        Query::LandBuilding => return Some(Read::LandBuilding(class().map_or(0, |c| c.as_handle()))),
-        Query::Unblocked(b, c) => {
-            let f = fields()?;
-            let tile = w.map()?.tile(i64::from(b), i64::from(c)).map_or(0, |t| t.as_handle());
-            return Some(Read::Unblocked {
-                player: f.mPlayer.raw() as u64,
-                unit_type: w.class(f.mUnitClass?)?.fields.mUnitType as i32,
-                tile,
-            });
+        fn at(&self, i: usize) -> u64 {
+            ghosts::at(i).map_or(0, |id| id.to_raw())
         }
-        Query::ClassAt(b) => w.unit_classes().handle_at(b).unwrap_or(0) as i64,
-        Query::Fixed(a) => i64::from(w.unit_classes().by_handle(a)?.fields.mMaxAngularVelocity == 0.0),
-        Query::ClassType(a) => w.unit_classes().by_handle(a)?.fields.mUnitType as i32 as i64,
-        Query::ClassSize(a) => w.unit_classes().by_handle(a)?.fields.mTileSize as i64,
-        Query::ClassCategory(a) => w.unit_classes().by_handle(a)?.fields.mCategory as i64,
-        Query::AirportSize => w
-            .class(crate::ids::ClassId::new(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u16))
-            .map_or(0, |c| c.fields.mTileSize as i64),
-        Query::TileExists(b, c) => i64::from(w.map()?.tile(i64::from(b), i64::from(c)).is_some()),
-        Query::Terrain(b, c) => w.map().and_then(|m| m.tile(b, c)).map_or(0, |t| t.terrain_type() as i64),
-        Query::TileX => i64::from(fields()?.mTileX),
-        Query::TileY => i64::from(fields()?.mTileY),
-        Query::Placeable => i64::from(fields()?.mCanPlace),
-        Query::NoMedia => i64::from(fields()?.mNoMedia),
-        Query::UnitType => class()?.fields.mUnitType as i32 as i64,
-        Query::Category => class()?.fields.mCategory as i64,
-        Query::TileSize => class()?.fields.mTileSize as i64,
-        Query::Complex => i64::from(class()?.fields.mIsComplex),
-        Query::Wall(a) => i64::from(w.class(unit(a)?.unit.mUnitClass?)?.fields.mIsWall),
-        Query::UnitTile(a, x_axis) => (if x_axis { unit(a)?.rts.mTileX } else { unit(a)?.rts.mTileY }) as i64,
-        Query::Tinted(a) => {
-            let cx = unit(a)?.unit.mComplexUnit.and_then(|id| w.units().get(id));
-            i64::from(cx.is_some_and(|v| v.complex.mIsTinted))
+        fn clear(&mut self) {
+            ghosts::clear();
         }
-        Query::GateDirection(a) => w.units().get(unit(a)?.unit.mComplexUnit?)?.complex.mGateDirection as i64,
-    }))
-}
-
-enum Operation {
-    Read(Query),
-    Write(Edit),
-}
-
-pub(crate) fn ghost_view(
-    op: i32,
-    ghost: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    volcano_blocked: impl FnOnce(u32, [i32; 2]) -> bool,
-) -> Option<i64> {
-    use crate::world::game_hooks::{with_world, with_world_mut};
-    let operation = match op {
-        EE_UNITS_GHOST_SET_TILE_X => Operation::Write(Edit::TileX(b as i32)),
-        EE_UNITS_GHOST_SET_TILE_Y => Operation::Write(Edit::TileY(b as i32)),
-        EE_UNITS_GHOST_SET_HEIGHT => Operation::Write(Edit::Height(b as usize, f32::from_bits(c as u32))),
-        EE_UNITS_GHOST_SET_FOOTPRINT => Operation::Write(Edit::Footprint(b as usize, c as usize, a != 0)),
-        EE_UNITS_GHOST_SET_CAN_PLACE => Operation::Write(Edit::Placeable(b != 0)),
-        EE_UNITS_GHOST_FOOTPRINT_FROM_CAN_PLACE => Operation::Write(Edit::CopyPlacement),
-        EE_UNITS_GHOST_M_SET_PLAYER => Operation::Write(Edit::Player(b as usize)),
-        EE_UNITS_GHOST_M_SET_CLASS => Operation::Write(Edit::Class(b as u64)),
-        EE_UNITS_GHOST_M_SET_NO_MEDIA => Operation::Write(Edit::NoMedia(b != 0)),
-        EE_UNITS_GHOST_SET_OVERLAP_SET => Operation::Write(Edit::Overlap(a)),
-        EE_UNITS_GHOST_CLASS_AT => Operation::Read(Query::ClassAt(b as usize)),
-        EE_UNITS_GHOST_CLASS_FIXED => Operation::Read(Query::Fixed(a)),
-        EE_UNITS_GHOST_CLASS_TYPE => Operation::Read(Query::ClassType(a)),
-        EE_UNITS_GHOST_CLASS_TILE_SIZE => Operation::Read(Query::ClassSize(a)),
-        EE_UNITS_GHOST_CLASS_CATEGORY => Operation::Read(Query::ClassCategory(a)),
-        EE_UNITS_GHOST_AIRPORT_TILE_SIZE => Operation::Read(Query::AirportSize),
-        EE_UNITS_GHOST_TILE_EXISTS => Operation::Read(Query::TileExists(b as i32, c as i32)),
-        EE_UNITS_GHOST_TILE_TERRAIN => Operation::Read(Query::Terrain(b, c)),
-        EE_UNITS_GHOST_TILE_X => Operation::Read(Query::TileX),
-        EE_UNITS_GHOST_TILE_Y => Operation::Read(Query::TileY),
-        EE_UNITS_GHOST_CAN_PLACE => Operation::Read(Query::Placeable),
-        EE_UNITS_GHOST_M_NO_MEDIA => Operation::Read(Query::NoMedia),
-        EE_UNITS_GHOST_UNIT_TYPE => Operation::Read(Query::UnitType),
-        EE_UNITS_GHOST_CATEGORY => Operation::Read(Query::Category),
-        EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => Operation::Read(Query::Volcano([b as i32, c as i32])),
-        EE_UNITS_GHOST_M_SET_CLASS_MEDIA => Operation::Read(Query::ClassMedia(Some(b as i32))),
-        EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA => Operation::Read(Query::ClassMedia(None)),
-        EE_UNITS_GHOST_M_POST_UNLOAD => Operation::Read(Query::PostUnload),
-        EE_UNITS_GHOST_M_WRITE_PLAYER_ID => Operation::Read(Query::WritePlayer),
-        EE_UNITS_GHOST_M_START_FRAME => Operation::Read(Query::StartFrame(b as usize)),
-        EE_UNITS_GHOST_TILE_SIZE => Operation::Read(Query::TileSize),
-        EE_UNITS_GHOST_IS_COMPLEX => Operation::Read(Query::Complex),
-        EE_UNITS_GHOST_UNIT_IS_WALL => Operation::Read(Query::Wall(a)),
-        EE_UNITS_GHOST_UNIT_TILE => Operation::Read(Query::UnitTile(a, b == 0)),
-        EE_UNITS_GHOST_UNIT_TINTED => Operation::Read(Query::Tinted(a)),
-        EE_UNITS_GHOST_UNIT_GATE_DIRECTION => Operation::Read(Query::GateDirection(a)),
-        EE_UNITS_GHOST_IS_LAND_BUILDING => Operation::Read(Query::LandBuilding),
-        EE_UNITS_GHOST_TILE_UNBLOCKED => Operation::Read(Query::Unblocked(b as i32, c as i32)),
-        #[cfg(not(test))]
-        EE_UNITS_GHOST_FACING_QUARTER => {
-            return Some(i64::from(crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32, c as i32)))
+        fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
+            crate::units::ghost_more::construct(class, player, no_media)
         }
-        #[cfg(not(test))]
-        EE_UNITS_GHOST_GHOST_AT => return Some(crate::app::ghosts::at(b as usize).map_or(0, |g| g.to_raw() as i64)),
-        #[cfg(not(test))]
-        EE_UNITS_GHOST_M_SHUTTING_DOWN => {
-            return Some(i64::from(ee_base::util::system::ee_util_shutdown_in_progress()))
+        fn add(&mut self, g: u64) {
+            if let Some(id) = ghost_id(g) {
+                ghosts::push(id);
+            }
         }
-        #[cfg(not(test))]
-        EE_UNITS_GHOST_DOCK_FACING | EE_UNITS_GHOST_SPACE_DOCK_YAW | EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN => {
-            use crate::units::uu_cloak::*;
-            let (x, y, player) = crate::units::obj_fields::with_ghost(ghost, |g| {
-                (g.fields.mTileX, g.fields.mTileY, g.fields.mPlayer.raw() as u64)
-            })?;
-            return Some(match op {
-                EE_UNITS_GHOST_DOCK_FACING => i64::from(crate::units::ucn_noted::ee_units_ucn_facing(0, x, y)),
-                EE_UNITS_GHOST_SPACE_DOCK_YAW => {
-                    i64::from(game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_YAW, 0, 0, x.into(), y.into()) as u32)
-                }
-                _ => i64::from(
-                    game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, player, 0, x.into(), y.into()) != 0,
-                ),
-            });
+        fn class(&self, index: i64) -> Class {
+            Class::resolve(host_fwd::class_at(index as usize))
         }
-        #[cfg(not(test))]
-        EE_UNITS_GHOST_FARM_TYPE => {
+        fn gate_class(&self, handle: u64) -> Class {
+            Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+        }
+        fn wall_class(&self, player: u64, tech: i64) -> Class {
+            Class::resolve(crate::units::tech_cases::wall_class(player, tech))
+        }
+        fn farm_type(&self, player: u64) -> i64 {
             let t = crate::world::WorldRead::begin();
             let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
-            let player = crate::world::PlayerView::of(&t, a)?;
-            return Some(if player.tech_tree()?.node(robotic)?.researched() { 0x33a } else { 0x2a });
+            crate::world::PlayerView::of(&t, player)
+                .and_then(|p| p.tech_tree()?.node(robotic).map(|n| n.researched()))
+                .map_or(0, |robotic| if robotic { 0x33a } else { 0x2a })
         }
-        _ => return None,
-    };
-    Some(match operation {
-        Operation::Write(edit) => return with_world_mut(|w| write_in(w, ghost, edit)),
-        Operation::Read(query) => match with_world(|w| read_in(w, ghost, query))? {
-            Read::Value(v) => v,
-            #[cfg(not(test))]
-            Read::ClassMedia { player, upgrade, request } => {
-                crate::units::upgrade_media::game::player_media(upgrade, player, request);
-                0
+        fn wall_piece(&mut self, index: i32) -> (usize, bool) {
+            let mut flag = false;
+            let part = crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(index, &mut flag);
+            (part as usize, flag)
+        }
+        fn orient_wall(&mut self, g: u64, corner: i32) {
+            if let Some(index) = obj_fields::with_ghost_mut(g, |o| {
+                crate::units::uu_ffi::orient_wall_piece(&mut o.transformation, corner)
+            }) {
+                self.animate(g, index);
             }
-            #[cfg(not(test))]
-            Read::PostUnload { player, unit_type } => {
-                crate::world::game_hooks::shared().preload.post_media(
-                    crate::world::preload::MediaPost::UnloadClass,
-                    player as i32,
-                    unit_type,
-                );
-                0
+        }
+        fn animate(&mut self, g: u64, index: i32) {
+            let frame = self
+                .placement(g)
+                .model
+                .and_then(|model| {
+                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
+                })
+                .unwrap_or(0) as i32;
+            self.edit(g, |o| {
+                o.fields.mFrame = frame;
+                o.fields.mAnimation = index;
+            });
+        }
+        fn placement(&self, g: u64) -> Placement {
+            Placement::get(g)
+        }
+        fn edit(&mut self, g: u64, edit: impl FnOnce(&mut GhostObj)) {
+            obj_fields::with_ghost_mut(g, edit);
+        }
+        fn terrain(&self, x: i64, y: i64) -> Option<i32> {
+            rec::MapSource::Active(0).read(|m| m.tile(x, y).map(|t| t.terrain_type() as i32)).flatten()
+        }
+        fn terrain_height(&self, x: i32, y: i32) -> f32 {
+            crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)
+        }
+        fn mesh_height(&self, x: f32, y: f32) -> f32 {
+            crate::terrain::ground::mesh_z(x, y)
+        }
+        fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool {
+            let p = self.placement(g);
+            crate::units::uu_adapt::ee_units_uu_can_place_at(
+                p.free_camera,
+                p.player,
+                p.class.kind as i32,
+                at,
+                x,
+                y,
+                false,
+                0,
+            )
+        }
+        fn unblocked(&mut self, g: u64, x: i32, y: i32) -> bool {
+            let p = self.placement(g);
+            if p.class.handle == 0 {
+                return false;
             }
-            #[cfg(not(test))]
-            Read::WritePlayer(id) => {
-                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(id), ..Default::default() };
-                i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                    crate::units::player_save::SaveCtx(a as usize),
-                    crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-                    &mut io,
-                ))
+            let tile = rec::MapSource::Active(0)
+                .read(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
+                .unwrap_or(0);
+            crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
+        }
+        fn edge(&self, x: i32, y: i32) -> bool {
+            host_fwd::is_edge_tile(x, y)
+        }
+        fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
+            self.placement(g).player_id.is_some_and(|id| self.queries.volcano_blocked(id, tile))
+        }
+        fn space_site_open(&self, g: u64) -> bool {
+            let p = self.placement(g);
+            let [x, y] = p.tile;
+            uu_cloak::game::ee_units_ck_body(
+                uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN,
+                p.player,
+                0,
+                x.into(),
+                y.into(),
+            ) != 0
+        }
+        fn space_yaw(&self, g: u64) -> f32 {
+            let [x, y] = self.placement(g).tile;
+            f32::from_bits(uu_cloak::game::ee_units_ck_body(
+                uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_YAW,
+                0,
+                0,
+                x.into(),
+                y.into(),
+            ) as u32)
+        }
+        fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
+            ucn_noted::ee_units_ucn_facing(if airport { 2 } else { 0 }, x, y) as usize
+        }
+        fn overlaps(&mut self, g: u64, unit: u64) -> bool {
+            rec::with_unit_and_class(unit, |w, _, cls| {
+                let set = ghost_id(g).and_then(|id| w.ghost(id)).map_or(0, |o| o.fields.mUnitSet);
+                cls.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
+            })
+            .unwrap_or(false)
+        }
+        fn units(&self, x: i32, y: i32) -> Vec<u64> {
+            rec::MapSource::Active(0)
+                .read(|m| m.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
+                .flatten()
+                .unwrap_or_default()
+        }
+        fn in_view(&self) -> bool {
+            self.queries.in_view()
+        }
+        fn ground(&mut self) -> (bool, [f32; 3]) {
+            self.queries.ground()
+        }
+        fn land_building(&self, class: Class) -> bool {
+            crate::units::cu_fwd_view::class_test(
+                crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                class.handle,
+            ) != 0
+        }
+        fn move_farm(&mut self, g: u64, direction: i32) {
+            crate::units::ghost_more::move_to_farm_slot(g, direction);
+        }
+        fn locate(&mut self, g: u64, position: [f32; 3]) {
+            let p = self.placement(g);
+            let [mut x, mut y] = p.tile;
+            crate::units::uck_dispatch::game::location_to_tile(p.class.handle, position, &mut x, &mut y);
+            self.edit(g, |o| o.tile(x, y));
+        }
+        fn pick(&self) -> u64 {
+            self.queries.pick_unit()
+        }
+        fn wall(&self, unit: u64) -> Option<Wall> {
+            rec::with_unit_and_class(unit, |w, u, cls| {
+                if !cls?.fields.mIsWall {
+                    return None;
+                }
+                Some(Wall {
+                    tile: [u.rts.mTileX, u.rts.mTileY],
+                    marked_direction: u
+                        .unit
+                        .mComplexUnit
+                        .and_then(|id| w.units().get(id))
+                        .filter(|cx| cx.complex.mIsTinted)
+                        .map(|cx| cx.complex.mGateDirection as i64),
+                })
+            })
+            .flatten()
+        }
+        fn release(&mut self, unit: u64) {
+            crate::units::cu_fwd_view::release_unit_ref(unit);
+        }
+        fn cursor_tile(&self) -> [i32; 2] {
+            let mut out = [0; 2];
+            self.queries.tile(&mut out);
+            out
+        }
+        fn gate_tiles(&self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+            let mut points = Vec::new();
+            ucn_noted::wall_gate_tiles_into(x, y, direction, &mut points);
+            points
+        }
+        fn turn_gate(&mut self, g: u64, direction: i32, part: i32) {
+            if let Some(mut transform) = obj_fields::with_ghost(g, |o| o.transformation) {
+                let a = ucn_noted::turn_gate_part(&mut transform, direction, part);
+                self.animate(g, a);
+                self.edit(g, |o| o.transformation = transform);
             }
-            Read::Volcano { player, tile } => i64::from(volcano_blocked(player, tile)),
-            #[cfg(not(test))]
-            Read::StartFrame { model, index } => {
-                crate::units::rec::with_graphic_fields(model, |g| g.mStartFrames.get(index).copied())
-                    .flatten()
-                    .map_or(0, i64::from)
-            }
-            #[cfg(not(test))]
-            Read::LandBuilding(class) => {
-                crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, class)
-            }
-            #[cfg(not(test))]
-            Read::Unblocked { player, unit_type, tile } => {
-                i64::from(crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(player, unit_type, tile))
-            }
-            #[cfg(test)]
-            _ => return None,
-        },
-    })
+        }
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use crate::units::{obj_fields::GhostObj, player_objects::HumanPlayerHandle};
+
     #[test]
-    fn unknown_statements_fall_through_before_world_access() {
-        assert_eq!(ghost_view(-1, 0, 0, 0, 0, |_, _| unreachable!()), None);
+    fn invalid_ghost_has_no_placement() {
+        assert!(Placement::read(&World::new(), 0).is_none());
     }
 
     #[test]
@@ -346,14 +288,15 @@ mod tests {
         g.fields.mU332 = 12;
         let mut expected = g;
         expected.fields.mAnimation = 7;
-        GhostUpdate::Tile(-4, 6).apply(&mut g);
-        GhostUpdate::Animation { frame: 56, index: 7 }.apply(&mut g);
-        GhostUpdate::Position([1.0, 2.0, 3.0]).apply(&mut g);
+        g.tile(-4, 6);
+        g.fields.mFrame = 56;
+        g.fields.mAnimation = 4;
+        g.position([1., 2., 3.]);
         g.fields.mHeights[143] = 42.0;
         g.fields.mFootprint[11][11] = true;
         g.fields.mCanPlace = true;
         g.fields.mNoMedia = true;
-        GhostUpdate::Reset.apply(&mut g);
+        g.reset();
         assert_eq!(g, expected);
     }
 
@@ -373,24 +316,20 @@ mod tests {
         owner.rts.mPlayerID = 12;
         owner.objects.upgrades = vec![0, stats];
         let handle = world.register_unplaced_player(owner);
-        let ghost = world.register_ghost(GhostObj::default()).to_raw();
-        write_in(&mut world, ghost, Edit::Class(class)).unwrap();
-        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
-        write_in(&mut world, ghost, Edit::Player(handle as usize)).unwrap();
-        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), Some(Read::StartFrame { model: 47, index: 5 }));
-        assert_eq!(read_in(&world, ghost, Query::Volcano([4, 7])), Some(Read::Volcano { player: 12, tile: [4, 7] }));
-        assert_eq!(
-            read_in(&world, ghost, Query::ClassMedia(None)),
-            Some(Read::ClassMedia {
-                player: handle,
-                upgrade: stats,
-                request: crate::units::upgrade_media::Request::Unload
-            })
-        );
-        assert_eq!(read_in(&world, ghost, Query::PostUnload), Some(Read::PostUnload { player: 12, unit_type: 1 }));
-        assert_eq!(read_in(&world, ghost, Query::WritePlayer), Some(Read::WritePlayer(12)));
+        let id = world.register_ghost(GhostObj::default());
+        let ghost = id.to_raw();
+        let cid = world.unit_classes().id_of_handle(class);
+        world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
+        assert!(Placement::read(&world, ghost).unwrap().model.is_none());
+        world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle as usize);
+        let p = Placement::read(&world, ghost).unwrap();
+        assert_eq!(p.model, Some(47));
+        assert_eq!(p.player_id, Some(12));
+        assert_eq!(p.upgrade, Some(stats));
+        assert_eq!(p.player, handle);
+        assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();
-        assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
+        assert!(Placement::read(&world, ghost).unwrap().model.is_none());
     }
 
     #[test]
@@ -402,18 +341,16 @@ mod tests {
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(3), cls);
         let id = world.register_ghost(GhostObj::default());
         let g = id.to_raw();
-        assert_eq!(read_in(&world, g, Query::TileSize), None);
-        assert_eq!(write_in(&mut world, g, Edit::Class(class)), Some(0));
-        assert_eq!(write_in(&mut world, g, Edit::Overlap(class)), Some(0));
-        assert_eq!(world.ghost(id).unwrap().fields.mUnitSet, 17);
-        assert_eq!(read_in(&world, g, Query::TileSize), Some(Read::Value(4)));
-        assert_eq!(read_in(&world, g, Query::LandBuilding), Some(Read::LandBuilding(class)));
-        assert_eq!(write_in(&mut world, g, Edit::Height(usize::MAX, 0.0)), None);
-        assert_eq!(write_in(&mut world, g, Edit::Footprint(12, 0, true)), None);
+        assert_eq!(Placement::read(&world, g).unwrap().class.handle, 0);
+        let cid = world.unit_classes().id_of_handle(class);
+        world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
+        let p = Placement::read(&world, g).unwrap();
+        assert_eq!(p.class.handle, class);
+        assert_eq!(p.class.size, 4);
+        assert_eq!(p.class.overlap, 17);
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());
-        assert_eq!(write_in(&mut world, g, Edit::TileX(42)), None);
-        assert_eq!(read_in(&world, g, Query::TileX), None);
-        assert_eq!(read_in(&world, next.to_raw(), Query::TileX), Some(Read::Value(0)));
+        assert!(Placement::read(&world, g).is_none());
+        assert_eq!(Placement::read(&world, next.to_raw()).unwrap().tile, [0, 0]);
     }
 }

@@ -18,230 +18,88 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, PlayerSaveHost, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG,
-};
-use std::ffi::c_void;
-
-/// One host operation's values: numbers, a placement, a list the host fills (all of it) or reads, and a debug
-/// line's text.
-#[derive(Clone, Debug, Default)]
-pub struct EeUnitsWorldIo {
-    pub a: i64,
-    pub b: i64,
-    pub f: f32,
-    pub v: [i64; 8],
-    pub m: [f32; 16],
-    pub list: Vec<u64>,
-    pub text: Vec<u8>,
-}
-
-/// Opaque context handle passed to [`EeUnitsWorldFn`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WorldSaveCtx(pub usize);
-
-impl WorldSaveCtx {
-    #[inline]
-    pub fn from_ptr<T>(p: *mut T) -> Self {
-        Self(p as usize)
-    }
-    #[inline]
-    pub fn as_ptr<T>(self) -> *mut T {
-        core::ptr::with_exposed_provenance_mut(self.0)
-    }
-}
-
-/// The host: `(ctx, op, io) -> the answer`.
-pub type EeUnitsWorldFn = fn(WorldSaveCtx, i32, &mut EeUnitsWorldIo) -> i64;
-
-// ---- the host operations. 1-8: the file's primitives (player_save.rs's numbers; `a` the number, `f` the float,
-// `b` the bool)
-/// `a` = whether the save has the part `HAS_*` (ee/EESaveGameFiles.h's predicates of the file's version)
-pub const EE_UNITS_WORLD_HAS: i32 = 20;
-/// another system's part `PART_*` loaded (`b`: `EESaveHasTownAreas` for the towns); its result
-pub const EE_UNITS_WORLD_PART_LOAD: i32 = 21;
-/// another system's part `PART_*` saved
-pub const EE_UNITS_WORLD_PART_SAVE: i32 = 22;
-/// `EEAfterLoad` of [`ee_units_world_restore`] with the record at `a`
-pub const EE_UNITS_WORLD_AFTER_LOAD: i32 = 23;
-/// `ESDebugOut` of the NUL-terminated text at `list`
-pub const EE_UNITS_WORLD_DEBUG: i32 = 24;
-/// a unit's `mUnitID` (`a`: the unit)
-pub const EE_UNITS_WORLD_UNIT_ID: i32 = 25;
-/// the world's unit chain (`gWorld.mUnits`, by `mTileNode->mNext`): its units
-pub const EE_UNITS_WORLD_CHAIN: i32 = 30;
-/// `gWorld.GetUnit(a)`
-pub const EE_UNITS_WORLD_UNIT: i32 = 31;
-/// the unit `a` is linked in the chain: a tile node, with a previous unit or the chain's first
-pub const EE_UNITS_WORLD_IN_CHAIN: i32 = 32;
-/// the unit `a`'s `mTileX`
-pub const EE_UNITS_WORLD_TILE_X: i32 = 33;
-/// `a->Link(b)`, `b` 0 for the chain's head (`&gWorld.mUnits`)
-pub const EE_UNITS_WORLD_LINK: i32 = 34;
-/// the stepped units (`a` 0), the activation (1) or the deactivation queue (2): its units
-pub const EE_UNITS_WORLD_STEP_LIST: i32 = 35;
-/// the complex unit of id `a` in the loaded game (`dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(a))`)
-pub const EE_UNITS_WORLD_COMPLEX: i32 = 36;
-/// the unit `b` leaves list `a`: `Dereference`, for the stepped units a second one and `mActiveUnits.erase`
-pub const EE_UNITS_WORLD_STEP_DROP: i32 = 37;
-/// the unit `b` joins list `a`: `Reference`, for the stepped units a second one and `mActiveUnits[id]`
-pub const EE_UNITS_WORLD_STEP_ADD: i32 = 38;
-/// list `a` = the `cap` units at `list`
-pub const EE_UNITS_WORLD_STEP_SET: i32 = 39;
-/// the continent manager's forests (null entries kept)
-pub const EE_UNITS_WORLD_FORESTS: i32 = 40;
-/// the forest `a`'s `mNextRenewal`
-pub const EE_UNITS_WORLD_FOREST_RENEWAL: i32 = 41;
-/// the forest `a`'s tiles (`BuildPointList(.., 1)`), each `x | y << 32` as two 32-bit words
-pub const EE_UNITS_WORLD_FOREST_TILES: i32 = 42;
-/// `gContinentManager.GetForestAt(a, b)`
-pub const EE_UNITS_WORLD_FOREST_AT: i32 = 43;
-/// the forest `a`'s `mNextRenewal` = `b`
-pub const EE_UNITS_WORLD_FOREST_SET_RENEWAL: i32 = 44;
-/// the forest `a`'s `mTiles.Size()`
-pub const EE_UNITS_WORLD_FOREST_SIZE: i32 = 45;
-/// the computer players' schedule: `a` = `mNextPlayer`, `b` = `mNextUpdateTime`, the answer the players' count
-pub const EE_UNITS_WORLD_AI_SCHEDULE: i32 = 46;
-/// the schedule = `a`, `b`
-pub const EE_UNITS_WORLD_AI_SET_SCHEDULE: i32 = 47;
-/// the map's tile count (`mSize * mSize`, 0 without a map)
-pub const EE_UNITS_WORLD_TILE_COUNT: i32 = 48;
-/// tile `a`'s unit nodes (`mUnits`, by `mNext`): each node's unit (0 for none); none for a NULL tile
-pub const EE_UNITS_WORLD_TILE_UNITS: i32 = 49;
-/// tile `a`'s node `b` holds the unit at `list[0]`
-pub const EE_UNITS_WORLD_TILE_SET: i32 = 50;
-/// the map regions' order (`ee_combat_regions_order`), the 32-bit words
-pub const EE_UNITS_WORLD_REGION_ORDER: i32 = 51;
-/// `ee_combat_regions_restore` of region `a` with the `cap` ids at `list`
-pub const EE_UNITS_WORLD_REGION_RESTORE: i32 = 52;
-/// the units the ghosts are saved for (`EESaveGhosts`' gathering): the complex ones first, `a` = their count
-pub const EE_UNITS_WORLD_GHOSTS: i32 = 53;
-/// the ghost unit `a` (complex when `b`): `v` = its id, class type (-1 without a class), player (-1 without one),
-/// hit points, tile x, tile y, built flag, resource type; `a` = its resource amount; `m` its placement
-pub const EE_UNITS_WORLD_GHOST_FIELDS: i32 = 54;
-/// `Dereference` of the unit `a` (a made ghost at the first tick)
-pub const EE_UNITS_WORLD_DEREFERENCE: i32 = 55;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_WORLD_PLAYER_COUNT: i32 = 56;
-/// player `a`'s units (`mFirstUnit`, by `mNext`); none for a NULL player
-pub const EE_UNITS_WORLD_PLAYER_UNITS: i32 = 57;
-/// player `a`'s `GetUnit(b)`
-pub const EE_UNITS_WORLD_PLAYER_UNIT: i32 = 58;
-/// player `a`'s list = the `cap` units at `list` (`mPrevious`, `mNext`, `mFirstUnit`, `mLastUnit`)
-pub const EE_UNITS_WORLD_PLAYER_SET_LIST: i32 = 59;
-/// player `a`'s bucket `b`'s first = the unit at `list[0]`
-pub const EE_UNITS_WORLD_PLAYER_SET_BUCKET: i32 = 60;
-
-// the parts' predicates (`EE_UNITS_WORLD_HAS`'s `a`)
-pub const EE_UNITS_WORLD_HAS_RUNNING_STATE: i64 = 1;
-pub const EE_UNITS_WORLD_HAS_REGION_ORDER: i64 = 2;
-pub const EE_UNITS_WORLD_HAS_EXPERIMENT_TIMERS: i64 = 3;
-pub const EE_UNITS_WORLD_HAS_TOWNS: i64 = 4;
-pub const EE_UNITS_WORLD_HAS_TOWN_AREAS: i64 = 5;
-pub const EE_UNITS_WORLD_HAS_GHOSTS: i64 = 6;
-pub const EE_UNITS_WORLD_HAS_GHOST_RESOURCES: i64 = 7;
-pub const EE_UNITS_WORLD_HAS_GOAL_GHOSTS: i64 = 8;
-pub const EE_UNITS_WORLD_HAS_CONTINENT_REGIONS: i64 = 9;
-pub const EE_UNITS_WORLD_HAS_RESOURCE_STATE: i64 = 10;
-pub const EE_UNITS_WORLD_HAS_PLAYER_UNIT_ORDER: i64 = 11;
-pub const EE_UNITS_WORLD_HAS_PATH_SEARCHES: i64 = 12;
-pub const EE_UNITS_WORLD_HAS_ACTIVE_GROUPS: i64 = 13;
-pub const EE_UNITS_WORLD_HAS_GRAPH_SEARCHES: i64 = 14;
-pub const EE_UNITS_WORLD_HAS_TECH_ALLOWED: i64 = 15;
-pub const EE_UNITS_WORLD_HAS_TILE_TYPES: i64 = 16;
-
-// the other systems' parts (`EE_UNITS_WORLD_PART_LOAD`/`_SAVE`'s `a`)
-/// `gPathManager.LoadRunningState` / `SaveRunningState`
-pub const EE_UNITS_WORLD_PART_PATH_RUNNING: i64 = 1;
-/// `EEAELoadRunningState` / `EEAESaveRunningState`
-pub const EE_UNITS_WORLD_PART_AREA_EFFECTS: i64 = 2;
-/// `EECPLoadExperimentTimers` / `EECPSaveExperimentTimers`
-pub const EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS: i64 = 3;
-/// `EELoadTowns(file, b)` / `EESaveTowns`
-pub const EE_UNITS_WORLD_PART_TOWNS: i64 = 4;
-/// `EELoadContinentRegions` / `EESaveContinentRegions`
-pub const EE_UNITS_WORLD_PART_CONTINENT_REGIONS: i64 = 5;
-/// `EECPLoadResourceState` / `EECPSaveResourceState`
-pub const EE_UNITS_WORLD_PART_RESOURCE_STATE: i64 = 6;
-/// `gPathManager.LoadSearches` / `SaveSearches`
-pub const EE_UNITS_WORLD_PART_PATH_SEARCHES: i64 = 7;
-/// `EELoadActiveGroups` / `EESaveActiveGroups`
-pub const EE_UNITS_WORLD_PART_ACTIVE_GROUPS: i64 = 8;
-/// `gPathManager.LoadGraphSearches` / `SaveGraphSearches`
-pub const EE_UNITS_WORLD_PART_GRAPH_SEARCHES: i64 = 9;
-/// `EELoadTechAllowed` / `EESaveTechAllowed` (the players' tech nodes not allowed, from 0.282)
-pub const EE_UNITS_WORLD_PART_TECH_ALLOWED: i64 = 10;
-/// `EELoadTileTypes` / `EESaveTileTypes` (every map tile's terrain type, from 0.283)
-pub const EE_UNITS_WORLD_PART_TILE_TYPES: i64 = 11;
+use crate::units::save_prim::SaveIo;
 
 const OK: i32 = 0;
 
-/// The host's side.
-pub trait WorldHost {
-    fn call(&mut self, op: i32, io: &mut EeUnitsWorldIo) -> i64;
-
-    fn ask(&mut self, op: i32, a: i64, b: i64) -> i64 {
-        self.call(op, &mut EeUnitsWorldIo { a, b, ..Default::default() })
-    }
-    /// A list the host fills (all of it, answering its length).
-    fn list(&mut self, op: i32, a: i64, b: i64) -> Vec<u64> {
-        let mut io = EeUnitsWorldIo { a, b, ..Default::default() };
-        let n = self.call(op, &mut io).max(0) as usize;
-        let mut out = io.list;
-        out.resize(n, 0);
-        out
-    }
-    /// The host reads `items`.
-    fn give(&mut self, op: i32, a: i64, b: i64, items: &[u64]) -> i64 {
-        let mut io = EeUnitsWorldIo { a, b, list: items.to_vec(), ..Default::default() };
-        self.call(op, &mut io)
-    }
-    fn has(&mut self, which: i64) -> bool {
-        self.ask(EE_UNITS_WORLD_HAS, which, 0) != 0
-    }
-    fn debug(&mut self, text: &str) {
-        let mut io = EeUnitsWorldIo { text: text.as_bytes().to_vec(), ..Default::default() };
-        self.call(EE_UNITS_WORLD_DEBUG, &mut io);
-    }
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        self.ask(EE_UNITS_WORLD_UNIT_ID, unit as i64, 0) as u32
-    }
-    /// The ghost units and how many at the front are complex (`EE_UNITS_WORLD_GHOSTS`).
-    fn ghosts(&mut self) -> (Vec<u64>, usize) {
-        let mut io = EeUnitsWorldIo::default();
-        let n = self.call(EE_UNITS_WORLD_GHOSTS, &mut io).max(0) as usize;
-        let mut units = std::mem::take(&mut io.list);
-        units.resize(n, 0);
-        (units, io.a.max(0) as usize)
-    }
-    /// Schedules `pending` for the first tick (`EEAfterLoad`).
-    fn after_load(&mut self, pending: Pending) {
-        let p = Box::into_raw(Box::new(pending));
-        self.ask(EE_UNITS_WORLD_AFTER_LOAD, p as usize as i64, 0);
-    }
+/// Feature flags in the order checked by the save and restore passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SaveFeature {
+    RunningState,
+    RegionOrder,
+    ExperimentTimers,
+    Towns,
+    TownAreas,
+    Ghosts,
+    GhostResources,
+    GoalGhosts,
+    ContinentRegions,
+    ResourceState,
+    PlayerUnitOrder,
+    PathSearches,
+    ActiveGroups,
+    GraphSearches,
+    TechAllowed,
+    TileTypes,
 }
 
-/// The file's primitives through the world host.
-struct File<'a, H: ?Sized>(&'a mut H);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldPart {
+    PathRunning,
+    AreaEffects,
+    ExperimentTimers,
+    Towns,
+    ContinentRegions,
+    ResourceState,
+    PathSearches,
+    ActiveGroups,
+    GraphSearches,
+    TechAllowed,
+    TileTypes,
+}
 
-impl<H: WorldHost + ?Sized> PlayerSaveHost for File<'_, H> {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        let mut w = EeUnitsWorldIo { a: io.i, b: io.b as i64, f: io.f, ..Default::default() };
-        let r = self.0.call(op, &mut w) as i32;
-        if matches!(
-            op,
-            EE_UNITS_PLAYER_SAVE_READ_ULONG
-                | EE_UNITS_PLAYER_SAVE_READ_LONG
-                | EE_UNITS_PLAYER_SAVE_READ_FLOAT
-                | EE_UNITS_PLAYER_SAVE_READ_BOOL
-        ) {
-            io.i = w.a;
-            io.f = w.f;
-            io.b = w.b as u8;
-        }
-        r
-    }
+/// A save stream and the world records it can read or restore. Handles in
+/// ordered lists can include null entries. No list borrows a live arena.
+pub trait WorldHost: SaveIo {
+    fn has(&self, feature: SaveFeature) -> bool;
+    fn load_part(&mut self, part: WorldPart, town_areas: bool) -> i32;
+    fn save_part(&mut self, part: WorldPart);
+    fn after_load(&mut self, pending: Pending);
+    fn debug(&mut self, text: &str);
+    fn unit_id(&self, unit: u64) -> u32;
+    fn chain(&self) -> Vec<u64>;
+    fn unit(&self, id: u32) -> u64;
+    fn in_chain(&self, unit: u64) -> bool;
+    fn tile_x(&self, unit: u64) -> i32;
+    fn link(&mut self, unit: u64, previous: u64);
+    fn complex(&self, id: u32) -> u64;
+    fn step_list(&self, list: u32) -> Vec<u64>;
+    fn set_step_list(&mut self, list: u32, units: &[u64]);
+    fn drop_step(&mut self, list: u32, unit: u64);
+    fn add_step(&mut self, list: u32, unit: u64);
+    fn forests(&self) -> Vec<u64>;
+    fn renewal(&self, forest: u64) -> u32;
+    fn forest_tiles(&self, forest: u64) -> Vec<(i32, i32)>;
+    fn forest_at(&self, x: i32, y: i32) -> u64;
+    fn set_renewal(&mut self, forest: u64, time: u32);
+    fn forest_size(&self, forest: u64) -> usize;
+    /// Next player, scheduled time and total players.
+    fn ai_schedule(&self) -> (u32, u32, u32);
+    fn set_ai_schedule(&mut self, next: u32, time: u32);
+    fn tile_count(&self) -> u32;
+    fn tile_units(&self, index: u32) -> Vec<u64>;
+    fn set_tile_units(&mut self, index: u32, units: &[u64]);
+    fn region_order(&self) -> Vec<u32>;
+    fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32;
+    /// Complex ghosts precede simple ghosts. Return their count with the list.
+    fn ghosts(&self) -> (Vec<u64>, usize);
+    fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
+    fn dereference(&mut self, unit: u64);
+    fn player_count(&self) -> u32;
+    fn player_units(&self, player: u32) -> Vec<u64>;
+    fn player_unit(&self, player: u32, id: u32) -> u64;
+    fn set_player_list(&mut self, player: u32, order: &[u64]);
+    fn set_player_buckets(&mut self, player: u32, heads: &[(usize, u64)]);
 }
 
 /// A dead unit the living still hold, as saved (`EESavedGhost`).
@@ -288,20 +146,16 @@ pub(crate) struct Ghosts {
     made: Vec<usize>,
 }
 
-fn after_load<H: WorldHost + ?Sized>(h: &mut H, pending: Pending) {
-    h.after_load(pending);
-}
-
 // ---- the load
 
 /// `count` ids after a count: the ids read until the first failure.
-fn read_ids<F: PlayerSaveHost + ?Sized>(f: &mut F, result: &mut i32, into: &mut Vec<u32>) {
+fn read_ids<F: SaveIo + ?Sized>(h: &mut F, result: &mut i32, into: &mut Vec<u32>) {
     let mut count: u32 = 0;
-    *result = f.read_ulong(&mut count);
+    *result = h.read_ulong(&mut count);
     let mut i: u32 = 0;
     while i < count && *result == OK {
         let mut id: u32 = 0;
-        *result = f.read_ulong(&mut id);
+        *result = h.read_ulong(&mut id);
         into.push(id);
         i += 1;
     }
@@ -312,40 +166,39 @@ fn load_unit_order<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     let mut chain = Vec::new();
     let mut lists: [Vec<u32>; 3] = Default::default();
     let mut result = OK;
-    read_ids(&mut File(h), &mut result, &mut chain);
+    read_ids(h, &mut result, &mut chain);
     for list in lists.iter_mut() {
         if result != OK {
             break;
         }
-        read_ids(&mut File(h), &mut result, list);
+        read_ids(h, &mut result, list);
     }
     if result == OK {
-        after_load(h, Pending::UnitOrder(chain, lists));
+        h.after_load(Pending::UnitOrder(chain, lists));
     }
     result
 }
 
 /// `LoadForests`: each forest's renewal and its tiles.
 fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
-    let mut f = File(h);
     let mut forests = Vec::new();
     let mut count: u32 = 0;
-    let mut result = f.read_ulong(&mut count);
+    let mut result = h.read_ulong(&mut count);
     let mut i: u32 = 0;
     while i < count && result == OK {
         let mut renewal: u32 = 0;
         let mut tiles: u32 = 0;
-        result = f.read_ulong(&mut renewal);
+        result = h.read_ulong(&mut renewal);
         if result == OK {
-            result = f.read_ulong(&mut tiles);
+            result = h.read_ulong(&mut tiles);
         }
         let mut list = Vec::new();
         let mut t: u32 = 0;
         while t < tiles && result == OK {
             let (mut x, mut y): (i32, i32) = (0, 0);
-            result = f.read_long(&mut x);
+            result = h.read_long(&mut x);
             if result == OK {
-                result = f.read_long(&mut y);
+                result = h.read_long(&mut y);
             }
             list.push((x, y));
             t += 1;
@@ -354,44 +207,42 @@ fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
         i += 1;
     }
     if result == OK {
-        after_load(h, Pending::Forests(forests));
+        h.after_load(Pending::Forests(forests));
     }
     result
 }
 
 /// `LoadAISchedule`.
 fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
-    let mut f = File(h);
     let (mut next, mut time): (u32, u32) = (0, 0);
-    let mut result = f.read_ulong(&mut next);
+    let mut result = h.read_ulong(&mut next);
     if result == OK {
-        result = f.read_ulong(&mut time);
+        result = h.read_ulong(&mut time);
     }
     if result == OK {
-        after_load(h, Pending::AiSchedule(next, time));
+        h.after_load(Pending::AiSchedule(next, time));
     }
     result
 }
 
 /// `LoadTileOrder` / `LoadRegionOrder`: each entry's index and its ids.
 fn load_indexed<H: WorldHost + ?Sized>(h: &mut H, region: bool) -> i32 {
-    let mut f = File(h);
     let mut entries = Vec::new();
     let mut count: u32 = 0;
-    let mut result = f.read_ulong(&mut count);
+    let mut result = h.read_ulong(&mut count);
     let mut t: u32 = 0;
     while t < count && result == OK {
         let mut index: u32 = 0;
         let mut units: u32 = 0;
-        result = f.read_ulong(&mut index);
+        result = h.read_ulong(&mut index);
         if result == OK {
-            result = f.read_ulong(&mut units);
+            result = h.read_ulong(&mut units);
         }
         let mut ids = Vec::new();
         let mut k: u32 = 0;
         while k < units && result == OK {
             let mut id: u32 = 0;
-            result = f.read_ulong(&mut id);
+            result = h.read_ulong(&mut id);
             ids.push(id);
             k += 1;
         }
@@ -399,87 +250,81 @@ fn load_indexed<H: WorldHost + ?Sized>(h: &mut H, region: bool) -> i32 {
         t += 1;
     }
     if result == OK {
-        after_load(h, if region { Pending::RegionOrder(entries) } else { Pending::TileOrder(entries) });
+        h.after_load(if region { Pending::RegionOrder(entries) } else { Pending::TileOrder(entries) });
     }
     result
 }
 
 /// `LoadGhosts`: the records (0.272's resource and 0.275's kind by the save's version).
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
-    let mut f = File(h);
     let mut records = Vec::new();
     let mut count: u32 = 0;
-    let mut result = f.read_ulong(&mut count);
+    let mut result = h.read_ulong(&mut count);
     let mut i: u32 = 0;
     while i < count && result == OK {
         let mut g = EeUnitsWorldGhost::default();
-        result = f.read_ulong(&mut g.id);
+        result = h.read_ulong(&mut g.id);
         if result == OK {
-            result = f.read_ulong(&mut g.unit_type);
+            result = h.read_ulong(&mut g.unit_type);
         }
         if result == OK {
-            result = f.read_ulong(&mut g.player);
+            result = h.read_ulong(&mut g.player);
         }
         if result == OK {
-            result = f.read_long(&mut g.hit_points);
+            result = h.read_long(&mut g.hit_points);
         }
         if result == OK {
-            result = f.read_long(&mut g.tile_x);
+            result = h.read_long(&mut g.tile_x);
         }
         if result == OK {
-            result = f.read_long(&mut g.tile_y);
+            result = h.read_long(&mut g.tile_y);
         }
         if result == OK {
-            result = f.read_bool(&mut g.is_built);
+            result = h.read_bool(&mut g.is_built);
         }
         for r in 0..4 {
             for c in 0..4 {
                 if result == OK {
-                    result = f.read_float(&mut g.placement[r][c]);
+                    result = h.read_float(&mut g.placement[r][c]);
                 }
             }
         }
         g.resource_type = u32::MAX;
         if has_resources && result == OK {
-            result = f.read_ulong(&mut g.resource_type);
+            result = h.read_ulong(&mut g.resource_type);
             if result == OK {
-                result = f.read_long(&mut g.resource_amount);
+                result = h.read_long(&mut g.resource_amount);
             }
         }
         g.is_complex = true;
         if has_kinds && result == OK {
-            result = f.read_bool(&mut g.is_complex);
+            result = h.read_bool(&mut g.is_complex);
         }
         records.push(g);
         i += 1;
     }
     if result == OK {
         crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records = records);
-        after_load(h, Pending::Ghosts);
+        h.after_load(Pending::Ghosts);
     }
     result
 }
 
 /// `LoadPlayerUnitOrder`: each player's unit ids.
 fn load_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
-    let mut f = File(h);
     let mut players: u32 = 0;
     let mut orders: Vec<Vec<u32>> = Vec::new();
-    let mut result = f.read_ulong(&mut players);
+    let mut result = h.read_ulong(&mut players);
     let mut p: u32 = 0;
     while p < players && result == OK {
         orders.push(Vec::new());
-        read_ids(&mut f, &mut result, orders.last_mut().expect("pushed"));
+        read_ids(h, &mut result, orders.last_mut().expect("pushed"));
         p += 1;
     }
     if result == OK {
-        after_load(h, Pending::PlayerUnitOrder(orders));
+        h.after_load(Pending::PlayerUnitOrder(orders));
     }
     result
-}
-
-fn part_load<H: WorldHost + ?Sized>(h: &mut H, part: i64, b: i64) -> i32 {
-    h.ask(EE_UNITS_WORLD_PART_LOAD, part, b) as i32
 }
 
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it
@@ -488,72 +333,72 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
     if load_unit_order(h) != OK || load_forests(h) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_RUNNING_STATE) || load_ai_schedule(h) != OK {
+    if !h.has(SaveFeature::RunningState) || load_ai_schedule(h) != OK {
         return;
     }
-    if part_load(h, EE_UNITS_WORLD_PART_PATH_RUNNING, 0) != OK
-        || part_load(h, EE_UNITS_WORLD_PART_AREA_EFFECTS, 0) != OK
+    if h.load_part(WorldPart::PathRunning, false) != OK
+        || h.load_part(WorldPart::AreaEffects, false) != OK
         || load_indexed(h, false) != OK
     {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_REGION_ORDER) || load_indexed(h, true) != OK {
+    if !h.has(SaveFeature::RegionOrder) || load_indexed(h, true) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_EXPERIMENT_TIMERS) || part_load(h, EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS, 0) != OK {
+    if !h.has(SaveFeature::ExperimentTimers) || h.load_part(WorldPart::ExperimentTimers, false) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_TOWNS) {
+    if !h.has(SaveFeature::Towns) {
         return;
     }
-    let areas = h.has(EE_UNITS_WORLD_HAS_TOWN_AREAS);
-    if part_load(h, EE_UNITS_WORLD_PART_TOWNS, areas as i64) != OK {
+    let areas = h.has(SaveFeature::TownAreas);
+    if h.load_part(WorldPart::Towns, areas) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_GHOSTS) {
+    if !h.has(SaveFeature::Ghosts) {
         return;
     }
-    let resources = h.has(EE_UNITS_WORLD_HAS_GHOST_RESOURCES);
-    let kinds = h.has(EE_UNITS_WORLD_HAS_GOAL_GHOSTS);
+    let resources = h.has(SaveFeature::GhostResources);
+    let kinds = h.has(SaveFeature::GoalGhosts);
     if load_ghosts(h, resources, kinds) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_CONTINENT_REGIONS) || part_load(h, EE_UNITS_WORLD_PART_CONTINENT_REGIONS, 0) != OK {
+    if !h.has(SaveFeature::ContinentRegions) || h.load_part(WorldPart::ContinentRegions, false) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_RESOURCE_STATE) || part_load(h, EE_UNITS_WORLD_PART_RESOURCE_STATE, 0) != OK {
+    if !h.has(SaveFeature::ResourceState) || h.load_part(WorldPart::ResourceState, false) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_PLAYER_UNIT_ORDER) || load_player_unit_order(h) != OK {
+    if !h.has(SaveFeature::PlayerUnitOrder) || load_player_unit_order(h) != OK {
         return;
     }
-    if !h.has(EE_UNITS_WORLD_HAS_PATH_SEARCHES) || part_load(h, EE_UNITS_WORLD_PART_PATH_SEARCHES, 0) != OK {
+    if !h.has(SaveFeature::PathSearches) || h.load_part(WorldPart::PathSearches, false) != OK {
         return;
     }
-    if h.has(EE_UNITS_WORLD_HAS_ACTIVE_GROUPS) && part_load(h, EE_UNITS_WORLD_PART_ACTIVE_GROUPS, 0) != OK {
+    if h.has(SaveFeature::ActiveGroups) && h.load_part(WorldPart::ActiveGroups, false) != OK {
         return;
     }
-    if h.has(EE_UNITS_WORLD_HAS_GRAPH_SEARCHES) && part_load(h, EE_UNITS_WORLD_PART_GRAPH_SEARCHES, 0) != OK {
+    if h.has(SaveFeature::GraphSearches) && h.load_part(WorldPart::GraphSearches, false) != OK {
         return;
     }
-    if h.has(EE_UNITS_WORLD_HAS_TECH_ALLOWED) && part_load(h, EE_UNITS_WORLD_PART_TECH_ALLOWED, 0) != OK {
+    if h.has(SaveFeature::TechAllowed) && h.load_part(WorldPart::TechAllowed, false) != OK {
         return;
     }
-    if h.has(EE_UNITS_WORLD_HAS_TILE_TYPES) {
-        part_load(h, EE_UNITS_WORLD_PART_TILE_TYPES, 0);
+    if h.has(SaveFeature::TileTypes) {
+        h.load_part(WorldPart::TileTypes, false);
     }
 }
 
 // ---- the save
 
 /// `count` ids after their count, until the first failed write.
-fn write_ids<F: PlayerSaveHost + ?Sized>(f: &mut F, ids: &[u32]) -> i32 {
-    let mut result = f.write_ulong(ids.len() as u32);
+fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
+    let mut result = h.write_ulong(ids.len() as u32);
     for &id in ids {
         if result != OK {
             break;
         }
-        result = f.write_ulong(id);
+        result = h.write_ulong(id);
     }
     result
 }
@@ -564,28 +409,28 @@ fn ids_of<H: WorldHost + ?Sized>(h: &mut H, units: &[u64]) -> Vec<u32> {
 
 /// `SaveUnitOrder`.
 fn save_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let chain = h.list(EE_UNITS_WORLD_CHAIN, 0, 0);
+    let chain = h.chain();
     let chain = ids_of(h, &chain);
-    let mut result = write_ids(&mut File(h), &chain);
+    let mut result = write_ids(h, &chain);
     for l in 0..3 {
         if result != OK {
             break;
         }
-        let units = h.list(EE_UNITS_WORLD_STEP_LIST, l, 0);
+        let units = h.step_list(l);
         let ids = ids_of(h, &units);
-        result = write_ids(&mut File(h), &ids);
+        result = write_ids(h, &ids);
     }
 }
 
 /// The forests the host lists, with a renewal due.
 fn renewing_forests<H: WorldHost + ?Sized>(h: &mut H) -> Vec<(u64, u32)> {
-    let forests = h.list(EE_UNITS_WORLD_FORESTS, 0, 0);
+    let forests = h.forests();
     let mut out = Vec::new();
     for forest in forests {
         if forest == 0 {
             continue;
         }
-        let renewal = h.ask(EE_UNITS_WORLD_FOREST_RENEWAL, forest as i64, 0) as u32;
+        let renewal = h.renewal(forest);
         if renewal != 0 {
             out.push((forest, renewal));
         }
@@ -596,24 +441,23 @@ fn renewing_forests<H: WorldHost + ?Sized>(h: &mut H) -> Vec<(u64, u32)> {
 /// `SaveForests`.
 fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
     let forests = renewing_forests(h);
-    let mut result = File(h).write_ulong(forests.len() as u32);
+    let mut result = h.write_ulong(forests.len() as u32);
     for (forest, renewal) in forests {
         if result != OK {
             break;
         }
-        let tiles = h.list(EE_UNITS_WORLD_FOREST_TILES, forest as i64, 0);
-        let mut f = File(h);
-        result = f.write_ulong(renewal);
+        let tiles = h.forest_tiles(forest);
+        result = h.write_ulong(renewal);
         if result == OK {
-            result = f.write_ulong(tiles.len() as u32);
+            result = h.write_ulong(tiles.len() as u32);
         }
-        for tile in tiles {
+        for (x, y) in tiles {
             if result != OK {
                 break;
             }
-            result = f.write_long(tile as u32 as i32 as i32);
+            result = h.write_long(x);
             if result == OK {
-                result = f.write_long((tile >> 32) as u32 as i32 as i32);
+                result = h.write_long(y);
             }
         }
     }
@@ -621,134 +465,123 @@ fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveAISchedule` (its writes' results ignored).
 fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) {
-    let mut io = EeUnitsWorldIo::default();
-    h.call(EE_UNITS_WORLD_AI_SCHEDULE, &mut io);
-    let mut f = File(h);
-    f.write_ulong(io.a as u32);
-    f.write_ulong(io.b as u32);
+    let (next, time, _) = h.ai_schedule();
+    h.write_ulong(next);
+    h.write_ulong(time);
 }
 
 /// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
 fn save_tile_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let count = h.ask(EE_UNITS_WORLD_TILE_COUNT, 0, 0).max(0) as u32;
+    let count = h.tile_count();
     let mut tiles: Vec<(u32, Vec<u32>)> = Vec::new();
     for i in 0..count {
-        let units = h.list(EE_UNITS_WORLD_TILE_UNITS, i as i64, 0);
+        let units = h.tile_units(i);
         if units.len() < 2 {
             continue;
         }
         let ids = units.iter().map(|&u| if u == 0 { u32::MAX } else { h.unit_id(u) }).collect();
         tiles.push((i, ids));
     }
-    let mut f = File(h);
-    f.write_ulong(tiles.len() as u32);
+    h.write_ulong(tiles.len() as u32);
     for (index, ids) in &tiles {
-        f.write_ulong(*index);
-        f.write_ulong(ids.len() as u32);
+        h.write_ulong(*index);
+        h.write_ulong(ids.len() as u32);
         for &id in ids {
-            f.write_ulong(id);
+            h.write_ulong(id);
         }
     }
 }
 
 /// `SaveRegionOrder`: the combat lane's words as the unsigned longs they were (0xffffffff as -1).
 fn save_region_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let words = h.list(EE_UNITS_WORLD_REGION_ORDER, 0, 0);
-    let mut f = File(h);
+    let words = h.region_order();
     for w in words {
-        let w = w as u32;
-        f.write_ulong(if w != u32::MAX { w as u32 } else { u32::MAX });
+        h.write_ulong(w);
     }
 }
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
     let (units, complex) = h.ghosts();
-    File(h).write_ulong(units.len() as u32);
+    h.write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
         let is_complex = i < complex;
-        let mut g = EeUnitsWorldIo { a: unit as i64, b: is_complex as i64, ..Default::default() };
-        h.call(EE_UNITS_WORLD_GHOST_FIELDS, &mut g);
-        let mut f = File(h);
-        f.write_ulong(g.v[0] as u32);
-        f.write_ulong(g.v[1] as u32);
-        f.write_ulong(g.v[2] as u32);
-        f.write_long(g.v[3] as i32);
-        f.write_long(g.v[4] as i32);
-        f.write_long(g.v[5] as i32);
-        f.write_bool(is_complex && g.v[6] != 0);
-        for v in g.m {
-            f.write_float(if is_complex { v } else { 0.0 });
+        let g = h.ghost_fields(unit, is_complex);
+        h.write_ulong(g.id);
+        h.write_ulong(g.unit_type);
+        h.write_ulong(g.player);
+        h.write_long(g.hit_points);
+        h.write_long(g.tile_x);
+        h.write_long(g.tile_y);
+        h.write_bool(is_complex && g.is_built);
+        for v in g.placement.into_iter().flatten() {
+            h.write_float(if is_complex { v } else { 0.0 });
         }
-        f.write_ulong(g.v[7] as u32);
-        f.write_long(g.a as i32);
-        f.write_bool(is_complex);
+        h.write_ulong(g.resource_type);
+        h.write_long(g.resource_amount);
+        h.write_bool(is_complex);
     }
 }
 
 /// `SavePlayerUnitOrder`.
 fn save_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let players = h.ask(EE_UNITS_WORLD_PLAYER_COUNT, 0, 0).max(0) as u32;
-    let mut result = File(h).write_ulong(players);
+    let players = h.player_count();
+    let mut result = h.write_ulong(players);
     let mut p: u32 = 0;
     while p < players && result == OK {
-        let units = h.list(EE_UNITS_WORLD_PLAYER_UNITS, p as i64, 0);
+        let units = h.player_units(p);
         let ids = ids_of(h, &units);
-        result = write_ids(&mut File(h), &ids);
+        result = write_ids(h, &ids);
         p += 1;
     }
-}
-
-fn part_save<H: WorldHost + ?Sized>(h: &mut H, part: i64) {
-    h.ask(EE_UNITS_WORLD_PART_SAVE, part, 0);
 }
 
 /// `EEPWorldHelper::Save`'s running state (from 0.254): the parts the version has.
 pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
     save_unit_order(h);
     save_forests(h);
-    if !h.has(EE_UNITS_WORLD_HAS_RUNNING_STATE) {
+    if !h.has(SaveFeature::RunningState) {
         return;
     }
     save_ai_schedule(h);
-    part_save(h, EE_UNITS_WORLD_PART_PATH_RUNNING);
-    part_save(h, EE_UNITS_WORLD_PART_AREA_EFFECTS);
+    h.save_part(WorldPart::PathRunning);
+    h.save_part(WorldPart::AreaEffects);
     save_tile_order(h);
-    if h.has(EE_UNITS_WORLD_HAS_REGION_ORDER) {
+    if h.has(SaveFeature::RegionOrder) {
         save_region_order(h);
     }
-    if h.has(EE_UNITS_WORLD_HAS_EXPERIMENT_TIMERS) {
-        part_save(h, EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS);
+    if h.has(SaveFeature::ExperimentTimers) {
+        h.save_part(WorldPart::ExperimentTimers);
     }
-    if h.has(EE_UNITS_WORLD_HAS_TOWNS) {
-        part_save(h, EE_UNITS_WORLD_PART_TOWNS);
+    if h.has(SaveFeature::Towns) {
+        h.save_part(WorldPart::Towns);
     }
-    if h.has(EE_UNITS_WORLD_HAS_GHOSTS) {
+    if h.has(SaveFeature::Ghosts) {
         save_ghosts(h);
     }
-    if h.has(EE_UNITS_WORLD_HAS_CONTINENT_REGIONS) {
-        part_save(h, EE_UNITS_WORLD_PART_CONTINENT_REGIONS);
+    if h.has(SaveFeature::ContinentRegions) {
+        h.save_part(WorldPart::ContinentRegions);
     }
-    if h.has(EE_UNITS_WORLD_HAS_RESOURCE_STATE) {
-        part_save(h, EE_UNITS_WORLD_PART_RESOURCE_STATE);
+    if h.has(SaveFeature::ResourceState) {
+        h.save_part(WorldPart::ResourceState);
     }
-    if h.has(EE_UNITS_WORLD_HAS_PLAYER_UNIT_ORDER) {
+    if h.has(SaveFeature::PlayerUnitOrder) {
         save_player_unit_order(h);
     }
-    if h.has(EE_UNITS_WORLD_HAS_PATH_SEARCHES) {
-        part_save(h, EE_UNITS_WORLD_PART_PATH_SEARCHES);
+    if h.has(SaveFeature::PathSearches) {
+        h.save_part(WorldPart::PathSearches);
     }
-    if h.has(EE_UNITS_WORLD_HAS_ACTIVE_GROUPS) {
-        part_save(h, EE_UNITS_WORLD_PART_ACTIVE_GROUPS);
+    if h.has(SaveFeature::ActiveGroups) {
+        h.save_part(WorldPart::ActiveGroups);
     }
-    if h.has(EE_UNITS_WORLD_HAS_GRAPH_SEARCHES) {
-        part_save(h, EE_UNITS_WORLD_PART_GRAPH_SEARCHES);
+    if h.has(SaveFeature::GraphSearches) {
+        h.save_part(WorldPart::GraphSearches);
     }
-    if h.has(EE_UNITS_WORLD_HAS_TECH_ALLOWED) {
-        part_save(h, EE_UNITS_WORLD_PART_TECH_ALLOWED);
+    if h.has(SaveFeature::TechAllowed) {
+        h.save_part(WorldPart::TechAllowed);
     }
-    if h.has(EE_UNITS_WORLD_HAS_TILE_TYPES) {
-        part_save(h, EE_UNITS_WORLD_PART_TILE_TYPES);
+    if h.has(SaveFeature::TileTypes) {
+        h.save_part(WorldPart::TileTypes);
     }
 }
 
@@ -757,7 +590,7 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
 /// `RestoreUnitOrder`: the chain relinked in the saved order when it holds the same units x-sorted; the stepped
 /// lists made the saved ones (a saved unit the load lacks left out), with their references.
 fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[Vec<u32>; 3]) {
-    let count = h.list(EE_UNITS_WORLD_CHAIN, 0, 0).len();
+    let count = h.chain().len();
     let mut same = count == chain.len();
     let mut units: Vec<u64> = Vec::new();
     let mut last_x: Option<i32> = None;
@@ -765,10 +598,10 @@ fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[
         if !same {
             break;
         }
-        let unit = h.ask(EE_UNITS_WORLD_UNIT, id as i64, 0) as u64;
-        same = unit != 0 && h.ask(EE_UNITS_WORLD_IN_CHAIN, unit as i64, 0) != 0;
+        let unit = h.unit(id);
+        same = unit != 0 && h.in_chain(unit);
         if same {
-            let x = h.ask(EE_UNITS_WORLD_TILE_X, unit as i64, 0) as i32;
+            let x = h.tile_x(unit);
             same = last_x.is_none_or(|l| l <= x);
             last_x = Some(x);
         }
@@ -777,35 +610,35 @@ fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[
     if same {
         let mut prev = 0u64;
         for &unit in &units {
-            h.ask(EE_UNITS_WORLD_LINK, unit as i64, prev as i64);
+            h.link(unit, prev);
             prev = unit;
         }
     } else {
         h.debug("EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n");
     }
     for (l, saved) in lists.iter().enumerate() {
-        let l = l as i64;
+        let l = l as u32;
         let mut order: Vec<u64> = Vec::new();
         for &id in saved {
-            let unit = h.ask(EE_UNITS_WORLD_COMPLEX, id as i64, 0) as u64;
+            let unit = h.complex(id);
             if unit != 0 && !order.contains(&unit) {
                 order.push(unit);
             } else if unit == 0 {
                 h.debug(&format!("EEPWorldHelper: saved stepped unit {id} is not in the loaded game\n"));
             }
         }
-        let current = h.list(EE_UNITS_WORLD_STEP_LIST, l, 0);
+        let current = h.step_list(l);
         for &unit in &current {
             if !order.contains(&unit) {
-                h.ask(EE_UNITS_WORLD_STEP_DROP, l, unit as i64);
+                h.drop_step(l, unit);
             }
         }
         for &unit in &order {
             if !current.contains(&unit) {
-                h.ask(EE_UNITS_WORLD_STEP_ADD, l, unit as i64);
+                h.add_step(l, unit);
             }
         }
-        h.give(EE_UNITS_WORLD_STEP_SET, l, 0, &order);
+        h.set_step_list(l, &order);
     }
 }
 
@@ -813,15 +646,15 @@ fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[
 fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, i32)>)]) {
     let mut same = true;
     for (renewal, tiles) in forests {
-        let mut done: Vec<i64> = Vec::new();
+        let mut done: Vec<u64> = Vec::new();
         for &(x, y) in tiles {
-            let forest = h.ask(EE_UNITS_WORLD_FOREST_AT, x as i64, y as i64);
+            let forest = h.forest_at(x, y);
             if forest == 0 || done.contains(&forest) {
                 continue;
             }
             done.push(forest);
-            h.ask(EE_UNITS_WORLD_FOREST_SET_RENEWAL, forest, *renewal as i64);
-            same = same && h.ask(EE_UNITS_WORLD_FOREST_SIZE, forest, 0) as u32 == tiles.len() as u32;
+            h.set_renewal(forest, *renewal);
+            same = same && h.forest_size(forest) == tiles.len();
         }
     }
     if !same {
@@ -831,9 +664,9 @@ fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, 
 
 /// The schedule when the loaded game has the saved player.
 fn restore_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, next: u32, time: u32) {
-    let players = h.call(EE_UNITS_WORLD_AI_SCHEDULE, &mut EeUnitsWorldIo::default()) as u32;
+    let players = h.ai_schedule().2;
     if next < players {
-        h.ask(EE_UNITS_WORLD_AI_SET_SCHEDULE, next as i64, time as i64);
+        h.set_ai_schedule(next, time);
     } else {
         h.debug("EEPWorldHelper: the loaded computer players are not the saved ones: their schedule is the load's\n");
     }
@@ -841,13 +674,13 @@ fn restore_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, next: u32, time: u32) {
 
 /// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
 fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
-    let count = h.ask(EE_UNITS_WORLD_TILE_COUNT, 0, 0);
+    let count = h.tile_count();
     let mut other: u32 = 0;
     for (index, ids) in tiles {
-        if count == 0 || *index >= count as u32 {
+        if count == 0 || *index >= count {
             break;
         }
-        let nodes = h.list(EE_UNITS_WORLD_TILE_UNITS, *index as i64, 0);
+        let nodes = h.tile_units(*index);
         let mut units: Vec<u64> = Vec::new();
         if nodes.len() == ids.len() {
             for &id in ids {
@@ -870,9 +703,7 @@ fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)
             other += 1;
             continue;
         }
-        for (n, &unit) in units.iter().enumerate() {
-            h.give(EE_UNITS_WORLD_TILE_SET, *index as i64, n as i64, &[unit]);
-        }
+        h.set_tile_units(*index, &units);
     }
     if other != 0 {
         h.debug(&format!(
@@ -885,8 +716,7 @@ fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)
 fn restore_region_order<H: WorldHost + ?Sized>(h: &mut H, regions: &[(u32, Vec<u32>)]) {
     let mut other: u32 = 0;
     for (index, ids) in regions {
-        let words: Vec<u64> = ids.iter().map(|&id| id as u32 as u64).collect();
-        let restored = h.give(EE_UNITS_WORLD_REGION_RESTORE, *index as u32 as i64, 0, &words) as i32;
+        let restored = h.restore_region(*index, ids);
         if restored < 0 {
             break;
         }
@@ -902,14 +732,14 @@ fn restore_region_order<H: WorldHost + ?Sized>(h: &mut H, regions: &[(u32, Vec<u
 /// `RestorePlayerUnitOrder`: the player's units in the saved order, then any the save did not list after the last
 /// unit of its bucket; each bucket's first unit follows.
 fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids: &[u32]) {
-    let players = h.ask(EE_UNITS_WORLD_PLAYER_COUNT, 0, 0) as u32;
+    let players = h.player_count();
     if player >= players {
         return;
     }
-    let current = h.list(EE_UNITS_WORLD_PLAYER_UNITS, player as i64, 0);
+    let current = h.player_units(player);
     let mut order: Vec<u64> = Vec::new();
     for &id in ids {
-        let unit = h.ask(EE_UNITS_WORLD_PLAYER_UNIT, player as i64, id as i64) as u64;
+        let unit = h.player_unit(player, id);
         if unit != 0 && !order.contains(&unit) {
             order.push(unit);
         }
@@ -941,15 +771,17 @@ fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids:
     if order == current {
         return;
     }
-    h.give(EE_UNITS_WORLD_PLAYER_SET_LIST, player as i64, 0, &order);
+    h.set_player_list(player, &order);
+    let mut heads = Vec::new();
     let mut seen = [false; 0x80];
     for &unit in &order {
         let bucket = bucket_of(h, unit) as usize;
         if !seen[bucket] {
-            h.give(EE_UNITS_WORLD_PLAYER_SET_BUCKET, player as i64, bucket as i64, &[unit]);
+            heads.push((bucket, unit));
         }
         seen[bucket] = true;
     }
+    h.set_player_buckets(player, &heads);
 }
 
 /// The ghosts made from the records are dereferenced (the loaded units' references keep them from here on) and the
@@ -957,7 +789,7 @@ fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids:
 fn restore_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
     let made = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.world_save_ghosts.made));
     for unit in made {
-        h.ask(EE_UNITS_WORLD_DEREFERENCE, unit as i64, 0);
+        h.dereference(unit as u64);
     }
     crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records.clear());
 }
@@ -977,38 +809,6 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
             }
         }
     }
-}
-
-// ---- FFI
-
-struct FfiHost {
-    ctx: *mut c_void,
-    f: EeUnitsWorldFn,
-}
-
-impl WorldHost for FfiHost {
-    fn call(&mut self, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
-        (self.f)(WorldSaveCtx::from_ptr(self.ctx), op, io)
-    }
-    fn after_load(&mut self, pending: Pending) {
-        let f = self.f;
-        crate::world::game_hooks::after_load(
-            crate::world::game_hooks::LoadPhase::Restore,
-            Box::new(move || {
-                restore(&mut FfiHost { ctx: std::ptr::null_mut(), f }, &pending);
-            }),
-        );
-    }
-}
-
-/// `EEPWorldHelper::Load`'s running state over the host.
-pub fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
-    load_live(&mut FfiHost { ctx, f });
-}
-
-/// `EEPWorldHelper::Save`'s running state over the host.
-pub fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
-    save_live(&mut FfiHost { ctx, f });
 }
 
 /// Restore the saved fields after initialization has run. A used-up resource

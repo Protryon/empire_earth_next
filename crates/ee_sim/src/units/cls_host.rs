@@ -210,18 +210,6 @@ const GOAL_ATTACK_GROUND: i64 = 3;
 const GOAL_PATROL: i64 = 9;
 const GOAL_EXPLORE: i64 = 10;
 
-/// One of the air classes' bodies (uca_air.rs's `run_uca`, as the C++ member called it).
-pub(crate) fn uca_call(what: i32, class: u64, unit: u64, _a: u64, p: &mut [f32; 4]) {
-    #[cfg(not(test))]
-    {
-        let mut f = [p[0], p[1], p[2]];
-        crate::units::uca_air::game::run_uca(what, (class, unit), &mut f);
-        p[..3].copy_from_slice(&f);
-    }
-    #[cfg(test)]
-    let _ = (what, class, unit, p);
-}
-
 /// The game's world for the class bodies.
 pub struct ClsGame(pub Game);
 
@@ -521,9 +509,15 @@ impl FlightHost for ClsGame {
         );
     }
     fn fly_to_goal(&mut self, class: u64, point: Ge3DPoint, unit: u64) {
-        // FlyToGoal's one call (uca_air.rs)
-        let mut p = [point.x, point.y, point.z, 0.0];
-        uca_call(crate::units::uca_air::EE_UNITS_UCA_DO_FLY_TO_GOAL, class, unit, 0, &mut p);
+        #[cfg(not(test))]
+        crate::units::uca_air::fly_to_goal(
+            &mut crate::units::uc_body::game::Game::default(),
+            class,
+            unit,
+            [point.x, point.y, point.z],
+        );
+        #[cfg(test)]
+        let _ = (class, unit, point);
     }
     fn runway_goal(&mut self, unit: u64, point: Ge3DPoint) {
         // ApproachRunway's move goal (0x615f7d): kept behind an exploration, else the only goal
@@ -632,10 +626,14 @@ impl ConditionHost for ClsGame {
         Ge3DPoint { x: p[0], y: p[1], z: p[2] }
     }
     fn ground_height(&mut self, point: Ge3DPoint) -> f32 {
-        // GetGroundHeight's one call (uca_air.rs; the C++ handed its class, which the body does not read)
-        let mut p = [point.x, point.y, point.z, 0.0];
-        uca_call(crate::units::uca_air::EE_UNITS_UCA_DO_GROUND_HEIGHT, 0, 0, 0, &mut p);
-        p[0]
+        #[cfg(not(test))]
+        return crate::units::uca_air::ground_height(
+            &mut crate::units::uc_body::game::Game::default(),
+            0,
+            [point.x, point.y, point.z],
+        );
+        #[cfg(test)]
+        point.x
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_bomb_on_target(class, unit)

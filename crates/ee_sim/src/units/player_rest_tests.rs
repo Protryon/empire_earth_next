@@ -9,6 +9,8 @@ use crate::units::player_lists::{
 #[derive(Default)]
 struct World {
     towns: Vec<u64>,
+    hull: Vec<(i32, i32)>,
+    registered: Vec<u64>,
     herds: Vec<u64>,
     allies: Vec<u64>,
     patrols: Vec<u64>,
@@ -40,6 +42,12 @@ impl World {
 }
 
 impl RestHost for World {
+    fn register_area(&mut self, area: u64) {
+        self.registered.push(area);
+    }
+    fn on_town_hull(&self, _: u64, point: (i32, i32)) -> bool {
+        self.hull.contains(&point)
+    }
     fn body(&mut self, op: i32, _: u64, a: u64, b: i64, c: i64) -> i64 {
         self.calls.push((op, a, b, c));
         if op == EE_UNITS_PLAYER_BODY_TECH_SAVE {
@@ -226,16 +234,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
 fn registering_walks_from_the_end() {
     let mut w = World { towns: vec![1, 0, 2], ..Default::default() };
     register(&mut w, 1, 0);
-    let order: Vec<(i32, u64)> = w.calls.iter().map(|c| (c.0, c.1)).collect();
-    assert_eq!(
-        order,
-        vec![
-            (EE_UNITS_PLAYER_BODY_TOWN_SERIAL, 2),
-            (EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA, 2),
-            (EE_UNITS_PLAYER_BODY_TOWN_SERIAL, 1),
-            (EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA, 1)
-        ]
-    );
+    assert_eq!(w.registered, [2, 1]);
 }
 
 #[test]
@@ -283,7 +282,7 @@ fn wonder_timers_and_resources() {
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 90, 0)));
     reset_wonder_timers(&mut w, 1, 2);
     assert_eq!(w.calls.iter().filter(|c| *c == &(EE_UNITS_PLAYER_BODY_SET_CLOAKED, 30, 555, 0)).count(), 2);
-    assert_eq!(run(&mut w, 1, EE_UNITS_PLAYER_REST_WONDER_TIME, 0, 0, 0), 100);
+    assert_eq!(wonder_time(&mut w, 1, 0), 100);
     set_all_resources(&mut w, 1, 7);
     assert_eq!(w.saved.as_deref().unwrap().mResourceCaps, [0, 0, 7, 7, 7, 7, 7]);
 }
@@ -321,12 +320,16 @@ fn a_game_result_is_announced_once_for_another_player() {
 
 #[test]
 fn a_town_adopts_a_free_town_patrol_on_its_hull() {
-    let mut w = World { towns: vec![20, 21], patrols: vec![50, 51], points: vec![60], ..Default::default() }
-        .answer(EE_UNITS_PLAYER_BODY_TOWN_PATROL, Some(21), None, 50)
-        .answer(EE_UNITS_PLAYER_BODY_HULL_COUNT, None, None, 2)
-        .answer(EE_UNITS_PLAYER_BODY_HULL_POINT, None, Some(1), pack(3, 4))
-        .answer(EE_UNITS_PLAYER_BODY_TILE_X, None, None, 3)
-        .answer(EE_UNITS_PLAYER_BODY_TILE_Y, None, None, 4);
+    let mut w = World {
+        towns: vec![20, 21],
+        hull: vec![(0, 0), (3, 4)],
+        patrols: vec![50, 51],
+        points: vec![60],
+        ..Default::default()
+    }
+    .answer(EE_UNITS_PLAYER_BODY_TOWN_PATROL, Some(21), None, 50)
+    .answer(EE_UNITS_PLAYER_BODY_TILE_X, None, None, 3)
+    .answer(EE_UNITS_PLAYER_BODY_TILE_Y, None, None, 4);
     assert!(adopt_town_patrol(&mut w, 1, 20));
     assert!(w.calls.contains(&(EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL, 20, 51, 0)), "50 is town 21's");
     assert_eq!(w.refs, vec![('+', 51)]);

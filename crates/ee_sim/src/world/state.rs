@@ -154,9 +154,6 @@ pub struct World {
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
-    /// Unit contact lists currently being restored on first tick (moved from `units::dop_contacts::TAKEN`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) dop_contacts_taken: Vec<(u64, u32, Vec<u32>)>,
     /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
     pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
     /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
@@ -201,8 +198,12 @@ pub struct World {
 impl Default for World {
     fn default() -> Self {
         let ai_session = std::sync::Arc::new(crate::ai::Session::default());
+        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld {
+            log: ai_session.game_log.clone(),
+            ..Default::default()
+        });
         Self {
-            unit_classes: UnitClassTable::default(),
+            unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: Default::default(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
@@ -222,10 +223,7 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
-                log: ai_session.game_log.clone(),
-                ..Default::default()
-            }),
+            shared,
             recording: Default::default(),
             ai_session,
             towns: TownTable::default(),
@@ -262,7 +260,6 @@ impl Default for World {
             unit_ids: Default::default(),
             pending_towns: None,
             dop_contacts_loaded: Vec::new(),
-            dop_contacts_taken: Vec::new(),
             world_save_ghosts: crate::units::world_save::Ghosts::default(),
             fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
             reload_range: None,

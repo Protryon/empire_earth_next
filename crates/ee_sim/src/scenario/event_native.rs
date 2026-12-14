@@ -107,14 +107,7 @@ pub(super) fn event(
             0
         }
         EE_SCENARIO_EV_SET_HIT_POINTS => {
-            use crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-            crate::units::eu_body::game::ee_units_eu_body(
-                EE_UNITS_EU_DO_SET_HIT_POINTS,
-                ptr(a[0]),
-                a[1] as i32 as i64,
-                0,
-                0,
-            );
+            crate::units::eu_body::game::set_hit_points(a[0] as u64, a[1] as i32 as i64);
             0
         }
         EE_SCENARIO_EV_NODE_SET_BUTTON => {

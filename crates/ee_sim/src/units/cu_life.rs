@@ -11,6 +11,7 @@
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_misc::*;
+use crate::units::cu_records::{Change, ClassField, Field, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -19,34 +20,28 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnit
 pub const EE_UNITS_CU_COPY_ANIMATION_FRAME: i32 = 501;
 /// `SetAnimation(a->mAnimation, -1, 0)`
 pub const EE_UNITS_CU_COPY_ANIMATION: i32 = 502;
-/// `a->GetUnitClass()->mTileSize == GetUnitClass()->mTileSize`
-pub const EE_UNITS_CU_SAME_TILE_SIZE: i32 = 503;
+
 /// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
 pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
-/// `GetPlayer()->IsHuman()`
-pub const EE_UNITS_CU_PLAYER_IS_HUMAN: i32 = 511;
+
 /// `mBehavior == EEUnitBehavior::sTable[b]`
 pub const EE_UNITS_CU_BEHAVIOR_IS: i32 = 512;
 /// `mBehavior = (EEUnitBehavior*)a`
 pub const EE_UNITS_CU_SET_BEHAVIOR: i32 = 513;
 /// `mBehavior`
 pub const EE_UNITS_CU_BEHAVIOR: i32 = 514;
-/// `GetUnitClass()->mBehavior`
-pub const EE_UNITS_CU_CLASS_BEHAVIOR: i32 = 515;
+
 /// `EEUnitBehavior::sTable[b]`
 pub const EE_UNITS_CU_BEHAVIOR_TABLE: i32 = 516;
-/// `a->mOwner`
-pub const EE_UNITS_CU_OTHER_OWNER: i32 = 518;
+
 /// `SetOwner(a)`
 pub const EE_UNITS_CU_SET_OWNER: i32 = 519;
-/// `GetUnitClass()->GetUnitType() == a->GetUnitClass()->GetUnitType()`
-pub const EE_UNITS_CU_SAME_UNIT_TYPE: i32 = 520;
+
 /// unit `a`'s `GetModel()->GetNumParts()`
 pub const EE_UNITS_CU_UNIT_MODEL_PARTS: i32 = 521;
 /// `SetSound(a->mSound)`
 pub const EE_UNITS_CU_COPY_SOUND: i32 = 527;
-/// unit `a`'s `GetPlayer()->GetUpgrade(GetUnitClass()->GetUnitType())`
-pub const EE_UNITS_CU_UNIT_UPGRADE: i32 = 528;
+
 /// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
 pub const EE_UNITS_CU_HAS_CAMOUFLAGE_POWER: i32 = 533;
 /// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
@@ -65,8 +60,7 @@ pub const EE_UNITS_CU_UNIT_GOAL_COUNT: i32 = 544;
 pub const EE_UNITS_CU_UNIT_GOAL_AT: i32 = 545;
 /// goal `a`'s `mKind`
 pub const EE_UNITS_CU_GOAL_KIND_OF: i32 = 546;
-/// `a->GetPlayer() == GetPlayer()`
-pub const EE_UNITS_CU_SAME_PLAYER: i32 = 547;
+
 /// `EEUnloadGoalCast(goal a)->SetUnloadTransport(this)`
 pub const EE_UNITS_CU_SET_UNLOAD_TRANSPORT: i32 = 548;
 /// goal `a`'s `Clone()`
@@ -88,8 +82,7 @@ pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
-/// `mConversionEffect.mValue = -1`
-pub const EE_UNITS_CU_RESET_CONVERSION_EFFECT: i32 = 581;
+
 /// `mPhysicalModel.SetModel(NULL)`
 pub const EE_UNITS_CU_PM_CLEAR_MODEL: i32 = 583;
 /// `mPhysicalModel.SetScale(the float of the bits b)`
@@ -130,22 +123,12 @@ pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 /// graphic `a`'s `GetNumParts()`
 pub const EE_UNITS_CU_GRAPHIC_NUM_PARTS: i32 = 616;
 // StepAside's
-/// `GetUnitClass()->mFamily`
-pub const EE_UNITS_CU_CLASS_FAMILY: i32 = 634;
-/// `GetStats()->mAttack` (its bits)
-pub const EE_UNITS_CU_STATS_ATTACK: i32 = 635;
-/// `GetStats()->mMaxVelocity` (its bits)
-pub const EE_UNITS_CU_STATS_MAX_VELOCITY: i32 = 636;
-/// `a == mPlayer || mPlayer->mEnemies[player a's mPlayerID] == 0`
-pub const EE_UNITS_CU_PLAYER_IS_FRIEND: i32 = 637;
+
 /// `EEGatherGoalCast(GetGoal())` (0: none)
 pub const EE_UNITS_CU_GATHER_GOAL: i32 = 638;
 /// gather goal `a`'s `FindGatherSpot(this)`
 pub const EE_UNITS_CU_FIND_GATHER_SPOT: i32 = 639;
-/// class `a`'s `mTileSize`
-pub const EE_UNITS_CU_CLASS_TILE_SIZE_OF: i32 = 640;
-/// Marker for shuffling the local tile vector, with length in b.
-pub const EE_UNITS_CU_SCRATCH_TILES_SHUFFLE: i32 = 643;
+
 /// `ee_units_uu_can_stand_on(b, c, this)`
 pub const EE_UNITS_CU_CAN_STAND_ON: i32 = 648;
 /// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, 0)`
@@ -153,40 +136,25 @@ pub const EE_UNITS_CU_NEW_LOCATION_GOAL: i32 = 649;
 /// `SetGoal(goal a, b, c)`
 pub const EE_UNITS_CU_SET_GOAL: i32 = 650;
 // IsNextToTile's
-/// `EEGetSquareRing(GetTileX(), GetTileY(), the class's tile size twice, 1)` into the body's tiles at b
-/// (replaced; answered in Rust: cu_view.rs)
-pub const EE_UNITS_CU_SCRATCH_SQUARE_RING: i32 = 651;
-/// `EEGetRingCorners(0, GetTileX(), GetTileY(), the class's tile size twice, 1)` into the body's tiles at b
-/// (replaced; answered in Rust: cu_view.rs)
-pub const EE_UNITS_CU_SCRATCH_RING_CORNERS: i32 = 652;
-/// `GetTileX()`
-pub const EE_UNITS_CU_GET_TILE_X: i32 = 656;
+
 // UpdateFanaticismColor's
 /// `gPhysics->mGameTime`
 pub const EE_UNITS_CU_GAME_TIME: i32 = 657;
-/// `mCloaked`
-pub const EE_UNITS_CU_CLOAKED: i32 = 658;
-/// `mCloaked = 0`
-pub const EE_UNITS_CU_CLEAR_CLOAKED_TIME: i32 = 659;
+
 /// the fanaticism effect's (`EEGraphicEffect::Get(kGraphicEffectFanaticismEffect)`) `mIntParam1`
 pub const EE_UNITS_CU_FANATICISM_PERIOD: i32 = 660;
 /// the fanaticism effect's `mParam<b>` (b 1..6; its bits)
 pub const EE_UNITS_CU_FANATICISM_PARAM: i32 = 661;
-/// `static_cast<EeDataGraphicEffectFields*>(EEGraphicEffect::Get(kGraphicEffectFanaticismEffect))` (units round 14)
-pub const EE_UNITS_CU_FANATICISM_FIELDS: i32 = 14302;
+
 /// `SetColor(GEColor(f[0], f[1], f[2]))` (the function static `sColor`'s copy)
 pub const EE_UNITS_CU_SET_COLOR: i32 = 662;
 // GetChecksum's
-/// `mComplexUnit->mTimesUpdated`
-pub const EE_UNITS_CU_TIMES_UPDATED: i32 = 663;
-/// `mComplexUnit->mActiveGroup != NULL`
-pub const EE_UNITS_CU_HAS_ACTIVE_GROUP: i32 = 664;
+
 /// `mComplexUnit->mCommand ? mComplexUnit->mCommand->mType : 0`
 pub const EE_UNITS_CU_COMMAND_OR_ZERO: i32 = 665;
 /// `mComplexUnit`'s location's x, y or z (b 0, 1, 2; its bits)
 pub const EE_UNITS_CU_CHECKSUM_LOCATION: i32 = 666;
-/// `mComplexUnit->mHeight` (its bits)
-pub const EE_UNITS_CU_HEIGHT: i32 = 667;
+
 /// goal `mGoalQueues[b].mGoals[c]`'s `GetOutOfSynchChecksum()`
 pub const EE_UNITS_CU_GOAL_CHECKSUM: i32 = 668;
 /// `mAffectingAreaEffects.mItems.size()`
@@ -216,18 +184,13 @@ pub const EE_UNITS_CU_UPDATE_WATER_STATE_OFF: i32 = 679;
 /// `*(GETransformation*)b = *(const GETransformation*)a` (a copy into the body's own; answered in Rust:
 /// cu_view.rs)
 pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
-/// class `a`'s `mScale` (its bits)
-pub const EE_UNITS_CU_CLASS_SCALE: i32 = 682;
-/// player `a`'s `GetUpgrade(GetUnitClass()->GetUnitType())->mAreaEffectTemplates[b]`
-pub const EE_UNITS_CU_UPGRADE_AREA_TEMPLATE: i32 = 687;
+
 /// `gAEManager.CreateAreaEffect(b, this)`
 pub const EE_UNITS_CU_CREATE_AREA_EFFECT: i32 = 688;
 /// `mAreaEffects.Add(effect a)`
 pub const EE_UNITS_CU_AREA_EFFECTS_ADD: i32 = 689;
 /// effect `a`'s `Dereference()`
 pub const EE_UNITS_CU_EFFECT_DEREFERENCE: i32 = 690;
-/// class `a`'s `mCategory`
-pub const EE_UNITS_CU_CLASS_CATEGORY_OF: i32 = 691;
 
 /// The four maxima used to scale the replacement unit. Snapshot one
 /// upgrade at a time, before invoking the camouflage checks.
@@ -432,12 +395,12 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_step(pair, CopyStep::ProjectileStart);
     s.qa(EE_UNITS_CU_COPY_ANIMATION_FRAME, other);
     s.qa(EE_UNITS_CU_COPY_ANIMATION, other);
-    let same_size = s.qa(EE_UNITS_CU_SAME_TILE_SIZE, other) != 0;
+    let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
     if same_size {
         s.qa(EE_UNITS_CU_COPY_LOCATION, other);
     }
     s.h.copy_step(pair, CopyStep::State { same_size });
-    if s.yes(EE_UNITS_CU_PLAYER_IS_HUMAN)
+    if (s.h.read_record(s.unit, Query::IsHuman) != 0)
         && (s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_HARASS) != 0
             || s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_CAUTIOUS) != 0)
     {
@@ -445,23 +408,23 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     default_behavior(s);
     s.h.copy_step(pair, CopyStep::Height);
-    let owner = s.qa(EE_UNITS_CU_OTHER_OWNER, other) as u64;
+    let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
     if owner != 0 {
         s.qa(EE_UNITS_CU_SET_OWNER, owner);
     }
-    if s.qa(EE_UNITS_CU_SAME_UNIT_TYPE, other) != 0 {
+    if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
         let src_parts = s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, other);
         let common_parts =
             if src_parts > 0 { src_parts.min(s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, unit)).max(0) } else { 0 };
         s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts as usize });
     }
-    if s.obj(EE_UNITS_CU_SOUND) != 0 {
+    if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
         s.q(EE_UNITS_CU_SOUND_STOP);
     }
     s.qa(EE_UNITS_CU_COPY_SOUND, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, unit) as u64;
-    let other_stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, other) as u64;
+    let stats = s.h.unit_upgrade(s.unit, unit);
+    let other_stats = s.h.unit_upgrade(s.unit, other);
     let camouflage = if s.yes(EE_UNITS_CU_HAS_CAMOUFLAGE_POWER) { s.obj(EE_UNITS_CU_CAMOUFLAGE_POWER_SET) } else { 0 };
     let src = s.h.upgrade_limits(other_stats);
     let dst = s.h.upgrade_limits(stats);
@@ -490,7 +453,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         while j < s.qab(EE_UNITS_CU_UNIT_GOAL_COUNT, other, i) {
             let mut goal = s.qabc(EE_UNITS_CU_UNIT_GOAL_AT, other, i, j) as u64;
             if s.qa(EE_UNITS_CU_GOAL_KIND_OF, goal) == GOAL_UNLOAD_TRANSPORT
-                && s.qa(EE_UNITS_CU_SAME_PLAYER, other) != 0
+                && s.h.read_record(s.unit, Query::SamePlayer(other)) != 0
             {
                 s.qa(EE_UNITS_CU_SET_UNLOAD_TRANSPORT, goal);
             }
@@ -503,18 +466,18 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.qa(EE_UNITS_CU_COPY_WAYPOINTS, other);
     s.h.copy_step(pair, CopyStep::BuildQueue);
-    let research = s.qa(EE_UNITS_CU_UNIT_CURRENT_RESEARCH, other);
+    let research = s.h.read_peer(s.unit, other, Query::Research);
     s.qb(EE_UNITS_CU_PLAY_EFFECT, research);
     // the original assigns each of the other unit's containers to itself, which clears them
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, other);
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AFFECTING, other);
     s.h.copy_step(pair, CopyStep::Production);
-    let base = s.obj(EE_UNITS_CU_HOME_BASE);
+    let base = s.h.read_record(s.unit, Query::HomeBase) as u64;
     if base != 0 {
         s.qa(EE_UNITS_CU_REFERENCE, base);
     }
     s.h.copy_step(pair, CopyStep::Container);
-    let container = s.obj(EE_UNITS_CU_CONTAINER);
+    let container = s.h.read_record(s.unit, Query::Container) as u64;
     if container != 0 {
         s.qa(EE_UNITS_CU_REFERENCE, container);
         s.qab(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS, container, other as i64);
@@ -524,14 +487,11 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.qa(EE_UNITS_CU_UNIT_COPY_FROM, rts);
 }
 
-/// unit `a`'s `mCurrentResearch`
-pub const EE_UNITS_CU_UNIT_CURRENT_RESEARCH: i32 = 692;
-
 /// A unit without a behaviour takes its class's, else the table's default.
 fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
     if s.obj(EE_UNITS_CU_BEHAVIOR) == 0 {
-        if s.yes(EE_UNITS_CU_HAS_CLASS) {
-            let b = s.obj(EE_UNITS_CU_CLASS_BEHAVIOR);
+        if s.h.read_record(s.unit, Query::HasClass) != 0 {
+            let b = s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64;
             s.qa(EE_UNITS_CU_SET_BEHAVIOR, b);
         }
         if s.obj(EE_UNITS_CU_BEHAVIOR) == 0 {
@@ -556,7 +516,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     }
     s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
-    let has_class = s.yes(EE_UNITS_CU_HAS_CLASS);
+    let has_class = s.h.read_record(s.unit, Query::HasClass) != 0;
     let has_stats = has_class && s.yes(EE_UNITS_CU_HAS_PLAYER);
     let heading = if random_heading { s.float(EE_UNITS_CU_RANDOM) * TWO_PI } else { TWO_PI };
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
@@ -564,7 +524,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     input.paid_for = has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING);
     s.h.update_life(unit, LifeUpdate::ResetRecord(input));
     let behavior = if has_class {
-        s.obj(EE_UNITS_CU_CLASS_BEHAVIOR)
+        s.h.read_record(s.unit, Query::Class(ClassField::Behavior)) as u64
     } else {
         s.qb(EE_UNITS_CU_BEHAVIOR_TABLE, BEHAVIOR_DEFAULT) as u64
     };
@@ -595,18 +555,18 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
     let ty = s.qb(EE_UNITS_CU_UM_FLOOR, bits(y));
     s.qbc(EE_UNITS_CU_MOVE_TO, tx, ty);
     s.q(EE_UNITS_CU_UPDATE_WATER_STATE_OFF);
-    if s.q(EE_UNITS_CU_TILE_SIZE) > 1 {
-        let offset = s.qa(EE_UNITS_CU_CLASS_TILE_SIZE_OF, class) as f32 * 0.5 - 0.5;
+    if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
+        let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
         t[0][3] += offset;
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.qa(EE_UNITS_CU_CLASS_SCALE, class);
+    let scale = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::Scale));
     s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
-        let template = s.qab(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE, player, i);
+        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
         if template <= 0 {
             continue;
         }
@@ -629,7 +589,7 @@ pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 #[allow(clippy::manual_clamp)] // the original's tests, in its order
 pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
-    let state = s.q(EE_UNITS_CU_ANIMATION);
+    let state = s.h.read_record(s.unit, Query::Animation);
     let frame = s.q(EE_UNITS_CU_PM_FRAME) as u32;
     let old_start = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, old, state) as u32;
     // (float)(unsigned long)(frame - start) / (float)count
@@ -676,7 +636,7 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         s.qb(EE_UNITS_CU_QUEUE_ABANDON_FRONT, index);
         s.qb(EE_UNITS_CU_QUEUE_POP_FRONT_GOAL, index);
         if (index as i32 as u32) < 1 {
-            s.q(EE_UNITS_CU_CLEAR_ACTIVE_GOAL);
+            s.h.write_record(s.unit, Change::Field(Field::ClearActiveGoal));
         }
         s.q(EE_UNITS_CU_REFRESH_GOALS);
         s.q(EE_UNITS_CU_REFRESH_ACTIVE_GOAL);
@@ -705,12 +665,13 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     let s = &mut S { h, unit };
-    let command = if s.yes(EE_UNITS_CU_HAS_COMMAND) { s.q(EE_UNITS_CU_COMMAND_KIND) } else { 0 };
-    let unarmed = s.q(EE_UNITS_CU_CLASS_FAMILY) == FAMILY_ANIMAL && s.float(EE_UNITS_CU_STATS_ATTACK) == 0.0;
+    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.q(EE_UNITS_CU_COMMAND_KIND) } else { 0 };
+    let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
+        && f32::from_bits(s.h.read_record(s.unit, Query::Attack) as u32) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
-        && s.float(EE_UNITS_CU_STATS_MAX_VELOCITY) > 0.0
+        && f32::from_bits(s.h.read_record(s.unit, Query::MaxVelocity) as u32) > 0.0
         && player != 0
-        && (s.qa(EE_UNITS_CU_PLAYER_IS_FRIEND, player) != 0 || unarmed || force))
+        && (s.h.read_record(s.unit, Query::Friend(player)) != 0 || unarmed || force))
     {
         return false;
     }
@@ -723,7 +684,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
         }
         return false;
     }
-    let size = s.qa(EE_UNITS_CU_CLASS_TILE_SIZE_OF, class);
+    let size = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize));
     let (min_x, max_x) = (x - size - 1, x + size + 1);
     let (min_y, max_y) = (y - size - 1, y + size + 1);
     // the original's local tile vector (units round 14: the body's, was a C++ scratch static)
@@ -765,8 +726,8 @@ pub const EE_UNITS_CU_COMMAND_KIND: i32 = 693;
 /// `IsNextToTile(x, y)`: the unit's tile, or one of the side or corner tiles around its footprint.
 pub fn is_next_to_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
-    let tx = s.q(EE_UNITS_CU_GET_TILE_X);
-    let ty = s.q(EE_UNITS_CU_TILE_Y);
+    let tx = s.h.read_record(s.unit, Query::TileX);
+    let ty = s.h.read_record(s.unit, Query::TileY);
     if tx == x && ty == y {
         return true;
     }
@@ -813,13 +774,13 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
     load: impl FnOnce() -> FanaticismColors,
 ) -> Option<FanaticismColors> {
     let s = &mut S { h, unit };
-    if !s.yes(EE_UNITS_CU_IS_CLOAKED) {
+    if s.h.read_record(s.unit, Query::HasCloakTime) == 0 {
         return None;
     }
     let now = s.q(EE_UNITS_CU_GAME_TIME) as u32;
-    if now > s.q(EE_UNITS_CU_CLOAKED) as u32 {
-        s.q(EE_UNITS_CU_CLEAR_TINT);
-        s.q(EE_UNITS_CU_CLEAR_CLOAKED_TIME);
+    if now > s.h.read_record(s.unit, Query::CloakTime) as u32 {
+        s.h.write_record(s.unit, Change::Field(Field::Tinted(false)));
+        s.h.write_record(s.unit, Change::Field(Field::ClearCloakedTime));
         return None;
     }
     let mut c = load();
@@ -833,7 +794,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
         c.cloaked = [p[0], p[1], p[2]];
         c.base = [p[3], p[4], p[5]];
         // (mCloaked - mGameTime) % (unsigned long)(period * 2), as a long
-        let left = (s.q(EE_UNITS_CU_CLOAKED) as u32).wrapping_sub(s.q(EE_UNITS_CU_GAME_TIME) as u32);
+        let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.q(EE_UNITS_CU_GAME_TIME) as u32);
         let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
         if phase > period {
             phase = period * 2 - phase;
@@ -858,20 +819,20 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     let mut sum: i32 = 0;
     let add = |sum: &mut i32, v: i64| *sum = sum.wrapping_add(v as i32);
     if flags & 1 != 0 {
-        let hp = s.q(EE_UNITS_CU_HIT_POINTS) as i32;
-        let ty = s.q(EE_UNITS_CU_TILE_Y) as i32;
-        let tx = s.q(EE_UNITS_CU_GET_TILE_X) as i32;
+        let hp = s.h.read_record(s.unit, Query::HitPoints) as i32;
+        let ty = s.h.read_record(s.unit, Query::TileY) as i32;
+        let tx = s.h.read_record(s.unit, Query::TileX) as i32;
         sum = hp.wrapping_add(ty).wrapping_add(tx);
     }
     if flags & 2 != 0 {
-        add(&mut sum, s.q(EE_UNITS_CU_TIMES_UPDATED));
+        add(&mut sum, s.h.read_record(s.unit, Query::TimesUpdated));
         let x = s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 0) as u32 as i32;
-        let group = s.q(EE_UNITS_CU_HAS_ACTIVE_GROUP) as i32;
+        let group = s.h.read_record(s.unit, Query::HasActiveGroup) as i32;
         let command = s.q(EE_UNITS_CU_COMMAND_OR_ZERO) as i32;
         sum = sum.wrapping_add(group.wrapping_add(command).wrapping_add(x as i32));
         add(&mut sum, i64::from(s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 1) as u32 as i32));
         add(&mut sum, i64::from(s.qb(EE_UNITS_CU_CHECKSUM_LOCATION, 2) as u32 as i32));
-        add(&mut sum, i64::from(s.q(EE_UNITS_CU_HEIGHT) as u32 as i32));
+        add(&mut sum, i64::from(s.h.read_record(s.unit, Query::Height) as u32 as i32));
     }
     if flags & 0x20 != 0 {
         let mut i = 0;

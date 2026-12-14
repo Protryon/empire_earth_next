@@ -317,7 +317,7 @@ pub mod game {
     use crate::units::unit_geom::with_unit;
     use crate::units::uu::UuHost;
     use crate::units::{
-        cls_dispatch, cu_body, cu_fwd_view, cu_misc, eu_body, eu_hit, host_fwd, rec, tech_cases, u12a_small, uc_rest,
+        cls_dispatch, cu_body, cu_fwd_view, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest,
         ucb_release, uck_dispatch, uck_kinds, ucn_noted, unit_geom, uu_ffi,
     };
     pub struct GameG;
@@ -410,7 +410,7 @@ pub mod game {
         fn set_health(&mut self, piece: u64, health: f32) {
             if let Some(max) = with_unit(piece, |u| u.stats().map(|s| s.max_hit_points())).flatten() {
                 let hp = ((max as i32 as f32) * health).round_ties_even() as i32 as i64;
-                eu_body::set_hit_points(&mut eu_hit::game::Game::default(), piece, hp);
+                eu_body::game::set_hit_points(piece, hp);
             }
         }
         fn complete(&mut self, plan: GatePlan, gate: u64) {

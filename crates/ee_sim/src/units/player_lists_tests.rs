@@ -1,8 +1,5 @@
 use super::*;
-use crate::units::player_save::{
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-    EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
 /// Reference counts by unit, the calls in order, the world's units by id (id = unit / 0x10).
@@ -36,26 +33,34 @@ struct File {
     reads: usize,
 }
 
-impl PlayerSaveHost for File {
-    fn call(&mut self, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => self.words.push_back(io.i),
-            EE_UNITS_PLAYER_SAVE_READ_ULONG | EE_UNITS_PLAYER_SAVE_READ_LONG => {
+impl SaveIo for File {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        use Primitive::*;
+        match field {
+            WriteU32(_) | WriteI32(_) => {
+                self.words.push_back(match field {
+                    WriteU32(v) => i64::from(v),
+                    WriteI32(v) => i64::from(v),
+                    _ => unreachable!(),
+                });
+            }
+            ReadU32(_) | ReadI32(_) => {
                 self.reads += 1;
                 if self.fail_read == Some(self.reads) {
                     return 3;
                 }
-                match self.words.pop_front() {
-                    Some(v) => io.i = v,
-                    None => return 2,
+                let Some(v) = self.words.pop_front() else { return 2 };
+                match field {
+                    ReadU32(out) => *out = v as u32,
+                    ReadI32(out) => *out = v as i32,
+                    _ => unreachable!(),
                 }
             }
-            _ => {}
+            _ => panic!("unexpected field {field:?}"),
         }
         0
     }
 }
-
 #[test]
 fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
     let mut h = Units::default();

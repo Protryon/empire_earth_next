@@ -14,11 +14,7 @@ use crate::formations::units::{
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
-use crate::units::player_save::{
-    EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost, EE_UNITS_PLAYER_SAVE_READ_BOOL,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-    EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::{UnitView, WorldRead, WorldView};
 
 // the fill's USFL record (TEST ONLY)
@@ -470,11 +466,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::run_eu(
-            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-            unit,
-            (i64::from(value), 0, 0),
-        );
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
     fn set_flight_time(&mut self, complex: u64, value: i32) {
         edit_unit(complex, |u| u.complex.mFlightTime = value);
@@ -546,61 +538,47 @@ const GOAL_LOCATION: u8 = 1;
 /// requests.
 struct SaveFile {
     file: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
 }
-
-impl PlayerSaveHost for SaveFile {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        (self.f)(crate::units::player_save::SaveCtx::from_ptr(self.file), op, index, io)
+impl SaveIo for SaveFile {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        crate::units::player_save::SaveCtx::from_ptr(self.file).transfer(field)
     }
 }
 
-impl SaveFile {
-    fn read_value(&mut self, op: i32) -> Result<EeUnitsPlayerSaveIo, i32> {
-        let mut io = EeUnitsPlayerSaveIo::default();
-        match self.call(op, 0, &mut io) {
-            0 => Ok(io),
-            e => Err(e),
-        }
-    }
-}
-
-/// A request's record through the file's primitives (`FSFile`'s `long`, `unsigned long` and `bool`: the bytes of
-/// the original's typed calls).
 impl FileOut for SaveFile {
     fn put(&mut self, item: Item) {
-        let mut io = EeUnitsPlayerSaveIo::default();
-        let op = match item {
-            Item::I32(v) => {
-                io.i = i64::from(v);
-                EE_UNITS_PLAYER_SAVE_WRITE_LONG
-            }
-            Item::U32(v) => {
-                io.i = i64::from(v);
-                EE_UNITS_PLAYER_SAVE_WRITE_ULONG
-            }
-            Item::Bool(v) => {
-                io.b = u8::from(v);
-                EE_UNITS_PLAYER_SAVE_WRITE_BOOL
-            }
+        match item {
+            Item::I32(v) => self.write_long(v),
+            Item::U32(v) => self.write_ulong(v),
+            Item::Bool(v) => self.write_bool(v),
             _ => unreachable!("a request's record is longs, unsigned longs and bools"),
         };
-        self.call(op, 0, &mut io);
     }
 }
-
 impl FileIn for SaveFile {
     fn u32(&mut self) -> Result<u32, i32> {
-        self.read_value(EE_UNITS_PLAYER_SAVE_READ_ULONG).map(|io| io.i as u32)
+        let mut v = Default::default();
+        match self.read_ulong(&mut v) {
+            0 => Ok(v),
+            error => Err(error),
+        }
     }
     fn i32(&mut self) -> Result<i32, i32> {
-        self.read_value(EE_UNITS_PLAYER_SAVE_READ_LONG).map(|io| io.i as i32)
+        let mut v = Default::default();
+        match self.read_long(&mut v) {
+            0 => Ok(v),
+            error => Err(error),
+        }
     }
     fn u16(&mut self) -> Result<u16, i32> {
         unreachable!("not in a request's record")
     }
     fn bool(&mut self) -> Result<bool, i32> {
-        self.read_value(EE_UNITS_PLAYER_SAVE_READ_BOOL).map(|io| io.b != 0)
+        let mut v = Default::default();
+        match self.read_bool(&mut v) {
+            0 => Ok(v),
+            error => Err(error),
+        }
     }
     fn f32(&mut self) -> Result<f32, i32> {
         unreachable!("not in a request's record")
@@ -750,9 +728,9 @@ pub fn ee_units_group_flags(g: *mut EeUnitsGroup) -> [u8; 17] {
     go::flags(&mut GameGroups, g)
 }
 
-/// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) over the player save's file primitive `f`.
-pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
-    let mut s = SaveFile { file, f };
+/// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) using the active save file.
+pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void) -> i32 {
+    let mut s = SaveFile { file };
     if save {
         go::save(&mut GameGroups, g, &mut s)
     } else {
@@ -788,20 +766,20 @@ pub fn ee_units_groups_player(player: *mut c_void, op: i32) {
     }
 }
 
-/// `EESaveActiveGroups(file)` over the player save's primitive `f`.
+/// `EESaveActiveGroups(file)` using the active save file.
 ///
 /// # Safety
 /// `file` the primitive's open file.
-pub fn ee_units_groups_save_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) {
-    go::save_all(&mut GameGroups, &mut SaveFile { file, f })
+pub fn ee_units_groups_save_active(file: *mut c_void) {
+    go::save_all(&mut GameGroups, &mut SaveFile { file })
 }
 
 /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
 ///
 /// # Safety
 /// As [`ee_units_groups_save_active`].
-pub fn ee_units_groups_load_active(file: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
-    match go::load_all(&mut GameGroups, &mut SaveFile { file, f }) {
+pub fn ee_units_groups_load_active(file: *mut c_void) -> i32 {
+    match go::load_all(&mut GameGroups, &mut SaveFile { file }) {
         Err(e) => e as i32,
         Ok(lists) => {
             // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)

@@ -22,16 +22,13 @@ use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_body::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
-use crate::units::uca_air::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -43,7 +40,6 @@ use crate::units::ucx_transports::*;
 use crate::units::cu_body::game::ee_units_cu_body;
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::eu_body::game::ee_units_eu_body;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
@@ -77,9 +73,9 @@ fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     crate::units::uc_view::player_atc(player, kind)
 }
 
-/// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
 fn carrier_aircraft(carrier: u64, player: i64) -> i64 {
-    done(crate::units::uca_air::game::call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, [0, carrier], player))
+    crate::units::uca_air::carrier_aircraft(&mut crate::units::uc_body::game::Game::default(), carrier, player as i32);
+    0
 }
 
 /// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
@@ -103,11 +99,6 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::complex_handle(unit as u64) as i64
 }
 
-/// The class's `mPhysicsModel`.
-fn physics_model(x: &Ctx<'_>) -> Option<crate::world::unit_class_fields::PhysicsModelHandle> {
-    Some(x.cls()?.links().mPhysicsModel)
-}
-
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
     scratch: &mut super::uc_scratch_view::Scratch,
@@ -120,8 +111,6 @@ pub(crate) fn fwd_view(
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
-    // an air traffic control crosses `a` as its id (`EE_UNITS_UCA_ATC`'s `to_raw`)
-    let control = || crate::ids::AtcId::from_raw(a);
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
@@ -132,12 +121,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_ANIMATION) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, u, long(b), -1, 0)),
             (_, EE_UNITS_UC_LOAD_CARGO) => done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 1, 0)),
             (_, EE_UNITS_UC_R_SET_TRANSFORMATION) => set_transformation(unit, a),
-            (_, EE_UNITS_UC_R_BASE_LOAD_MEDIA) => {
-                done(uc_call(EE_UNITS_UC_DO_BASE_LOAD_MEDIA, [class, 0, a], [0, 0], None, None))
-            }
-            (_, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA) => {
-                done(uc_call(EE_UNITS_UC_DO_BASE_UNLOAD_MEDIA, [class, 0, a], [0, 0], None, None))
-            }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
@@ -195,23 +178,27 @@ pub(crate) fn fwd_view(
                 done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_SELF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
                 let max = x.u()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, max, 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, max);
+                0
             }
-            (_, EE_UNITS_UC_MOVE_TO) => done(ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, o, long(b), long(c), 1)),
+            (_, EE_UNITS_UC_MOVE_TO) => {
+                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
+                0
+            }
             (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
             }
-            (_, EE_UNITS_UC_START_ACTION_SELF) | (Kind::Air, EE_UNITS_UCA_START_ACTION) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, long(b), 0, 0))
-            }
-            (_, EE_UNITS_UC_CLASS_ACTION_CHANGED) | (Kind::Air, EE_UNITS_UCA_ACTION_CHANGED) => {
+            (_, EE_UNITS_UC_START_ACTION_SELF) => done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, long(b), 0, 0)),
+            (_, EE_UNITS_UC_CLASS_ACTION_CHANGED) => {
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, k, u, 0, 0, 0, 0.0))
             }
             (_, EE_UNITS_UC_ACTION_CHANGED) => {
@@ -232,52 +219,7 @@ pub(crate) fn fwd_view(
                 0
             }
             // the air classes'
-            (Kind::Air, EE_UNITS_UCA_APPROACH_CARRIER) => {
-                crate::units::ucn_noted::ee_units_ucn_approach_carrier(class, unit, b != 0);
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_SET_HOME_BASE) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, u, a as i64, 0, 0))
-            }
-            (Kind::Air, EE_UNITS_UCA_TAKE_OFF_CARRIER) => {
-                crate::units::ucn_noted::ee_units_ucn_take_off_from_carrier(class, unit);
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_APPROACH_RUNWAY) => {
-                crate::units::ucn_noted::ee_units_ucn_approach_runway(class, unit, b as i32 as i32, c as i32 as i32);
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_TAKE_OFF_RUNWAY) => {
-                crate::units::ucn_noted::ee_units_ucn_take_off_from_runway(
-                    class,
-                    unit,
-                    b as i32 as i32,
-                    c as i32 as i32,
-                );
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_CLEAR_GOALS) | (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, u, 0, 0, 0))
-            }
-            (Kind::Air, EE_UNITS_UCA_KILL) => done(ee_units_cu_body(EE_UNITS_CU_DO_KILL, u, 1, 0, 0)),
-            (Kind::Air, EE_UNITS_UCA_RETURN_TO_AIRPORT) => {
-                crate::units::ucn_noted::ee_units_ucn_return_to_airport(class, unit);
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_SET_ANIMATION) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, u, long(b), -1, 0))
-            }
-            (Kind::Air, EE_UNITS_UCA_LOAD_CARGO) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 1, 0))
-            }
-            (Kind::Air, EE_UNITS_UCA_DROP_PATH_OF) => {
-                crate::units::waypoints::ee_units_waypoints_drop(a);
-                0
-            }
-            (Kind::Air, EE_UNITS_UCA_DROP_PATH) => {
-                crate::units::waypoints::ee_units_waypoints_drop(unit);
-                0
-            }
+            (Kind::People, EE_UNITS_UCP_CLEAR_GOALS) => done(ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, u, 0, 0, 0)),
             // Building and fortress creation both clear the built flag.
             // Only the later completion operation may trigger replanting.
             (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => {
@@ -330,41 +272,19 @@ pub(crate) fn fwd_view(
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
-            (_, EE_UNITS_UC_ATC_CARGO | EE_UNITS_UCA_ATC_SLOT_COUNT | EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                let id =
-                    if op == EE_UNITS_UC_ATC_CARGO { player_atc(x.u()?.player()?.handle(), b)? } else { control()? };
-                crate::units::atc::with_atc(id, |atc| match op {
-                    EE_UNITS_UC_ATC_CARGO => i64::from(atc.cargo(c as i32)),
-                    EE_UNITS_UCA_ATC_SLOT_COUNT => i64::from(atc.slot_count()),
-                    _ => atc.slot_airport(b as u32) as usize as i64,
-                })?
+            (_, EE_UNITS_UC_ATC_CARGO) => {
+                let id = player_atc(x.u()?.player()?.handle(), b)?;
+                crate::units::atc::with_atc(id, |atc| i64::from(atc.cargo(c as i32)))?
             }
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
             }
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
             (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(a, i64::from(x.u()?.player()?.id())),
-            (_, EE_UNITS_UC_R_LANDING_POINT) | (_, EE_UNITS_UCA_LANDING_POINT) => {
+            (_, EE_UNITS_UC_R_LANDING_POINT) => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
-                0
-            }
-            (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {
-                let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_remove_plane(control()?, home, u);
-                0
-            }
-            (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
-                crate::units::atc::host_find_nearest_airport(control()?, u) as usize as i64
-            }
-            (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
-                let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_queue_request(control()?, home, u, 1) as i64
-            }
-            (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
-                let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
-                crate::units::atc::host_add_cargo_weight(atc, u);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
@@ -372,7 +292,7 @@ pub(crate) fn fwd_view(
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
                 i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
             }
-            (_, EE_UNITS_UC_R_HEIGHT_AT) | (_, EE_UNITS_UCX_HEIGHT_AT) | (_, EE_UNITS_UCA_HEIGHT_AT) => {
+            (_, EE_UNITS_UC_R_HEIGHT_AT) | (_, EE_UNITS_UCX_HEIGHT_AT) => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }
@@ -384,35 +304,7 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
             (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
                 let max = x.o()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, max, 0, 0))
-            }
-            (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
-                match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
-                    Some((point, _)) => {
-                        f[..3].copy_from_slice(&point);
-                        0
-                    }
-                    None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
-                }
-            }
-            (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
-                let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
-                let mut pt = [0.0f32; 3];
-                crate::units::goal_calls::ee_units_goal_explore_center(w, a, &mut pt);
-                f[0] = pt[0];
-                f[1] = pt[1];
-                0
-            }
-            (_, EE_UNITS_UCA_GROUND_TARGET) => {
-                let t = crate::combat::goal_objects::ee_combat_ground_target_point(a);
-                f[..3].copy_from_slice(&[t.x, t.y, t.z]);
-                0
-            }
-            (_, EE_UNITS_UCA_COMPUTE_ROLL) => {
-                let model = physics_model(x)?;
-                let kind = crate::units::uc_view::physics_model_kind(model.raw())?;
-                let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Roll(roll))?;
+                crate::units::eu_body::game::set_hit_points(a, max);
                 0
             }
             _ => return None,

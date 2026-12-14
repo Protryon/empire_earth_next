@@ -30,8 +30,8 @@ use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 use crate::app::game_options::EeAppOptionsFields;
 
+use ee_sim::units::player_body as pb;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
-use ee_sim::units::{player_body as pb, player_rest as pr};
 
 use super::P;
 
@@ -167,18 +167,6 @@ fn tile_next(u: P) -> P {
     crate::gamecpp::records::unit_tile_next(u)
 }
 
-/// EEPlayer's member `what` of player_rest.rs (the C++ member forwarded there).
-fn player_rest(pl: P, what: u32, a: u64, b: i64, c: i64) -> i64 {
-    // SAFETY: a live player of the world, on the thread that owns it
-    ee_sim::units::player_rest::game::ee_units_player_rest(pl as *mut c_void, what, a, b, c)
-}
-
-/// EEPlayer's argument-less member `what` of player_body.rs.
-fn player_body(pl: P, what: u32) {
-    // SAFETY: as player_rest
-    ee_sim::units::player_body::game::ee_units_player_body(pl as *mut c_void, what, 0, 0, 0, 0.0);
-}
-
 /// The RTS world's and player's members (rts world.rs, units.rs; the tests run no host).
 #[cfg(not(test))]
 mod rts {
@@ -297,11 +285,7 @@ fn drop_queued() {
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
     let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
-        crate::gamecpp::sim_calls::unit_call(
-            ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA,
-            u,
-            i64::from(super::is_foundation(u)),
-        );
+        ee_sim::units::unit_calls::game::load_media(u as u64, super::is_foundation(u));
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
             let buttons = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
@@ -479,18 +463,13 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
     let mut u = super::records::world_units_first();
     while u != 0 {
-        crate::gamecpp::sim_calls::unit_call(
-            if on {
-                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_ON_HERE
-            } else {
-                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_OFF_HERE
-            },
-            u,
-            0,
-        );
+        ee_sim::units::unit_calls::game::sight_here(u as u64, on);
         u = tile_next(u);
     }
-    player_body(super::records::world_current_player(w), pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
+    ee_sim::units::player_body::refresh_terrain_visibility(
+        &mut ee_sim::units::group_host::GameGroups,
+        super::records::world_current_player(w) as u64,
+    );
 }
 
 /// The civilization's effects (including game-owned media) must run before
@@ -535,7 +514,11 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
                     j += 1;
                     continue;
                 }
-                player_rest(player(w, i), pr::EE_UNITS_PLAYER_REST_REMOVE_ALLY, old as u64, 0, 0);
+                ee_sim::units::player_rest::remove_ally(
+                    &mut ee_sim::units::player_rest::game::Game,
+                    player(w, i) as u64,
+                    old as u64,
+                );
                 allies(player(w, i), ListOp::Add(new as u64));
                 j += 1;
             }
@@ -715,7 +698,7 @@ fn world_add_computers(w: P, _st: P) {
             used[c] = true;
             break;
         }
-        player_rest(pl, pr::EE_UNITS_PLAYER_REST_SET_ALL_RESOURCES, 0, 999999, 0);
+        ee_sim::units::player_rest::set_all_resources(&mut ee_sim::units::player_rest::game::Game, pl as u64, 999999);
         set_player(w, i as i32, pl);
         if media_loaded(w) || i == 0 {
             i += 1;
@@ -1037,13 +1020,19 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         if player(w, i) != 0 {
             // SAFETY: a live player of the world
             ee_sim::units::player_native::restart_towns(player(w, i) as u64);
-            player_body(player(w, i), pb::EE_UNITS_PLAYER_DO_RESTORE_PATROLS);
+            ee_sim::units::player_body::restore_patrols(
+                &mut ee_sim::units::group_host::GameGroups,
+                player(w, i) as u64,
+            );
         }
     }
     wf(w).mLoadingPlayerMedia = true;
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            player_body(player(w, i), pb::EE_UNITS_PLAYER_DO_KILL_STRANDED);
+            ee_sim::units::player_body::kill_stranded_units(
+                &mut ee_sim::units::group_host::GameGroups,
+                player(w, i) as u64,
+            );
         }
     }
     wf(w).mLoadingPlayerMedia = false;
@@ -1328,10 +1317,9 @@ pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: u32) {
 fn world_notify_loaded(w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            player_rest(
-                player(w, i),
-                pr::EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD,
-                0,
+            ee_sim::units::player_rest::finish_units_load(
+                &mut ee_sim::units::player_rest::game::Game,
+                player(w, i) as u64,
                 major as i32 as i64,
                 minor as i32 as i64,
             );
@@ -1417,7 +1405,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         wf(world).mCurrentPlayer = index as i32;
         super::minimap::ee_gamecpp_minimap_redraw();
         super::minimap::ee_gamecpp_minimap_refresh();
-        player_body(pl, pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
+        ee_sim::units::player_body::refresh_terrain_visibility(&mut ee_sim::units::group_host::GameGroups, pl as u64);
         crate::tech_tree::host::ee_gamecpp_tech_update_interface(
             crate::tech_tree::objects::player_tree(pl) as *mut std::ffi::c_void,
             true,
