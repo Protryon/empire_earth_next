@@ -1,10 +1,5 @@
-//! The gates' and the buildings' remaining bodies over their C++ statements (the units' lane, round 8; were
-//! EEUnitClassBuildings.cpp): `EEBuildGate`, `GateGateReplaced`, `EEDoesWallGateFit` (its UCBD note stays C++),
-//! `EEHighlightGateWalls`, `EEClearGateHighlights`, `EEFindGateWall`, `FindNearestTargetBuilding` (its note stays
-//! C++), `GateGetSurroundingTiles`, `GateUnitCreated`, `SpaceBuildingHasArrived`, `SpaceBuildingUnitCreated`. Each
-//! C++ statement is one `EE_UNITS_UCB_*` case of `ee_units_uc_host` (the class host's statements pass through to
-//! EEUnitClass.cpp's); the functions' vectors are the host's (`EE_UNITS_UCB_UNITS_VEC`, `EE_UNITS_UCB_TILES_VEC`: one
-//! per local, so a nested call never shares one), cleared where the original declared a fresh local.
+//! Gate building, replacement and placement. Tile and unit lists belong to the
+//! current query, including nested fits during an editor highlight pass.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -16,36 +11,12 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
 
 // ---- the statements (1100..1199)
-/// `&sUcbUnits[b]` (a `std::vector<EEUnit*>`)
-pub const EE_UNITS_UCB_UNITS_VEC: i32 = 1100;
-/// `&sUcbTiles[b]` (a `std::vector<U2DPoint<long> >`)
-pub const EE_UNITS_UCB_TILES_VEC: i32 = 1101;
-/// unit vector `a`'s `size()`
-pub const EE_UNITS_UCB_UNITS_SIZE: i32 = 1102;
-/// unit vector `a`'s `[b]`
-pub const EE_UNITS_UCB_UNITS_AT: i32 = 1103;
-/// unit vector `a`'s `clear()`
-pub const EE_UNITS_UCB_UNITS_CLEAR: i32 = 1104;
-/// tile vector `a`'s `clear()`
-pub const EE_UNITS_UCB_GATE_TILES_CLEAR: i32 = 1106;
-/// tile vector `a`'s `size()`
-pub const EE_UNITS_UCB_TILES_SIZE: i32 = 1107;
-/// tile vector `a`'s `[b].mX`
-pub const EE_UNITS_UCB_TILE_X: i32 = 1108;
-/// tile vector `a`'s `[b].mY`
-pub const EE_UNITS_UCB_TILE_Y: i32 = 1109;
-/// `EEGetWallGateTiles(U2DPoint<long>(b's low, high 32 bits), c, tile vector a)`
-pub const EE_UNITS_UCB_WALL_GATE_TILES: i32 = 1110;
-/// `ee_units_uu_units_on(0, tile vector a, unit vector b)`
-pub const EE_UNITS_UCB_UNITS_ON: i32 = 1111;
 /// unit `a`'s `GetUnitClass()`
 pub const EE_UNITS_UCB_UNIT_CLASS_OF: i32 = 1112;
 /// class `a`'s `mIsWall`
 pub const EE_UNITS_UCB_CLASS_IS_WALL: i32 = 1113;
 /// class `a`'s `GetUnitType()`
 pub const EE_UNITS_UCB_CLASS_TYPE: i32 = 1114;
-/// `EEDoesWallGateFit(EETileCoordinate(b's low, high 32 bits), c's low 32 bits, c's high 32 bits, unit vector a)`
-pub const EE_UNITS_UCB_WALL_GATE_FIT: i32 = 1115;
 /// `::gWorld.mPlayers[b]`
 pub const EE_UNITS_UCB_PLAYER_AT: i32 = 1116;
 /// `gUnitClassTable[player a->mTechnologies->Get(b)->mData->mUnitClass]`
@@ -98,28 +69,18 @@ pub const EE_UNITS_UCB_LOCATION_MATRIX_OF: i32 = 1141;
 pub const EE_UNITS_UCB_SET_ANIMATION_OF: i32 = 1142;
 /// unit `a`'s `mComplexUnit->mIsBuilt && a->mHitPoints > 0`
 pub const EE_UNITS_UCB_BUILT_ALIVE: i32 = 1143;
-/// `EEAreTilesLevel(tile vector a)`
-pub const EE_UNITS_UCB_TILES_LEVEL: i32 = 1144;
-/// `ee_units_uu_units_of_type_on_tiles(tile vector a, b, unit vector c)`
-pub const EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES: i32 = 1145;
-/// `ee_units_uu_player_units_of_type(b, c, unit vector a)`
-pub const EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE: i32 = 1146;
 /// unit `a`'s `mComplexUnit`
 pub const EE_UNITS_UCB_COMPLEX_FIELD: i32 = 1147;
 /// complex unit `a`'s `SetColor(b != 0 ? the highlight : the normal colour)`
 pub const EE_UNITS_UCB_SET_COLOR: i32 = 1148;
 /// complex unit `a`'s `mIsTinted`
 pub const EE_UNITS_UCB_IS_TINTED: i32 = 1150;
-/// `EEDoesWallGateFitOnUnit(complex unit a, b's low 32 bits, b's high 32 bits, unit vector c)`
-pub const EE_UNITS_UCB_FIT_ON_UNIT: i32 = 1151;
 /// player `a`'s `mPlayerID`
 pub const EE_UNITS_UCB_PLAYER_ID_FIELD: i32 = 1152;
 /// `::gWorld.GetMap()->GetTile(b, c)`
 pub const EE_UNITS_UCB_MAP_TILE: i32 = 1153;
 /// unit `a`'s `mUnitClass->mIsWall && mHitPoints > 0 && mTileNode != NULL && GetComplexUnit()->mIsTinted`
 pub const EE_UNITS_UCB_TINTED_WALL: i32 = 1157;
-/// `ee_units_uu_square_ring_tiles(b's low, high 32 bits, c, tile vector a)`
-pub const EE_UNITS_UCB_RING: i32 = 1158;
 /// unit `a`'s `GetTileX()`
 pub const EE_UNITS_UCB_UNIT_TILE_X: i32 = 1159;
 /// unit `a`'s `GetTileY()`
@@ -160,33 +121,13 @@ const ACTION_CLOSED: i64 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
 const ARRIVED_SPEED: f32 = 0.05;
 
-// the host's vectors, one per local
-const U_BUILD_UNITS: i64 = 0;
-const U_BUILD_SIDE: i64 = 1;
-const U_HIGHLIGHT_UNITS: i64 = 2;
-const U_HIGHLIGHT_SIDES: i64 = 3; // ..=6
-const U_CLEAR_UNITS: i64 = 7;
-const T_BUILD_TILES: i64 = 0;
-const T_FIT_TILES: i64 = 1;
-const T_RING_TILES: i64 = 2;
-
-/// Two longs as one statement's operand (low, high 32 bits)
-fn pair(x: i64, y: i64) -> i64 {
-    (x as u32 as i64) | ((y as u32 as i64) << 32)
-}
-
-fn units<H: UcHost + ?Sized>(s: &mut S<'_, H>, which: i64) -> u64 {
-    s.b(EE_UNITS_UCB_UNITS_VEC, which) as u64
-}
-
-fn tiles<H: UcHost + ?Sized>(s: &mut S<'_, H>, which: i64) -> u64 {
-    s.b(EE_UNITS_UCB_TILES_VEC, which) as u64
-}
-
-/// A unit vector's units
-fn list<H: UcHost + ?Sized>(s: &mut S<'_, H>, v: u64) -> Vec<u64> {
-    let n = s.a(EE_UNITS_UCB_UNITS_SIZE, v) as usize;
-    (0..n).map(|i| s.ab(EE_UNITS_UCB_UNITS_AT, v, i as i64) as u64).collect()
+pub trait WallQueries {
+    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
+    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
+    fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
+    fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
+    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
+    fn ring(&mut self, tile: [i32; 2], radius: i32) -> Vec<[i32; 2]>;
 }
 
 /// Replaces a piece: the new owner and class, turned for the gate (its action), the gate direction kept.
@@ -213,7 +154,7 @@ fn link<H: UcHost + ?Sized>(s: &mut S<'_, H>, p: &[u64]) {
 /// `EEBuildGate(tile, player, technology, direction)`: the five wall pieces across a tile turned into a closed gate
 /// of the technology's class for a player (the weakest wall's health, the posts on the lower ground); the energy
 /// wall once space gates are available.
-fn build_gate<H: UcHost + ?Sized>(
+fn build_gate<H: UcHost + WallQueries + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     player: i32,
@@ -222,19 +163,14 @@ fn build_gate<H: UcHost + ?Sized>(
     mut replace: impl FnMut(&mut H, crate::units::uu_body::Replacement) -> u64,
 ) {
     let mut s = S { h, class: 0, unit: 0 };
-    let (tile_vec, unit_vec, side) =
-        (tiles(&mut s, T_BUILD_TILES), units(&mut s, U_BUILD_UNITS), units(&mut s, U_BUILD_SIDE));
-    s.a(EE_UNITS_UCB_GATE_TILES_CLEAR, tile_vec);
-    s.a(EE_UNITS_UCB_UNITS_CLEAR, unit_vec);
-    s.a(EE_UNITS_UCB_UNITS_CLEAR, side);
     let p = s.b(EE_UNITS_UCB_PLAYER_AT, i64::from(player)) as u64;
     let mut health = 1.0f32;
     let class = s.ab(EE_UNITS_UCB_TECH_CLASS, p, i64::from(technology)) as u64;
-    let at = pair(i64::from(tile[0]), i64::from(tile[1]));
-    s.abc(EE_UNITS_UCB_WALL_GATE_TILES, tile_vec, at, i64::from(direction));
-    s.ab(EE_UNITS_UCB_UNITS_ON, tile_vec, unit_vec as i64);
+    let tiles = s.h.gate_tiles(tile, direction);
+    let mut candidates = Vec::new();
+    s.h.on_tiles(&tiles, None, &mut candidates);
     let mut walls = Vec::new();
-    for u in list(&mut s, unit_vec) {
+    for u in candidates {
         let c = s.a(EE_UNITS_UCB_UNIT_CLASS_OF, u) as u64;
         if s.a(EE_UNITS_UCB_CLASS_IS_WALL, c) != 0 {
             walls.push(u);
@@ -245,7 +181,7 @@ fn build_gate<H: UcHost + ?Sized>(
     }
     let c = s.a(EE_UNITS_UCB_UNIT_CLASS_OF, walls[0]) as u64;
     let kind = s.a(EE_UNITS_UCB_CLASS_TYPE, c);
-    if s.abc(EE_UNITS_UCB_WALL_GATE_FIT, side, at, pair(i64::from(direction), kind)) == 0 {
+    if !s.h.fits(tile, direction, kind as u32, &mut Vec::new()) {
         return;
     }
     let mut gate = Vec::new();
@@ -349,36 +285,31 @@ fn gate_replaced<H: UcHost + ?Sized>(
 
 /// `EEDoesWallGateFit(tile, direction, unit type, out)`: five built, living walls of the type on level tiles across
 /// the tile (else `out` emptied).
-pub fn wall_gate_fit<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], direction: i32, kind: i64, out: u64) -> bool {
+pub fn wall_gate_fit<H: UcHost + WallQueries + ?Sized>(
+    h: &mut H,
+    tile: [i32; 2],
+    direction: i32,
+    kind: i32,
+    out: &mut Vec<u64>,
+) -> bool {
+    let tiles = h.gate_tiles(tile, direction);
+    h.on_tiles(&tiles, Some(kind), out);
     let mut s = S { h, class: 0, unit: 0 };
-    let tile_vec = tiles(&mut s, T_FIT_TILES);
-    s.a(EE_UNITS_UCB_GATE_TILES_CLEAR, tile_vec);
-    let mut result = true;
-    s.abc(EE_UNITS_UCB_WALL_GATE_TILES, tile_vec, pair(i64::from(tile[0]), i64::from(tile[1])), i64::from(direction));
-    s.abc(EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES, tile_vec, kind, out as i64);
-    for u in list(&mut s, out) {
-        result = s.a(EE_UNITS_UCB_BUILT_ALIVE, u) != 0;
-        if !result {
-            break;
-        }
-    }
-    if result && s.a(EE_UNITS_UCB_UNITS_SIZE, out) == 5 {
-        s.a(EE_UNITS_UCB_TILES_LEVEL, tile_vec) != 0
+    if out.iter().all(|&unit| s.a(EE_UNITS_UCB_BUILT_ALIVE, unit) != 0) && out.len() == 5 {
+        // The original keeps the five walls when only the level check fails.
+        s.h.level(&tiles)
     } else {
-        s.a(EE_UNITS_UCB_UNITS_CLEAR, out);
+        out.clear();
         false
     }
 }
 
 /// `EEClearGateHighlights(player, unit type)`: the normal colour back on the player's walls of a type, their gate
 /// direction cleared.
-pub fn clear_gate_highlights<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i64) {
+pub fn clear_gate_highlights<H: UcHost + WallQueries + ?Sized>(h: &mut H, player: u64, kind: i64) {
     let mut s = S { h, class: 0, unit: 0 };
-    let v = units(&mut s, U_CLEAR_UNITS);
-    s.a(EE_UNITS_UCB_UNITS_CLEAR, v);
     let id = s.a(EE_UNITS_UCB_PLAYER_ID_FIELD, player);
-    s.abc(EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE, v, kind, id);
-    for u in list(&mut s, v) {
+    for u in s.h.player_walls(kind as i32, id as i32) {
         let wall = s.a(EE_UNITS_UCB_COMPLEX_FIELD, u) as u64;
         if wall == 0 {
             continue;
@@ -390,25 +321,19 @@ pub fn clear_gate_highlights<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i
 
 /// `EEHighlightGateWalls(player, unit type)`: the middle wall of a gate line through each of the player's walls of a
 /// type highlighted when one or three of the four directions fit (the first fitting direction's).
-pub fn highlight_gate_walls<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i64) {
+pub fn highlight_gate_walls<H: UcHost + WallQueries + ?Sized>(h: &mut H, player: u64, kind: i64) {
     clear_gate_highlights(&mut *h, player, kind);
     let mut s = S { h, class: 0, unit: 0 };
-    let v = units(&mut s, U_HIGHLIGHT_UNITS);
-    s.a(EE_UNITS_UCB_UNITS_CLEAR, v);
-    let sides: Vec<u64> = (0..4).map(|d| units(&mut s, U_HIGHLIGHT_SIDES + d)).collect();
-    for &side in &sides {
-        s.a(EE_UNITS_UCB_UNITS_CLEAR, side);
-    }
     let id = s.a(EE_UNITS_UCB_PLAYER_ID_FIELD, player);
-    s.abc(EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE, v, kind, id);
-    for u in list(&mut s, v) {
-        let mut fits = [false; 4];
-        for d in 0..4 {
-            fits[d] = s.abc(EE_UNITS_UCB_FIT_ON_UNIT, u, pair(d as i64 + 1, kind), sides[d] as i64) != 0;
-        }
+    for u in s.h.player_walls(kind as i32, id as i32) {
+        let mut sides: [Vec<u64>; 4] = Default::default();
+        let fits: [bool; 4] = std::array::from_fn(|d| {
+            let tile = [s.a(EE_UNITS_UCB_UNIT_TILE_X, u) as i32, s.a(EE_UNITS_UCB_UNIT_TILE_Y, u) as i32];
+            s.h.fits(tile, d as i32 + 1, kind as u32, &mut sides[d])
+        });
         if fits[0] ^ fits[1] ^ fits[2] ^ fits[3] {
             if let Some(d) = fits.iter().position(|&f| f) {
-                let side = list(&mut s, sides[d]);
+                let side = &sides[d];
                 let n = side.len();
                 let middle = if n.is_multiple_of(2) { n / 2 - 1 } else { n / 2 };
                 let wall = s.a(EE_UNITS_UCB_COMPLEX_FIELD, side[middle]) as u64;
@@ -417,9 +342,6 @@ pub fn highlight_gate_walls<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i6
                     s.h.edit_unit(wall, UnitEdit::GateAppearance { tinted: true, direction: d as u32 + 1 });
                 }
             }
-        }
-        for &side in &sides {
-            s.a(EE_UNITS_UCB_UNITS_CLEAR, side);
         }
     }
 }
@@ -441,19 +363,12 @@ pub fn find_gate_wall<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option<i
 
 /// `FindNearestTargetBuilding(unit)`: the first living targetable land building in rings 1..19 around the unit's
 /// tile.
-pub fn nearest_target_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u64 {
+pub fn nearest_target_building<H: UcHost + WallQueries + ?Sized>(h: &mut H, class: u64, unit: u64) -> u64 {
     let mut s = S { h, class, unit: 0 };
-    let ring_vec = tiles(&mut s, T_RING_TILES);
-    s.a(EE_UNITS_UCB_GATE_TILES_CLEAR, ring_vec);
     for ring in 1..0x14 {
-        let x = s.a(EE_UNITS_UCB_UNIT_TILE_X, unit);
-        let y = s.a(EE_UNITS_UCB_UNIT_TILE_Y, unit);
-        s.abc(EE_UNITS_UCB_RING, ring_vec, pair(x, y), ring);
-        let n = s.a(EE_UNITS_UCB_TILES_SIZE, ring_vec);
-        for i in 0..n {
-            let tx = s.ab(EE_UNITS_UCB_TILE_X, ring_vec, i);
-            let ty = s.ab(EE_UNITS_UCB_TILE_Y, ring_vec, i);
-            let t = s.abc(EE_UNITS_UCB_MAP_TILE, 0, tx, ty) as u64;
+        let tile = [s.a(EE_UNITS_UCB_UNIT_TILE_X, unit) as i32, s.a(EE_UNITS_UCB_UNIT_TILE_Y, unit) as i32];
+        for [tx, ty] in s.h.ring(tile, ring) {
+            let t = s.abc(EE_UNITS_UCB_MAP_TILE, 0, i64::from(tx), i64::from(ty)) as u64;
             if t == 0 {
                 continue;
             }
@@ -612,15 +527,39 @@ pub mod game {
     /// The nested fit body has its own tile lists. Only the selected walls
     /// cross the call boundary, including any incoming contents for tracing.
     pub(crate) fn fit(tile: [i32; 2], direction: i32, kind: u32, walls: &mut Vec<u64>) -> bool {
-        let mut host = GameG::default();
-        let slot = 1;
-        std::mem::swap(host.scratch.gate_units(slot), walls);
-        let fits = wall_gate_fit(&mut host, tile, direction, i64::from(kind), slot);
-        std::mem::swap(host.scratch.gate_units(slot), walls);
-        fits
+        wall_gate_fit(&mut GameG::default(), tile, direction, kind as i32, walls)
+    }
+
+    impl WallQueries for GameG {
+        fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+            let mut out = Vec::new();
+            crate::units::ucn_noted::wall_gate_tiles_into(x, y, direction, &mut out);
+            out
+        }
+        fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
+            if let Some(kind) = kind {
+                crate::units::uu_ffi::units_of_type_on_tiles(tiles, kind, units);
+            } else {
+                crate::units::uu_ffi::units_on(tiles, units);
+            }
+        }
+        fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
+            crate::units::ucn_noted::tiles_level(tiles)
+        }
+        fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64> {
+            let mut out = Vec::new();
+            crate::units::uu_ffi::player_units_of_type(kind, player, &mut out);
+            out
+        }
+        fn fits(&mut self, [x, y]: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
+            crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(x, y, direction, kind, units)
+        }
+        fn ring(&mut self, [x, y]: [i32; 2], radius: i32) -> Vec<[i32; 2]> {
+            crate::units::uu_ffi::square_ring_tiles(x, y, radius)
+        }
     }
 }
 
 #[cfg(test)]
 #[path = "ucb_gate_tests.rs"]
-mod tests;
+pub(crate) mod tests;
