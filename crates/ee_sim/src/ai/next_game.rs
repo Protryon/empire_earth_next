@@ -14,7 +14,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use super::next_scan::next_matching;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 
 use crate::ai::personality::trace_on;
@@ -961,11 +961,16 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
 
 /// `EECPNextArmyView`: the free soldiers and the enemies' army fields
 fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
-    let held: BTreeSet<i32> = held_ids(g.me_ptr).into_iter().collect();
+    let key = g.me.player().computer().and_then(|cp| cp.objects.mUnitsState);
     v.free_soldiers = 0;
     v.free_strength = 0;
     visit_living(&g.me, |world, u, _| {
-        if u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) && !held.contains(&(u.id() as i32)) {
+        if !u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) {
+            return;
+        }
+        let held =
+            key.and_then(|key| world.ai_units_states().get(key)).is_some_and(|s| s.held.contains(&(u.id() as i32)));
+        if !held {
             v.free_soldiers += 1;
             v.free_strength = v.free_strength.wrapping_add(strength(&u));
         }
@@ -984,11 +989,6 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
         e.army_x = if in_range { s.army_x[p as usize] } else { -1 };
         e.army_y = if in_range { s.army_y[p as usize] } else { -1 };
     }
-}
-
-/// The ids the script holds (`EECPUnitsHeld`)
-fn held_ids(me: CpHandle) -> Vec<i32> {
-    crate::ai::units_bind::held_ids(me)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

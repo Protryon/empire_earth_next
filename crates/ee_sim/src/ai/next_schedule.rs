@@ -26,17 +26,17 @@ impl Schedule {
 
 /// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
 pub fn ee_ai_collect_computer_players() {
-    let players: Vec<u64> = crate::ai::ai_world_read(|t| {
-        WorldView::global(t).map_or(Vec::new(), |w| {
+    crate::ai::ai_world_mut(|world| {
+        // Read the same external slot order as the old scheduler while
+        // constructing the schedule in its owning World.
+        let players: Vec<u64> = WorldView::from_world(world).map_or(Vec::new(), |w| {
             (0..w.num_players())
                 .filter_map(|i| w.player(i as usize))
                 .map(|p| computer(&p))
                 .filter(|&c| c != 0)
                 .collect()
-        })
-    });
-    crate::ai::ai_world_mut(|w| {
-        let s = &mut w.ai_schedule;
+        });
+        let s = &mut world.ai_schedule;
         if !players.is_empty() {
             s.interval = 1000 / players.len() as u32;
         }

@@ -15,6 +15,7 @@
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
+use crate::ai::units_events::{is_building, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -184,10 +185,7 @@ fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads (EECPNextUnits.cpp's unit helpers)
 
-const NO_TILE: i64 = -10000;
 const NO_RESEARCH: i64 = 100000;
-const CAT_LAND_CITIZEN: u64 = 6;
-const CAT_NAVAL_CITIZEN: u64 = 0x16;
 const FAMILY_ANIMAL: u64 = 0x11;
 const RESOURCE_FOOD: u64 = 2;
 const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
@@ -370,13 +368,6 @@ fn is_projectile(u: &UnitView<'_>) -> bool {
 
 fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
     unit.complex_fields().mContainer.is_some_and(|id| world.units().get(id).is_some())
-}
-
-/// `EEUnitClass::IsBuilding`: the class body table's answer for its category
-fn is_building(c: &ClassView<'_>) -> bool {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
-    let k = c.category();
-    k < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][k as usize] == 1
 }
 
 /// `EECPUnitsCategoryClass`
@@ -660,11 +651,6 @@ pub(crate) fn holds_id(me: CpHandle, id: i32) -> bool {
     with_units_state(me, |s| s.held.contains(&id)).unwrap_or(false)
 }
 
-/// The held unit ids of `me` (empty when `me` has no per-unit state).
-pub(crate) fn held_ids(me: CpHandle) -> Vec<i32> {
-    with_units_state(me, |s| s.held.iter().copied().collect()).unwrap_or_default()
-}
-
 /// `EECPUnitsReflexOn` of a player: "held" (off by default), "naval_flee", "danger", "militia"; others true.
 pub(crate) fn reflex_on(me: CpHandle, name: &CStr) -> bool {
     with_units_state(me, |s| match name.to_bytes() {
@@ -726,82 +712,47 @@ pub(super) fn player_tick(slot: u8, now: i32) -> Option<(CpHandle, i32)> {
     Some((me, micro))
 }
 
-/// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
-pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
-    let info = crate::ai::ai_world_read(|t| {
-        let g = BindingWorld::new(t, me).game()?;
-        let u = g.unit(unit)?;
-        let mut lost = amount; // an animal's or an ally's hit is no trade (the event still comes)
-        match g.player_slot(attacker_player).filter(|_| attacker_player > 0) {
-            Some(p) if !g.is_ally(&p) => {}
-            _ => lost = 0,
+/// Read the game clock and external player slots before taking the World
+/// borrow. The notification then resolves all linked units and updates the
+/// receiving state without leaving the arena or re-entering the game.
+fn notify(me: CpHandle, unit: u64, notice: Notice) {
+    let input = crate::ai::ai_world_read(|t| {
+        let source = BindingWorld::new(t, me);
+        if matches!(notice, Notice::Status(_)) {
+            return Some((notice, 0, source.time()));
         }
-        let id = u.id() as i32;
-        let mut attacker: i32 = 0;
-        let last = u.complex_unit().and_then(|c| c.last_attacker_id());
-        if let Some(a) = last.and_then(|id| g.unit_by_id(id)) {
-            if a.hit_points() > 0 && g.seen(&a) {
-                attacker = a.id() as i32;
+        let g = source.game()?;
+        let mut notice = notice;
+        if let Notice::Damage { attacker_player, amount, lost } = &mut notice {
+            // An animal's or ally's hit is not a trade, but is still an event.
+            if *attacker_player > 0 && g.player_slot(*attacker_player).is_some_and(|p| !g.is_ally(&p)) {
+                *lost = *amount;
             }
         }
-        let k = category(&u);
-        let (x, y) = u.tile_xy();
-        Some((
-            id,
-            lost,
-            attacker,
-            k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN,
-            Game::on_map(&u),
-            x as i32,
-            y as i32,
-            g.world.game_time() as i32,
-        ))
+        Some((notice, g.gaia(), source.time()))
     });
-    let Some((id, lost, attacker, citizen, on_map, x, y, t_now)) = info else { return };
-    with_units_state_mut(me, |s| {
-        s.on_damage(id, attacker_player, amount, lost, attacker, citizen, on_map, x, y, t_now);
-    });
-}
-
-/// `EECPUnitsOnDealt`: a hit one of the player's units dealt to `victim`.
-/// `EECPUnitsOnDealt(me, amount, victim)`: records damage dealt by `me` to an enemy `victim`.
-pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
-    let cp = CpHandle(me);
-    let hit = crate::ai::ai_world_read(|t| {
-        let g = BindingWorld::new(t, cp).game()?;
-        let v = g.unit(victim)?;
-        let p = v.player()?;
-        if p.handle() == g.me.handle() || p.handle() == g.gaia() || g.is_ally(&p) {
-            return None;
-        }
-        let (x, y) = v.tile_xy();
-        Some((Game::on_map(&v), x as i32, y as i32, g.world.game_time() as i32))
-    });
-    if let Some((on_map, x, y, t_now)) = hit {
-        with_units_state_mut(cp, |s| s.trade(on_map, x, y, 0, amount, t_now));
+    if let Some((notice, gaia, now)) = input {
+        crate::ai::ai_world_mut(|world| {
+            if let Some(id) = world.units().id_of_handle(unit) {
+                notice.record(world, me, id, gaia, now);
+            }
+        });
     }
 }
 
-/// `EECPUnitsOnPlaced` (`created`), `EECPUnitsOnCompleted` (`built`, a building only) and `EECPUnitsOnGoalDone`
-/// (`idle`, a held unit only) by `ev_kind` (EV_CREATED, EV_BUILT, EV_IDLE).
+/// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
+pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
+    notify(me, unit, Notice::Damage { attacker_player, amount, lost: 0 });
+}
+
+/// `EECPUnitsOnDealt`: records damage dealt by `me` to an enemy `victim`.
+pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
+    notify(CpHandle(me), victim, Notice::Dealt(amount));
+}
+
+/// Placed, completed (buildings only) and idle (held only).
 pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    crate::ai::ai_world_mut(|world| {
-        let Some(u) = UnitView::from_world_handle(world, unit) else { return };
-        let class = u.class_in(world);
-        let id = u.id() as i32;
-        let unit_type = match (ev_kind, class) {
-            (EV_CREATED, Some(c)) => c.unit_type() as i32,
-            (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type() as i32,
-            (EV_IDLE, class) => class.map_or(0, |c| c.unit_type() as i32),
-            _ => return,
-        };
-        let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as i32);
-        let Some(key) = me.units_key(world) else { return };
-        let Some(state) = world.ai_units_states_mut().get_mut(key) else { return };
-        if ev_kind != EV_IDLE || state.held.contains(&id) {
-            state.event_add(ev_kind, id, 0, unit_type, 0, now);
-        }
-    });
+    notify(me, unit, Notice::Status(ev_kind));
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
@@ -820,27 +771,7 @@ pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
 pub(crate) fn on_taken(me: CpHandle, unit: u64) {
-    let info = crate::ai::ai_world_read(|t| {
-        let g = BindingWorld::new(t, me).game()?;
-        let u = g.unit(unit)?;
-        let id = u.id() as i32;
-        let mut killer: i32 = 0;
-        let last = if u.is_complex() { u.last_attacker_id() } else { None };
-        if let Some(a) = last.and_then(|id| g.unit_by_id(id)) {
-            if g.seen(&a) {
-                killer = a.id() as i32;
-            }
-        }
-        // converted: alive and another player's now (a kill still has its hit points here: EEComplexUnit::Kill calls
-        // UnitTaken before it zeroes them; AI_RESEARCH §8.41)
-        let converted = u.hit_points() > 0 && u.player().is_some_and(|p| p.handle() != g.me.handle());
-        Some((id, killer, converted, u.class().map_or(-1, |c| c.unit_type() as i32), g.world.game_time() as i32))
-    });
-    let Some((id, killer, converted, unit_type, t_now)) = info else { return };
-    with_units_state_mut(me, |s| {
-        s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, t_now);
-        s.held.remove(&id);
-    });
+    notify(me, unit, Notice::Taken);
 }
 
 /// One swap of `EECPUnitsOnSwapped`.
