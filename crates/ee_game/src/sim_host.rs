@@ -16,7 +16,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
-    ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
     ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
@@ -42,7 +41,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
-    preload_post: crate::gamecpp::msg_direct::preload_post,
 };
 
 /// Registers the tables with the simulation (before any simulation call).

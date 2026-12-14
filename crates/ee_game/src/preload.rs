@@ -3,9 +3,9 @@
 //! opaque gDataPreLoading value identifies the active worker but is never read
 //! as a pointer to a mutable record.
 
+use ee_sim::world::preload::{Worker, MESSAGE_QUEUE_DONE, MESSAGE_QUIT};
 use std::ffi::c_void;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_base::ts::{EeTsThread, PlatHost, ScopedEvent, SCHEDULER};
@@ -13,37 +13,18 @@ use ee_base::util::fp;
 
 use crate::gamecpp::globals;
 
-struct Preloader {
-    thread: Arc<EeTsThread>,
-    created: ScopedEvent,
-    done: ScopedEvent,
-    queue_done: ScopedEvent,
-    stopping: AtomicBool,
-}
-
-static WORKER: Mutex<Option<Arc<Preloader>>> = Mutex::new(None);
-
-fn worker() -> Option<Arc<Preloader>> {
-    WORKER.lock().unwrap_or_else(|e| e.into_inner()).clone()
+fn worker() -> Option<Arc<Worker>> {
+    crate::sim_world::shared().preload.current()
 }
 
 pub(crate) fn post(message: u32, first: usize, second: usize) {
-    let slot = WORKER.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(loader) = slot.as_ref().filter(|loader| !loader.stopping.load(Ordering::Relaxed)) {
-        loader.thread.post(&PlatHost, message, first as *mut c_void, second as *mut c_void, true);
-    }
+    crate::sim_world::shared().preload.post(message, first, second);
 }
 
 pub(crate) fn shutdown() {
-    let loader = {
-        let slot = WORKER.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(loader) = slot.as_ref() else { return };
-        if !loader.stopping.swap(true, Ordering::Relaxed) {
-            loader.thread.post(&PlatHost, MESSAGE_QUIT, null_mut(), null_mut(), true);
-        }
-        Arc::clone(loader)
-    };
-    loader.done.wait(&PlatHost, WAIT_INFINITE);
+    if let Some(loader) = crate::sim_world::shared().preload.shutdown() {
+        loader.done.wait(&PlatHost, WAIT_INFINITE);
+    }
 }
 
 /// `kTSWaitInfinite` (`PLAT_WAIT_INFINITE`)
@@ -83,7 +64,6 @@ fn load_game_error_done(_: &[u8]) {
 }
 
 /// `kThreadMessageQuit` and the pre-loader's messages.
-const MESSAGE_QUIT: u32 = 0x401;
 const MESSAGE_LOAD_GAME: u32 = 0x402;
 const MESSAGE_LOAD_CLASS: u32 = 0x404;
 const MESSAGE_START_QUEUEING: u32 = 0x407;
@@ -91,7 +71,6 @@ const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
 const MESSAGE_UNLOAD_CLASS: u32 = 0x409;
 const MESSAGE_LOAD_TECHNOLOGY: u32 = 0x40a;
 const MESSAGE_UNLOAD_TECHNOLOGY: u32 = 0x40b;
-const MESSAGE_QUEUE_DONE: u32 = 0x40c;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
 /// `PLAT_PRIORITY_ABOVE_NORMAL`
@@ -359,18 +338,22 @@ pub fn ee_preload_construct(priority: i32) -> *mut c_void {
     let Ok(done) = event(56) else { return null_mut() };
     let Ok(queue_done) = event(57) else { return null_mut() };
     ee_preload_reset();
-    let mut slot = WORKER.lock().unwrap_or_else(|e| e.into_inner());
-    let (raw, made) = SCHEDULER.create_rust_thread(&PlatHost, ee_preload_main, null_mut(), 0, false);
-    if made != 0 {
-        drop(slot);
-        SCHEDULER.destroy_thread(&PlatHost, raw);
-        verify(false, 65);
-        return null_mut();
-    }
-    let thread = SCHEDULER.lookup(raw).expect("registered preloader");
-    let loader = Arc::new(Preloader { thread, created, done, queue_done, stopping: false.into() });
-    *slot = Some(Arc::clone(&loader));
-    drop(slot);
+    let loader = crate::sim_world::shared().preload.start(|| {
+        let (raw, made) = SCHEDULER.create_rust_thread(&PlatHost, ee_preload_main, null_mut(), 0, false);
+        if made != 0 {
+            return Err(raw);
+        }
+        let thread = SCHEDULER.lookup(raw).expect("registered preloader");
+        Ok(Worker { thread, created, done, queue_done })
+    });
+    let loader = match loader {
+        Ok(loader) => loader,
+        Err(raw) => {
+            SCHEDULER.destroy_thread(&PlatHost, raw);
+            verify(false, 65);
+            return null_mut();
+        }
+    };
     verify(loader.thread.set_priority(&PlatHost, priority) == 0, 66);
     loader.created.wait(&PlatHost, WAIT_INFINITE);
     let name: &ee_base::ustring::EeUStringObj = crate::gamecpp::records::at_head_mut(
@@ -383,10 +366,7 @@ pub fn ee_preload_construct(priority: i32) -> *mut c_void {
 
 /// Unregister only the preloader that was shut down.
 pub fn ee_preload_destruct(p: *mut c_void) {
-    let old = WORKER
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take_if(|loader| Arc::as_ptr(loader).cast_mut().cast::<c_void>() == p);
+    let old = crate::sim_world::shared().preload.remove(p as usize);
     if let Some(loader) = old {
         ee_preload_reset();
         SCHEDULER.destroy_thread(&PlatHost, Arc::as_ptr(&loader.thread).cast_mut());
@@ -415,15 +395,7 @@ pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
         crate::sim_world::write_unlock();
     }
     // Serialize admission with quit, without holding the registry while waiting.
-    let result = {
-        let slot = WORKER.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.as_ref().is_some_and(|active| Arc::ptr_eq(active, &loader)) && !loader.stopping.load(Ordering::Relaxed)
-        {
-            loader.thread.post(&PlatHost, MESSAGE_QUEUE_DONE, null_mut(), null_mut(), true) as i64
-        } else {
-            ee_base::ts::EE_TS_NOT_FOUND as i64
-        }
-    };
+    let result = i64::from(crate::sim_world::shared().preload.barrier(&loader));
     if result == 0 {
         let ev = &loader.queue_done;
         ev.wait(&PlatHost, WAIT_INFINITE);

@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default, Debug)]
 pub struct SharedWorld {
     pub ui: super::ui_posts::UiRegistration,
+    pub preload: super::preload::PreloadQueue,
     pub log: Arc<super::game_log::GameLog>,
     pub graphics: crate::geom::graphic_store::GraphicLibrary,
     pub models: crate::geom::model_library::ModelReader,
@@ -404,7 +405,6 @@ pub fn effect_detail() -> u32 {
 pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
     hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
 }
-
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {

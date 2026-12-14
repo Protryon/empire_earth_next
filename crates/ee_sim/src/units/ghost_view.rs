@@ -292,11 +292,7 @@ pub(crate) fn ghost_view(
             }
             #[cfg(not(test))]
             Read::PostUnload { player, unit_type } => {
-                (crate::host::game().preload_post)(crate::host::PreloadPost {
-                    message: 0x409,
-                    player: player as i32,
-                    value: unit_type,
-                });
+                crate::world::game_hooks::shared().preload.post_media(0x409, player as i32, unit_type);
                 0
             }
             #[cfg(not(test))]
