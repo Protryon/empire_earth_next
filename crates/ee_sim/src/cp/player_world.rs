@@ -197,7 +197,7 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             });
             match (op, snap) {
                 (_, UnitRead::Done(r)) => r,
-                (_, UnitRead::NotFound) => return 0,
+                (_, UnitRead::NotFound) => 0,
                 (EE_CP_PLAYER_ACTION_CHANGED, UnitRead::Class(class)) => {
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
