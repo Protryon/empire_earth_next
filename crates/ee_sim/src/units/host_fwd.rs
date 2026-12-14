@@ -812,8 +812,7 @@ pub(in crate::units) fn cu(
             cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, a, b as i32, u32::from(c != 0));
             0
         }
-        EE_UNITS_CU_S_WORLD_CAN_REACH => i64::from(world(cw::EE_COMBAT_WORLD_CAN_REACH_UNIT) != 0),
-        EE_UNITS_CU_S_WORLD_BORDERING => i64::from(world(cw::EE_COMBAT_WORLD_BORDERING) != 0),
+
         // gContinentManager (astar cm_inline.rs, cm_queries.rs, cm_unit.rs)
         EE_UNITS_CU_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, b as i32, c as i32)),
 
@@ -1977,6 +1976,21 @@ pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+    fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
+        crate::combat::cg_query::cgq_world(
+            crate::combat::world::EE_COMBAT_WORLD_CAN_REACH_UNIT,
+            unit,
+            target,
+            0,
+            None,
+            None,
+        ) != 0
+    }
+    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
+        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_BORDERING, unit, target, 0, None, None)
+            != 0
+    }
+
     fn has_camouflage(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_CAMOUFLAGE) != 0
     }

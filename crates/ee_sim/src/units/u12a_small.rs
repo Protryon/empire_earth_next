@@ -22,9 +22,6 @@ pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
 /// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
 pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
 
-/// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
-pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
-
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
 }
@@ -83,7 +80,7 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, un
     let tag_before = h.read_record(unit, Query::WeaponTag);
     let reach = h.in_reach(unit, target);
     if !scope.query {
-        q(h, EE_UNITS_CU_T_CAPTURE_IN_REACH, unit, target, i64::from(reach), tag_before);
+        h.capture_in_reach(unit, target, (reach, tag_before));
     }
     reach
 }
@@ -373,11 +370,8 @@ mod tests {
         let mut r =
             Rec { answers: vec![(Trace::Read(Query::WeaponTag), 3), (Trace::InReach, 1)], ..Default::default() };
         assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
-        assert_eq!(
-            ops(&r),
-            [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH),]
-        );
-        assert_eq!(r.log[2], (Trace::Other(EE_UNITS_CU_T_CAPTURE_IN_REACH), 1, 9, 1, 3, [0.0; 3]));
+        assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::TCaptureInReach,]);
+        assert_eq!(r.log[2], (Trace::TCaptureInReach, 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
         assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
         assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach]);
