@@ -220,13 +220,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     let power = h.stats(unit).mPower;
     let pulse = unit_type == T_CAPITOL && power > 0 && !h.cloaked_enemy(unit) && status.pulse;
     let clock = h.clock();
-    let opacity = crate::units::step::ee_units_step_cloak_fade(
-        before,
-        u8::from(cloaked),
-        clock.tick_time,
-        u8::from(pulse),
-        clock.game_time,
-    );
+    let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
     if h.noting() {
         let words = [
             bits(before),

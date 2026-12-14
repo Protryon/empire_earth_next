@@ -13,6 +13,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uu_note::Note;
+use crate::world::unit_class_fields::GraphicEffectHandle;
 
 // ---- the statements (`op`; the answer)
 /// `gWorld.mPlayers[c]`
@@ -35,8 +36,6 @@ pub const EE_UNITS_UB_SET_CLASS_MEDIA: i32 = 32;
 pub const EE_UNITS_UB_UNLOAD_CLASS_MEDIA: i32 = 33;
 /// unit `a`'s `GetComplexUnit()`
 pub const EE_UNITS_UB_COMPLEX_OF: i32 = 34;
-/// complex unit `a`'s `ClearGarrison()`
-pub const EE_UNITS_UB_CLEAR_GARRISON: i32 = 35;
 /// complex unit `a`'s `StartAction(c)`
 pub const EE_UNITS_UB_START_ACTION: i32 = 39;
 /// complex unit `a`'s `GetBuildQueueSize()`
@@ -69,10 +68,6 @@ pub const EE_UNITS_UB_ADD_DEAD_STATISTIC: i32 = 56;
 pub const EE_UNITS_UB_UNIT_STATS_LOWER: i32 = 57;
 /// unit `a`'s `GetPlayer()->mSavedGroups.Reset(c, 1)`
 pub const EE_UNITS_UB_UNIT_STATS_RESET: i32 = 58;
-/// the bits of class `a`'s `mDamageEffect->mParam2`
-pub const EE_UNITS_UB_DAMAGE_PARAM2: i32 = 60;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(complex a, its class's mDamageEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_UB_CREATE_DAMAGE_EFFECT: i32 = 61;
 /// unit `a`'s `GetTileX()`
 pub const EE_UNITS_UB_TILE_X: i32 = 62;
 /// unit `a`'s `GetTileY()`
@@ -225,37 +220,6 @@ pub const EE_UNITS_UB_GOAL_KIND: i32 = 150;
 pub const EE_UNITS_UB_GATHER_GOAL: i32 = 151;
 /// gather goal `a`'s `GetGatherResource()`
 pub const EE_UNITS_UB_GATHER_RESOURCE: i32 = 152;
-/// upgrade `a`'s `mUnitClass->mHitPoints`
-pub const EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS: i32 = 153;
-/// upgrade `a`'s `GetMaxHitPoints()`
-pub const EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS: i32 = 154;
-// (155: the C++ EEHitPointUpgrader's construction; the functor is Rust's `hit_point_apply` now)
-/// upgrade `a`'s `mMaxHitPoints = c`
-pub const EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS: i32 = 156;
-/// `gLoadingSavedGame`
-pub const EE_UNITS_UB_LOADING_SAVED_GAME: i32 = 157;
-/// player `a`'s `mFirstUnit`
-pub const EE_UNITS_UB_FIRST_UNIT: i32 = 158;
-/// unit `a`'s `mNext`
-pub const EE_UNITS_UB_NEXT_UNIT: i32 = 159;
-// (160: the C++ functor's `ApplyToUnit`; units round 19: the functors are gone)
-/// `ee_screens_ael_mark_dirty(&complex a->mAreaEffects)` (was EEPSuggestRecomputeAllAreaEffects' `Apply`)
-pub const EE_UNITS_UB_MARK_AREA_EFFECTS: i32 = 161;
-/// player `a`'s `GetNumPendingUnits()`
-pub const EE_UNITS_UB_NUM_PENDING: i32 = 162;
-/// player `a`'s `GetPendingUnit(c)`
-pub const EE_UNITS_UB_PENDING_UNIT: i32 = 163;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_UB_NUM_PLAYERS: i32 = 164;
-// (165, 166: the C++ EEHitPointUpgrader's type and ratio)
-/// complex unit `a`'s `GetNumCargoUnits()`
-pub const EE_UNITS_UB_NUM_CARGO: i32 = 167;
-/// complex unit `a`'s `UnloadCargoAt(c, the off-map transformation)`
-pub const EE_UNITS_UB_UNLOAD_CARGO_AT: i32 = 168;
-/// complex unit `a`'s `LoadCargo(complex b, false, c != 0)`
-pub const EE_UNITS_UB_LOAD_CARGO: i32 = 169;
-/// complex unit `a`'s `AddGarrison(complex b's mGarrisonCount - a's class's mInitialGarrisonCount, b's mGarrisonPopulation)`
-pub const EE_UNITS_UB_TAKE_GARRISON: i32 = 170;
 /// class `gUnitClassTable[c]`'s `mModel`
 pub const EE_UNITS_UB_TABLE_MODEL: i32 = 172;
 /// player `a`'s `mUnitClassUpgrades[c]->mModel`
@@ -465,7 +429,7 @@ pub struct ClassSummary {
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
-    damage_effect: bool,
+    damage_effect: GraphicEffectHandle,
 }
 
 impl ClassSummary {
@@ -480,7 +444,7 @@ impl ClassSummary {
             technology: f.mTechnology,
             wall: f.mIsWall,
             tower: f.mIsTower,
-            damage_effect: !class.links.mDamageEffect.is_null(),
+            damage_effect: class.links.mDamageEffect,
         }
     }
 
@@ -499,6 +463,10 @@ impl ClassSummary {
 }
 
 pub trait UbHost {
+    fn unload_last(&mut self, container: u64) -> Option<u64>;
+    fn clear_garrison(&mut self, unit: u64);
+    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32;
+    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
@@ -513,10 +481,11 @@ pub trait UbHost {
     #[allow(clippy::too_many_arguments)]
     fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64;
     /// Read the next list link and its complex unit together. Only handles leave the read.
-    fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
-        let unit = obj(self, EE_UNITS_UB_NEXT_UNIT, previous);
-        (unit != 0).then(|| (unit, obj(self, EE_UNITS_UB_COMPLEX_OF, unit)))
-    }
+    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
+    fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn mark_area_effects(&mut self, unit: u64);
+    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
+    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
 }
 
@@ -637,7 +606,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     sab(h, EE_UNITS_UB_UNLOAD_CLASS_MEDIA, player, unit);
     if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
         let c = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
-        sa(h, EE_UNITS_UB_CLEAR_GARRISON, c);
+        h.clear_garrison(c);
     }
     let new = obj(h, EE_UNITS_UB_COMPLEX_OF, new_unit);
     if new != 0 {
@@ -698,7 +667,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             sac(h, EE_UNITS_UB_UNIT_STATS_RESET, unit, series);
         }
     }
-    damage_effect(h, unit, new, old, fraction, true);
+    damage_effect(h, unit, new, old, fraction);
     note.u(new).c(if new != 0 { h.unit_class(new).handle } else { 0 });
     new
 }
@@ -709,17 +678,17 @@ fn obj_c<H: UbHost + ?Sized>(h: &mut H, op: i32, c: i64) -> u64 {
 
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
 /// `mParam2 > theFraction`: the same test).
-fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32, _convert: bool) {
+fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32) {
     let unit_class = h.unit_class(unit);
-    if !unit_class.damage_effect {
+    if unit_class.damage_effect.is_null() {
         return;
     }
     let new_class = h.unit_class(new);
-    if !new_class.damage_effect || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
+    if new_class.damage_effect.is_null() || old == 0 || !yes(sa(h, EE_UNITS_UB_IS_BUILT, old)) {
         return;
     }
-    if fraction < flt(sa(h, EE_UNITS_UB_DAMAGE_PARAM2, unit_class.handle)) {
-        sa(h, EE_UNITS_UB_CREATE_DAMAGE_EFFECT, new);
+    if fraction < h.damage_threshold(unit_class.damage_effect) {
+        h.create_damage_effect(new, new_class.damage_effect);
     }
 }
 
@@ -818,7 +787,7 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     }
     sac(h, EE_UNITS_UB_KILL, unit, 2);
     sa(h, EE_UNITS_UB_DROP_UNSUITED_GOALS, new);
-    damage_effect(h, unit, new, old, fraction, false);
+    damage_effect(h, unit, new, old, fraction);
     let new_class = h.unit_class(new);
     if new_class.kind == UNIT_TYPE_WALL_SPACE && !yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, new)) && {
         let player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
@@ -1104,41 +1073,29 @@ fn unit_list<H: UbHost + ?Sized>(h: &mut H) -> Vec<u64> {
     (0..n).map(|k| obj_c(h, EE_UNITS_UB_LIST_UNIT, k)).collect()
 }
 
-/// `EEUpgradeHitPoints(upgrade, type, factor, player)`: the upgrade's hit points raised by `factor` of its class's
-/// base; the player's units of the type follow (not while a saved game loads).
-pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
-    let base = sa(h, EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, upgrade) as i32;
-    let max = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let max2 = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let ratio = (base as f32 * factor + max as f32) / max2 as f32;
-    let bonus = sa(h, EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, upgrade) as i32;
-    if bonus <= 0 {
-        return;
+/// Adjust the upgrade first. The ratio uses its unrounded value, even when
+/// the stored maximum is rounded and clamped to one hit point.
+pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32> {
+    if base <= 0 {
+        return None;
     }
-    let factor = factor * bonus as f32;
-    let max = sa(h, EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, upgrade) as i32;
-    let hit_points = ee_base::math::um::lrintf(max as f32 + factor).max(1);
-    sac(h, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, upgrade, i64::from(hit_points.max(1)));
-    if !yes(s(h, EE_UNITS_UB_LOADING_SAVED_GAME)) {
-        // EEForEachUnitOf with the EEHitPointUpgrader functor (its ApplyToUnit does nothing)
-        each_complex_of(h, player, true, &mut |h, unit| {
-            hit_point_apply(h, unit_type as u32, ratio, unit);
-        });
+    let bonus = base as f32 * factor;
+    let ratio = (bonus + *max as f32) / *max as f32;
+    *max = ee_base::math::um::lrintf(*max as f32 + bonus).max(1);
+    Some(ratio)
+}
+
+/// `EEUpgradeHitPoints`: scale living, finished units only after the upgrade edit
+/// has released the world. Saved games restore their unit health separately.
+pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
+    if let Some(ratio) = h.raise_max_hp(upgrade, factor) {
+        each_complex_of(h, player, true, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
     }
 }
 
-/// `EEHitPointUpgrader::Apply(unit)`: a living, finished unit of the upgraded type scaled by the ratio (at least 1).
 pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
-    let class = h.unit_class(unit);
-    if class.kind as u32 != unit_type {
-        return;
-    }
-    if sa(h, EE_UNITS_UB_HIT_POINTS, unit) as i32 <= 0 || yes(sa(h, EE_UNITS_UB_IS_FOUNDATION, unit)) {
-        return;
-    }
-    let hit_points = sa(h, EE_UNITS_UB_HIT_POINTS, unit) as i32;
-    if hit_points > 0 {
-        let scaled = ee_base::math::um::lrintf(hit_points as f32 * ratio).max(1);
+    if let Some(hp) = h.upgradeable_hp(unit, unit_type) {
+        let scaled = ee_base::math::um::lrintf(hp as f32 * ratio).max(1);
         sac(h, EE_UNITS_UB_SET_HIT_POINTS, unit, i64::from(scaled));
     }
 }
@@ -1147,14 +1104,12 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
 /// false)`; units round 19): every complex unit of the player has its area effects marked for recomputation.
 pub fn recompute_area_effects<H: UbHost + ?Sized>(h: &mut H, player: u64) {
     each_complex_of(h, player, false, &mut |h, unit| {
-        sa(h, EE_UNITS_UB_MARK_AREA_EFFECTS, unit);
+        h.mark_area_effects(unit);
     });
 }
 
-fn next_complex_link_in(units: &crate::world::unit::Units, previous: u64) -> Option<(u64, u64)> {
-    let id = units.get_by_handle(previous)?.rts.mNext?;
-    let unit = units.get(id)?;
-    Some((unit.as_handle(), units.handle_of_opt(unit.unit.mComplexUnit)))
+fn complex_in(w: &crate::World, unit: u64) -> u64 {
+    w.units().handle_of_opt(w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit))
 }
 
 /// Both functors' plain-unit operation is empty. Resolve the *following* link only
@@ -1163,27 +1118,21 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
     if player == 0 {
         return;
     }
-    let head = obj(h, EE_UNITS_UB_FIRST_UNIT, player);
-    let mut link = (head != 0).then(|| (head, obj(h, EE_UNITS_UB_COMPLEX_OF, head)));
-    while let Some((unit, complex)) = link {
+    let mut previous = 0;
+    while let Some((unit, complex)) = h.next_complex_link(player, previous) {
         if complex != 0 {
             apply(h, complex);
         }
-        link = h.next_complex_link(unit);
+        previous = unit;
     }
-    if !pending {
-        return;
-    }
-    let mut i = 0u32;
-    while i < sa(h, EE_UNITS_UB_NUM_PENDING, player) as u32 {
-        // The original pending walk fetched the entry for each functor method.
-        obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
-        let u = obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
-        let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, u);
-        if complex != 0 {
-            apply(h, complex);
+    if pending {
+        let mut index = 0;
+        while let Some(complex) = h.pending_complex(player, index) {
+            if complex != 0 {
+                apply(h, complex);
+            }
+            index += 1;
         }
-        i += 1;
     }
 }
 
@@ -1196,12 +1145,8 @@ fn move_passengers<H: UbHost + ?Sized>(
     mut transfer: impl FnMut(&mut H, u64, u64),
 ) {
     let player = obj(h, EE_UNITS_UB_PLAYER_OF, unit);
-    if container == 0 || sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 == 0 {
-        return;
-    }
-    while sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 != 0 {
-        let last = sa(h, EE_UNITS_UB_NUM_CARGO, container) - 1;
-        let cargo = obj_ac(h, EE_UNITS_UB_UNLOAD_CARGO_AT, container, last);
+    // Transferring may change the cargo list, so pop one at a time.
+    while let Some(cargo) = h.unload_last(container) {
         transfer(h, cargo, player);
     }
 }
@@ -1239,12 +1184,6 @@ pub fn find_nearby_target<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     } else {
         profile.search(h, unit, profile.tile, 1.)
     }
-}
-
-/// `EETakeOverLoad(unit, other)`: the other's garrison into the unit (as much as its class allows), the other emptied.
-pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    sab(h, EE_UNITS_UB_TAKE_GARRISON, unit, other);
-    sa(h, EE_UNITS_UB_CLEAR_GARRISON, other);
 }
 
 #[cfg(not(test))]
@@ -1374,7 +1313,7 @@ pub mod game {
                         let id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
                         cargo = convert_unit(h, cargo, id, true);
                     }
-                    sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, i64::from(conversion));
+                    board(unit, cargo, conversion);
                 });
             });
         }
@@ -1410,7 +1349,52 @@ pub mod game {
         }
     }
 
+    /// Transfer only the garrison above the receiving class's initial count,
+    /// then empty the source after the receiver has applied its capacity limit.
+    pub(crate) fn take_over_load(unit: u64, other: u64) {
+        use crate::units::{cu_body, cu_cargo, rec};
+        let (amount, population) = rec::with_unit_and_class(unit, |w, _, class| {
+            let (count, pop) =
+                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
+            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
+            (count - initial, pop)
+        })
+        .unwrap_or_default();
+        cu_cargo::add_garrison(&mut cu_body::game::Game::default(), unit, i64::from(amount), i64::from(population));
+        crate::units::uu_cases::clear_garrison(other);
+    }
+
+    fn board(unit: u64, cargo: u64, conversion: bool) {
+        crate::units::cu_cargo::load_cargo(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            cargo,
+            false,
+            conversion,
+        );
+    }
+
     impl<C> UbHost for Game<C> {
+        fn unload_last(&mut self, container: u64) -> Option<u64> {
+            const OFF_MAP: [[f32; 4]; 4] =
+                [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+            let count = crate::units::rec::with_unit(container, |u| u.complex.mCargo.len() as u32)?;
+            let index = count.checked_sub(1)?;
+            Some(crate::units::cu_body::game::unload_cargo_at_matrix(container, i64::from(index), &OFF_MAP) as u64)
+        }
+
+        fn clear_garrison(&mut self, unit: u64) {
+            crate::units::uu_cases::clear_garrison(unit);
+        }
+        fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
+            crate::world::game_hooks::shared()
+                .graphic_effects
+                .active_fields(effect.raw() as u64)
+                .map_or(0.0, |f| f.mParam2)
+        }
+        fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
+            crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, None, false);
+        }
         fn unit_class(&self, unit: u64) -> ClassSummary {
             crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()
         }
@@ -1420,8 +1404,34 @@ pub mod game {
         fn class_at(&self, unit_type: i64) -> ClassSummary {
             ClassSummary::slot(unit_type).map(ClassSummary::lookup).unwrap_or_default()
         }
-        fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
-            crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
+        fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
+            crate::units::player_units::UnitQuery::Next { player, previous }
+                .read(|w, unit| (unit != 0).then(|| (unit, complex_in(w, unit))))
+                .flatten()
+        }
+
+        fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
+            crate::units::player_units::UnitQuery::Pending { player, index }.read(complex_in)
+        }
+
+        fn mark_area_effects(&mut self, unit: u64) {
+            crate::world::game_hooks::area_records().mark_generated_dirty(unit);
+        }
+
+        fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
+            let ratio = crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |up, (class, _)| {
+                raise_max_hp(class?.fields.mHitPoints, &mut up.fields.mMaxHitPoints, factor)
+            })??;
+            (!crate::units::rec::loading_saved_game()).then_some(ratio)
+        }
+
+        fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
+            crate::units::rec::with_unit_and_class(unit, |_, u, class| {
+                let foundation =
+                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation;
+                let hp = u.unit.mHitPoints;
+                (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
+            })?
         }
 
         fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
@@ -1464,7 +1474,6 @@ pub mod game {
                     self.tiles.clear();
                     0
                 }
-                EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
                 // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
                 EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
                     crate::units::uu_search::game::find_new_target_screened(
@@ -1565,8 +1574,8 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::new(()), unit, container, |h, cargo, _| {
-            sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, 0);
+        move_passengers(&mut Game::new(()), unit, container, |_, cargo, _| {
+            board(unit, cargo, false);
         });
     }
 

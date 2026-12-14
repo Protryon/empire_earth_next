@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    next_parts: BTreeMap<u64, u64>,
     pub assigned: Vec<(u64, u64)>,
     pub owners: Vec<(u64, u64)>,
     pub attacks: Vec<[f32; 3]>,
@@ -17,7 +18,6 @@ struct Mock {
     disabled: bool,
     makes: Option<u64>,
     researched: Vec<u64>,
-    next_parts: BTreeMap<u64, u64>,
     continued: Vec<u64>,
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
@@ -96,6 +96,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn next_part(&mut self, u: u64) -> u64 {
+        self.next_parts.get(&u).copied().unwrap_or_default()
+    }
     fn death_spawn(&mut self, class: u64) -> u64 {
         assert_eq!(class, 100);
         40
@@ -154,9 +157,6 @@ impl UcHost for Mock {
     fn complete_research(&mut self, unit: u64) -> Option<u64> {
         self.researched.push(unit);
         self.makes
-    }
-    fn next_building_part(&mut self, unit: u64) -> u64 {
-        self.next_parts.get(&unit).copied().unwrap_or_default()
     }
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);
@@ -388,8 +388,8 @@ fn building_production_counts_down_and_produces() {
 #[test]
 fn a_rotting_building_rots_its_parts() {
     let mut h = Mock::default().with_command(6002);
-    h.next_parts.extend([(1, 2), (2, 3)]);
     h.rot_time = 900;
+    h.next_parts.extend([(1, 2), (2, 3)]);
     update_building(&mut h, 100, 1);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }

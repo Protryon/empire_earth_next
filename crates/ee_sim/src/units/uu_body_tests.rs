@@ -4,6 +4,15 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    hp_upgrade: (i32, i32),
+    links: BTreeMap<u64, (u64, u64)>,
+    marked: Vec<u64>,
+    pending: Vec<u64>,
+    pending_reads: usize,
+    walked: Vec<u64>,
+    cargo: Vec<u64>,
+    emptied: Vec<u64>,
+    effects: Vec<(u64, GraphicEffectHandle)>,
     classes: BTreeMap<u64, ClassSummary>,
     class_ids: BTreeMap<i64, u64>,
     unit_classes: BTreeMap<u64, u64>,
@@ -126,6 +135,40 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
+        self.walked.push(player);
+        self.links.get(&previous).copied()
+    }
+    fn pending_complex(&mut self, _player: u64, index: usize) -> Option<u64> {
+        self.pending_reads += 1;
+        self.pending.get(index).copied()
+    }
+    fn mark_area_effects(&mut self, unit: u64) {
+        self.marked.push(unit);
+    }
+    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
+        assert_eq!(upgrade, 60);
+        raise_max_hp(self.hp_upgrade.0, &mut self.hp_upgrade.1, factor)
+    }
+    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
+        let hp = *self.answers.get(&(EE_UNITS_UB_HIT_POINTS, unit))? as i32;
+        (self.unit_class(unit).kind as u32 == unit_type && hp > 0).then_some(hp)
+    }
+
+    fn unload_last(&mut self, container: u64) -> Option<u64> {
+        assert_eq!(container, UNIT);
+        self.cargo.pop()
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        self.emptied.push(unit);
+    }
+    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
+        assert_eq!(effect.raw(), 81);
+        0.5
+    }
+    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
+        self.effects.push((unit, effect))
+    }
     fn unit_class(&self, unit: u64) -> ClassSummary {
         self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
     }
@@ -374,48 +417,49 @@ fn update_unit_tile_moves_a_unit_on_the_map() {
 
 #[test]
 fn recompute_area_effects_marks_each_complex_unit_but_not_the_pending_ones() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UB_FIRST_UNIT, PLAYER, 1)
-        .answer(EE_UNITS_UB_NEXT_UNIT, 1, 2)
-        .answer(EE_UNITS_UB_COMPLEX_OF, 1, 1)
-        .answer(EE_UNITS_UB_NUM_PENDING, PLAYER, 1)
-        .answer_c(EE_UNITS_UB_PENDING_UNIT, 0, 7)
-        .answer(EE_UNITS_UB_COMPLEX_OF, 7, 7);
+    let mut h = Mock { links: BTreeMap::from([(0, (1, 1)), (1, (2, 0))]), pending: vec![7], ..Default::default() };
     recompute_area_effects(&mut h, PLAYER);
-    let marked: Vec<u64> = h.log.iter().filter(|e| e.0 == EE_UNITS_UB_MARK_AREA_EFFECTS).map(|e| e.1).collect();
-    assert_eq!(marked, vec![1]);
-    assert_eq!(h.count(EE_UNITS_UB_NUM_PENDING), 0);
+    assert_eq!(h.marked, [1]);
+    assert_eq!(h.pending_reads, 0);
 }
 
 #[test]
 fn the_hit_point_upgrade_scales_the_upgrade_then_the_units() {
-    let mut h = Mock::default().answer(EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, 60, 100).answer(
-        EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS,
-        60,
-        200,
-    );
+    let mut h = Mock { hp_upgrade: (100, 200), ..Default::default() };
     upgrade_hit_points(&mut h, 60, 3, 0.5, 0);
-    assert_eq!(h.find(EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS)[0].3, 250);
-    // a NULL player: nothing walked
-    assert_eq!(h.count(EE_UNITS_UB_FIRST_UNIT), 0);
+    assert_eq!(h.hp_upgrade.1, 250);
+    assert!(h.walked.is_empty());
+}
+
+#[test]
+fn upgrade_uses_the_unrounded_ratio_and_skips_absent_base() {
+    let mut maximum = 10;
+    assert_eq!(raise_max_hp(0, &mut maximum, 1.), None);
+    assert_eq!(maximum, 10);
+    assert_eq!(raise_max_hp(1, &mut maximum, 0.5), Some(1.05));
+    assert_eq!(maximum, 10);
+    assert_eq!(raise_max_hp(20, &mut maximum, -1.), Some(-1.));
+    assert_eq!(maximum, 1);
 }
 
 #[test]
 fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
     // ratio (100 * 0.5 + 200) / 200 = 1.25: unit 1 (complex, of the type, 8 hit points) becomes 10; unit 2 is not complex
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS, 60, 100)
-        .answer(EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS, 60, 200)
-        .answer(EE_UNITS_UB_FIRST_UNIT, PLAYER, 1)
-        .answer(EE_UNITS_UB_NEXT_UNIT, 1, 2)
-        .answer(EE_UNITS_UB_COMPLEX_OF, 1, 1)
-        .with_unit_class(1, CLASS)
-        .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-        .answer(EE_UNITS_UB_HIT_POINTS, 1, 8);
+    let mut h = Mock {
+        hp_upgrade: (100, 200),
+        links: BTreeMap::from([(0, (1, 1)), (1, (2, 0))]),
+        pending: vec![0, 7],
+        ..Default::default()
+    }
+    .with_unit_class(7, CLASS)
+    .answer(EE_UNITS_UB_HIT_POINTS, 7, 4)
+    .with_unit_class(1, CLASS)
+    .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
+    .answer(EE_UNITS_UB_HIT_POINTS, 1, 8);
     upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
     let set = h.find(EE_UNITS_UB_SET_HIT_POINTS);
-    assert_eq!((set.len(), set[0].1, set[0].3), (1, 1, 10));
-    assert_eq!(h.count(EE_UNITS_UB_MARK_AREA_EFFECTS), 0);
+    assert_eq!(set.iter().map(|e| (e.1, e.3)).collect::<Vec<_>>(), [(1, 10), (7, 5)]);
+    assert!(h.marked.is_empty());
 }
 
 #[test]
@@ -531,18 +575,23 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
 
 #[test]
 fn complex_link_follows_changes_to_the_list_between_callbacks() {
-    use crate::world::unit::{Unit, Units};
-    let mut units = Units::new();
+    use crate::world::unit::Unit;
+    let mut w = crate::World::new();
+    let units = w.units_mut();
     let (first, start) = units.insert(Box::new(Unit::new(false)), false);
     let (next, linked) = units.insert(Box::new(Unit::new(false)), false);
     let (target, complex) = units.insert(Box::new(Unit::new(true)), true);
     units.get_mut(first).unwrap().rts.mNext = Some(next);
     units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
-    assert_eq!(next_complex_link_in(&units, start), Some((linked, complex)));
-    units.remove(target);
-    assert_eq!(next_complex_link_in(&units, start), Some((linked, 0)));
-    units.get_mut(first).unwrap().rts.mNext = None;
-    assert_eq!(next_complex_link_in(&units, start), None);
+    let next = |world: &crate::World| {
+        let unit = crate::units::player_units::next_unit_in(world, 0, start)? as u64;
+        (unit != 0).then(|| (unit, complex_in(world, unit)))
+    };
+    assert_eq!(next(&w), Some((linked, complex)));
+    w.units_mut().remove(target);
+    assert_eq!(next(&w), Some((linked, 0)));
+    w.units_mut().get_mut(first).unwrap().rts.mNext = None;
+    assert_eq!(next(&w), None);
 }
 
 #[test]
@@ -567,12 +616,32 @@ fn an_upgrade_splits_into_its_category_and_level() {
 
 #[test]
 fn passengers_transfer_last_first_with_the_receiving_player() {
-    let mut host = Mock::default()
-        .answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64)
-        .sequence(EE_UNITS_UB_NUM_CARGO, UNIT, &[2, 2, 2, 1, 1, 0])
-        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 1, 75)
-        .answer_c(EE_UNITS_UB_UNLOAD_CARGO_AT, 0, 47);
+    let mut host = Mock::default().answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64);
+    host.cargo = vec![47, 75];
     let mut transfers = Vec::new();
     move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));
     assert_eq!(transfers, [(75, PLAYER), (47, PLAYER)]);
+}
+
+#[test]
+fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
+    let mut h = Mock::default()
+        .with_unit_class(UNIT, CLASS)
+        .with_unit_class(NEW_UNIT, 32)
+        .with_class(ClassSummary {
+            handle: CLASS,
+            damage_effect: GraphicEffectHandle::from_raw(81),
+            ..Default::default()
+        })
+        .with_class(ClassSummary {
+            handle: 32,
+            damage_effect: GraphicEffectHandle::from_raw(82),
+            ..Default::default()
+        });
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.1);
+    h = h.answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.5);
+    assert!(h.effects.is_empty());
+    damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.49);
+    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectHandle::from_raw(82))]);
 }

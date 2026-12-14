@@ -457,7 +457,7 @@ fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIS
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{cu_view::UnitEdit, rec, uai_fwd_view, uck_kinds};
+    use crate::units::{cu_view::UnitEdit, rec, uai_fwd_view};
 
     struct Game(u64);
 
@@ -471,8 +471,7 @@ pub mod game {
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             let class = class.unwrap_or_else(|| uai_fwd_view::class_of(self.0));
-            let event = trigger as u32 as i64;
-            uck_kinds::evaluate_condition(&mut uck_kinds::GameK::default(), class, self.0, event) as i32 as i64
+            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.0, trigger as u32))
         }
         fn command(&self) -> u64 {
             rec::with_unit(self.0, |u| crate::ids::ActionHandle::opt_u64(u.complex.mCommand)).unwrap_or(0)

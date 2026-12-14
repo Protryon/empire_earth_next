@@ -111,12 +111,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    Elevation {
-        class: u64,
-        unit: u64,
-        input: &'a crate::combat::EeCombatElevationIn,
-        out: &'a mut f32,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -218,7 +212,7 @@ pub enum UnitEdit {
     AngularVelocity(ee_base::math::types::GeOrientation),
     Roll(f32),
     HealEffect(u32),
-    CamouflageTimer(u32),
+    Camouflaged(bool),
     ClearSpecial,
     WakeTimer(i32),
     TurretAngle(usize, f32),
@@ -335,7 +329,7 @@ impl UnitEdit {
                 }
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
-            Self::CamouflageTimer(v) => c.mCamouflageTimer = v,
+            Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
             Self::ClearSpecial => c.mIsSpecialAttack = false,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
@@ -532,7 +526,7 @@ pub trait UcHost {
     fn advance_effects(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uck_kinds::update_effects(&mut crate::units::uck_kinds::game::GameK::default(), class, unit)
+            crate::units::uck_kinds::game::update_effects(class, unit)
         }
         #[cfg(test)]
         panic!("unexpected advance_effects for {class}, {unit}")
@@ -576,6 +570,25 @@ pub trait UcHost {
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
             .unwrap_or_default()
+    }
+    fn unit_is_wall(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
+    }
+    fn unit_can_fly(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
+    }
+    fn computer_controlled(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit)
+                .and_then(|u| u.player())
+                .is_some_and(|p| p.computer_player_handle() != 0)
+        })
+    }
+    fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
+        #[cfg(not(test))]
+        crate::units::uck_dispatch::game::launch_projectile(class, unit, location);
+        #[cfg(test)]
+        panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn flight_height(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
@@ -768,14 +781,6 @@ pub trait UcHost {
     fn complete_research(&mut self, unit: u64) -> Option<u64> {
         crate::units::tech_cases::complete_research(unit)
     }
-    fn next_building_part(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::cu_records::Query::NextPart.live(unit) as u64
-        }
-        #[cfg(test)]
-        panic!("unexpected building part lookup {unit}")
-    }
     fn continue_production(&mut self, unit: u64) {
         #[cfg(not(test))]
         if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
@@ -876,6 +881,17 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn ground_type(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_tile(tile, |t| t.terrain_type()).unwrap_or_default()
+    }
+    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::is_edge_tile(x, y)
+        }
+        #[cfg(test)]
+        panic!("unexpected edge read at {x},{y}")
+    }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_tile_handle(unit)
     }
@@ -971,6 +987,12 @@ pub trait UcHost {
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
     }
+    fn next_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
+    }
     fn unit_command(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_read(|t| {
             crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.command_type()))
@@ -1002,7 +1024,7 @@ pub trait UcHost {
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+        crate::units::uck_kinds::game::action_changed(class, unit);
         #[cfg(test)]
         panic!("unexpected action change for class {class} unit {unit}");
     }
@@ -1340,12 +1362,6 @@ pub trait UcHost {
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }
-            UcTypedOp::Elevation { class, unit, out, .. } => {
-                let mut f = [0.; 4];
-                self.uc(crate::units::uc_rest::EE_UNITS_UC_R_ELEVATION, class, unit, 0, 0, 0, &mut f);
-                *out = f[0];
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -1452,10 +1468,10 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.advance_effects(class, unit);
     if h.unit_command(unit) == ACTION_UNIT_ROTTING {
         let time = h.advance_rot(unit);
-        let mut linked = h.next_building_part(unit);
+        let mut linked = h.next_part(unit);
         while linked != 0 {
             h.edit_unit(linked, UnitEdit::RottingTime(time));
-            linked = h.next_building_part(linked);
+            linked = h.next_part(linked);
         }
     }
     h.continue_production(unit);
@@ -1563,17 +1579,7 @@ pub(crate) mod game {
         }
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Class,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
+            if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)

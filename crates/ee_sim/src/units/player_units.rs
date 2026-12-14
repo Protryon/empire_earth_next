@@ -267,6 +267,7 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 pub(super) enum UnitQuery {
     Unit(u64),
     Next { player: u64, previous: u64 },
+    Pending { player: u64, index: usize },
     Previous(u64),
     ById { player: u64, id: u32 },
 }
@@ -277,6 +278,7 @@ impl UnitQuery {
         match *self {
             Self::Unit(handle) => Some(handle),
             Self::Next { player, previous } => Some(next_unit_in(world, player, previous)? as u64),
+            Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
             Self::ById { player, id } => {
                 let slot = world.player_by_handle(player)?.buckets[id as usize & 0x7f];
@@ -314,11 +316,12 @@ pub fn prev(unit: u64) -> u64 {
     UnitQuery::Previous(unit).read(|_, h| h).unwrap_or(0)
 }
 
+fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
+    player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
+}
+
 pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
-    crate::units::player::with_player(player, |pl| {
-        pl.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
-    })
-    .flatten()
+    crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
 }
 
 /// A repair can replace the next link. Fetch it only when that unit's repair is complete.

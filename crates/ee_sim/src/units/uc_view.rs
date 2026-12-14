@@ -13,9 +13,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_anim::*;
-use crate::units::uc_create::*;
-use crate::units::uc_rest::*;
-use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
@@ -62,13 +60,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// The host a body's statements go to: the class host's, or a kind's (whose own statements are tried first).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Kind {
-    Class,
-    Kinds,
-}
-
 /// A statement's objects over one world read: the class, its unit and the object `a`.
 pub(crate) struct Ctx<'t> {
     pub(crate) t: &'t WorldRead,
@@ -86,10 +77,6 @@ impl<'t> Ctx<'t> {
     }
     pub(crate) fn u(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.unit)
-    }
-    /// `a` as a unit
-    pub(crate) fn o(&self) -> Option<UnitView<'t>> {
-        crate::units::rec::unit_view(self.t, self.a)
     }
     /// `a` as a tile
     pub(crate) fn ot(&self) -> Option<TileView<'t>> {
@@ -118,7 +105,6 @@ pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc_view(
     scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
     op: i32,
     class: u64,
     unit: u64,
@@ -127,56 +113,16 @@ pub(crate) fn uc_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    if let Some(v) = shots(scratch.capture, op, class, unit, b) {
-        return Some(v);
-    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if kind != Kind::Class {
-            if let Some(v) = crate::units::uc_kind_view::kind_view(scratch, kind, &x, op, b, c, f) {
-                return Some(v);
-            }
-        }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(&x, op, b) {
             return Some(v);
         }
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)
     })
-}
-
-/// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
-/// round 21: were the class host's cases, EECombatShotStep and EECombatCondition).
-fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
-    use crate::combat::cg_query::*;
-    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
-    use crate::combat::shots::{
-        shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO,
-    };
-    use crate::units::uck_kinds::*;
-    let step = |kind: i32, update: bool, func: u32| {
-        shot_step_of(scope, kind, update, func, class, unit);
-        Some(0)
-    };
-    let condition = |kind: i32| {
-        let target = crate::combat::cg_query::cgq_shot_target(unit);
-        Some(i64::from(crate::combat::cg_goal::ee_units_cg_condition(kind, unit, b as u32, target, 0, class)))
-    };
-    match op {
-        EE_UNITS_UCK_MISSILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION),
-        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => {
-            step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION)
-        }
-        EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
-        EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
-        EE_UNITS_UCK_PROJECTILE_UPDATE => step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE),
-        EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
-        EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
-        EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
-        _ => None,
-    }
 }
 
 /// The class host's own statements.
@@ -185,44 +131,17 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
-    let o = || x.o();
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        // Resolve the source and its linked records together. NEXT_PART alone
-        // treats a null argument as a request for the receiver's successor.
-        EE_UNITS_UC_YAW_VELOCITY
-        | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UC_R_HIGH_GROUND_BONUS
-        | EE_UNITS_UC_COMPUTER_PLAYER
-        | EE_UNITS_UC_R_CATEGORY_OF
-        | EE_UNITS_UC_R_LAUNCHER_CATEGORY
-        | EE_UNITS_UC_R_TILE_HEIGHT_OF
-        | EE_UNITS_UC_R_NEXT_PART
-        | EE_UNITS_UC_R_PREVIOUS_PART
-        | EE_UNITS_UC_UNIT_IS_WALL
-        | EE_UNITS_UC_CAN_FLY
-        | EE_UNITS_UC_IS_PATH_MARKER => {
+        EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
-                EE_UNITS_UC_YAW_VELOCITY
-                | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UC_R_HIGH_GROUND_BONUS
-                | EE_UNITS_UC_COMPUTER_PLAYER
-                | EE_UNITS_UC_R_LAUNCHER_CATEGORY
-                | EE_UNITS_UC_UNIT_IS_WALL
-                | EE_UNITS_UC_CAN_FLY => unit,
+                EE_UNITS_UC_YAW_VELOCITY | EE_UNITS_UC_CARGO_AT => unit,
                 _ => a,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
-                // Preserve ownership while a player is staged during loading.
-                let player = || PlayerView::of(t, w.player_handle(u.rts.mPlayer?));
                 let class = || w.class(u.unit.mUnitClass?);
-                let tile = || w.map()?.tile_at_pos(u.rts.mTile?);
                 Some(match op {
-                    EE_UNITS_UC_R_HIGH_GROUND_BONUS => {
-                        f[0] = player()?.player().saved.mHighGroundBonus;
-                        0
-                    }
                     EE_UNITS_UC_YAW_VELOCITY => {
                         f[0] = u.complex.mAngularVelocity.yaw;
                         0
@@ -230,17 +149,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_CARGO_AT => {
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
-                    EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
-                    EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
-                    EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
-                    EE_UNITS_UC_R_TILE_HEIGHT_OF => {
-                        f[0] = tile()?.height();
-                        0
-                    }
-                    EE_UNITS_UC_R_NEXT_PART => w.units().handle_of_opt(u.complex.mNextPart) as i64,
-                    EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
-                    EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
-                    EE_UNITS_UC_CAN_FLY => i64::from(class()?.fields.mCanFly),
                     EE_UNITS_UC_IS_PATH_MARKER => i64::from(matches!(class()?.fields.mUnitType, 0x104 | 0xdf)),
                     _ => unreachable!(),
                 })
@@ -248,32 +156,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
-        EE_UNITS_UC_R_LINE_OF_SIGHT => {
-            let u = u()?;
-            let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
-            f[0] = sight + u.sight();
-            0
-        }
-        EE_UNITS_UC_R_HEIGHT => {
-            f[0] = u()?.height();
-            0
-        }
-        EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
-        EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
-        EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
-            f[0] = u()?.stats()?.upgrade().fields.mInverseMaxVelocity;
-            0
-        }
-        EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
-            // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
-            // stats' (units round 20: was EEGroup.cpp's)
-            let g = crate::units::group_obj::active_group_fields(a);
-            f[0] = if g.mMovesTogether { g.mInverseSpeed } else { u()?.stats()?.upgrade().fields.mInverseMaxVelocity };
-            0
-        }
-        EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
-        EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
+        EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
         EE_UNITS_UC_PAUSED => i64::from(u()?.complex_fields().mIsAnimationPaused),

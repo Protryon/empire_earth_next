@@ -886,7 +886,7 @@ pub mod game {
             rec::with_unit(unit, |u| u.waypoints.as_deref().is_some_and(|w| !w.is_empty())).unwrap_or(false)
         }
         fn advance_waypoint(&mut self, unit: u64) -> bool {
-            crate::units::waypoints::ee_units_waypoints_next(unit) == 0
+            crate::units::waypoints::advance_waypoint(unit)
         }
         fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
             rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
@@ -907,8 +907,7 @@ pub mod game {
             crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
         }
         fn action_changed(&mut self, unit: u64) {
-            use crate::units::uck_kinds as uc;
-            uc::game::call(uc::EE_UNITS_UCK_DO_ACTION_CHANGED, [rec::unit_class_handle(unit), unit, 0], [0, 0], 0.0);
+            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
         }
         fn remove_shared_bonus(&mut self) {
             crate::units::player_units::share_bonus(true);
@@ -947,6 +946,9 @@ pub mod game {
         }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
+        }
+        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
+            crate::units::player_lists::with_player_lists(p, |l| l[list].clone()).expect("live player for mLists")
         }
         fn media_warning(&mut self, p: u64, text: Vec<u8>) {
             crate::units::player_lists::with_lists_mut(p, |l| {

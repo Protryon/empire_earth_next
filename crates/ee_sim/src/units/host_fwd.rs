@@ -518,7 +518,7 @@ pub(crate) fn resource_users(unit: u64) -> i32 {
 
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
-fn node_kind(unit: u64) -> i64 {
+pub(super) fn node_kind(unit: u64) -> i64 {
     with_world_read(|t| {
         let u = crate::units::rec::unit_view(t, unit)?;
         let technology = u.class()?.technology() as i64;
@@ -620,58 +620,6 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
     } else {
         0
     }
-}
-
-/// Tile, minimap and media operations for the doppelganger manager.
-pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::units::dm_body::*;
-    Some(match op {
-        EE_UNITS_DM_RESTORABLE => {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
-            }
-            0
-        }
-        EE_UNITS_DM_TILE_ADD | EE_UNITS_DM_TILE_REMOVE => {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
-                crate::units::rec::with_tile_mut(a, |t| {
-                    if op == EE_UNITS_DM_TILE_ADD {
-                        t.add_doppelganger(d);
-                    } else {
-                        t.remove_doppelganger(d);
-                    }
-                });
-            }
-            0
-        }
-        // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
-        EE_UNITS_DM_MINIMAP_ADD => {
-            crate::app::minimap::live::building(a, crate::app::minimap::live::Building::AddAt(b as u64), c != 0);
-            0
-        }
-        EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
-            let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
-            crate::app::minimap::live::building(
-                a,
-                crate::app::minimap::live::Building::RemoveAt([b as i32, c as i32]),
-                wall,
-            );
-            0
-        }
-        // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)
-        EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
-        EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
-        crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
-            let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
-            let model = unit_stats_model(unit) as usize as u64;
-            crate::units::upgrade_media::object_media(
-                model as usize,
-                op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA,
-            );
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
@@ -806,17 +754,6 @@ pub(in crate::units) fn ub<C>(
             crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
             0
         }
-        EE_UNITS_UB_DAMAGE_PARAM2 => {
-            let fx = with_class(a, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
-            let param2 =
-                crate::world::game_hooks::shared().graphic_effects.active_fields(fx).map_or(0.0, |f| f.mParam2);
-            i64::from(param2.to_bits())
-        }
-        EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
-            let fx = crate::units::rec::with_unit_class(a, |_, cls| cls.links.mDamageEffect.raw() as u64).unwrap_or(0);
-            create_unit_effect(a, fx, None, false);
-            0
-        }
         EE_UNITS_UB_ENERGY_WALL => {
             let id = if c != 0 {
                 crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
@@ -924,34 +861,6 @@ pub(in crate::units) fn ub<C>(
                 .to_bits(),
             )
         }
-        EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS | EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
-            crate::world::unit_class_upgrade::with_upgrade_class(a, |upgrade, base| {
-                if op == EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS {
-                    base.map_or(0, |class| class.fields.mHitPoints as i64)
-                } else {
-                    upgrade.fields.mMaxHitPoints as i64
-                }
-            })
-            .unwrap_or(0)
-        }
-        EE_UNITS_UB_UNLOAD_CARGO_AT => {
-            const OFF_MAP: [[f32; 4]; 4] =
-                [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-            crate::units::cu_body::game::unload_cargo_at_matrix(a, c as u32 as i64, &OFF_MAP)
-        }
-        EE_UNITS_UB_TAKE_GARRISON => {
-            let (count, pop) =
-                with_unit(b, |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation)).unwrap_or((0, 0));
-            let initial = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mInitialGarrisonCount).unwrap_or(0);
-            crate::units::cu_cargo::add_garrison(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                (count - initial) as i64,
-                pop as i64,
-            );
-            0
-        }
-        // gCivPowersManager.HasPower(player a or unit a's player, c)
         EE_UNITS_UB_KILL => {
             crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
@@ -1002,28 +911,7 @@ pub(in crate::units) fn ub<C>(
             b,
             c != 0,
         )),
-        EE_UNITS_UB_LOAD_CARGO => {
-            crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                b as u64,
-                false,
-                c != 0,
-            );
-            0
-        }
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
-        EE_UNITS_UB_MARK_AREA_EFFECTS => {
-            crate::world::game_hooks::area_records().mark_generated_dirty(a);
-            0
-        }
-        EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {
-            pl.lists.as_deref().map_or(0, |l| {
-                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::PlayerList::Pending)
-            })
-        })
-        .unwrap_or(0) as u32 as i64,
-        EE_UNITS_UB_PENDING_UNIT => crate::units::player_units::pending_unit(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UB_QUEUE_SWAP => {
             crate::app::active::queue_swap(a, b);
             0
@@ -1040,7 +928,6 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
-        EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
         EE_UNITS_UB_TILE_EXISTS => {
             i64::from(crate::units::rec::MapSource::Active(0).read(|m| m.tile(c, d).is_some()).unwrap_or(false))
@@ -1206,15 +1093,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             0
         }
         24 => {
-            crate::units::uck_kinds::game::ee_units_uck_call(
-                crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                p(crate::units::rec::unit_class_handle(a)),
-                p(a),
-                0,
-                0,
-                0,
-                0.0,
-            );
+            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(a), a);
             0
         }
         // Kill(), the player's KillUnit(a, false)
@@ -1415,7 +1294,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         );
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
-        crate::units::uu_body::take_over_load(&mut crate::units::uu_body::game::host(), unit, other);
+        crate::units::uu_body::game::take_over_load(unit, other);
     }
     fn random_between(&mut self, min: f32, max: f32) -> f32 {
         crate::units::uc_view::physics_generate() * (max - min) + min

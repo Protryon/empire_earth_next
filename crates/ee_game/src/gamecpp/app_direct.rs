@@ -22,7 +22,7 @@ pub(crate) fn unit_dereference(unit: P) {
     super::unit_dereference(unit);
 }
 
-/// `ee_units_lists_len(player->mLists, PlayerList::Pending)`.
+/// Number of units queued for placement.
 pub(crate) fn num_pending(player: P) -> i64 {
     player_op(player as u64, PlayerList::Pending, ListOp::Len) as u32 as i64
 }
@@ -122,7 +122,7 @@ pub(crate) fn random_player() -> P {
     rec::g_player(random_long(1, count - 1) as usize)
 }
 
-/// A random town of the player's (`ee_units_lists_at(player->mLists, PlayerList::Towns, GetRandom(0, len - 1))`).
+/// Select a random slot from the player’s towns.
 pub(crate) fn random_town(player: P) -> P {
     let len = player_op(player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
     let index = random_long(0, len - 1) as u32;
@@ -158,11 +158,6 @@ pub(crate) fn continents_build_regions(map: P) {
 /// `EEAIContinentManager::Shutdown()`.
 pub(crate) fn continents_shutdown() {
     continents().shutdown();
-}
-
-/// `gDoppelgangerManager.Release()`: each pool's statistics, then its release.
-pub(crate) fn doppelgangers_release() {
-    ee_sim::units::dm_dop::release(&mut ee_sim::units::dm_body::game::Game::default());
 }
 
 /// `gWorld.mScenarioManager->Prepare()`.

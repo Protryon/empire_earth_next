@@ -282,8 +282,7 @@ fn tile_clip_step(
                 }
             }
             if blocker != 0 {
-                let mut target = Ge3DPoint::default();
-                if c.h.next_waypoint(u.obj, &mut target) == 0 && floor(target.x) == x && floor(target.y) == y {
+                if c.h.next_waypoint(u.obj).is_some_and(|target| floor(target.x) == x && floor(target.y) == y) {
                     c.h.set_blocking_unit(u.obj, blocker);
                     if rd!(c, u, mCollisionState) != 2 {
                         wr!(c, u, mCollisionState, 2);
@@ -947,10 +946,10 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let o = c.h.orientation(u.obj);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t);
-    let mut target = Ge3DPoint::default();
+    let mut target;
     let distance;
-    if c.h.waypoint_count(u.obj) > 0 {
-        c.h.next_waypoint(u.obj, &mut target);
+    if let Some(next) = c.h.next_waypoint(u.obj) {
+        target = next;
         let mut d = l.distance_to(target);
         if d < 0.05 {
             l = target;
@@ -1130,9 +1129,10 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut pitch_rate = 0.0f32;
     let mut pitch = 0.0f32;
     let planet = c.h.class(u.obj).category == CATEGORY_PLANET_SPACESHIP;
-    let mut target = Ge3DPoint::default();
+    let mut target;
     let distance;
-    if c.h.next_waypoint(u.obj, &mut target) == 0 {
+    if let Some(next) = c.h.next_waypoint(u.obj) {
+        target = next;
         target.z = rd!(c, u, mHeight);
         distance = flat_distance(target, l);
     } else {
@@ -1164,9 +1164,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
     c.set_has_arrived(u, distance);
     c.h.set_transformation(u.obj, &t);
-    if c.h.waypoint_count(u.obj) > 0 {
-        let mut next = Ge3DPoint::default();
-        c.h.next_waypoint(u.obj, &mut next);
+    if let Some(next) = c.h.next_waypoint(u.obj) {
         let height = c.h.height_at(u.obj, next);
         if rd!(c, u, mHeight) != height {
             wr!(c, u, mHeight, height);
