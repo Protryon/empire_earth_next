@@ -476,9 +476,12 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     } else {
                         (1, crate::unit_ids::EEUnitKindFlag::kUnitKindNavalCitizen as i64)
                     };
-                    ctx_run.as_deref_mut().expect("effect run").mFound[i] = core::ptr::with_exposed_provenance_mut(
-                        go::ee_units_group_get(ctx_run.as_deref_mut().expect("effect run").mGroup, 4, kind) as usize,
-                    );
+                    ctx_run.as_deref_mut().expect("effect run").mFound[i] =
+                        core::ptr::with_exposed_provenance_mut(crate::units::group_obj::find_unit_with_flags(
+                            &mut go::GameGroups,
+                            ctx_run.as_deref_mut().expect("effect run").mGroup,
+                            kind as u32,
+                        ) as usize);
                     ctx_run.as_deref_mut().expect("effect run").mFound[i] as i64
                 }
                 EE_SCENARIO_WX_FOUND => {
@@ -1457,7 +1460,7 @@ pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
         }
         EE_SCENARIO_ROUND_COPY_SELECTION => {
             let (selected, active) = groups()?;
-            go::ee_units_group_with(selected.cast(), 2, active.cast());
+            crate::units::group_obj::copy_selection(&mut go::GameGroups, selected.cast(), active.cast());
             0
         }
         _ => return None,

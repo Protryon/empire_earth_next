@@ -251,8 +251,8 @@ impl GroupHost for World {
             l.remove(i);
         }
     }
-    fn player_selection(&mut self, _player: u64, which: u32) -> u64 {
-        self.selections[which as usize]
+    fn player_selection(&mut self, _player: u64) -> SelectionPair {
+        SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
@@ -715,8 +715,8 @@ impl crate::units::selection::SelectionHost for World {
     fn executing_local_selection(&mut self) -> bool {
         true
     }
-    fn play_sound(&mut self, _player: u64, unit: u64, which: u32) {
-        self.log.push(format!("sound {which} {unit:#x}"));
+    fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
+        self.log.push(format!("sound {cue:?} {unit:#x}"));
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         5
@@ -763,7 +763,7 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         // the pick keeps the odd ids; the last plays its sound
         sel::select_units(&mut w, PLAYER, &[1, 2, 3]);
         assert_eq!(units(g), vec![a, c]);
-        assert_eq!(w.log.last().unwrap(), &format!("sound 0 {c:#x}"));
+        assert_eq!(w.log.last().unwrap(), &format!("sound Selection {c:#x}"));
         // toggling removes the selected ones and adds the others
         sel::add_units(&mut w, PLAYER, &[1, 2], true);
         assert_eq!(units(g), vec![c, b]);
@@ -792,7 +792,7 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         assert!(w.log.is_empty(), "within the delay");
         w.acks = (change - 1, 0);
         sel::play_acknowledgement(&mut w, PLAYER, a);
-        assert_eq!(w.log, vec![format!("sound 1 {a:#x}")]);
+        assert_eq!(w.log, vec![format!("sound Acknowledgement {a:#x}")]);
         assert_eq!(w.acks.0, change);
         for s in w.selections {
             dereference(&mut w, s as G);

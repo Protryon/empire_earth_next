@@ -544,7 +544,6 @@ mod imp {
 
     use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
-    use ee_sim::units::group_host::ee_units_selection;
     use ee_sim::units::player_kind::ee_units_player_pay;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
@@ -1450,15 +1449,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn pl_deselect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_units_selection(
-            v(p),
-            7,
-            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            0,
-            &[],
-            false,
-            false,
-        );
+        ee_sim::units::selection::deselect_unit(&mut ee_sim::units::group_host::GameGroups, p as u64, a[0] as u64);
         0
     }
 

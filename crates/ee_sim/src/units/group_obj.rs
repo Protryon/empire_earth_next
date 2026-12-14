@@ -227,6 +227,13 @@ pub struct PlayerGroupSlots {
     pub hot_keys: [u64; crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS],
 }
 
+/// The local and network selections, without copying every hot-key slot.
+#[derive(Default, Clone, Copy)]
+pub struct SelectionPair {
+    pub active: u64,
+    pub selected: u64,
+}
+
 impl PlayerGroupSlots {
     fn in_order(self) -> impl Iterator<Item = u64> {
         [self.active, self.selected].into_iter().chain(self.hot_keys)
@@ -323,8 +330,7 @@ pub trait GroupHost {
     /// the list emptied; its first entry `group` erased
     fn player_groups_clear(&mut self, player: u64, list: GroupList);
     fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64);
-    /// the player's `mActiveGroup` (0) or `mSelectedGroup` (1)
-    fn player_selection(&mut self, player: u64, which: u32) -> u64;
+    fn player_selection(&mut self, player: u64) -> SelectionPair;
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
     /// `EEActiveGroup::ComputeValues`
@@ -2056,7 +2062,7 @@ pub fn release_others<H: GroupHost>(h: &mut H, player: u64) {
 
 /// `Reset`'s and `Clear`'s: the active selection and the 20 hot-key groups emptied.
 pub fn clear_selections<H: GroupHost>(h: &mut H, player: u64) {
-    let active = h.player_selection(player, 0);
+    let active = h.player_selection(player).active;
     clear(h, active as G);
     for i in 0..20 {
         let g = h.player_group(player, i);

@@ -210,7 +210,7 @@ impl UuHost for Game {
     }
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         // SAFETY: a live group; three floats
-        crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0
+        crate::units::ag::is_reserved(&mut crate::units::ag_host::AgGame, group, point)
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         crate::terrain::ground::project(0, point)
@@ -284,7 +284,7 @@ impl UuHost for Game {
     }
     fn group_continent(&mut self, player: u64) -> u16 {
         // SAFETY: a live player
-        crate::units::group_host::ee_units_group_get(active_group(player), 5, 0) as u16
+        crate::units::group_obj::continent(&mut crate::units::group_host::GameGroups, active_group(player))
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
         crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, player)

@@ -458,15 +458,6 @@ pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, 
     ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
 }
 
-/// `EEActiveGroup::IsReserved(point)` (`which` 0) and `IsCellTaken(point)` (1).
-pub fn ee_units_ag_reserved(group: u64, point: &[f32; 3], which: u8) -> u8 {
-    (if which == 0 {
-        ag::is_reserved(&mut AgGame, group, *point)
-    } else {
-        ag::is_cell_taken(&mut AgGame, group, *point)
-    }) as u8
-}
-
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
 const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
