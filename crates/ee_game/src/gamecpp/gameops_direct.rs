@@ -546,7 +546,6 @@ mod imp {
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-    use ee_sim::units::cu_more::game::ee_units_cu_more;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
@@ -560,18 +559,14 @@ mod imp {
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
-    use ee_sim::units::uu_body::game::ee_units_ub_body;
     use ee_sim::units::uu_ffi::ee_units_uu_compute_sound;
     use ee_sim::units::waypoints::ee_units_waypoints_drop;
     use ee_sim::units::waypoints::ee_units_waypoints_next;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
-    use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-
     use ee_sim::units::u12a_small::{EE_UNITS_CU_T_DO_SET_LOCATION, EE_UNITS_CU_T_DO_SET_OWNER};
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
     const AI_PATH_NON_SPACE: i32 = 4;
@@ -631,17 +626,11 @@ mod imp {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
             let un = rec::un(u);
-            // SAFETY: EEGetPlayerClassGraphic's body (uu_body.rs)
-            return {
-                ee_units_ub_body(
-                    EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    rec::unit_player(u) as u64,
-                    rec::class_handle(un.mUnitClass) as u64,
-                    0,
-                    0,
-                    0,
-                )
-            } as P;
+            return ee_sim::units::uu_body::player_class_graphic(
+                &mut ee_sim::units::uu_body::game::host(),
+                rec::unit_player(u) as u64,
+                rec::class_handle(un.mUnitClass) as u64,
+            ) as P;
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
     }
@@ -1963,17 +1952,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(ee_units_cu_more(
-            EE_UNITS_CUM_DO_EFFECT_HEIGHT,
+        f64::from(ee_sim::units::cu_more::effect_height(
+            &mut ee_sim::units::cu_body::game::Game::default(),
             p as u64,
-            b(a[0]) as i64,
-            0,
-            0,
-            0.0,
-            0.0,
-            0.0,
-            None,
-            None,
+            b(a[0]),
         ))
     }
 

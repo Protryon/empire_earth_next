@@ -433,12 +433,13 @@ fn mute(loading: bool, quiet: bool) -> i64 {
 /// after a host's non-quiet load the main game form opened and the next render waited for.
 fn unmute(loading: bool, quiet: bool) -> i64 {
     if !loading {
-        super::message::group_do(
-            crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
-                .mActiveGroup
-                .raw(),
-            7,
-            0,
+        ee_sim::units::group_obj::show_selection_areas(
+            &mut ee_sim::units::group_host::GameGroups,
+            super::message::group(
+                crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
+                    .mActiveGroup
+                    .raw(),
+            ),
         );
     }
     set_volume(false, f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)));

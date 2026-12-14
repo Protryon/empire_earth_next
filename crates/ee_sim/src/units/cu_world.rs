@@ -14,30 +14,15 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (`op`; `a` an object)
 
-/// unit `a`'s `IsInReach(this)`
-pub const EE_UNITS_CU_IN_REACH_OF: i32 = 702;
-
 /// ground attack goal `a`'s `GetGroundTarget()`'s x, y (b 0, 1; its bits)
 pub const EE_UNITS_CU_GROUND_TARGET: i32 = 707;
 
 /// goal `a`'s `ReplaceUnit((EEUnit*)b, (EEUnit*)c, this)`
 pub const EE_UNITS_CU_GOAL_REPLACE: i32 = 717;
 
-/// `SightOn(b, c)`
-pub const EE_UNITS_CU_SIGHT_ON: i32 = 722;
-/// `SightOff(b, c)`
-pub const EE_UNITS_CU_SIGHT_OFF: i32 = 723;
 /// `EEMoveSightCircle(f[0], f[1], f[2], f[3], GetLineOfSight(), mPlayer)`
 pub const EE_UNITS_CU_MOVE_SIGHT_CIRCLE: i32 = 724;
 
-/// `GetUnitClass()->mProjectileClass`
-pub const EE_UNITS_CU_PROJECTILE_CLASS: i32 = 732;
-
-/// `GetPosition(the scratch position = GE3DPoint(0.0f, 0.0f, 0.0f))`
-pub const EE_UNITS_CU_GET_POSITION: i32 = 735;
-
-/// `DistanceSquaredToTileXY(b, c)` (its bits)
-pub const EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE: i32 = 738;
 /// `gContinentManager.CanGetTo(this, b, c)`
 pub const EE_UNITS_CU_CAN_GET_TO: i32 = 739;
 
@@ -51,10 +36,6 @@ pub const EE_UNITS_CU_CONTINENT_ID: i32 = 749;
 pub const EE_UNITS_CU_NEXT_WAYPOINT_POINT: i32 = 760;
 /// `SetHeight(GetUnitClass()->GetHeightAt(this, the point f))`
 pub const EE_UNITS_CU_SET_HEIGHT_AT_POINT: i32 = 761;
-/// `HasSwimAnimation()`
-pub const EE_UNITS_CU_HAS_SWIM_ANIMATION: i32 = 762;
-/// `IsSwimming()`
-pub const EE_UNITS_CU_IS_SWIMMING: i32 = 763;
 
 /// `QueueGoal(goal a, b)`
 pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
@@ -122,9 +103,6 @@ impl<H: CuHost + ?Sized> S<'_, H> {
     fn qf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
         self.h.cu(op, self.unit, a, 0, 0, f)
     }
-    fn yes(&mut self, op: i32) -> bool {
-        self.q(op) != 0
-    }
 }
 
 fn bits(v: f32) -> i64 {
@@ -146,7 +124,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     let attack = s.h.attack_goal_of(s.unit, last) as u64;
     if attack != 0 {
         if s.h.attack_target_is_this(s.unit, attack)
-            && s.qa(EE_UNITS_CU_IN_REACH_OF, last) != 0
+            && s.h.in_reach_of(s.unit, last)
             && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
                 || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
                 || !s.h.line_from_blocked([unit, last]))
@@ -256,7 +234,7 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
         return;
     }
     if ox == OFF_MAP {
-        s.qbc(EE_UNITS_CU_SIGHT_ON, nx, ny);
+        s.h.sight_on(s.unit, (nx, ny));
         return;
     }
     if nx != OFF_MAP {
@@ -271,9 +249,9 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
             s.h.cu(EE_UNITS_CU_MOVE_SIGHT_CIRCLE, unit, 0, 0, 0, &mut f);
             return;
         }
-        s.qbc(EE_UNITS_CU_SIGHT_ON, nx, ny);
+        s.h.sight_on(s.unit, (nx, ny));
     }
-    s.qbc(EE_UNITS_CU_SIGHT_OFF, ox, oy);
+    s.h.sight_off(s.unit, (ox, oy));
 }
 
 /// `IsPassableBy(other)`: whether a unit may pass this gate (closed and locked rules, the Trojan horse) or tile
@@ -353,7 +331,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
     if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
         return is_next_to_tile(h, unit, x, y);
     }
-    let projectile = h.cu(EE_UNITS_CU_PROJECTILE_CLASS, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
+    let projectile = h.read_record(unit, Query::ProjectileClass) as u64;
     if projectile != 0 {
         let category = h.read_record(unit, Query::SelectedClass(projectile, ClassField::Category));
         if category == CATEGORY_PROJECTILE || category == CATEGORY_BOMB {
@@ -366,7 +344,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
             let s = &mut S { h, unit };
             s.h.approach_attach(s.unit);
             let mut from = [0.0f32; 4];
-            s.h.cu(EE_UNITS_CU_GET_POSITION, unit, 0, 0, 0, &mut from);
+            s.h.get_position(unit, &mut from);
             if !s.h.ballistic_pitch(unit, [from[0], from[1], from[2]], [to[0], to[1], to[2]]) {
                 return false;
             }
@@ -377,7 +355,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
         }
     }
     let range = f32::from_bits(h.read_record(unit, Query::Range) as u32);
-    let distance = f32::from_bits(h.cu(EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE, unit, 0, x, y, &mut [0.0; 4]) as u32);
+    let distance = f32::from_bits(h.distance_squared_to_tile(unit, (x, y)) as u32);
     if distance > range * range {
         return false;
     }
@@ -488,12 +466,12 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         s.qf(EE_UNITS_CU_NEXT_WAYPOINT_POINT, 0, &mut point);
         s.qf(EE_UNITS_CU_SET_HEIGHT_AT_POINT, 0, &mut point);
     }
-    if !s.yes(EE_UNITS_CU_HAS_SWIM_ANIMATION) {
+    if !s.h.has_swim_animation(s.unit) {
         return;
     }
-    if !s.yes(EE_UNITS_CU_IS_SWIMMING) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_WALK {
+    if !s.h.is_swimming(s.unit) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_WALK {
         s.h.set_animation_state(s.unit, ANIMATION_SWIM);
-    } else if s.yes(EE_UNITS_CU_IS_SWIMMING) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_SWIM {
+    } else if s.h.is_swimming(s.unit) && s.h.read_record(s.unit, Query::Animation) == ANIMATION_SWIM {
         s.h.set_animation_state(s.unit, ANIMATION_WALK);
     }
 }
@@ -528,7 +506,7 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     s.q(EE_UNITS_CU_AREA_EFFECTS_CLEAR);
-    s.q(EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR);
+
     s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
     for i in 0..4 {
         let template = s.h.stats_area_template(s.unit, i);
@@ -734,7 +712,6 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         k += 1;
     }
     s.q(EE_UNITS_CU_AFFECTING_CLEAR);
-    s.q(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR);
 }
 
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.

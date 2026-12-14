@@ -1,6 +1,6 @@
 //! The gather goal's spot search and accessibility test (the units' lane, round 5), moved whole from EEUGRust.cpp
 //! (`EEGatherFindSpot` with its sort order `EEGatherTileFarther`, `EEGatherAccessible`; the goal host's
-//! `EE_UNITS_GOAL_HOST_GATHER_SPOT` and `EE_UNITS_GOAL_HOST_ACCESSIBLE` cases), and the class's `GetTerrainFlags`
+//! `GoalOp::GatherSpot` and `GoalOp::Accessible` cases), and the class's `GetTerrainFlags`
 //! over the unit utilities' host. The continent manager is Rust (ee_sim::astar), the unit utilities are (uu.rs), the
 //! citizen's `HasGatherPoint` is (citizen.rs): the bodies read the world through them and the views.
 

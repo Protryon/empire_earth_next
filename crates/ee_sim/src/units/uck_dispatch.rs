@@ -327,7 +327,7 @@ pub mod game {
     pub fn unit_created(class: u64, unit: u64) {
         use crate::units::{
             uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
-            ucs_shots, ucs_shots::game::GameS, ucx_transports,
+            ucs_shots, ucx_transports,
         };
         match initializer(kinds(class)) {
             Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
@@ -340,9 +340,9 @@ pub mod game {
             Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
             Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
             Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
-            Initializer::Missile => ucs_shots::missile_created(&mut GameS::default(), class, unit),
+            Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
             Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
-            Initializer::Projectile => ucs_shots::projectile_created(&mut GameS::default(), class, unit),
+            Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
             Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
             Initializer::Base => uc_create::base_unit_created(&mut GameD::default(), class, unit),
         }
@@ -368,10 +368,8 @@ pub mod game {
             }
             Creation::Submerged => {
                 // Use the published terrain even during map generation.
-                let z = crate::units::rec::with_published_map(|map| {
-                    crate::units::uu_host::ee_units_uu_host_mesh_z(map.handle(), x, y)
-                })
-                .unwrap_or(0.);
+                let map = h.world_map();
+                let z = if map == 0 { 0. } else { crate::units::uu_host::ee_units_uu_host_mesh_z(map, x, y) };
                 ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
             }
             Creation::Base => {
@@ -391,8 +389,8 @@ pub mod game {
     }
 
     pub fn launch_projectile(class: u64, unit: u64, location: [f32; 3]) -> bool {
-        use crate::units::ucs_shots::{self, game::GameS};
-        let h = &mut GameS::default();
+        use crate::units::{uc_body::game::Game, ucs_shots};
+        let h = &mut Game::default();
         let k = kinds(class);
         if k & EE_CLASS_KIND_BOMB != 0 {
             ucs_shots::bomb_launch(h, class, unit)
@@ -406,8 +404,8 @@ pub mod game {
     }
 
     pub fn check_impact(class: u64, unit: u64, water: bool) -> bool {
-        use crate::units::{ucs_impact, ucs_shots::game::GameS};
-        let h = &mut GameS::default();
+        use crate::units::{uc_body::game::Game, ucs_impact};
+        let h = &mut Game::default();
         let k = kinds(class);
         if k & EE_CLASS_KIND_TORPEDO != 0 {
             !water && ucs_impact::torpedo_ground(h, class, unit)

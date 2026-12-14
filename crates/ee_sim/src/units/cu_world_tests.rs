@@ -73,7 +73,7 @@ fn the_condition_target_is_kept_while_it_attacks_in_reach() {
         .answer(Trace::Read(Query::LastAttacker), 0, 0, 20)
         .answer(Trace::AttackGoalOf, 20, 0, 21)
         .answer(Trace::AttackTargetIsThis, 21, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_IN_REACH_OF), 20, 0, 1);
+        .answer(Trace::InReachOf, 20, 0, 1);
     assert_eq!(condition_target(&mut h, U), 20);
     assert_eq!(h.count(Trace::LineFromBlocked), 1);
     // out of reach: forgotten
@@ -154,17 +154,11 @@ fn the_sight_moves_or_is_added_and_removed() {
     assert_eq!(m.4, [2.5, 3.5, 4.5, 5.5]);
     let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
     sight_moved(&mut h, U, OFF_MAP, OFF_MAP, 4, 5);
-    assert_eq!(
-        h.ops(),
-        [Trace::Read(Query::Class(ClassField::TileSize)), Trace::SightReady, Trace::Other(EE_UNITS_CU_SIGHT_ON)]
-    );
+    assert_eq!(h.ops(), [Trace::Read(Query::Class(ClassField::TileSize)), Trace::SightReady, Trace::SightOn]);
     // a dead unit: on at the new tile, off at the old
     let mut h = Mock::default().answer(Trace::SightReady, 0, 0, 1);
     sight_moved(&mut h, U, 2, 3, 4, 5);
-    assert_eq!(
-        &h.ops()[2..],
-        [Trace::Read(Query::HitPoints), Trace::Other(EE_UNITS_CU_SIGHT_ON), Trace::Other(EE_UNITS_CU_SIGHT_OFF)]
-    );
+    assert_eq!(&h.ops()[2..], [Trace::Read(Query::HitPoints), Trace::SightOn, Trace::SightOff]);
 }
 
 #[test]
@@ -199,14 +193,14 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
 #[test]
 fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
-        Trace::Other(EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE),
+        Trace::DistanceSquaredToTile,
         0,
         4,
         bits(9.0),
     );
     assert!(can_reach_tile(&mut h, U, 4, 4));
     let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
-        Trace::Other(EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE),
+        Trace::DistanceSquaredToTile,
         0,
         4,
         bits(9.5),
@@ -214,7 +208,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
     assert!(!can_reach_tile(&mut h, U, 4, 4));
     // a ballistic unit needs its pitch
     let mut h = Mock::default()
-        .answer(Trace::Other(EE_UNITS_CU_PROJECTILE_CLASS), 0, 0, 80)
+        .answer(Trace::Read(Query::ProjectileClass), 0, 0, 80)
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4));
@@ -288,7 +282,7 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
     let mut h = Mock::default()
         .answer(Trace::FloorCoordinate, 0, bits(3.5), 3)
         .answer(Trace::Read(Query::Collidable), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_HAS_SWIM_ANIMATION), 0, 0, 1)
+        .answer(Trace::HasSwimAnimation, 0, 0, 1)
         .answer(Trace::Read(Query::Animation), 0, 0, ANIMATION_WALK);
     move_to_location(&mut h, U, 3.5, 0.0, true);
     assert!(h.asked(Trace::MoveToUpdate, 1, 3));

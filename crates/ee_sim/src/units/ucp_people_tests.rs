@@ -17,6 +17,25 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn tick_ms(&mut self) -> i32 {
+        self.base.tick_ms()
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.base.tick_seconds()
+    }
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.base.start_unit_action(u, a)
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.base.unit_action_changed(u)
+    }
+    fn class_action_changed(&mut self, c: u64, u: u64) {
+        self.base.class_action_changed(c, u)
+    }
+
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.world_position(unit)
+    }
     fn current_goal(&mut self, unit: u64) -> u64 {
         self.base.current_goal(unit)
     }
@@ -85,7 +104,7 @@ fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let mut h =
         Citizen { base: Mock::default().answer(EE_UNITS_UC_HIT_POINTS, 10), goals: vec![4, 1], ..Default::default() };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
+    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert!(h.placed.is_empty() && h.sounds.is_empty());
 }
@@ -98,7 +117,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
         ..Default::default()
     };
     play_unit_effect(&mut h, 1, 2, 77);
-    assert!(!h.base.has(EE_UNITS_UC_START_ACTION_SELF));
+    assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
 }
@@ -106,10 +125,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
 #[test]
 fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
     let mut h = Citizen {
-        base: Mock::default()
-            .answer(EE_UNITS_UC_TICK_MS, 100)
-            .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
-            .with_goal(9),
+        base: Mock::default().with_ms(100).answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE).with_goal(9),
         timer: 50,
         research: TECH_NONE,
         ..Default::default()
@@ -135,7 +151,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     update_citizen(&mut h, 1, 2);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
-        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).answer(EE_UNITS_UC_TICK_MS, 100),
+        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).with_ms(100),
         research: 400,
         due: Some((400, false)),
         ..Default::default()
@@ -175,6 +191,28 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn tick_ms(&mut self) -> i32 {
+        self.base.tick_ms()
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.base.tick_seconds()
+    }
+    fn start_unit_action(&mut self, u: u64, a: i64) {
+        self.base.start_unit_action(u, a)
+    }
+    fn unit_action_changed(&mut self, u: u64) {
+        self.base.unit_action_changed(u)
+    }
+    fn class_action_changed(&mut self, c: u64, u: u64) {
+        self.base.class_action_changed(c, u)
+    }
+
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.world_position(unit)
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.base.physical_position(unit)
+    }
     fn current_goal(&mut self, unit: u64) -> u64 {
         self.base.current_goal(unit)
     }
@@ -306,7 +344,7 @@ fn a_priest_stops_converting_an_ally() {
     let mut h = Priest::default();
     update_conversion(&mut h, 1, 2, convert);
     assert_eq!(h.events, [Release, Clear]);
-    assert_eq!(h.base.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
+    assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
 }
 
 #[test]
@@ -319,12 +357,7 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
 }
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
-    let mut h = Priest {
-        enemy: true,
-        late: true,
-        base: Mock::default().float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0., 0., 0.]),
-        ..Default::default()
-    };
+    let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
     update_conversion(&mut h, 1, 2, convert);
     assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
@@ -375,6 +408,7 @@ fn only_a_temple_shows_and_hides_its_tower_effects() {
     show_conversion(&mut h, 1, 2);
     show_conversion(&mut h, 1, 2);
     assert_eq!(h.events, [Effect(2, 0xd9), Effect(2, 0xda), Tower]);
+    assert_eq!(h.base.position_reads.iter().map(|&(_, u)| u).collect::<Vec<_>>(), [2]);
     hide_conversion(&mut h, 1, 2);
     assert_eq!(&h.events[3..], [Destroy(0xda), Destroy(0xdb)]);
     assert_eq!((h.swirl, h.smoke), (0, 0));

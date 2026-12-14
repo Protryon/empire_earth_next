@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 use std::thread::{self, ThreadId};
 
-use crate::units::player::{Player, PlayerHost};
+use crate::units::player::{Player, PlayerHost, Rejection};
 
 /// The decisions (the record's kind): the C++ member each stands for.
 pub const EE_UNITS_ECON_CAN_PRODUCE: u32 = 1;
@@ -90,7 +90,7 @@ pub trait EconHost {
     fn unit_technology(&mut self, unit: u64) -> i32;
     fn unit_type(&mut self, unit: u64) -> i64;
     /// a `UWideString`'s `GetLength()`
-    fn text_length(&mut self, text: u64) -> i32;
+    fn reason_text(&mut self, text: u64, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
     fn player_record(&mut self) -> (i32, [i32; 5], i32);
     /// player_units.rs's `ee_units_player_units(what, 0, a, b)` and `ee_units_player_apply_improvement`
@@ -114,9 +114,10 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
     let r = |v: bool| i64::from(v);
     let ut = x.a as u32;
     let imp = x.b as i32;
-    match kind {
+    let mut rejection = None;
+    let decision = match kind {
         EE_UNITS_ECON_CAN_PRODUCE => (
-            r(p.can_produce(x.a as i32, x.b as i32, x.c as i32, flag(x.d), x.e as i32, x.text as i64)),
+            r(p.can_produce(x.a as i32, x.b as i32, x.c as i32, flag(x.d), x.e as i32, &mut rejection)),
             vec![x.a, x.b, x.c, x.d, x.e, r(x.text != 0)],
         ),
         EE_UNITS_ECON_CAN_AFFORD => {
@@ -142,7 +143,7 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
             p.refund_technology(node, x.a as i32, x.f);
             (0, vec![e.node_id(x.object) as i64, x.a, bits(x.f)])
         }
-        EE_UNITS_ECON_CAN_BUY => (r(p.can_buy(ut, imp, x.text as i64)), vec![x.a, x.b, r(x.text != 0)]),
+        EE_UNITS_ECON_CAN_BUY => (r(p.can_buy(ut, imp, &mut rejection)), vec![x.a, x.b, r(x.text != 0)]),
         // (the reason is recorded, never written: the original passed none on)
         EE_UNITS_ECON_CAN_IMPROVE => (r(p.can_improve(ut, imp)), vec![x.a, x.b, r(x.text != 0)]),
         EE_UNITS_ECON_IS_IMPROVEMENT_MAXED => (r(p.is_improvement_maxed(ut, imp)), vec![x.a, x.b]),
@@ -174,7 +175,11 @@ pub fn decide<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(
             (0, vec![x.a, x.b, x.c])
         }
         _ => (0, Vec::new()),
+    };
+    if x.text != 0 && rejection.is_some() {
+        e.reason_text(x.text, rejection);
     }
+    decision
 }
 
 /// The record's fields after the decision (PLEC: kind, the player's id, the arguments, the result, the text's
@@ -187,7 +192,7 @@ pub fn record<E: EconHost + ?Sized>(e: &mut E, outer: bool, kind: u32, args: &[i
     let mut out = vec![kind as i32, id];
     out.extend(args.iter().map(|&a| a as i32));
     out.push(result as i32);
-    out.push(if text != 0 { e.text_length(text) } else { -1 });
+    out.push(if text != 0 { e.reason_text(text, None) } else { -1 });
     out.extend_from_slice(&caps);
     out.push(population);
     e.commit(&out);
@@ -276,11 +281,26 @@ pub mod game {
         fn unit_type(&mut self, unit: u64) -> i64 {
             crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32 as i64).unwrap_or(0)
         }
-        fn text_length(&mut self, text: u64) -> i32 {
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            unsafe { crate::world::view::Record::<ee_base::ustring::EeUWideStringObj>::at_offset(text as usize, 0) }
-                .get()
-                .length() as i32
+        fn reason_text(&mut self, text: u64, reason: Option<Rejection>) -> i32 {
+            let label = if let Some(rejection) = reason {
+                let Some(bytes) = ee_base::util::strings::resource_string_for_get(rejection as u16) else {
+                    ee_base::error::ee_error_record_native(1814);
+                    return -1;
+                };
+                Some(bytes)
+            } else {
+                None
+            };
+            // SAFETY: EconArgs.text identifies the caller's live output string for this
+            // decision. Resolve after resource lookup and release before recording.
+            let slot = text as usize as *mut ee_base::ustring::EeUWideStringObj;
+            if let Some(bytes) = label {
+                unsafe {
+                    (*slot).assign_bytes(&bytes[..bytes.len() - 1]);
+                }
+            }
+            // SAFETY: same slot, after any assignment.
+            unsafe { (*slot).length() as i32 }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
             crate::units::rec::with_player_ref(self.refs.player as usize as u64, |pl| {

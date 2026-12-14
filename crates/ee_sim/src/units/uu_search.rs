@@ -551,7 +551,7 @@ pub mod game {
             rec::MapSource::Active(0).read(|m| m.unit_regions_handle() as u64).unwrap_or(0)
         }
         fn tick_random(&mut self) -> i32 {
-            rec::tick_random() as i32
+            rec::current_tick().random
         }
         fn location(&mut self, unit: u64) -> [f32; 3] {
             host_fwd::unit_location(unit)
@@ -597,7 +597,7 @@ pub mod game {
             uc_is::ee_units_uc_is(class, uc_is::EE_UNITS_UC_IS_PRIEST)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
-            uu_body::can_priest_convert(&mut uu_body::game::Game::new(()), unit, t)
+            uu_body::game::can_priest_convert(unit, t)
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
             host_fwd::can_attack_class(unit, class)
@@ -674,19 +674,7 @@ pub mod game {
         }
     }
 
-    /// `EESearchTarget` (the area left, top, right, bottom; the scale's bits).
-    #[allow(clippy::too_many_arguments)]
-    pub fn ee_units_sr_search_target(
-        unit: u64,
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        x: i32,
-        y: i32,
-        scale: f32,
-    ) -> u64 {
-        let area = [left, top, right, bottom];
+    pub fn ee_units_sr_search_target(unit: u64, area: [i32; 4], [x, y]: [i32; 2], scale: f32) -> u64 {
         search_target(&mut Game::new(), unit, area, x, y, scale, &mut |i, _r, calls| {
             crate::units::uu_host::with_regions(|unit_regions| {
                 crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(unit_regions), calls })
