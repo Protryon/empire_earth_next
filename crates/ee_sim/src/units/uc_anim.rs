@@ -72,8 +72,6 @@ pub const EE_UNITS_UC_ATTACK_FRAME_SET: i32 = 461;
 pub const EE_UNITS_UC_FIRE_SHOT: i32 = 462;
 /// `f[0] = unit->mStats->mTurretMaxAngularVelocity`
 pub const EE_UNITS_UC_TURRET_RATE: i32 = 463;
-/// `f[0] = gPhysics->mTickSeconds`
-pub const EE_UNITS_UC_TICK_SECONDS: i32 = 464;
 /// `unit->GetModel()->mTurretParts.size()`
 pub const EE_UNITS_UC_TURRET_PART_COUNT: i32 = 465;
 /// `f[0..3] = unit->GetModel()->mTurretParts[b]->mPosition`
@@ -242,7 +240,7 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     i.can_fire_over_walls =
         if i.paused && i.loops && state == 8 { s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 } else { false };
     i.foundation = if !i.paused && !i.loops { s.s(EE_UNITS_UC_IS_FOUNDATION) != 0 } else { false };
-    i.tick_ms = s.s(EE_UNITS_UC_TICK_MS) as u32;
+    i.tick_ms = s.h.tick_ms() as u32;
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
     i.frame = s.s(EE_UNITS_UC_FRAME) as u32;
     if !i.paused && i.speed_scaled {
@@ -367,7 +365,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
         aim,
         alive: s.s(EE_UNITS_UC_HIT_POINTS) > 0,
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
-        tick_seconds: s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0),
+        tick_seconds: s.h.tick_seconds(),
         scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
         ..Default::default()
     };
@@ -439,7 +437,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     let time = s.s(EE_UNITS_UC_TRAIL_TIMER) as i32;
     if time > 0 {
-        let mut left = time.wrapping_sub(s.s(EE_UNITS_UC_TICK_MS) as i32);
+        let mut left = time.wrapping_sub(s.h.tick_ms());
         if left < 0 {
             left = 0;
         }
@@ -467,7 +465,7 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let maximum = s.s(EE_UNITS_UC_RIPPLE_TIME2) as u32;
     let time1 = s.s(EE_UNITS_UC_RIPPLE_TIME1) as u32;
     if (time as f32) < maximum as f32 - maximum.wrapping_sub(time1) as f32 * rate {
-        let new_time = time.wrapping_add(s.s(EE_UNITS_UC_TICK_MS) as i32);
+        let new_time = time.wrapping_add(s.h.tick_ms());
         if s.s(EE_UNITS_UC_WAKE_TIMER) as i32 != new_time {
             s.h.edit_unit(unit, UnitEdit::WakeTimer(new_time));
         }

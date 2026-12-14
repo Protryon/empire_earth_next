@@ -32,8 +32,6 @@ pub const EE_UNITS_UC_HIT_POINTS: i32 = 12;
 pub const EE_UNITS_UC_PRODUCTION_TIME: i32 = 13;
 /// `gInCinematic`
 pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
-/// `gPhysics->mTickTimeMs`
-pub const EE_UNITS_UC_TICK_MS: i32 = 15;
 /// `unit->mPlayer->mInstantBuild`
 pub const EE_UNITS_UC_INSTANT_BUILD: i32 = 16;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -80,8 +78,6 @@ pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
 pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `gPhysics->mNumTicksDone`
-pub const EE_UNITS_UC_TICKS_DONE: i32 = 48;
 /// `unit->mUnitID`
 pub const EE_UNITS_UC_UNIT_ID: i32 = 49;
 /// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
@@ -102,8 +98,6 @@ pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// unit `a`'s location's X, Y, Z into `f[0..3]`
-pub const EE_UNITS_UC_LOCATION: i32 = 59;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -621,6 +615,16 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn tick_ms(&mut self) -> i32 {
+        crate::units::rec::current_tick().ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        crate::units::rec::current_tick().seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        crate::units::rec::current_tick().number
+    }
+
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {
@@ -1049,7 +1053,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     };
     if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
-        let mut step = b.s(EE_UNITS_UC_TICK_MS) as i32;
+        let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -1119,7 +1123,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if b.s(EE_UNITS_UC_HAS_SOUND) == 0 || b.s(EE_UNITS_UC_SOUND_NONE) != 0 {
         return;
     }
-    let tick = b.s(EE_UNITS_UC_TICKS_DONE) as u32;
+    let tick = b.h.ticks_done();
     let id = b.s(EE_UNITS_UC_UNIT_ID) as u32;
     if id % 3 != tick % 3 {
         return;

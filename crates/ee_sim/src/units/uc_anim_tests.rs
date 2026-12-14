@@ -4,7 +4,7 @@ use crate::units::uc_mock::Mock;
 #[test]
 fn a_paused_unit_only_counts_its_hold() {
     // a paused, non-looping state: the clock asks nothing more than the reads; no sound
-    let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().answer(EE_UNITS_UC_PAUSED, 1).with_ms(100);
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
@@ -14,7 +14,7 @@ fn a_paused_unit_only_counts_its_hold() {
 
 #[test]
 fn a_running_unit_steps_its_frames_and_sets_the_next() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().with_ms(100);
     h.animation_models.insert(
         0,
         EeUnitsAnimateIn { frame_time: 50, frame_count: 10, last_frame: 9, loops: true, ..Default::default() },
@@ -49,7 +49,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
         .answer(EE_UNITS_UC_HIT_POINTS, 10)
         .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_TICK_SECONDS, [0.1, 0.0, 0.0, 0.0]);
+        .with_seconds(0.1);
     turn_turrets(&mut h, 1, 2);
     assert!(h.goal_queries.is_empty());
     assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
@@ -74,7 +74,7 @@ fn turrets_aim_at_a_simple_target_tile() {
 
 #[test]
 fn the_trail_timer_counts_down_then_fires() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).answer(EE_UNITS_UC_TICK_MS, 100);
+    let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).with_ms(100);
     update_trail(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::TrailTimer(0)));
     let mut h = Mock::default();
@@ -91,7 +91,7 @@ fn ripples_wait_on_land_and_count_on_water() {
         .answer(EE_UNITS_UC_UNIT_TILE, 4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_DEEP_WATER)
         .answer(EE_UNITS_UC_RIPPLE_TIME2, 1000)
-        .answer(EE_UNITS_UC_TICK_MS, 100);
+        .with_ms(100);
     update_ripples(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::WakeTimer(100)));
     let mut h = Mock::default()
@@ -216,7 +216,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
         let mut h = Mock::default()
             .answer(EE_UNITS_UC_ANIMATION, 8)
             .answer(EE_UNITS_UC_ANIMATION_TIME, 17)
-            .answer(EE_UNITS_UC_TICK_MS, 100)
+            .with_ms(100)
             .answer(EE_UNITS_UC_FRAME, 7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)

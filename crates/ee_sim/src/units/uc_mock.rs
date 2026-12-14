@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub(super) clock: crate::units::rec::Tick,
     pub health_changes: Vec<(u64, i32)>,
     pub selected_unit: Option<u64>,
     pub panel_resets: usize,
@@ -94,6 +95,14 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_ms(mut self, ms: i32) -> Self {
+        self.clock.ms = ms;
+        self
+    }
+    pub fn with_seconds(mut self, seconds: f32) -> Self {
+        self.clock.seconds = seconds;
+        self
+    }
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
         self
@@ -230,6 +239,16 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
+    }
+
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move

@@ -328,7 +328,7 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
         EeUnitsOrbital { angle: 1.0, speed: 1.0, ..Default::default() },
     ];
     let (id, handle) = world.units_mut().insert(unit, false);
-    let mut h = Mock::default().float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, [0.5; 4]);
+    let mut h = Mock::default().with_seconds(0.5);
     update_orbitals(&mut h, handle);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];

@@ -46,11 +46,6 @@ pub(crate) fn physics_generate() -> f32 {
     crate::world::game_hooks::physics_generate()
 }
 
-/// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
-pub(crate) fn physics_saved(world: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
-    crate::units::rec::physics_saved(world)
-}
-
 /// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
 /// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
 pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
@@ -371,22 +366,15 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
-        EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
         // RefreshSound's
         EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
-        EE_UNITS_UC_TICKS_DONE => ulong(physics_saved(&world()?)?.mNumTicksDone),
         EE_UNITS_UC_UNIT_ID => i64::from(u()?.id()),
         // CreateDeathUnit's
         EE_UNITS_UC_DEATH_SPAWN_CLASS => {
             crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
-        }
-        EE_UNITS_UC_LOCATION => {
-            let p = o()?.location();
-            f[..3].copy_from_slice(&p);
-            0
         }
         // the creations', launches' and deaths'
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
@@ -426,10 +414,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
-            0
-        }
-        EE_UNITS_UC_TICK_SECONDS => {
-            f[0] = physics_saved(&world()?)?.mTickSeconds;
             0
         }
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),
