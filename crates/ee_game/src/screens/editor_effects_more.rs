@@ -219,7 +219,7 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.show_amount(x, y);
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0);
             let y = c.bottom(Caption, 6) + 2.0;
-            c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
+            c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NameList::Objects)));
         }
         // send chat message (`EESETSETMediaSendMessage`)
         (3, EE_SCREENS_SEET_STORE) => {
@@ -649,7 +649,7 @@ impl AiTypes {
                 c.set_checked(0, e.mIsAttack);
                 c.set_checked(1, e.mUsesFavorites);
                 let added = c.objects();
-                let names = c.names(NAMES_OBJECTS);
+                let names = c.names(NameList::Objects);
                 c.model.lock().trigger_draft.military.load(names, added);
                 c.bind_pair(0, RadioAction::Scenario);
             }
@@ -983,7 +983,7 @@ fn build_object<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         EE_SCREENS_SEET_SHOW => {
             label(c, 3, IDS_TRIGGER_SCREEN_TAB_OBJECT, 405.0, 641.0, 200.0, 20.0);
             let y = c.bottom(Caption, 3) + 3.0;
-            c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
+            c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NameList::Objects)));
         }
         _ => {}
     }

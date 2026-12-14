@@ -101,11 +101,8 @@ impl ObjectHost for Host {
         crate::screens::hud_direct::resource_string(name as i64).unwrap_or_default().to_vec()
     }
 
-    fn scenario_names(&mut self, kind: u32) -> Vec<String> {
-        let manager = crate::screens::editor_trigx_ffi::scenario_manager();
-        let mut names = Vec::new();
-        ee_sim::scenario::entry::ee_scenario_en_list_names(manager, kind, &mut names);
-        names.into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+    fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
+        super::editor_trigx_ffi::display_names(kind)
     }
 }
 
