@@ -840,9 +840,6 @@ impl crate::units::selection::UpgradesHost for World {
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
     }
-    fn add_civilization_upgrades(&mut self, _player: u64) {
-        self.log.push("civ".into());
-    }
 }
 
 #[test]
@@ -856,11 +853,11 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
     w.upgrade_values = (10, 10, 0, 7);
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10", "civ"]);
-    // unchanged: only the civilization's upgrades
+    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
+    // Unchanged class values need no rescaling.
     w.log.clear();
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["civ"]);
+    assert!(w.log.is_empty());
 }
 
 #[test]

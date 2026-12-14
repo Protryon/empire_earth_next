@@ -5,7 +5,6 @@ use ee_sim::host::GameHost;
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_execute: crate::ai_host::exec,
-    apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
     ee_scenariocpp_host_world: crate::gamecpp::scenario_host::host_world,
     ee_scenariocpp_world_y: crate::gamecpp::scenario_host::world_y,
     ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,
@@ -15,7 +14,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
-    ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,

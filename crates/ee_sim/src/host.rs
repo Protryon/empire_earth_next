@@ -28,8 +28,6 @@ pub struct GameHost {
     pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
-    #[cfg(not(test))]
-    pub apply_computer_civilization: fn(u64, &[u8]),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
@@ -39,7 +37,6 @@ pub struct GameHost {
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
-    pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),

@@ -75,8 +75,8 @@ impl Tick {
         Some((Self { time, session }, hash))
     }
 
-    /// Advance micro scripts, then the computer player whose turn it is.
-    pub fn update(self, scripts: ScriptInputs<'_>) {
+    /// Advance micro scripts, then prepare this interval's player, if due.
+    pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
         let Self { time, session } = self;
         ee_ai_next_micro_tick(&session, time, scripts);
         let (player, ready) = crate::ai::ai_world(|w| {
@@ -85,19 +85,39 @@ impl Tick {
             (s.players.get(s.next_player as usize).copied().unwrap_or(0), ready)
         });
         if !ready {
-            return;
+            return None;
         }
         let active = player != 0 && crate::cp::player_game::ctx_of(player).read_fields(|fields| fields.mActive);
-        if active {
-            let me = CpHandle(player);
-            if trace_on(&session) {
-                // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
-                let start = std::time::Instant::now();
-                crate::cp::player_game::ee_cp_pl_update(player, time, scripts);
+        let profile = (active && trace_on(&session)).then(std::time::Instant::now);
+        let update = active.then(|| crate::cp::player_game::Update::prepare(player, scripts));
+        Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
+    }
+}
+
+/// A scheduled turn, including inactive players whose slot still advances.
+#[must_use = "finish the scheduled turn after loading any selected civilization"]
+pub struct Turn<'a> {
+    time: u32,
+    session: Arc<Session>,
+    player: CpHandle,
+    profile: Option<std::time::Instant>,
+    update: Option<crate::cp::player_game::Update>,
+    scripts: ScriptInputs<'a>,
+}
+
+impl Turn<'_> {
+    pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
+        self.update.as_ref()?.civilization_file()
+    }
+
+    pub fn finish(self) {
+        let Self { time, session, player, profile, update, scripts } = self;
+        if let Some(update) = update {
+            update.finish(time, scripts);
+            if let Some(start) = profile {
+                // Real-time profiling includes file I/O and never feeds back into the simulation.
                 let microseconds = start.elapsed().as_micros() as i64;
-                trace::ee_ai_trace_profile(&session, player_id(me), time, microseconds);
-            } else {
-                crate::cp::player_game::ee_cp_pl_update(player, time, scripts);
+                trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
             }
         }
         crate::ai::ai_world_mut(|w| {

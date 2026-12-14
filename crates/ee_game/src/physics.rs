@@ -1336,7 +1336,12 @@ fn tick(p: P) {
             game_seed: crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             catalog: crate::cp_engine::ais(),
         };
-        tick.update(scripts);
+        if let Some(turn) = tick.prepare(scripts) {
+            if let Some((player, path)) = turn.civilization_file() {
+                crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
+            }
+            turn.finish();
+        }
     }
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {

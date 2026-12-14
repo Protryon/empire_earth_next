@@ -481,14 +481,6 @@ impl crate::units::selection::UpgradesHost for GameGroups {
             (0, 0, 0),
         );
     }
-    fn add_civilization_upgrades(&mut self, player: u64) {
-        // Snapshot purchased upgrades before the callback, including for staged players.
-        if let Some((pid, purchased)) = crate::units::player_objects::with_player_civ(player, |id, civ| {
-            (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec())
-        }) {
-            (crate::host::game().ee_gamecpp_civ_add_upgrades)(player, &purchased, pid, false);
-        }
-    }
 }
 
 /// Safe internal entry for player selection actions (`ee_units_selection`).
@@ -505,7 +497,6 @@ pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &
         7 => sel::deselect_unit(h, p, u),
         8 => sel::remove_unit_from_selected(h, p, id),
         9 => sel::play_acknowledgement(h, p, u),
-        10 => sel::refresh_upgrades(h, p),
         _ => {}
     }
     false
@@ -514,7 +505,7 @@ pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &
 /// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1
 /// `TrySelectUnit(unit, flag)`, 2 `SelectUnit(id, flag, flag2)`, 3 `AddUnitToSelectedGroup(id, flag)`, 4
 /// `AddUnitsToSelectedGroup(ids)`, 5 `AddAndRemoveUnitsFromSelectedGroup(ids)`, 6 `SelectUnits(ids)`, 7
-/// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`, 10 `RefreshUpgrades()`;
+/// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`;
 /// TrySelectUnit's answer.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_selection(
