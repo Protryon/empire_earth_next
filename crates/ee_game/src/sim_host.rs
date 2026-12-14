@@ -116,7 +116,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     tag_chain: crate::gamecpp::unit_gfx::tag_chain,
     world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
-    ee_units_ub_host: crate::gamecpp::unit_ai_host::ub_host,
+    apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
     g_free_camera: || crate::gamecpp::globals::get!(gFreeCamera),
     g_sight_updates_enabled: || crate::gamecpp::globals::get!(gSightUpdatesEnabled),
     g_ghost_lock: crate::gamecpp::ghost_lock,

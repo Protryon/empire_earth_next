@@ -406,7 +406,7 @@ pub(crate) fn lf(op: i32, a: u64, index: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(value)
 }
 
-/// `ee_units_ub_host`'s record cases.
+/// Unit-body record reads and edits.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{
         EE_UNITS_UB_AMMO_TYPE, EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY,
@@ -545,7 +545,7 @@ pub(crate) mod calls {
         })
     }
 
-    /// `ee_units_ub_host`'s.
+    /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
         use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
@@ -676,22 +676,28 @@ pub(crate) mod views {
         })
     }
 
-    /// `ee_units_ub_host`'s.
-    pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
+    /// Unit-body queries.
+    pub(crate) fn ub(op: i32, a: u64, c: i64, area: [i32; 4]) -> Option<i64> {
         use crate::units::uu_body::{
             EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_FIRST_UNIT, EE_UNITS_UB_GOAL_KIND,
             EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT, EE_UNITS_UB_PLAYER_ID,
-            EE_UNITS_UB_TILE_NODE,
+            EE_UNITS_UB_SUM_OTHERS_INFLUENCE, EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
         read(|t| {
             Some(match op {
                 EE_UNITS_UB_PLAYER_AT
+                | EE_UNITS_UB_SUM_OTHERS_INFLUENCE
                 | EE_UNITS_UB_CURRENT_PLAYER
                 | EE_UNITS_UB_NUM_PLAYERS
                 | EE_UNITS_UB_LOADING_SAVED_GAME => {
                     let world = WorldView::global(t)?;
                     match op {
+                        EE_UNITS_UB_SUM_OTHERS_INFLUENCE => {
+                            let Some((table, size)) = world.influence_table() else { return Some(0) };
+                            crate::units::uu_body::influence_rect(area, size)
+                                .map_or(0, |rect| i64::from(table.sum_others_value(c as u32, rect)))
+                        }
                         EE_UNITS_UB_PLAYER_AT => world.player(c as usize).map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_CURRENT_PLAYER => world.current_player().map_or(0, |p| p.handle() as i64),
                         EE_UNITS_UB_NUM_PLAYERS => world.num_players() as i64,
