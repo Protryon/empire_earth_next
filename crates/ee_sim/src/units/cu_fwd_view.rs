@@ -17,13 +17,12 @@ use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::*;
-use crate::units::eu_more::*;
+use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::u12a_small::*;
 use crate::units::uc_body::UnitEdit;
-use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
@@ -72,7 +71,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
     if complex {
         crate::units::cu_small::game::run_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, (0, 0));
     } else {
-        crate::units::eu_more::game::run_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, unit, (0, 0, 0));
+        eu_more::last_dereference(&mut Simple, unit);
     }
 }
 
@@ -165,7 +164,7 @@ fn owner_and_type(unit: u64) -> (u64, i32) {
     .unwrap_or_default()
 }
 
-fn unit_type(unit: u64) -> i32 {
+pub(super) fn unit_type(unit: u64) -> i32 {
     owner_and_type(unit).1
 }
 
@@ -260,77 +259,6 @@ fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
 /// `gWorld.mGameOptions.mIsScenarioGame`
 fn scenario_game() -> i64 {
     i64::from(crate::world::view::world_options(false).mIsScenarioGame)
-}
-
-/// Forward one unit member call, leaving direct record operations to the unit views.
-///
-/// # Safety
-/// As the host's: `unit` a live `EEUnit` (or the unit being made: none of these runs on one), `a` the statement's
-/// object.
-pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    {
-        Some(match op {
-            // eu_more.rs's
-            EE_UNITS_EUM_UNIT_REMOVED => {
-                crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UNIT_REMOVED, (class(unit), 0), (0, 0, 0));
-                0
-            }
-            // RTSUnit::CopyFrom is empty
-            EE_UNITS_EUM_RTS_COPY_FROM => 0,
-            EE_UNITS_EUM_REFERENCE_COUNT => reference_count(unit) as u64 as i64,
-            EE_UNITS_EUM_REFERENCE_ONE => {
-                set_arena_holders(unit, 1);
-                0
-            }
-            EE_UNITS_EUM_ZERO_REFERENCES => {
-                set_arena_holders(unit, 0);
-                0
-            }
-            EE_UNITS_EUM_REFERENCE_OF => {
-                unit_reference(a);
-                0
-            }
-            EE_UNITS_EUM_MOVE_TO_TILE => {
-                crate::units::eu_body::game::move_to(unit, (b as i32 as i64, c as i32 as i64), false);
-                0
-            }
-            EE_UNITS_EUM_CARBON_ROCK => {
-                let t = unit_type(unit) as u32 as u64;
-                i64::from(matches!(t, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c))
-            }
-            EE_UNITS_EUM_CX_RESET_COMPLEX => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_RESET, p(unit), 1, 0, 0);
-                0
-            }
-            EE_UNITS_EUM_RESET_EE_UNIT => {
-                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_RESET, p(unit), null_mut(), 0, 0);
-                0
-            }
-            // units round 20: the statements that called a former virtual or a one-call member
-            EE_UNITS_EUM_FREE_NODE => {
-                crate::units::unit_calls::game::free_node(unit);
-                0
-            }
-            EE_UNITS_EUM_RTS_RESET => {
-                crate::world::game_hooks::rts_reset(unit);
-                0
-            }
-            EE_UNITS_EUM_INITIALIZE => {
-                crate::world::game_hooks::rts_initialize(unit, b as i32 as i64);
-                0
-            }
-            EE_UNITS_EUM_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
-            EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER => {
-                let last = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
-                });
-                unit_dereference(last);
-                0
-            }
-            // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)
-            _ => return crate::units::host_fwd::eu(op, unit, a, b, c),
-        })
-    }
 }
 
 /// The answer of `ee_units_cu_host`'s (EEComplexUnit.cpp) statement `op` when its member's body is Rust (None: the
@@ -607,7 +535,7 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             EE_UNITS_CU_S_RESET_UNIT => {
-                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_RESET, p(unit), null_mut(), 0, 0);
+                eu_more::reset(&mut Simple, unit);
                 0
             }
             EE_UNITS_CU_S_FREE_NODE => {
@@ -661,23 +589,11 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_UNIT_REMOVE => {
                 let foundation = with_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false);
-                crate::units::eu_more::game::ee_units_eu_more(
-                    EE_UNITS_EUM_DO_REMOVE,
-                    p(unit),
-                    null_mut(),
-                    i64::from(foundation),
-                    0,
-                );
+                eu_more::remove(&mut Simple, unit, foundation);
                 0
             }
             EE_UNITS_CU_UNIT_LOAD_MEDIA => {
-                crate::units::eu_more::game::ee_units_eu_more(
-                    EE_UNITS_EUM_DO_LOAD_MEDIA,
-                    p(unit),
-                    null_mut(),
-                    i64::from(b != 0),
-                    0,
-                );
+                eu_more::load_media(&mut Simple, unit, b != 0);
                 0
             }
             EE_UNITS_CU_ADD_DEAD_STATISTIC => {
@@ -763,13 +679,13 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             EE_UNITS_CU_UNIT_COPY_FROM => {
-                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, p(unit), p(a), 0, 0);
+                eu_more::copy_from(&mut Simple, unit, a);
                 0
             }
             // `EEUnit::Init(class a (0: the unit's), player b)`
             EE_UNITS_CU_UNIT_INIT => {
                 let class = if a != 0 { a } else { class(unit) };
-                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, p(unit), p(class), 0, b);
+                eu_more::init_complex(&mut Simple, unit, class, b as u64);
                 0
             }
             // EEUnit::GetChecksum's 0; the area-effect lists' items after their Clear: empty
