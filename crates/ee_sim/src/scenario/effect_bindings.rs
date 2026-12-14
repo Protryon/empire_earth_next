@@ -198,9 +198,16 @@ mod live {
                     let stats = if rename_unit {
                         rec::unit_in(world, target).map(|u| StatsHandle::opt_u64(u.unit.mStats))
                     } else {
-                        crate::ids::ClassId::from_index(a[1] as usize).and_then(|id| world.class(id)).and_then(|cls| {
-                            world.player_by_handle(target)?.objects.upgrades.get(cls.fields.mUnitType as usize).copied()
-                        })
+                        u16::try_from(a[1]).ok().map(crate::ids::ClassId::new).and_then(|id| world.class(id)).and_then(
+                            |cls| {
+                                world
+                                    .player_by_handle(target)?
+                                    .objects
+                                    .upgrades
+                                    .get(cls.fields.mUnitType as usize)
+                                    .copied()
+                            },
+                        )
                     };
                     if let Some(upgrade) = stats.and_then(|h| world.upgrade_mut(h)) {
                         upgrade.name_mut().assign(&name);

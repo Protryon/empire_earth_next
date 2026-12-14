@@ -92,6 +92,7 @@ pub(crate) fn read_complex<R>(
 }
 
 /// Reads a unit class's plain fields by handle under a single [`WorldRead`] token.
+#[cfg(not(test))]
 pub(crate) fn with_class_fields(
     class: i64,
     f: &mut dyn FnMut(&crate::world::unit_class_fields::EeUnitsUnitClassFields),
@@ -122,6 +123,7 @@ fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) -> 
 }
 
 /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
+#[cfg(not(test))]
 pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
     update_player(player_index, |p| {
         if let Some(cp) = p.computer.as_deref_mut() {
