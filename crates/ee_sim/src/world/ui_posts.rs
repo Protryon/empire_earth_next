@@ -2,20 +2,125 @@
 //! reorder selection changes relative to game posts and the queue-done barrier.
 use ee_base::ts::{EeTsThread, PlatHost};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 
-/// The game owns each UI endpoint. In-flight reads can finish, but teardown
-/// must not detach a replacement registered during a callback.
-#[derive(Default)]
-pub struct UiRegistration<T = UiPosts>(RwLock<Weak<T>>);
+/// A chat log line (`EEChatLogEntry`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatLogEntry {
+    pub colour: [f32; 3],
+    /// The sender (empty: a game message).
+    pub name: Vec<u8>,
+    pub text: Vec<u8>,
+    /// The line's kind (2: not logged; the caller filters).
+    pub kind: u32,
+    pub time: u32,
+}
 
-impl<T> std::fmt::Debug for UiRegistration<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("UiRegistration").field(&self.0).finish()
+/// The chat log's display time (`gWorldTable.GetLongValue(kWorldChatLogDisplayTime)`).
+pub fn chat_time() -> u32 {
+    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
+        .mLongValue as u32
+}
+
+/// Borrow the producer's bytes only until a live queue is available.
+pub struct ChatMessage<'a> {
+    pub colour: [f32; 3],
+    pub name: &'a [u8],
+    pub text: &'a [u8],
+    pub time: u32,
+    pub kind: u32,
+}
+
+impl<'a> ChatMessage<'a> {
+    pub fn announcement(colour: [f32; 3], name: &'a [u8], text: &'a [u8]) -> Self {
+        Self { colour, name, text, time: chat_time().wrapping_mul(2), kind: 0 }
+    }
+
+    pub fn insurance(colour: [f32; 3], text: &'a [u8]) -> Self {
+        Self { colour, name: b"", text, time: 5000, kind: 2 }
     }
 }
 
-impl<T> UiRegistration<T> {
+impl From<ChatMessage<'_>> for ChatLogEntry {
+    /// UI messages originally copy C strings, including their first-NUL cutoff.
+    fn from(line: ChatMessage<'_>) -> Self {
+        let bytes = |v: &[u8]| v.split(|&b| b == 0).next().unwrap_or_default().to_vec();
+        Self { colour: line.colour, name: bytes(line.name), text: bytes(line.text), time: line.time, kind: line.kind }
+    }
+}
+
+/// The UI queue and dialog code exchange only nonzero keys. Retain the
+/// payload until dispatch consumes it, even across a UI replacement.
+#[derive(Debug, Default)]
+pub struct PendingChat {
+    last: usize,
+    entries: std::collections::BTreeMap<usize, ChatLogEntry>,
+}
+
+impl PendingChat {
+    pub fn insert(&mut self, line: ChatLogEntry) -> usize {
+        self.last = self.last.checked_add(1).expect("chat entry IDs");
+        self.entries.insert(self.last, line);
+        self.last
+    }
+    pub fn get(&self, key: usize) -> Option<&ChatLogEntry> {
+        self.entries.get(&key)
+    }
+    pub fn get_mut(&mut self, key: usize) -> Option<&mut ChatLogEntry> {
+        self.entries.get_mut(&key)
+    }
+    pub fn remove(&mut self, key: usize) {
+        self.entries.remove(&key);
+    }
+}
+
+/// Only the game retains the endpoint for the lifetime of a UI. A post may
+/// complete during teardown, but must not enter the replacement UI's queue.
+#[derive(Debug, Default)]
+pub struct UiRegistration {
+    target: RwLock<Weak<UiPosts>>,
+    pending: Mutex<PendingChat>,
+}
+
+impl UiRegistration {
+    pub fn pending_chat(&self) -> std::sync::MutexGuard<'_, PendingChat> {
+        self.pending.lock().unwrap()
+    }
+
+    pub fn post_chat(&self, message: ChatMessage<'_>) {
+        let Some(ui) = self.current().filter(|ui| ui.thread.is_some()) else { return };
+        let line = ChatLogEntry::from(message);
+        let key = self.pending_chat().insert(line);
+        // Release all payload and registration locks before taking the queue lock.
+        ui.post(0x418, key);
+    }
+
+    pub fn register(&self, posts: &Arc<UiPosts>) {
+        *self.target.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(posts);
+    }
+
+    pub fn unregister(&self, posts: &Arc<UiPosts>) {
+        let mut current = self.target.write().unwrap_or_else(|e| e.into_inner());
+        if current.ptr_eq(&Arc::downgrade(posts)) {
+            *current = Weak::new();
+        }
+    }
+
+    /// Release the registration lock before acquiring either TS queue lock.
+    pub fn current(&self) -> Option<Arc<UiPosts>> {
+        self.target.read().unwrap_or_else(|e| e.into_inner()).upgrade()
+    }
+}
+#[derive(Default)]
+pub struct Endpoint<T>(RwLock<Weak<T>>);
+
+impl<T> std::fmt::Debug for Endpoint<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Endpoint").field(&self.0).finish()
+    }
+}
+
+impl<T> Endpoint<T> {
     pub fn register(&self, owner: &Arc<T>) {
         *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(owner);
     }
@@ -37,8 +142,8 @@ impl<T> UiRegistration<T> {
 /// Read their actual flags even when the arena is already borrowed.
 #[derive(Debug, Default)]
 pub struct EditorRegistration {
-    pub mode: UiRegistration<AtomicBool>,
-    pub hover: UiRegistration<AtomicI32>,
+    pub mode: Endpoint<AtomicBool>,
+    pub hover: Endpoint<AtomicI32>,
 }
 
 impl EditorRegistration {
@@ -143,6 +248,43 @@ mod tests {
         game.acknowledge_icon_bar();
         assert!(sim.icon_bar_once());
         assert_eq!(thread.receive(&PlatHost, &scheduler).1.unwrap().message, 0x424);
+        scheduler.shutdown(&PlatHost);
+    }
+
+    #[test]
+    fn posted_chat_is_owned_until_dispatch_and_not_allocated_without_a_thread() {
+        let ui = UiRegistration::default();
+        ui.post_chat(ChatMessage::insurance([1.0; 3], b"unregistered"));
+        let inactive = Arc::new(UiPosts::default());
+        ui.register(&inactive);
+        ui.post_chat(ChatMessage::insurance([1.0; 3], b"no thread"));
+        assert!(ui.pending_chat().entries.is_empty());
+
+        let scheduler = Scheduler::new();
+        assert_eq!(scheduler.initialize(&PlatHost), EE_TS_OK);
+        let thread = scheduler.current_arc(&PlatHost).unwrap();
+        let game = Arc::new(UiPosts::new(Some(thread.clone())));
+        ui.register(&game);
+        let colour = [0.1, 0.2, 0.3];
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                ui.post_chat(ChatMessage { colour, name: b"Ann\0skip", text: b"adapted\0skip", time: 12000, kind: 0 });
+                ui.post_chat(ChatMessage::insurance(colour, b"insurance"));
+            });
+        });
+        for expected in [
+            ChatLogEntry { colour, name: b"Ann".to_vec(), text: b"adapted".to_vec(), time: 12000, kind: 0 },
+            ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: 2 },
+        ] {
+            let post = thread.receive(&PlatHost, &scheduler).1.unwrap();
+            assert_eq!(post.message, 0x418);
+            assert!(post.parameter2.is_null());
+            let key = post.parameter1 as usize;
+            assert_ne!(key, 0);
+            assert_eq!(ui.pending_chat().get(key), Some(&expected));
+            ui.pending_chat().remove(key);
+        }
+        assert!(ui.pending_chat().entries.is_empty());
         scheduler.shutdown(&PlatHost);
     }
 

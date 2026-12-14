@@ -182,11 +182,4 @@ pub(crate) mod hosts {
         0
     }
 
-
-    // ---- the computer player's and the herds' hosts (ee_sim cp)
-
-    pub fn player_chat_result(title: &[u8], line: &[u8]) {
-        let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
-        crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], title, line, time, 0);
-    }
 }

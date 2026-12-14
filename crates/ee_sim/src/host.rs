@@ -44,13 +44,11 @@ pub struct GameHost {
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub player_chat_result: fn(&[u8], &[u8]),
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub insurance_notice: fn(u64, &[u8]),
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
+    pub apply_unit_action: fn(crate::units::uu_body::UnitAction),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
-    pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();

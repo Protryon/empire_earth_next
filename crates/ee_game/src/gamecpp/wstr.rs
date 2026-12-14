@@ -212,11 +212,7 @@ pub(crate) mod narrow {
     }
 }
 
-/// The chat log's display time (`gWorldTable.GetLongValue(kWorldChatLogDisplayTime)`).
-pub(crate) fn chat_time() -> u32 {
-    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
-        .mLongValue as u32
-}
+use ee_sim::world::ui_posts::chat_time;
 
 /// `gUserInterface->AddChatLogEntry(colour, name, text, time, kind)` (a 0x418 post of a new chat entry; nothing
 /// without the UI object).
