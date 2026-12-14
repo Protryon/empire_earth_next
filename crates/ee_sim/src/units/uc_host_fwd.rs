@@ -239,10 +239,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
             })
         }
-        EE_UNITS_UC_RESET_GROUP_PANEL => {
-            crate::world::game_hooks::shared().ui.reset_panel();
-            0
-        }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
         EE_UNITS_UC_IN_CINEMATIC
