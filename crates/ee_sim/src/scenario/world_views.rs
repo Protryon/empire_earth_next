@@ -570,31 +570,39 @@ fn answer_from(
                     Some(complex(arg0.into()).and_then(|c| c.container()).map_or(0, |k| k.tile_xy().1))
                 }
                 WorldOp::LandBuilding(arg0) => {
-                    b(complex(arg0).and_then(|c| c.class()).is_some_and(|k| k.land_building()))
+                    b(complex(arg0.into()).and_then(|c| c.class()).is_some_and(|k| k.land_building()))
                 }
                 WorldOp::Airport(arg0) => {
-                    let traffic =
-                        unit(arg0).and_then(|u| u.class()).is_some_and(|k| k.unit_class().fields.mAirTrafficType != 0);
-                    let base =
-                        || complex(arg0).and_then(|c| c.class()).is_some_and(|k| k.unit_class().fields.is_air_base());
+                    let traffic = unit(arg0.into())
+                        .and_then(|u| u.class())
+                        .is_some_and(|k| k.unit_class().fields.mAirTrafficType != 0);
+                    let base = || {
+                        complex(arg0.into())
+                            .and_then(|c| c.class())
+                            .is_some_and(|k| k.unit_class().fields.is_air_base())
+                    };
                     b(traffic && base())
                 }
                 WorldOp::UnitAir(arg0) => {
-                    b(unit(arg0).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
+                    b(unit(arg0.into()).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
                 }
-                WorldOp::UnitZ(arg0) => Some(bits(complex(arg0)?.location()[2])),
-                WorldOp::Cruise(arg0) => Some(bits(unit(arg0)?.class()?.unit_class().fields.mCruiseAltitude)),
-                WorldOp::Pitches(arg0) => {
-                    b(unit(arg0).and_then(|u| u.class()).is_some_and(|k| k.unit_class().fields.mPitchesWithTerrain))
+                WorldOp::UnitZ(arg0) => Some(bits(complex(arg0.into())?.location()[2])),
+                WorldOp::Cruise(arg0) => Some(bits(unit(arg0.into())?.class()?.unit_class().fields.mCruiseAltitude)),
+                WorldOp::Pitches(arg0) => b(unit(arg0.into())
+                    .and_then(|u| u.class())
+                    .is_some_and(|k| k.unit_class().fields.mPitchesWithTerrain)),
+                WorldOp::Rolls(arg0) => b(unit(arg0.into())
+                    .and_then(|u| u.class())
+                    .is_some_and(|k| k.unit_class().fields.mRollsWithTerrain)),
+                WorldOp::ContainerNull(arg0) => b(complex(arg0.into()).is_some_and(|c| c.container_id().is_none())),
+                WorldOp::TileSize(arg0) => Some(unit(arg0.into()).and_then(|u| u.class()).map_or(0, |k| k.tile_size())),
+                WorldOp::Category(arg0) => {
+                    Some(unit(arg0.into()).and_then(|u| u.class()).map_or(0, |k| k.category() as i64))
                 }
-                WorldOp::Rolls(arg0) => {
-                    b(unit(arg0).and_then(|u| u.class()).is_some_and(|k| k.unit_class().fields.mRollsWithTerrain))
+                WorldOp::FlightTime(arg0) => {
+                    Some(complex(arg0.into()).map_or(0, |c| c.complex_fields().mFlightTime as i64))
                 }
-                WorldOp::ContainerNull(arg0) => b(complex(arg0).is_some_and(|c| c.container_id().is_none())),
-                WorldOp::TileSize(arg0) => Some(unit(arg0).and_then(|u| u.class()).map_or(0, |k| k.tile_size())),
-                WorldOp::Category(arg0) => Some(unit(arg0).and_then(|u| u.class()).map_or(0, |k| k.category() as i64)),
-                WorldOp::FlightTime(arg0) => Some(complex(arg0).map_or(0, |c| c.complex_fields().mFlightTime as i64)),
-                WorldOp::HomeBase(arg0) => b(complex(arg0).is_some_and(|c| c.home_base_handle() != 0)),
+                WorldOp::HomeBase(arg0) => b(complex(arg0.into()).is_some_and(|c| c.home_base_handle() != 0)),
                 WorldOp::EffectTech => Some(effect()?.mTechnology as i64),
                 WorldOp::EffectTaskArea => Some(effect()?.mTaskArea as i64),
                 WorldOp::TechMakesUnit(arg0) => {
@@ -666,15 +674,15 @@ fn answer_from(
                 WorldOp::ObjArea => Some(effect_object()?.mArea as i64),
                 WorldOp::ObjNearCheck => Some(effect_object()?.mNearCheck as i64),
                 WorldOp::ObjSetInAreaCheck(arg0) => store::with_object_mut(effect_object_id()?, |o| {
-                    o.mFields.mInAreaCheck = arg0 as u32;
+                    o.mFields.mInAreaCheck = arg0;
                     o.mFields.mInAreaCheck as i64
                 }),
                 WorldOp::ObjSetArea(arg0) => store::with_object_mut(effect_object_id()?, |o| {
-                    o.mFields.mArea = arg0 as u32;
+                    o.mFields.mArea = arg0;
                     o.mFields.mArea as i64
                 }),
                 WorldOp::ObjSetNearCheck(arg0) => store::with_object_mut(effect_object_id()?, |o| {
-                    o.mFields.mNearCheck = arg0 as u32;
+                    o.mFields.mNearCheck = arg0;
                     o.mFields.mNearCheck as i64
                 }),
                 WorldOp::AreaExists(arg0) => b(area(arg0).is_some()),

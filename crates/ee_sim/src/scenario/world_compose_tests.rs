@@ -1,6 +1,6 @@
 //! Verify the order and arguments of the steps in each effect.
 
-use crate::scenario::world_route::{Trace, WorldOp};
+use crate::scenario::world_route::{ee_scenario_f32_bits as bits, Trace, WorldOp};
 use std::collections::HashMap;
 
 use super::*;
@@ -379,4 +379,82 @@ fn incompatible_calamity_skips_native_target_validation() {
         assert_eq!(result, Some(0));
         assert_eq!(ops(&seen), [Trace::CalHas, Trace::CalKind]);
     }
+}
+
+#[test]
+fn taking_an_airport_off_map_checks_its_list_after_removal() {
+    let unit = 0xf000_0001;
+    let (_, seen) = run(WorldOp::AreaTakeOffMap(unit), &[(Trace::Airport, 1), (Trace::OffMapInfo, 1)]);
+    assert_eq!(
+        ops(&seen),
+        [
+            Trace::LandBuilding,
+            Trace::LandBuilding,
+            Trace::TFromUnit,
+            Trace::Set2DFromT,
+            Trace::Airport,
+            Trace::AirportRemove,
+            Trace::SelectedLocally,
+            Trace::TakeOffMap,
+            Trace::OffMapInfo,
+            Trace::OffMapReason,
+            Trace::Airport,
+            Trace::AirportRemove,
+            Trace::SelectedLocally,
+        ]
+    );
+    assert!(seen.iter().all(|(_, args)| args == &[i64::from(unit)]));
+}
+
+#[test]
+fn aircraft_placement_sets_tile_center_and_cruise_before_rejoining_air_traffic() {
+    let unit = 0x8100_0003;
+    let (_, seen) = run(
+        WorldOp::AreaPlace(unit),
+        &[
+            (Trace::TaskFindPlacement, 1),
+            (Trace::PlaceX, bits(6.0)),
+            (Trace::PlaceY, bits(2.0)),
+            (Trace::TileExists, 1),
+            (Trace::UnitAir, 1),
+            (Trace::UnitZ, bits(-1.0)),
+            (Trace::ApplyTileHeight, bits(0.25)),
+            (Trace::Cruise, bits(3.125)),
+            (Trace::ContainerNull, 1),
+            (Trace::Airport, 1),
+            (Trace::Category, CATEGORY_AIRPLANE),
+            (Trace::HomeBase, 1),
+            (Trace::ObjArea, i64::from(u32::MAX)),
+        ],
+    );
+    let changes: Vec<_> = seen
+        .iter()
+        .filter(|(tag, _)| {
+            matches!(
+                tag,
+                Trace::TSetX
+                    | Trace::TSetY
+                    | Trace::TSetZ
+                    | Trace::ApplyTApply
+                    | Trace::AirportAdd
+                    | Trace::StartAction
+                    | Trace::ActionChanged
+            )
+        })
+        .cloned()
+        .collect();
+    let id = i64::from(unit);
+    assert_eq!(
+        changes,
+        [
+            (Trace::TSetX, vec![bits(6.5)]),
+            (Trace::TSetY, vec![bits(2.5)]),
+            (Trace::TSetZ, vec![bits(3.125)]),
+            (Trace::ApplyTApply, vec![id]),
+            (Trace::AirportAdd, vec![id]),
+            (Trace::StartAction, vec![id, 1008]),
+            (Trace::ActionChanged, vec![id]),
+        ]
+    );
+    assert_eq!(seen[seen.len() - 2], (Trace::ObjSetArea, vec![i64::from(u32::MAX)]));
 }

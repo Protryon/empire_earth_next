@@ -13,7 +13,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::units::group_obj::EeUnitsGroup;
 
-use crate::scenario::world_route::{ee_scenario_bits_f32 as float, ee_scenario_f32_bits as bits};
+use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -194,8 +194,8 @@ pub fn is_op(op: WorldOp) -> bool {
     )
 }
 
-/// The world operation `op` on the run's values `s` with the
-/// arguments `a` (floats as their bits), or None for another operation. `location(op, a0)` is the unit's
+/// Apply a run-state operation. Floating-point results are returned as their bits.
+/// `location(op, a0)` is the unit's
 /// `mPhysicalModel.GetLocation()` the operation names (None: the C++'s NULL complex unit).
 pub fn op(
     s: &mut EeScenarioRunState,
@@ -216,11 +216,11 @@ pub fn op(
             s.mFacePoint = Ge3DPoint { x, y, z };
         }
         WorldOp::PointSet(x, y, z) => s.mPoint = Ge3DPoint { x, y, z },
-        WorldOp::TFromUnit(arg0) => s.mTransformation = location(op, arg0)?,
-        WorldOp::TSetX(arg0) => s.mTransformation.m[0][3] = float(arg0),
-        WorldOp::TSetY(arg0) => s.mTransformation.m[1][3] = float(arg0),
+        WorldOp::TFromUnit(arg0) => s.mTransformation = location(op, arg0.into())?,
+        WorldOp::TSetX(arg0) => s.mTransformation.m[0][3] = arg0,
+        WorldOp::TSetY(arg0) => s.mTransformation.m[1][3] = arg0,
         WorldOp::TSetZ(arg0) => {
-            s.mTransformation.m[2][3] = float(arg0);
+            s.mTransformation.m[2][3] = arg0;
             return Some(bits(s.mTransformation.m[2][3]));
         }
         WorldOp::TX => return Some(bits(s.mTransformation.m[0][3])),
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(run(&mut s, WorldOp::PlaceY), Some(bits(2.5)));
         assert_eq!(run(&mut s, WorldOp::TFromUnit(8)), None);
         assert_eq!(run(&mut s, WorldOp::TFromUnit(7)), Some(0));
-        assert_eq!(run(&mut s, WorldOp::TSetZ(bits(9.0))), Some(bits(9.0)));
+        assert_eq!(run(&mut s, WorldOp::TSetZ(9.0)), Some(bits(9.0)));
         assert_eq!(run(&mut s, WorldOp::TX), Some(bits(4.0)));
         assert_eq!(run(&mut s, WorldOp::GroundPosition), Some(0));
         assert_eq!(position(&s.mGround), [4.0, 5.0, 9.0]);
@@ -275,6 +275,11 @@ mod tests {
         assert_eq!((s.mStart.z, s.mEnd.x), (3.0, 4.0));
         run(&mut s, WorldOp::LocationSet(0.5, 0.25));
         assert_eq!(run(&mut s, WorldOp::LocationX), Some(bits(0.5)));
+        let x = f32::from_bits(0x7fc0_1234);
+        assert_eq!(run(&mut s, WorldOp::TSetX(x)), Some(0));
+        assert_eq!(run(&mut s, WorldOp::TSetY(-0.0)), Some(0));
+        assert_eq!(run(&mut s, WorldOp::TX), Some(bits(x)));
+        assert_eq!(run(&mut s, WorldOp::TY), Some(bits(-0.0)));
         assert_eq!(run(&mut s, WorldOp::GroundIdentity), Some(0));
         assert_eq!(s.mGround, GeTransformation::IDENTITY);
         assert_eq!(run(&mut s, WorldOp::Detach(0)), None);

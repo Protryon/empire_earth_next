@@ -112,11 +112,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let x = |op| ask(&f, 0, op);
     assert_eq!((x(WorldOp::UnitTileX(SOLDIER as u32)), x(WorldOp::UnitOnTile(SOLDIER as u32))), (Some(1), Some(1)));
     assert_eq!(x(WorldOp::UnitInContainer(SOLDIER as u32)), Some(1));
-    assert_eq!(x(WorldOp::ContainerNull(SOLDIER)), Some(0));
+    assert_eq!(x(WorldOp::ContainerNull(SOLDIER as u32)), Some(0));
     assert_eq!(x(WorldOp::ContainerOnTile(SOLDIER as u32)), Some(1));
-    assert_eq!(x(WorldOp::Category(SOLDIER)), Some(6));
+    assert_eq!(x(WorldOp::Category(SOLDIER as u32)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER)), Some(11));
-    assert_eq!(x(WorldOp::UnitZ(SOLDIER)), Some(bits(30.0)));
+    assert_eq!(x(WorldOp::UnitZ(SOLDIER as u32)), Some(bits(30.0)));
     assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
     assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)

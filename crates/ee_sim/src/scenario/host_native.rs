@@ -193,7 +193,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 WorldOp::TakeOffMap(arg0) => {
                     crate::units::cu_misc::take_off_map(
                         &mut crate::units::cu_body::game::Game::default(),
-                        complex_of(unit(arg0)),
+                        complex_of(unit(arg0.into())),
                     );
                     0
                 }
@@ -241,11 +241,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     with_cp(player_at(index), &|c| c.mFavoriteSeaType = value);
                     0
                 }
-                WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0), |_, _, u| u.complex.mU0DC.x)),
-                WorldOp::U0DcY(arg0) => bits(read_complex(unit(arg0), |_, _, u| u.complex.mU0DC.y)),
+                WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.x)),
+                WorldOp::U0DcY(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.y)),
                 WorldOp::LastMapPosition(arg0) => {
                     let m = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
-                    mutate_complex(unit(arg0), |u| {
+                    mutate_complex(unit(arg0.into()), |u| {
                         u.complex.mLastMapPosition =
                             ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
                     });
@@ -548,7 +548,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
                 WorldOp::AirportRemove(arg0) | WorldOp::AirportAdd(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let (c, atc) = read_world(|w| {
                         let Some(uid) = unit_id_in(w, u) else {
                             return (0, None);
@@ -581,7 +581,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the complex unit's off-map record in its player's lists (its reason set to 2)
                 WorldOp::OffMapInfo(arg0) | WorldOp::OffMapReason(arg0) => {
-                    let handle = unit(arg0);
+                    let handle = unit(arg0.into());
                     write_world(|w| {
                         let Some((c, cid)) = unit_id_in(w, handle).and_then(|id| complex_of_id_in(w, id)) else {
                             return 0;
@@ -691,7 +691,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     let (u, t) = match op {
                         WorldOp::CreationTApply(arg0) => (complex_of(arg0), &s.mCreateTransform),
-                        WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0)), &s.mTransformation),
+                        WorldOp::ApplyTApply(arg0) => (complex_of(unit(arg0.into())), &s.mTransformation),
                         WorldOp::FaceApply(id) => (complex_of(unit(i64::from(id))), &s.mFace),
                         _ => unreachable!(),
                     };
@@ -903,7 +903,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     0
                 }
                 WorldOp::UnloadCargo(arg0) => {
-                    let (id, container) = read_complex(unit(arg0), |w, _, u| {
+                    let (id, container) = read_complex(unit(arg0.into()), |w, _, u| {
                         (u.rts.mUnitID as i64, w.units().handle_of_opt(u.complex.mContainer))
                     });
                     let t = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
@@ -938,7 +938,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     ctx_run.as_deref_mut().expect("effect run").mPatrolTarget as i64
                 }
                 WorldOp::TaskFindPlacement(arg0) => {
-                    let u = unit(arg0);
+                    let u = unit(arg0.into());
                     let kind = read_world(|w| {
                         unit_id_in(w, u)
                             .and_then(|id| w.units().get(id))

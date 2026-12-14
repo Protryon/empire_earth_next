@@ -45,10 +45,6 @@ const ONE_DEGREE: f32 = 0.017_453_292;
 const CALAMITY_TARGET_UNIT: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_UNIT as i64;
 const CALAMITY_TARGET_LOCATION: i64 = crate::tech::calamity_class::EE_CALAMITY_TARGET_LOCATION as i64;
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
 fn float(v: i64) -> f32 {
     f32::from_bits(v as u32)
 }
@@ -475,11 +471,11 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             0
         }
         WorldOp::AreaTakeOffMap(arg0) => {
-            take_off_map(w, arg0.into());
+            take_off_map(w, arg0);
             0
         }
         WorldOp::AreaPlace(arg0) => {
-            place_in_area(w, arg0.into());
+            place_in_area(w, arg0);
             0
         }
         WorldOp::TechAdd(arg0) => {
@@ -493,12 +489,12 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
 
 /// `SMETakeOffMap`: Task-Area with an unset area takes unit `id` off the map (its 2D position kept, out of its
 /// airport, out of the selection).
-fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
+fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: u32) {
     let airport_out = |w: &mut dyn FnMut(WorldOp) -> i64| {
         if w(WorldOp::Airport(id)) != 0 {
             w(WorldOp::AirportRemove(id));
         }
-        if w(WorldOp::SelectedLocally(id as u32)) != 0 {
+        if w(WorldOp::SelectedLocally(id)) != 0 {
             w(WorldOp::Post424);
         }
     };
@@ -506,7 +502,7 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
         // (the original tests IsLandBuilding again here: its linked parts' branch is never taken)
         w(WorldOp::LandBuilding(id));
         w(WorldOp::TFromUnit(id));
-        w(WorldOp::Set2DFromT(id as u32));
+        w(WorldOp::Set2DFromT(id));
         airport_out(w);
         w(WorldOp::TakeOffMap(id));
         if w(WorldOp::OffMapInfo(id)) != 0 {
@@ -515,44 +511,44 @@ fn take_off_map(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
     } else {
         w(WorldOp::TFromUnit(id));
         w(WorldOp::LastMapPosition(id));
-        w(WorldOp::Set2DFromT(id as u32));
+        w(WorldOp::Set2DFromT(id));
     }
     airport_out(w);
 }
 
 /// `SMEPlaceInArea`: Task-Area's off-map unit `id` placed in the task area (the object's area check pointed at it
 /// for FindPlacement), on the ground at the location's tile, turned with the terrain, idle or circling.
-fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
-    let saved = [w(WorldOp::ObjInAreaCheck), w(WorldOp::ObjArea), w(WorldOp::ObjNearCheck)];
+fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: u32) {
+    let saved = [w(WorldOp::ObjInAreaCheck), w(WorldOp::ObjArea), w(WorldOp::ObjNearCheck)].map(|v| v as u32);
     w(WorldOp::ObjSetInAreaCheck(1));
-    let area = w(WorldOp::EffectTaskArea);
+    let area = w(WorldOp::EffectTaskArea) as u32;
     w(WorldOp::ObjSetArea(area));
     w(WorldOp::ObjSetNearCheck(0));
     if w(WorldOp::TaskAreaOffMap) != 0 || w(WorldOp::TaskFindPlacement(id)) != 0 {
         w(WorldOp::TFromUnit(id));
         if w(WorldOp::TaskAreaOffMap) != 0 {
             let x = w(WorldOp::U0DcX(id));
-            w(WorldOp::TSetX(x));
+            w(WorldOp::TSetX(float(x)));
             let y = w(WorldOp::U0DcY(id));
-            w(WorldOp::TSetY(y));
+            w(WorldOp::TSetY(float(y)));
         } else if float(w(WorldOp::PlaceX)) != -10000.0 {
             let x = float(w(WorldOp::PlaceX));
-            w(WorldOp::TSetX(bits(x + 0.5)));
+            w(WorldOp::TSetX(x + 0.5));
             let y = float(w(WorldOp::PlaceY));
-            w(WorldOp::TSetY(bits(y + 0.5)));
+            w(WorldOp::TSetY(y + 0.5));
             let tile = [x as i32, y as i32];
             if w(WorldOp::TileExists(tile[0], tile[1])) != 0 {
                 if w(WorldOp::UnitAir(id)) == 0 {
                     let height = w(WorldOp::ApplyTileHeight(tile[0], tile[1]));
-                    w(WorldOp::TSetZ(height));
+                    w(WorldOp::TSetZ(float(height)));
                 } else if float(w(WorldOp::UnitZ(id))) < float(w(WorldOp::ApplyTileHeight(tile[0], tile[1]))) {
                     let cruise = w(WorldOp::Cruise(id));
-                    w(WorldOp::TSetZ(cruise));
+                    w(WorldOp::TSetZ(float(cruise)));
                 }
             }
         } else {
-            w(WorldOp::TSetX(bits(-10000.0)));
-            w(WorldOp::TSetY(bits(-10000.0)));
+            w(WorldOp::TSetX(-10000.0));
+            w(WorldOp::TSetY(-10000.0));
         }
         if float(w(WorldOp::TX)) != -10000.0 {
             w(WorldOp::GroundIdentity);
@@ -563,7 +559,7 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             if w(WorldOp::Rolls(id)) != 0 {
                 w(WorldOp::TerrainRoll);
             }
-            w(WorldOp::TOrientHeading(id as u32));
+            w(WorldOp::TOrientHeading(id));
             if w(WorldOp::ContainerNull(id)) != 0 {
                 w(WorldOp::ApplyTApply(id));
             } else {
@@ -573,10 +569,10 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             if size > 1 {
                 let offset = size as f32 * 0.5;
                 let tx = float(w(WorldOp::TX));
-                w(WorldOp::TSetX(bits(tx + offset)));
+                w(WorldOp::TSetX(tx + offset));
                 let ty = float(w(WorldOp::TY));
-                w(WorldOp::TSetY(bits(ty + offset)));
-                w(WorldOp::TSetLocation(id as u32));
+                w(WorldOp::TSetY(ty + offset));
+                w(WorldOp::TSetLocation(id));
             }
             if w(WorldOp::Airport(id)) != 0 {
                 w(WorldOp::AirportAdd(id));
@@ -584,8 +580,8 @@ fn place_in_area(w: &mut dyn FnMut(WorldOp) -> i64, id: i64) {
             let category = w(WorldOp::Category(id));
             let circles = (category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP)
                 && (w(WorldOp::FlightTime(id)) != 0 || w(WorldOp::HomeBase(id)) != 0);
-            w(WorldOp::StartAction(id as u32, if circles { ACTION_CIRCLE } else { ACTION_IDLE } as i32));
-            w(WorldOp::ActionChanged(id as u32));
+            w(WorldOp::StartAction(id, if circles { ACTION_CIRCLE } else { ACTION_IDLE } as i32));
+            w(WorldOp::ActionChanged(id));
         }
     }
     w(WorldOp::ObjSetInAreaCheck(saved[0]));
