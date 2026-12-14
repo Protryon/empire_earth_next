@@ -277,14 +277,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     for i in 1..g.world.num_players() as usize {
         let Some(p) = g.world.player(i) else { continue };
         let Some(tree) = p.tech_tree().filter(|_| !p.observer()) else { continue };
-        let team = crate::units::player_body::game::ee_units_player_body(
-            std::ptr::with_exposed_provenance_mut(p.handle() as usize),
-            crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
-            0,
-            0,
-            0,
-            0.0,
-        ) as i32;
+        let team = crate::units::player_body::team_index(&mut crate::units::group_host::GameGroups, p.handle()) as i32;
         l.create_table(0, 3);
         set_int(l, c"player", p.id() as i32);
         set_int(l, c"team", team);

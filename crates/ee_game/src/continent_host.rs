@@ -4,7 +4,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use ee_sim::astar::cm_io::{EeAStarCmIo, EE_ASTAR_CM_REGION_SIZE, EE_ASTAR_CM_SET_REGION_SIZE};
@@ -55,12 +54,10 @@ pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
             let t = crate::gamecpp::records::world_read();
             let player = WorldView::global(&t).and_then(|w| w.player(io.i[0] as usize)).map_or(0, |p| p.handle());
             drop(t);
-            ee_sim::units::player_rest::game::ee_units_player_rest(
-                core::ptr::with_exposed_provenance_mut::<c_void>(player as usize),
-                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_REGISTER,
-                0,
+            ee_sim::units::player_rest::register(
+                &mut ee_sim::units::player_rest::game::Game,
+                player,
                 i64::from(io.i[1] == 0),
-                0,
             );
         }
         EE_ASTAR_CM_REGION_SIZE => return i64::from(REGION_SIZE.load(Ordering::Relaxed)),

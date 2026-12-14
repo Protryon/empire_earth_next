@@ -12,7 +12,6 @@ use std::ptr::null_mut;
 use crate::units::cls_dispatch::*;
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
-use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
@@ -367,7 +366,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 if mark_dying_is_complex(unit) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), 1, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), 1, 0, 0);
+                    crate::units::eu_body::game::kill(unit, true, false, false);
                 }
                 0
             }
@@ -431,13 +430,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_MOVE_TO_TILE => {
-                crate::units::eu_body::game::ee_units_eu_body(
-                    EE_UNITS_EU_DO_MOVE_TO,
-                    p(unit),
-                    b as i32 as i64,
-                    c as i32 as i64,
-                    0,
-                );
+                crate::units::eu_body::game::move_to(unit, (b as i32 as i64, c as i32 as i64), false);
                 0
             }
             EE_UNITS_EUM_CARBON_ROCK => {
@@ -633,13 +626,10 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             EE_UNITS_CU_PLAYER_CLEAR_SELECTED_VIEWED => {
-                crate::units::player_body::game::ee_units_player_body(
-                    p(b as u64),
-                    crate::units::player_body::EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED,
+                crate::units::player_body::set_selected_viewed_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    b as u64,
                     0,
-                    0,
-                    0,
-                    0.0,
                 );
                 0
             }
@@ -649,7 +639,7 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_FLIES_OVER => class_test(EE_UNITS_BODY_FLIES_OVER, the_class()),
             EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
             // the area-effect lists' sizes (the record's)
-            EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => {
+            EE_UNITS_CU_AFFECTING_COUNT => {
                 with_unit(unit, |u| u.complex.mAffectingAreaEffects.len() as i64).unwrap_or(0)
             }
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => {
@@ -799,7 +789,7 @@ pub(in crate::units) fn cu_fwd(
                 if mark_dying_is_complex(a) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), flags, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(a), flags, 0, 0);
+                    crate::units::eu_body::game::kill(a, b != 0, false, false);
                 }
                 0
             }
@@ -807,12 +797,12 @@ pub(in crate::units) fn cu_fwd(
                 if mark_dying_is_complex(a) {
                     crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0);
                 } else {
-                    crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(a), 0, 0, 0);
+                    crate::units::eu_body::game::kill(a, false, false, false);
                 }
                 0
             }
             EE_UNITS_CU_UNIT_KILL => {
-                crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), b & 7, 0, 0);
+                crate::units::eu_body::game::kill(unit, b & 1 != 0, b & 2 != 0, b & 4 != 0);
                 0
             }
             EE_UNITS_CU_UNIT_REMOVE => {

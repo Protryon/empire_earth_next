@@ -442,13 +442,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         | EE_UNITS_UC_SEEN_BY_CURRENT
         | EE_UNITS_UC_R_IS_SEEN
         | EE_UNITS_UC_IS_SEEN
-        | EE_UNITS_UC_R_DOPPLER_PITCH
-        | EE_UNITS_UCA_FIGHTER_CLASS => {
+        | EE_UNITS_UC_R_DOPPLER_PITCH => {
             enum WorldData {
                 Cinematic(bool),
                 Viewer(u64),
                 Camera([f32; 3]),
-                Fighter(u64),
             }
             let view = with_read(|t| {
                 let w = WorldView::global(t)?;
@@ -458,7 +456,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                         let m = &w.rts().get().mTransformation.m;
                         WorldData::Camera([m[0][3], m[1][3], m[2][3]])
                     }
-                    EE_UNITS_UCA_FIGHTER_CLASS => WorldData::Fighter(w.player(b as usize)?.handle()),
                     _ => WorldData::Viewer(w.current_player().map_or(0, |p| p.handle())),
                 })
             })?;
@@ -473,7 +470,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     crate::units::uu_adapt::doppler_pitch_of(a, f[0], position, &mut f[2]);
                     0
                 }
-                WorldData::Fighter(player) => tech_node(player, c, node_unit_class)?? as i64,
             }
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
@@ -640,10 +636,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[1] = orient.pitch;
             f[2] = orient.roll;
             0
-        }
-        EE_UNITS_UCA_AIRPLANE_MODEL => {
-            let pm = class_links(class)?.mPhysicsModel.raw();
-            i64::from(crate::units::uc_view::physics_model_kind(pm).is_some_and(|k| k == 1 || k == 10))
         }
         EE_UNITS_UC_LEVEL_GROUND => {
             use crate::units::uu::UuHost;
@@ -916,14 +908,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             class_at(unit_type as i32 as usize) as i64
         }
         EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
-            use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_MEDIA_CHECK};
             let unit_type = ClassProfile::read(class)?.unit_type;
-            ee_units_player_rest(
-                p(a),
-                EE_UNITS_PLAYER_REST_MEDIA_CHECK,
-                unit_type as u64,
-                i64::from(op == EE_UNITS_UC_CHECK_BUTTONS),
-                0,
+            crate::units::player_rest::media_check(
+                &mut crate::units::player_rest::game::Game,
+                a as u64,
+                unit_type as i32,
+                op == EE_UNITS_UC_CHECK_BUTTONS,
             );
             0
         }
@@ -1031,7 +1021,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, -10000.0, -10000.0);
             0
         }
-        EE_UNITS_UCA_CLASS_AT => class_at(b as usize) as i64,
         EE_UNITS_UCB_FACING_QUARTER_AT => {
             crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32) as i32 as i64
         }

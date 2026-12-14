@@ -8,7 +8,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use crate::gamecpp::pobj;
-use std::ffi::{c_void, CString};
+use std::ffi::CString;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
@@ -171,13 +171,7 @@ fn action(action: CheatAction, player: u32) {
         CheatAction::Heal => each_unit(pl, |u| {
             if uf(u).mHitPoints > 0 {
                 // SAFETY: a live unit
-                ee_sim::units::eu_body::game::ee_units_eu_body(
-                    ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                    u as *mut c_void,
-                    stats(u).mMaxHitPoints as i64,
-                    0,
-                    0,
-                );
+                ee_sim::units::eu_body::game::set_hit_points(u as u64, stats(u).mMaxHitPoints as i64);
             }
         }),
         CheatAction::Refuel => each_unit(pl, |u| {

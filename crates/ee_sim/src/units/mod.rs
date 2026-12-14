@@ -246,14 +246,15 @@ pub mod unit_fields;
 pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;
+#[cfg(not(test))]
+pub(crate) mod unit_queries;
 pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;
 pub mod unload;
-pub(crate) mod upd_calls;
 pub mod upd_entry;
-pub mod upd_split;
 pub mod update;
+mod update_steps;
 pub mod update_views;
 pub mod upgrade_media;
 pub mod us_check;

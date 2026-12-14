@@ -44,15 +44,9 @@ use ee_sim::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES;
 use ee_sim::units::cu_world::{EE_UNITS_CU_DO_GO_FANATIC, EE_UNITS_CU_DO_SET_HOME_BASE};
 use ee_sim::units::group_host::{self as gh, ee_units_selection};
 use ee_sim::units::group_obj::EeUnitsGroup;
-use ee_sim::units::player_body::game::ee_units_player_body;
-use ee_sim::units::player_body::{
-    EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, EE_UNITS_PLAYER_DO_UNSELECT_ALL,
-};
 use ee_sim::units::player_econ::{
     EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
 };
-use ee_sim::units::player_rest::game::ee_units_player_rest;
-use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT;
 use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
@@ -1121,17 +1115,12 @@ fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
 /// EEPlayer::SetGameResult.
 fn set_game_result(pl: P, state: i64) {
     // SAFETY: the live player
-    ee_units_player_rest(pl as *mut c_void, EE_UNITS_PLAYER_REST_SET_GAME_RESULT, 0, state as i32 as i64, 0);
-}
-
-/// The player's member `what` with one argument (EEPlayer's one-call members over ee_sim player_body.rs).
-fn player_body(pl: P, what: u32, a: u64) {
-    ee_units_player_body(pl as *mut c_void, what, a, 0, 0, 0.0);
+    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, pl as u64, state as i32);
 }
 
 /// EEPlayer::UnselectAllUnits.
 fn unselect_all(pl: P) {
-    player_body(pl, EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0);
+    ee_sim::units::player_body::unselect_all_units(&mut ee_sim::units::group_host::GameGroups, pl as u64);
 }
 
 /// EE_NETMSG_OP_RESOURCE: a resource added (0), taken (1), traded (2) or a tribute recorded.
@@ -1357,7 +1346,11 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)
-            player_body(pl, EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, i[1] as u8 as u64);
+            ee_sim::units::player_body::clear_saved_group(
+                &mut ee_sim::units::group_host::GameGroups,
+                pl as u64,
+                i[1] as u8 as i32,
+            );
         }
         EE_NETMSG_PACT_ASSIGN_SAVED => {
             group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup.raw());
@@ -1438,7 +1431,11 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
         EE_NETMSG_SEL_COPY => {
             let (selection, viewed) = selected_group_and_viewed(pl);
             group_with(selection, 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
-            player_body(pl, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, viewed);
+            ee_sim::units::player_body::set_selected_viewed_unit(
+                &mut ee_sim::units::group_host::GameGroups,
+                pl as u64,
+                viewed,
+            );
         }
         EE_NETMSG_SEL_RESET => {
             unselect_all(pl);

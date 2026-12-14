@@ -742,13 +742,6 @@ pub mod game {
         }
 
         fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
-            use crate::units::ghost_more::{EE_UNITS_GHOST_M_WRITE_PLAYER_ID, EE_UNITS_GHOST_M_WRITE_ULONG};
-            // Both writes use the same per-call file set by Save. The owner
-            // lookup releases its world borrow before writing the player ID.
-            let a = match op {
-                EE_UNITS_GHOST_M_WRITE_ULONG | EE_UNITS_GHOST_M_WRITE_PLAYER_ID => self.scratch.file,
-                _ => a,
-            };
             if let Some(v) = self.scratch.apply(op, ghost, a, b, c) {
                 return v;
             }
