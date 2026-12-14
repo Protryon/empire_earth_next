@@ -24,7 +24,6 @@ use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, WorldView};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
-use crate::sight_capture::ee_app_sight_record;
 use ee_sim::terrain::ground::SlopeAxis;
 
 /// cbindgen:ignore
@@ -360,21 +359,21 @@ pub fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation)
 /// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
 pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_void) {
     // kSightFogSeen, kSightExploreUnseen, kSightPrepareSave (ee/EESightCapture.h; EEMap.cpp checks them)
-    const KINDS: [u32; 3] = [15, 16, 17];
-    crate::sight_capture::ee_app_sight_open_whole(KINDS[pass as usize], player);
-    let world = crate::gamecpp::records::g_world() as u64;
-    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(world, map as u64, pass, player as u64);
-    if pass == 2 {
-        for i in 1..rts(map as P).mU19561C as usize {
-            let player = crate::gamecpp::records::g_player(i) as *mut c_void;
-            // SAFETY: a live player of the world, on the simulation thread
-            #[cfg(not(test))]
-            sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0);
-            #[cfg(test)]
-            let _ = player;
+    use ee_sim::app::sight_capture::Sight;
+    const KINDS: [Sight; 3] = [Sight::FogSeen, Sight::ExploreUnseen, Sight::PrepareSave];
+    ee_sim::app::sight_capture::whole(KINDS[pass as usize], player as u64, || {
+        ee_sim::units::tile_sight_host::map_sight(KINDS[pass as usize], player as u64);
+        if pass == 2 {
+            for i in 1..rts(map as P).mU19561C as usize {
+                let player = crate::gamecpp::records::g_player(i) as *mut c_void;
+                // SAFETY: a live player of the world, on the simulation thread
+                #[cfg(not(test))]
+                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0);
+                #[cfg(test)]
+                let _ = player;
+            }
         }
-    }
-    crate::sight_capture::ee_app_sight_close();
+    });
 }
 
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
@@ -581,29 +580,6 @@ pub fn map_save_finish(m: P) -> i32 {
     0
 }
 
-// ---- TSGT (TEST ONLY)
-
-/// The sight capture's record for the world's map, with the tile's index in the map's tile array (-1: not one of
-/// them).
-pub fn ee_gamecpp_map_sight_record(
-    shape: u32,
-    kind: u32,
-    player: u64,
-    tile: u64,
-    tile_x: i32,
-    tile_y: i32,
-    value: u32,
-    args: [f32; 5],
-) {
-    let m = super::map::world_map();
-    if m == 0 {
-        return;
-    }
-    let index = map_mut(m).array_index_of_handle(tile).map_or(-1, |i| i as i32);
-    let terrain = super::rast::terrain_of(m);
-    ee_app_sight_record(shape, kind, player, tile, index, tile_x, tile_y, value, args, m as u64, terrain);
-}
-
 // ---- the map's host for ee_app map.rs (was EEMapHostOp, EEMapHost, EEMapEdit)
 
 fn terrain_type_color_set(color_type: i32) -> i64 {
@@ -721,19 +697,10 @@ impl MapHost for MapIoHost {
     }
     fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
         use ee_sim::units::tile_sight_host as ts;
-        let scope = if shared && add {
-            ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED
-        } else if shared {
-            ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED
-        } else if add {
-            ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN
-        } else {
-            ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN
-        };
-        ts::player_sight_at(scope, self.player as u64, x as i64, y as i64);
+        ts::player_sight_at(self.player as u64, [x, y], shared, add);
     }
     fn count_cell(&mut self, x: i32, y: i32, on: bool) {
-        super::minimap::count_cell(x, y, on);
+        ee_sim::app::minimap::live::count_cell(x, y, on);
     }
 }
 

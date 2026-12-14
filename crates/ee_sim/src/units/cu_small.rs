@@ -68,8 +68,6 @@ pub const EE_UNITS_CU_S_SET_INVALID: i32 = 4027;
 pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 /// `mReferenceCount = 0`
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
-/// `EEComplexUnit::sMemoryPool.Delete(this)`
-pub const EE_UNITS_CU_S_POOL_DELETE: i32 = 4030;
 /// Marker for the insurance chat line sent to the player.
 pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
@@ -98,9 +96,10 @@ pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
 pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES, EE_UNITS_CU_S_POOL_DELETE] {
+    for op in [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES] {
         q(h, op, unit);
     }
+    h.service(crate::units::cu_body::ComplexService::Delete { unit });
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -280,12 +279,19 @@ mod tests {
 
     #[derive(Default)]
     struct Rec {
+        deleted: Option<(u64, usize)>,
         log: Vec<(i32, u64, i64, i64)>,
         answers: Vec<(i32, i64)>,
         queues: i64,
     }
 
     impl CuHost for Rec {
+        fn service(&mut self, request: crate::units::cu_body::ComplexService<'_>) {
+            if let crate::units::cu_body::ComplexService::Delete { unit } = request {
+                self.deleted = Some((unit, self.log.len()));
+            }
+        }
+
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
             assert_eq!(unit, 1);
             self.log.push((op, a, b, c));
@@ -310,7 +316,8 @@ mod tests {
         );
         let mut r = Rec::default();
         last_dereference(&mut r, 1);
-        assert_eq!(ops(&r), [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES, EE_UNITS_CU_S_POOL_DELETE]);
+        assert_eq!(r.deleted, Some((1, 2)));
+        assert_eq!(ops(&r), [EE_UNITS_CU_S_FREE_NODE, EE_UNITS_CU_S_ZERO_REFERENCES]);
     }
 
     #[test]

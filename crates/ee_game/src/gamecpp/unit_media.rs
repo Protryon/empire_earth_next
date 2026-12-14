@@ -61,12 +61,16 @@ pub fn ee_units_snd_play(command: Command<'_>) {
     }
 }
 
-/// `EEGraphicEffect::Load(false)` (`load`) / `Unload()` (`!load`).
-pub fn ee_units_fx_media(effect: u64, load: bool) {
-    if load {
-        effect_load(effect as usize, false);
-    } else {
-        effect_unload(effect as usize);
+pub fn ee_units_fx_media(effect: u64, op: ee_sim::host::FxMediaOp) {
+    use ee_sim::host::FxMediaOp;
+    match op {
+        FxMediaOp::Load => {
+            effect_load(effect as usize, false);
+        }
+        FxMediaOp::Unload => {
+            effect_unload(effect as usize);
+        }
+        FxMediaOp::Release => super::release_counted(effect as usize),
     }
 }
 

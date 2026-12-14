@@ -62,6 +62,7 @@ pub fn only_tags(tags: &[u32]) -> Vec<u32> {
 
 #[derive(Default)]
 pub struct Recording {
+    pub(super) sight: super::sight_capture::Scopes,
     stream: OnceLock<Option<Mutex<CaptureStream<BufWriter<File>>>>>,
 }
 
@@ -232,7 +233,7 @@ mod tests {
         let path = std::env::temp_dir().join(name);
         let writer = BufWriter::new(File::create_new(&path).unwrap());
         let stream = OnceLock::from(Some(Mutex::new(CaptureStream::new(writer))));
-        let owner = Arc::new(Recording { stream });
+        let owner = Arc::new(Recording { stream, ..Default::default() });
         run(&owner);
         owner.flush();
         drop(owner);

@@ -64,9 +64,8 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
     crate::units::rec::with_player_mut(p, |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
+        pl.ai_session().game_log.income(pl, index, amount);
     });
-    #[cfg(not(test))]
-    (crate::host::game().ee_game_log_income)(p, index, amount);
 }
 
 /// `EEPlayer::TakeResource`.
@@ -136,24 +135,24 @@ pub fn own_clear(p: u64) {
 /// `EEPlayer::RepairPointers`.
 pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
     #[cfg(not(test))]
-    return crate::units::player_body::game::run_body(
+    return crate::units::player_body::repair_pointers(
+        &mut crate::units::group_host::GameGroups,
         p,
-        crate::units::player_body::EE_UNITS_PLAYER_DO_REPAIR_POINTERS,
-        (major as u64, minor as i64, 0),
-        0.0,
-    ) as i32;
+        major as i32,
+        minor as i32,
+    );
     #[cfg(test)]
     0
 }
 
-/// `EEPlayer::UnitsSwapped`: (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
-pub fn own_units_swapped(p: u64, swaps: &[[usize; 2]], vector: u64) {
+/// `EEPlayer::UnitsSwapped`: replace handles in physics order.
+pub fn own_units_swapped(p: u64, swaps: &[(u64, u64)]) {
     #[cfg(not(test))]
     {
-        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps, vector);
+        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps);
     }
     #[cfg(test)]
-    let _ = (p, swaps, vector);
+    let _ = (p, swaps);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -325,17 +324,15 @@ pub(crate) fn unit_stranded(player: u64, unit: u64) {
     }
 }
 
-/// `UnitsSwapped(swaps)`: (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
+/// Convert the physics pairs once. AI, player, goal and air traffic updates
+/// all borrow the same ordered list, including pairs with a null handle.
 #[cfg(not(test))]
-pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]], vector: *mut c_void) {
+pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]]) {
     let p = player as u64;
+    let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
     match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => {
-            let pairs: Vec<cp::EeCpUnitSwap> =
-                swaps.iter().map(|&[old, new]| cp::EeCpUnitSwap { old: old as u64, new: new as u64 }).collect();
-            cp::ee_cp_pl_units_swapped(p, &pairs, vector as u64)
-        }
-        _ => own_units_swapped(p, swaps, vector as u64),
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_units_swapped(p, &pairs),
+        _ => own_units_swapped(p, &pairs),
     }
 }
 
@@ -410,15 +407,12 @@ pub fn ee_units_player_clear(player: *mut c_void) {
     }
 }
 
-/// `RepairPointers(major, minor)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Repair a player now. The load pass can defer computer managers until
+/// every player's towns have been rebuilt.
 #[cfg(not(test))]
-pub fn ee_units_player_repair_pointers(player: *mut c_void, major: u32, minor: u32) -> i32 {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_repair_pointers(p, major, minor),
-        _ => own_repair_pointers(p, major, minor),
+pub fn repair_pointers(player: u64, version: (u32, u32), deferred: Option<&mut cp::DeferredManagers>) -> i32 {
+    match kind_of(player) {
+        EeUnitsPlayerKindTag::Computer => cp::repair_pointers(player, version, deferred),
+        _ => own_repair_pointers(player, version.0, version.1),
     }
 }

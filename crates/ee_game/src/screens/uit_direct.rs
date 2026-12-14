@@ -73,7 +73,7 @@ pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     if let Some(rec) = super::ui_objects::UI.matching(core::ptr::with_exposed_provenance(ui)) {
-        rec.mIconBarUpdatePosted.store(false, std::sync::atomic::Ordering::Release);
+        rec.posts.acknowledge_icon_bar();
     }
 }
 /// The status box call's unit (`(int64_t)mUnit`).

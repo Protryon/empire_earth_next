@@ -13,8 +13,18 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Default, Debug)]
 pub struct SharedWorld {
+    pub ui: super::ui_posts::UiRegistration,
+    pub log: Arc<super::game_log::GameLog>,
+    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,
     pub sounds: crate::units::audio::Sounds,
+    pub environment: Arc<super::environment::Environment>,
+    pub camera: super::camera_targets::CameraTargets,
+    pub minimap: crate::app::minimap_state::MiniMap,
+    /// Recursive section shared by simulation placement, the editor and rendering.
+    /// Never wait on it while borrowing the arena.
+    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.
@@ -71,10 +81,6 @@ pub struct GameHooks {
     pub world_game_options: fn(u64) -> u64,
     /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
     pub world_lobby_options: fn(u64) -> u64,
-    /// `gWorld.mUnits.mFirst` (first unit in the world's unit chain, 0 if none).
-    pub world_units_first: fn() -> u64,
-    /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-    pub is_world_units_head: fn(u64) -> bool,
     /// `EETechHost`: the tech tree walk host callback.
     pub tech_host: crate::tech::nodes::EeTechHostFn,
     /// `gPhysics` pointer (0 before physics exists).
@@ -113,6 +119,12 @@ pub fn shared() -> Arc<SharedWorld> {
     {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
 }
 
 pub fn area_records() -> Arc<AreaRecords> {
@@ -351,12 +363,16 @@ pub fn world_lobby_options(world: u64) -> u64 {
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
 pub fn world_units_first() -> u64 {
-    hooks().map_or(0, |h| (h.world_units_first)())
+    if is_installed() {
+        crate::units::uu_cases::chain_first()
+    } else {
+        0
+    }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits` (`false` if unregistered).
+/// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
-    hooks().is_some_and(|h| (h.is_world_units_head)(link))
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EETechHost`: the tech tree walk host callback (`None` if unregistered).
@@ -388,6 +404,7 @@ pub fn effect_detail() -> u32 {
 pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
     hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
 }
+
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {

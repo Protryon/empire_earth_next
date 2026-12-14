@@ -88,10 +88,6 @@ pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
 pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-/// `mWaypoints.clear()`
-pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
-/// `mGoalQueues.clear()`
-pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
 /// `mConversionEffect.mValue = -1`
@@ -104,8 +100,6 @@ pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
 pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
 /// `mPhysicalModel.SetFrame(0)`
 pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
-/// `mGoalQueues.resize(b, EEUnitVectorItem(this))`
-pub const EE_UNITS_CU_RESIZE_GOAL_QUEUES: i32 = 594;
 // FreeNode's
 /// `EEUnit::FreeNode()`
 pub const EE_UNITS_CU_UNIT_FREE_NODE: i32 = 603;
@@ -550,8 +544,6 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
     for op in [
-        EE_UNITS_CU_RESET_WAYPOINTS,
-        EE_UNITS_CU_RESET_GOAL_QUEUES,
         EE_UNITS_CU_AREA_EFFECTS_CLEAR,
         EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
         EE_UNITS_CU_AFFECTING_CLEAR,
@@ -579,8 +571,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
     s.q(EE_UNITS_CU_PM_RESET_LOCATION);
     s.q(EE_UNITS_CU_PM_RESET_FRAME);
-    s.h.update_life(unit, LifeUpdate::ResetAppearance);
-    s.qb(EE_UNITS_CU_RESIZE_GOAL_QUEUES, goal_queues);
+    s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
@@ -969,7 +960,7 @@ pub enum LifeUpdate {
     ResetMapState,
     ResetRecord(EeUnitsComplexResetIn),
     ResetLinks,
-    ResetAppearance,
+    ResetAppearance { queues: usize },
     ResetAfterRelease,
     Initialize(InitialProperties),
     FreeParts,
@@ -979,14 +970,53 @@ pub enum LifeUpdate {
     Wheels(Vec<EeUnitsWheel>),
 }
 
+/// Detached goal queues are destroyed only after the arena borrow ends.
+/// An initial clear detaches the full list, while shrinking removes one tail
+/// queue at a time so its destructor can observe the remaining queues.
+#[allow(clippy::vec_box)]
+pub(super) enum QueueCleanup {
+    Done,
+    Removed(Vec<Box<crate::units::goals::EeUnitsGoalQueue>>),
+    Excess(Box<crate::units::goals::EeUnitsGoalQueue>, usize),
+}
+
+impl QueueCleanup {
+    pub(super) fn pop(unit: &mut crate::world::Unit, count: usize) -> Self {
+        unit.pop_owned_goal_queue().map_or(Self::Done, |queue| Self::Excess(queue, count - 1))
+    }
+}
+
 impl LifeUpdate {
+    pub(super) fn apply_to_unit(self, unit: &mut crate::world::Unit) -> QueueCleanup {
+        let queues = match &self {
+            Self::ResetCollections => {
+                reset_collections(&mut unit.complex);
+                if let Some(path) = &mut unit.waypoints {
+                    path.clear();
+                }
+                return QueueCleanup::Removed(unit.drain_owned_goal_queues());
+            }
+            Self::ResetAppearance { queues } => Some(*queues),
+            _ => None,
+        };
+        self.apply(&mut unit.complex);
+        if let Some(len) = queues {
+            let current = unit.goal_queues().len();
+            if len < current {
+                return QueueCleanup::pop(unit, current - len);
+            }
+            crate::units::goals::resize_unit_goal_queues(unit, len);
+        }
+        QueueCleanup::Done
+    }
+
     pub fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
         match self {
             Self::ResetCollections => reset_collections(cx),
             Self::ResetMapState => reset_map_state(cx),
             Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
             Self::ResetLinks => reset_links(cx),
-            Self::ResetAppearance => reset_appearance(cx),
+            Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
             Self::Initialize(props) => {
                 cx.mCargoRoom = props.cargo_room;

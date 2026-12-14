@@ -137,9 +137,6 @@ pub struct World {
     /// Nested A* search events and path-manager capture records for this world.
     pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
-    /// Deferred computer-player restores during save loading (moved from `cp::player_game::DEFERRED`).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) cp_deferred_restores: Vec<(u64, i32)>,
     /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
     pub(crate) event_table: crate::scenario::event::EvTable,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
@@ -203,6 +200,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
+        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
         Self {
             unit_classes: UnitClassTable::default(),
             upgrade_locks: Default::default(),
@@ -224,9 +222,12 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            shared: Default::default(),
+            shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
+                log: ai_session.game_log.clone(),
+                ..Default::default()
+            }),
             recording: Default::default(),
-            ai_session: Default::default(),
+            ai_session,
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,
@@ -252,7 +253,6 @@ impl Default for World {
             cm_capturing: false,
             search_runs: Vec::new(),
             path_scopes: Vec::new(),
-            cp_deferred_restores: Vec::new(),
             event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]

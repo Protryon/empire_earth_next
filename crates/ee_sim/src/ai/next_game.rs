@@ -27,6 +27,14 @@ use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAN
 use crate::world::{ClassView, NodeView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
+/// Script inputs supplied by the game at the start of a physics tick.
+/// Saved games persist the AI id and script, and resolve capabilities again on open.
+#[derive(Clone, Copy)]
+pub struct ScriptInputs<'a> {
+    pub game_seed: Option<u32>,
+    pub catalog: &'a [crate::ai::manifest::Entry],
+}
+
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
     crate::cp::objects::with_objects(me as u64, |o| {
@@ -37,24 +45,25 @@ pub fn next_state_get(me: *mut c_void) -> *mut c_void {
     })
 }
 
+fn uses_next(me: CpHandle) -> bool {
+    !me.is_null() && crate::cp::objects::with_objects(me.0, |o| o.mEngine == ENGINE_NEXT && !o.mNextState.is_null())
+}
+
 /// `EECPEngineAI`: computer player `me`'s AI id (empty: not the next engine, or no state).
 pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
     let me = CpHandle::from_ptr(me);
-    if me.is_null() {
-        return Vec::new();
-    }
-    let has_next = crate::cp::objects::with_objects(me.0, |o| o.mEngine == ENGINE_NEXT && !o.mNextState.is_null());
-    if !has_next {
+    if !uses_next(me) {
         return Vec::new();
     }
     with_next_mut(me, |s| s.ai.clone())
 }
 
 /// The persisted id selects capabilities even when a script override is active.
-pub(super) fn engine_entry(me: CpHandle) -> Option<&'static crate::ai::manifest::Entry> {
-    let id = engine_ai(me.as_ptr());
-    let entries = (crate::host::game().ee_ai_next_catalog)();
-    crate::ai::manifest::find_id(entries, &id).map(|index| &entries[index])
+pub(super) fn capabilities(me: CpHandle) -> Option<Capabilities> {
+    if !uses_next(me) {
+        return None;
+    }
+    with_next_mut(me, |s| s.capabilities)
 }
 
 /// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
@@ -92,12 +101,6 @@ pub(super) fn now() -> u32 {
 /// Emit under the supplied manager or the current manager of this player.
 fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[u8]) -> bool {
     super::trace_line::trace_out(me, manager, cstr(event.as_bytes()).as_bytes(), cstr(text).as_bytes())
-}
-
-/// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
-pub(crate) fn debug_and_log(line: &CStr) {
-    debug_out(line);
-    (crate::host::game().ee_game_log_line)(line.to_bytes());
 }
 
 /// The binding trace's output (`ESDebugOut("%s", text)`).
@@ -437,7 +440,12 @@ pub(crate) fn free_next_state(me: CpHandle) {
 
 /// Sets the computer player's AI id (making its next state when missing).
 pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
-    with_next_mut(me, |s| s.ai = ai.to_vec());
+    with_next_mut(me, |s| {
+        if s.ai != ai {
+            s.capabilities = None;
+            s.ai = ai.to_vec();
+        }
+    });
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
@@ -1780,7 +1788,7 @@ fn status_text(status: u32) -> String {
 
 /// `EECPNextError`: a failed call: a next.error line in the AI trace and the game log; EE-SIM also writes it to
 /// stderr. The seat issues no orders this step; the reflexes go on.
-fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, message: &[u8]) {
+fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, message: &[u8]) {
     let status = status_text(status);
     let message = next_value::one_line(message);
     let message =
@@ -1794,7 +1802,7 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        (crate::host::game().ee_game_log_line)(c.to_bytes());
+        session.game_log.line(c.to_bytes());
     }
     if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
@@ -1810,10 +1818,10 @@ fn truncate(s: &mut String, n: usize) {
     }
 }
 
-fn engine_log(text: &str) {
+fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
         ee_base::error::debug_out(line);
-        (crate::host::game().ee_game_log_line)(line);
+        session.game_log.line(line);
     });
 }
 
@@ -1836,10 +1844,9 @@ fn script_override(id: u32) -> Vec<u8> {
 }
 
 /// `EECPNextChooseScript`
-fn choose_script(id: u32, s: &mut NextState) -> Vec<u8> {
+fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
     let mut script = script_override(id);
     if script.is_empty() {
-        let entries = (crate::host::game().ee_ai_next_catalog)();
         if s.ai.is_empty() {
             s.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
         }
@@ -1874,15 +1881,16 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 ///
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
-fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
-    let seed = (crate::host::game().ee_ai_game_seed)();
+fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
+    let seed = scripts.game_seed.expect("game seed when opening a computer player script");
+    with_next_mut(me, |s| s.bind_manifest(scripts.catalog));
     let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, true);
     let (module, name) = with_next_mut(me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
         with_next_mut(me, |s| {
             s.lua = Some(lua);
-            error(me, Some(s), "load", st, &e);
+            error(session, me, Some(s), "load", st, &e);
         });
         return false;
     }
@@ -1899,7 +1907,7 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
             let (st, e) = last_error(&lua);
             with_next_mut(me, |s| {
                 s.lua = Some(lua);
-                error(me, Some(s), "restore", st, &e);
+                error(session, me, Some(s), "restore", st, &e);
             });
             return false;
         }
@@ -1916,23 +1924,26 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32) -> bool {
 }
 
 /// `EECPNextPrepare`: the next engine's start: resolves the script and loads it -> false when it cannot (logged).
-pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle) -> bool {
+pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
     let saved = scope(session, "next");
-    let ok = prepare(session, me);
+    let ok = prepare(session, me, scripts);
     scope(session, saved);
     ok
 }
 
-fn prepare(session: &Arc<Session>, me: CpHandle) -> bool {
+fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
     let id = player_id(me);
     let (need_open, ok_early) = with_next_mut(me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s);
+            s.script = choose_script(id, s, scripts.catalog);
             if s.script.is_empty() {
-                engine_log(&format!(
-                    "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
-                    String::from_utf8_lossy(&s.ai)
-                ));
+                engine_log(
+                    session,
+                    &format!(
+                        "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
+                        String::from_utf8_lossy(&s.ai)
+                    ),
+                );
                 s.failed = true;
                 return (false, false);
             }
@@ -1945,13 +1956,16 @@ fn prepare(session: &Arc<Session>, me: CpHandle) -> bool {
     if !need_open {
         return ok_early;
     }
-    if !open(session, me, id) {
+    if !open(session, me, id, scripts) {
         with_next_mut(me, |s| {
-            engine_log(&format!(
-                "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
-                String::from_utf8_lossy(&s.ai),
-                String::from_utf8_lossy(&s.script)
-            ));
+            engine_log(
+                session,
+                &format!(
+                    "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
+                    String::from_utf8_lossy(&s.ai),
+                    String::from_utf8_lossy(&s.script)
+                ),
+            );
             s.failed = true;
         });
         return false;
@@ -1974,9 +1988,9 @@ fn trace_step(session: &Session, id: u32, what: &str, view: &Value, orders: &Val
     crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
 }
 
-fn run_orders(me: CpHandle, s: &mut NextState, orders: &Value, what: &str) {
+fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value, what: &str) {
     match next_value::run_orders(orders) {
-        Err(m) => error(me, Some(s), what, STATUS_BAD_VALUE, m.as_bytes()),
+        Err(m) => error(session, me, Some(s), what, STATUS_BAD_VALUE, m.as_bytes()),
         Ok((lines, results)) => {
             for (event, text) in lines {
                 trace(me, None, event, &text);
@@ -1987,14 +2001,14 @@ fn run_orders(me: CpHandle, s: &mut NextState, orders: &Value, what: &str) {
 }
 
 /// `EECPNextStrategyStep`
-fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
+fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scripts: ScriptInputs<'_>) {
     let (failed, need_open) = with_next_mut(me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s);
+            s.script = choose_script(id, s, scripts.catalog);
             if s.script.is_empty() {
                 s.failed = true;
                 let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
-                error(me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
+                error(session, me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
                 return (true, false);
             }
         }
@@ -2003,7 +2017,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
     if failed {
         return;
     }
-    if need_open && !open(session, me, id) {
+    if need_open && !open(session, me, id, scripts) {
         with_next_mut(me, |s| s.failed = true);
         return;
     }
@@ -2024,10 +2038,10 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
     if !started {
         if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
-            with_next_mut(me, |s| error(me, Some(s), "init", st, &e));
+            with_next_mut(me, |s| error(session, me, Some(s), "init", st, &e));
         } else {
             trace_step(session, id, "init", &value, &orders);
-            with_next_mut(me, |s| run_orders(me, s, &orders, "init"));
+            with_next_mut(me, |s| run_orders(session, me, s, &orders, "init"));
         }
     }
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
@@ -2035,7 +2049,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
         let (st, e) = last_error(&lua);
         with_next_mut(me, |s| {
             s.lua = Some(lua);
-            error(me, Some(s), "step", st, &e);
+            error(session, me, Some(s), "step", st, &e);
         });
         return;
     }
@@ -2047,7 +2061,7 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View) {
     if has_shadow {
         shadow_step(me, &value, &orders);
     }
-    with_next_mut(me, |s| run_orders(me, s, &orders, "step"));
+    with_next_mut(me, |s| run_orders(session, me, s, &orders, "step"));
 }
 
 /// The per-unit interface was used (`EECPUnitsUsed`)
@@ -2088,7 +2102,7 @@ fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
 
 /// `EECPNextUpdate`'s body after the classic tick's bookkeeping (EEComputerPlayer's, in EECPNext.cpp): the epoch,
 /// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
-pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32) {
+pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32, scripts: ScriptInputs<'_>) {
     let Some((saved, id, view)) = world_read(|t| {
         let g = G::new(t, me)?;
         let id = g.id();
@@ -2187,7 +2201,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32)
         truncate(&mut sites, 199);
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
-    strategy_step(session, me, id, &view);
+    strategy_step(session, me, id, &view, scripts);
     trace::stats(session, me, time);
     scope(session, saved);
 }
@@ -2223,7 +2237,7 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
             s.shadow = Some(shadow);
         } else {
             let (st, e) = last_error(&shadow);
-            error(me, Some(s), "savecheck", st, &e);
+            error(session, me, Some(s), "savecheck", st, &e);
         }
     }
     trace(
@@ -2253,7 +2267,7 @@ pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
                 if let Some(lua) = s.lua.as_mut() {
                     if !lua.save_memory(&mut m) {
                         let (st, e) = last_error(lua);
-                        error(me, Some(s), "save", st, &e);
+                        error(&session, me, Some(s), "save", st, &e);
                         m.clear();
                         ok = false;
                     }
@@ -2306,14 +2320,14 @@ use crate::ai::units_state::{micro_step, MICRO_BUDGET, MICRO_NONE};
 
 /// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
 /// `micro` every 250 game ms.
-pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32) {
+pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
     let players = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()));
     for p in 1..players.min(64) {
         let Some((cp, micro)) = crate::ai::units_bind::player_tick(p as u8, time as i32) else { continue };
         let Some((deadline, due)) = micro_step(micro, time as i32) else { continue };
         match with_next_mut(cp, |s| micro_vm(s, due)) {
             MicroVm::Wait => continue,
-            MicroVm::Restore if !ee_ai_next_prepare(session, cp) => continue,
+            MicroVm::Restore if !ee_ai_next_prepare(session, cp, scripts) => continue,
             MicroVm::Ready | MicroVm::Restore => {}
         }
         crate::ai::units_bind::set_micro_next(cp, deadline);

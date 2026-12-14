@@ -26,12 +26,10 @@ use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use super::rast::{terrain_of, terrain_of_mut};
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
-use crate::sight_capture::{ee_app_sight_enter, ee_app_sight_leave, EE_APP_SIGHT_CIRCLE};
-
 use super::map::{
     ee_gamecpp_map_edit, ee_gamecpp_map_pick_default, ee_gamecpp_map_save_terrain_type, ee_gamecpp_map_screen_line,
-    ee_gamecpp_map_sight, ee_gamecpp_map_sight_record, map_create_map, map_initialize, map_save_finish,
-    map_save_set_default, map_save_tile, map_set_terrain_type,
+    ee_gamecpp_map_sight, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile,
+    map_set_terrain_type,
 };
 use super::{ptr, P};
 
@@ -49,9 +47,6 @@ const MX_MAPC_PAINT_TERRAIN_RECT: u32 = 4;
 const MX_MAPC_UPDATE_WATER: u32 = 6;
 const MX_MAPC_CREATE_MAP: u32 = 7;
 const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
-/// ee/EESightCapture.h's map kinds (static_assert'd in EEMap.cpp).
-const MX_SIGHT_MAP_ADD: u32 = 8;
-const MX_SIGHT_MAP_REMOVE: u32 = 9;
 /// ee_app_map_edit's entries.
 const MX_EDIT_WATER: u32 = 0;
 const MX_EDIT_CLIFFS: u32 = 2;
@@ -228,20 +223,9 @@ pub fn ee_gamecpp_mx_sight(
     shared: bool,
     add: bool,
 ) {
-    let outer = ee_app_sight_enter(); // TSGT (TEST ONLY)
-    ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
-    let world = super::map::world_map();
-    if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
-        // MAPS (TEST ONLY): the world map's
-        // SAFETY: a live player's record
-        let id = if player.is_null() { 0xffff_ffff } else { super::records::pl_rts_mut(player as P).mPlayerID as u32 };
-        crate::app::map_capture::capture_sight((!add) as u32, id, x, y, radius, shared, crate::rts::map::map(world));
-    }
-    if ee_app_sight_leave(outer) {
-        let kind = if add { MX_SIGHT_MAP_ADD } else { MX_SIGHT_MAP_REMOVE };
-        let args = [x, y, 0.0, 0.0, radius];
-        ee_gamecpp_map_sight_record(EE_APP_SIGHT_CIRCLE, kind, player as u64, 0, -1, -1, shared as u32, args);
-    }
+    ee_sim::app::sight_capture::map_sight(player as u64, [x, y], radius, shared, add, || {
+        ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
+    });
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)

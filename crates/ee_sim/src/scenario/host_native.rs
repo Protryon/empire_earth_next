@@ -94,6 +94,12 @@ pub fn world(
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
 ) -> Option<i64> {
+    if op == EE_SCENARIO_WX_POST_424 {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.icon_bar_once();
+        }
+        return Some(0);
+    }
     let (ctx_host, mut ctx_run) = match ctx {
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
@@ -583,9 +589,10 @@ pub fn world(
                 EE_SCENARIO_WX_CAL_HAS => !ctx_run.as_deref_mut().expect("effect run").mCalamity.is_null() as i64,
                 EE_SCENARIO_WX_CAL_KIND | EE_SCENARIO_WY_CAL_TARGET_KIND => {
                     let class = ctx_run.as_deref_mut().expect("effect run").mCalamity as u64;
-                    let kind =
-                        (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Handle(class))
-                            .map_or(0, |f| f.kind);
+                    let kind = crate::tech::calamity_record::class_snapshot(
+                        crate::tech::calamity_class::ClassKey::Handle(class),
+                    )
+                    .map_or(0, |f| f.kind);
                     crate::tech::calamity_class::ee_calamity_class_target_kind(kind) as i32 as i64
                 }
                 // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
@@ -1404,15 +1411,7 @@ pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, 
             };
             if op == EE_SCENARIO_WRITE_ADD_TRIBUTE {
                 let (direction, resource, amount) = (b as i32, c as i32, d as i32);
-                write_world(|world| {
-                    if let Some(pl) = world.player_by_handle_mut(player) {
-                        let at = (direction * 5 + resource - 2) as usize;
-                        let tribute = &mut pl.saved.mTributes[at];
-                        *tribute = tribute.wrapping_add(amount as u32);
-                    }
-                });
-                // Recording may query the editor and borrow the world again.
-                player_record(player, 1, 0x11 + i64::from(direction != 0), amount as i64);
+                crate::units::player_stats::Tribute { resource, amount }.record(player, direction != 0);
             } else {
                 player_record(player, u32::from(op == EE_SCENARIO_WRITE_STATISTIC_ADD), b, c);
             }

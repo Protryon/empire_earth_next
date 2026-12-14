@@ -1,8 +1,4 @@
-//! `EEAEManager.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 11): `CollectEffects` (a unit's
-//! effects onto the living units around a location; a radius-0 effect onto every player's units) and
-//! `FindEffect` (the active effect of a kind covering a point for a player), in the original's order. The unit
-//! passes are `area_effect_obj.rs`' (one C++ functor); the collector stays C++.
-
+//! Collect generated effects onto the living units around a location.
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_HEALING;
 
 use crate::screens::game_cpp::Cpp;
@@ -52,56 +48,6 @@ pub(crate) fn collect_effects<C: Cpp + ?Sized>(c: &mut C, radius: f32, x: f32, y
     }
 }
 
-/// `FindEffect(kind, x, y, player, mode, exclude)` on the manager `manager`: the first active effect, skipping
-/// protected owners' and effects in the excluded unit's generated list, of the kind (immunities
-/// only in immunity mode `mode`) that affects the player (by the reversed test in immunity mode) and covers the
-/// point; 0 without one.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn find_effect<C: Cpp + ?Sized>(
-    c: &mut C,
-    manager: usize,
-    kind: i64,
-    x: f32,
-    y: f32,
-    player: u64,
-    mode: bool,
-    exclude: Option<ee_sim::ids::AreaOwnerHandle>,
-) -> usize {
-    let count = c.aem_effects_count(manager);
-    for i in 0..count {
-        let effect = c.aem_effects_at(manager, i);
-        let owner = c.aeh_owner(effect);
-        if owner != 0 && c.aem_unit_protected(owner) {
-            continue;
-        }
-        if let Some(owner) = exclude {
-            let excluded = c.aes_own_count(owner.raw());
-            if (0..excluded).any(|j| c.aes_own_at(owner.raw(), j) == effect) {
-                continue;
-            }
-        }
-        if mode && !c.aem_is_immunity(effect) {
-            continue;
-        }
-        if c.aem_effect_kind(effect) != kind {
-            continue;
-        }
-        let owner_player = super::area_effect_obj::fields(effect).mPlayer as i64;
-        let affects = if !mode {
-            c.aem_affects_player(effect, owner_player, player)
-        } else {
-            c.aem_affects_player_reversed(effect, owner_player, player)
-        };
-        if !affects {
-            continue;
-        }
-        if c.aem_in_range(effect, x, y) {
-            return effect;
-        }
-    }
-    0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,24 +77,5 @@ mod tests {
             "aem_unit_complex(1)\naem_covers(50, 3, 11, 10.0, 20.0)\naem_affecting_add(11, 50)\naem_applied_to(50, 11)\n\
              aem_effect_kind(50)\nael_show_on(50, 11)"
         ));
-    }
-
-    #[test]
-    fn find_skips_the_excluded_and_tests_the_reversed_players_in_immunity_mode() {
-        let mut fake = Fake::default();
-        let effect =
-            crate::screens::area_effect_store::fixture::effect(ee_sim::tech::area_effect::EeAreaEffectFields {
-                mPlayer: 2,
-                ..Default::default()
-            });
-        let id = effect.id;
-        fake.answer("aem_effects_count", &[2]).answer("aem_effects_at", &[50, id as i64]);
-        fake.answer("aes_own_count", &[1, 1]).answer("aes_own_at", &[50, 50]);
-        fake.answer("aem_is_immunity", &[1]).answer("aem_effect_kind", &[4]);
-        fake.answer("aem_affects_player_reversed", &[1]).answer("aem_in_range", &[1]);
-        assert_eq!(find_effect(&mut fake, 1, 4, 3.0, 4.0, 5, true, ee_sim::ids::AreaOwnerHandle::from_raw(8)), id);
-        assert!(fake
-            .calls()
-            .contains(&format!("aem_affects_player_reversed({id}, 2, 5)\naem_in_range({id}, 3.0, 4.0)")));
     }
 }

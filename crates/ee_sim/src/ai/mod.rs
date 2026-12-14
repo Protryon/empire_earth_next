@@ -63,6 +63,7 @@ mod golden_lua;
 /// is already borrowed, so these short operations use their own locks.
 #[derive(Debug, Default)]
 pub struct Session {
+    pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
     traces: trace_line::Traces,
     inbox: chat::Inbox,
     names: names_db::Tables,

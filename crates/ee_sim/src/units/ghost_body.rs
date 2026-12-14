@@ -714,6 +714,7 @@ pub mod game {
     pub struct Preview<C> {
         scratch: Scratch,
         queries: C,
+        locks: Vec<ee_base::ts::safe::SectionGuard>,
     }
 
     impl Default for Preview<NoCursor> {
@@ -724,7 +725,7 @@ pub mod game {
 
     impl<C: PlacementQueries> Preview<C> {
         pub fn new(queries: C) -> Self {
-            Self { scratch: Scratch::default(), queries }
+            Self { scratch: Scratch::default(), queries, locks: Vec::new() }
         }
     }
 
@@ -763,6 +764,14 @@ pub mod game {
                 return v;
             }
             match op {
+                EE_UNITS_GHOST_LOCK_ENTER => {
+                    self.locks.push(crate::world::game_hooks::shared().ghost_units.lock());
+                    0
+                }
+                EE_UNITS_GHOST_LOCK_LEAVE => {
+                    drop(self.locks.pop().expect("paired placement lock"));
+                    0
+                }
                 EE_UNITS_GHOST_VIEW_CONTAINS => i64::from(self.queries.in_view()),
                 EE_UNITS_GHOST_POINT_UNIT_OR_TILE => {
                     let (found, point) = self.queries.ground();

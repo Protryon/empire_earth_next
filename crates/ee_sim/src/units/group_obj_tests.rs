@@ -932,8 +932,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.body_answers.get_mut(&op).and_then(|q| q.pop_front()).unwrap_or(0)
     }
-    fn replace_complex(&mut self, unit: u64, vector: u64) {
-        self.log.push(format!("swaps complex {unit:#x} {vector:#x}"));
+    fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
+        self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
     }
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
@@ -1034,7 +1034,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.complex_order = vec![old, new_unit];
     w.current = PLAYER;
     w.log.clear();
-    units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)], 0x999);
+    units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)]);
     {
         assert!(!contains(active, old) && contains(active, new_unit));
         assert!(contains(selected, new_unit));
@@ -1046,9 +1046,9 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         b[..6],
         [
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x0 0 0"),
-            "swaps complex 0x10 0x999".to_string(),
+            "swaps complex 0x10 [(0, 20), (10, 20)]".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x10 0 0"),
-            "swaps complex 0x20 0x999".to_string(),
+            "swaps complex 0x20 [(0, 20), (10, 20)]".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x20 0 0"),
             format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
         ]
@@ -1073,7 +1073,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     // a foreign new unit leaves the groups without joining them; an unbuilt wall becomes a site
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_UNBUILT_WALL, [1].into());
     w.log.clear();
-    units_swapped(&mut w, PLAYER, &[(new_unit, foreign)], 0x999);
+    units_swapped(&mut w, PLAYER, &[(new_unit, foreign)]);
     {
         assert!(!contains(active, new_unit) && !contains(active, foreign));
         assert!(!contains(h3, foreign));
@@ -1242,14 +1242,29 @@ fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
     let mut w = World::default();
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1].into());
     w.body_answers.insert(EE_UNITS_PLAYER_BODY_WATERLESS, [1].into());
-    apply_map_restrictions(&mut w, PLAYER);
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(728)]);
     let b = bodies(&w.log);
-    assert_eq!(b[1], format!("body {EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE} 0x0 0 0"));
+    assert_eq!(b[1], format!("body {EE_UNITS_PLAYER_BODY_WATERLESS} 0x0 0 0"));
     for t in [2023, 10007, 3047, 1022] {
         assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
     }
     // a space map (NOT_SPACE answered 0): the local player's Ctrl+D selects the space docks
-    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_HOT_KEY_ADD} 0x0 728 0"));
+    assert_eq!(b.last().unwrap(), &format!("body {EE_UNITS_PLAYER_BODY_IS_LOCAL} 0x0 0 0"));
+}
+
+#[test]
+fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
+    use crate::units::player_body::*;
+    let mut w = World::default();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_IS_LOCAL, [1, 1, 1].into());
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(36), Some(728)]);
+    w.log.clear();
+    w.body_answers.insert(EE_UNITS_PLAYER_BODY_NOT_SPACE, [1].into());
+    assert_eq!(apply_map_restrictions(&mut w, PLAYER).count(), 0);
+    let b = bodies(&w.log);
+    for t in [15000, 15009, 1089, 15029] {
+        assert!(b.contains(&format!("body {EE_UNITS_PLAYER_BODY_TECH_ALLOW} 0x0 {t} 0")));
+    }
 }
 
 #[test]

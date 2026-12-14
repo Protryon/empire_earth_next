@@ -13,12 +13,18 @@ pub fn ee_screens_ui_construct() -> *mut EeScreensUserInterfaceFields {
     let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get());
     rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
     debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
-    UI.register(rec)
+    let posts = rec.posts.clone();
+    let ptr = UI.register(rec);
+    crate::sim_world::shared().ui.register(&posts);
+    ptr
 }
 
 pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
     for queue in 0..3 {
         crate::screens::actions_ffi::ee_screens_actions_clear(queue);
+    }
+    if let Some(owner) = UI.matching(rec) {
+        crate::sim_world::shared().ui.unregister(&owner.posts);
     }
     UI.forget(rec);
 }

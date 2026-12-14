@@ -46,7 +46,16 @@ impl PlacementQueries for Cursor {
 
     #[cfg(not(test))]
     fn volcano_blocked(&self, player: u32, [x, y]: [i32; 2]) -> bool {
-        crate::screens::civ_whole_ffi::ee_screens_aem_find(3, x as f32, y as f32, player, true, None).is_some()
+        ee_sim::world::game_hooks::area_records()
+            .find(
+                ee_sim::tech::area_records::Search::Immunity(
+                    ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
+                ),
+                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                player,
+                None,
+            )
+            .is_some()
     }
 }
 

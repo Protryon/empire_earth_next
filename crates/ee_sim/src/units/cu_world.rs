@@ -38,10 +38,6 @@ pub const EE_UNITS_CU_CARGO_DEREFERENCE_AT: i32 = 709;
 pub const EE_UNITS_CU_LINK_PART_TO: i32 = 710;
 /// `gWorld.DeactivateUnit(this)`
 pub const EE_UNITS_CU_DEACTIVATE_THIS: i32 = 711;
-/// the replacements' (the `std::vector<EEPUnitSwap>` at a) size
-pub const EE_UNITS_CU_PAIRS_SIZE: i32 = 713;
-/// the replacements' (at a) pair b's old (c 0) or new (c 1) unit
-pub const EE_UNITS_CU_PAIR_UNIT: i32 = 714;
 /// `mGoalQueues[b].mGoals.size() <= c || ...` the goal at c is not `a` any more
 pub const EE_UNITS_CU_GOAL_CHANGED: i32 = 715;
 /// `mGoalQueues[b].mGoals[c]`
@@ -163,14 +159,8 @@ pub const EE_UNITS_CU_QUEUE_GOAL: i32 = 775;
 pub const EE_UNITS_CU_AREA_EFFECTS_SIZE: i32 = 776;
 /// `mAreaEffects.mItems[b]->GetRadius()` (its bits)
 pub const EE_UNITS_CU_AREA_EFFECT_RADIUS: i32 = 777;
-/// `gAEManager.CollectEffects(the float of the bits b, the location's x and y (in f), c, &mAreaEffects, this)`
-pub const EE_UNITS_CU_COLLECT_EFFECTS: i32 = 778;
 /// `mPlayer->mPlayerID`
 pub const EE_UNITS_CU_PLAYER_ID: i32 = 779;
-/// `mAffectingAreaEffects.mItems[b]->mTemplate->mKind`
-pub const EE_UNITS_CU_AFFECTING_KIND: i32 = 780;
-/// Graphic of the affecting template at index `b` (zero for an invisible effect).
-pub const EE_UNITS_CU_AFFECTING_GRAPHIC: i32 = 781;
 /// `mCitizenBuildQueue.front()`
 pub const EE_UNITS_CU_CITIZEN_FRONT: i32 = 782;
 /// `mCitizenBuildQueue.pop_front()`
@@ -247,7 +237,6 @@ pub const EE_UNITS_CU_SET_RELOAD_TIMER: i32 = 823;
 // ---- the bodies (`ee_units_cu_body`'s `what`)
 pub const EE_UNITS_CU_DO_CONDITION_TARGET: i32 = 80;
 pub const EE_UNITS_CU_DO_REPLACE_UNIT: i32 = 81;
-pub const EE_UNITS_CU_DO_REPLACE_UNITS: i32 = 82;
 pub const EE_UNITS_CU_DO_IS_PASSABLE_BY: i32 = 84;
 pub const EE_UNITS_CU_DO_CAN_REACH_TILE: i32 = 85;
 pub const EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT: i32 = 86;
@@ -414,21 +403,18 @@ pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
 }
 
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
-/// queue; `pairs` the `const std::vector<EEPUnitSwap>*`.
-pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: u64) {
-    let count = h.cu(EE_UNITS_CU_PAIRS_SIZE, unit, pairs, 0, 0, &mut [0.0; 4]);
-    if count == 0 {
+/// queue. Each build target uses the first matching pair.
+pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
+    if pairs.is_empty() {
         return;
     }
-    let pair = |h: &mut H, k: i64, which: i64| h.cu(EE_UNITS_CU_PAIR_UNIT, unit, pairs, k, which, &mut [0.0; 4]);
     let mut i = 0;
     while i < h.cu(EE_UNITS_CU_GOAL_QUEUE_COUNT, unit, 0, 0, 0, &mut [0.0; 4]) {
         let mut j = 0;
         while j < h.cu(EE_UNITS_CU_QUEUE_GOAL_COUNT, unit, 0, i, 0, &mut [0.0; 4]) {
             let goal = h.cu(EE_UNITS_CU_QUEUE_GOAL_AT, unit, 0, i, j, &mut [0.0; 4]) as u64;
-            for k in 0..count {
-                let (old, new) = (pair(h, k, 0), pair(h, k, 1));
-                h.cu(EE_UNITS_CU_GOAL_REPLACE, unit, goal, old, new, &mut [0.0; 4]);
+            for &(old, new) in pairs {
+                h.cu(EE_UNITS_CU_GOAL_REPLACE, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
                 if h.cu(EE_UNITS_CU_GOAL_CHANGED, unit, goal, i, j, &mut [0.0; 4]) != 0 {
                     break;
                 }
@@ -440,9 +426,8 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: u64) {
     if h.cu(EE_UNITS_CU_CARGO_SIZE, unit, 0, 0, 0, &mut [0.0; 4]) > 0
         || h.cu(EE_UNITS_CU_CONTAINER, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     {
-        for k in 0..count {
-            let (old, new) = (pair(h, k, 0), pair(h, k, 1));
-            replace_unit(h, unit, old as u64, new as u64);
+        for &(old, new) in pairs {
+            replace_unit(h, unit, old, new);
         }
     }
     let mut targets = Vec::new();
@@ -454,9 +439,9 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: u64) {
         targets.push(target);
     }
     for mut target in targets {
-        for k in 0..count {
-            if pair(h, k, 0) as u64 == target {
-                target = pair(h, k, 1) as u64;
+        for &(old, new) in pairs {
+            if old == target {
+                target = new;
                 break;
             }
         }
@@ -805,18 +790,19 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         }
         k += 1;
     }
-    s.qbc(EE_UNITS_CU_COLLECT_EFFECTS, bits(radius), player);
+    if let Some(point) = s.h.effect_origin(unit) {
+        s.h.service(crate::units::cu_body::ComplexService::Collect { unit, radius, point, player: player as u32 });
+    }
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
-fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
-    let s = &mut S { h, unit };
-    let mut k = 0;
-    while k < s.q(EE_UNITS_CU_AFFECTING_COUNT) {
-        if s.qb(EE_UNITS_CU_AFFECTING_KIND, k) == kind {
-            return Some(s.qb(EE_UNITS_CU_AFFECTING_GRAPHIC, k) as usize);
+pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
+    for effect in h.affecting_effects(unit) {
+        let mut result = (0, 0);
+        h.service(crate::units::cu_body::ComplexService::Template { effect, result: &mut result });
+        if i64::from(result.0) == kind {
+            return Some(result.1);
         }
-        k += 1;
     }
     None
 }
@@ -1068,10 +1054,6 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
         EE_UNITS_CU_DO_CONDITION_TARGET => condition_target(h, unit) as i64,
         EE_UNITS_CU_DO_REPLACE_UNIT => {
             replace_unit(h, unit, ua, ub);
-            0
-        }
-        EE_UNITS_CU_DO_REPLACE_UNITS => {
-            replace_units(h, unit, ua);
             0
         }
         EE_UNITS_CU_DO_IS_PASSABLE_BY => i64::from(is_passable_by(h, unit, ua)),

@@ -652,9 +652,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let what = crate::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER;
                         crate::units::dm_body::game::ee_units_dm_body(what, pv, 0, 0, 0);
                     }
-                    EE_UNITS_PLAYER_BODY_CIV_REAPPLY => {
-                        (crate::host::game().ee_gamecpp_civ_reapply)(p);
-                    }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
                         crate::units::player_units::repair_pointers(p, (b as u32, c as u32));
                     }
@@ -769,10 +766,6 @@ fn null() -> *mut c_void {
 }
 
 /// `gPhysics`.
-fn physics() -> *mut c_void {
-    ptr(crate::world::game_hooks::physics_ptr())
-}
-
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
     crate::units::rec::unit_player_handle(u)
@@ -821,6 +814,7 @@ impl PlayerEdit {
 /// while these player and unit references are live.
 enum PlayerRead {
     TechnologyCost,
+    LogLost,
     Upgrade(crate::units::player_upgrades::Query),
     Contains,
     TownPatrol,
@@ -849,6 +843,10 @@ impl PlayerRead {
                 return Some(crate::units::player_upgrades::Reply::TechnologyCost(
                     crate::tech::pricing::PreparedCost::in_world(world, node, io.i[2] as i32),
                 ));
+            }
+            Self::LogLost => {
+                world.shared.log.unit_lost(world, p, a);
+                0
             }
             Self::Upgrade(query) => return query.read(world, p, io),
             Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
@@ -890,6 +888,7 @@ pub fn player(
     use crate::units::player_upgrades::{factors, Reply};
     let query = match op {
         crate::units::player::EE_UNITS_PLAYER_NODE_COST => Some(PlayerRead::TechnologyCost),
+        crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
         crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
@@ -952,7 +951,7 @@ pub fn player(
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
-                    (crate::host::game().ee_rts_player_add_unit)(pv, uv, a1 != 0);
+                    crate::units::player_roster::add_unit(p, u0, a1 != 0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_ACTIVATE => {
@@ -961,10 +960,6 @@ pub fn player(
                 }
                 pu::EE_UNITS_PLAYER_UNIT_PLACED => {
                     crate::units::player_kind::unit_placed(p, u0);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_LOG_LOST => {
-                    (crate::host::game().ee_game_log_unit_lost)(p, u0);
                     return Some(0);
                 }
                 pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {
@@ -979,9 +974,7 @@ pub fn player(
                     crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
                     return Some(0);
                 }
-                pu::EE_UNITS_PLAYER_SWAP_KIND => {
-                    return Some((crate::host::game().ee_physics_unit_swap_kind)(physics(), uv) as i64)
-                }
+                pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(crate::app::active::swap_kind(u0)),
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }

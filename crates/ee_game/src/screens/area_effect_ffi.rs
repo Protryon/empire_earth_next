@@ -6,17 +6,11 @@ use std::sync::atomic::AtomicBool;
 
 use super::area_effect_lists::EffectList;
 use ee_sim::ids::AreaEffectHandle;
-use ee_sim::tech::area_effect::{is_immunity, UnitEffectList};
+use ee_sim::tech::area_effect::UnitEffectList;
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
-use crate::screens::game_cpp::{Cpp, Ffi};
-
-pub fn ee_screens_ae_dereference(effect: Option<AreaEffectHandle>) {
-    if let Some(effect) = effect {
-        ae_direct::effect_dereference(effect.raw());
-    }
-}
+use crate::screens::game_cpp::Ffi;
 
 pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
     ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
@@ -24,11 +18,7 @@ pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 pub fn ee_screens_ae_applied_to(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, false)
-}
-
-pub fn ee_screens_ae_removed_from(effect: usize, unit: usize) {
-    obj::applied(&mut Ffi, effect, unit, true)
+    obj::applied(&mut Ffi, effect, unit)
 }
 
 /// `Covers(player, unit, point)` (`aem_covers`).
@@ -45,14 +35,9 @@ pub fn ee_screens_ae_radius(effect: usize) -> f32 {
     obj::radius(&mut Ffi, effect)
 }
 
-/// `IsImmunity` (`aem_is_immunity`).
-pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
-    is_immunity(&obj::fields(effect))
-}
-
 /// `Recount(arg)` (`ael_recount`; the argument unread).
 pub fn ee_screens_ae_recount(effect: usize, _value: f32) {
-    obj::recount(&mut Ffi, effect)
+    ee_sim::world::game_hooks::area_records().recount(AreaEffectHandle::from_raw(effect).expect("live effect"))
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).
@@ -65,23 +50,6 @@ pub fn ee_screens_ae_show_on(effect: usize, unit: usize) {
     obj::show_on(&mut Ffi, effect, unit)
 }
 
-/// `IsInRange(point)` (`aem_in_range`).
-pub fn ee_screens_ae_in_range(effect: usize, x: f32, y: f32) -> bool {
-    obj::in_range(&mut Ffi, effect, x, y)
-}
-
-/// The effect's template's `AffectsPlayer(player, (long)(unsigned long)other)` (`aem_affects_player`).
-pub fn ee_screens_ae_affects_player(effect: usize, player: i64, other: u64) -> bool {
-    let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, false)
-}
-
-/// The same reversed (`aem_affects_player_reversed`).
-pub fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
-    let t = Ffi.ae_template(effect);
-    obj::template_affects(&mut Ffi, t, player as i32, other as u32 as i32 as i32, true)
-}
-
 pub fn ee_screens_aem_tick(elapsed: f32) {
     obj::manager_tick(&mut Ffi, ae_direct::aem_manager(), elapsed)
 }
@@ -92,15 +60,6 @@ pub fn ee_screens_aem_clear(manager: usize) {
 
 pub fn ee_screens_aem_clear_effects(manager: usize) {
     obj::clear_effects(&mut Ffi, manager)
-}
-
-pub fn ee_screens_aem_create(index: u64, unit: usize) -> usize {
-    obj::create(&mut Ffi, ae_direct::aem_manager(), index, unit)
-}
-
-/// `LoadTemplateMedia(index)` / `UnloadTemplateMedia(index)` (`load` false).
-pub fn ee_screens_aem_template_media(index: u64, load: bool) {
-    obj::template_media(&mut Ffi, ae_direct::aem_manager(), index, load)
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).

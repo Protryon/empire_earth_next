@@ -610,8 +610,9 @@ pub fn is_takeoff_done<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize, unit
 
 /// `ReplaceUnits` (0x54f88d): each replaced aircraft's weight and queue entries to its replacement; a replacement
 /// that is no aircraft leaves every queue.
-pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(Unit, Unit)]) {
+pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(u64, u64)]) {
     for &(old, new) in swaps {
+        let (old, new) = (old as Unit, new as Unit);
         let old_aircraft = h.get(EE_UNITS_ATC_IS_AIRCRAFT, old) != 0;
         let new_aircraft = h.get(EE_UNITS_ATC_IS_AIRCRAFT, new) != 0;
         if old_aircraft {
@@ -1059,7 +1060,7 @@ pub fn ee_units_atc_dump(p: AtcId, file: *mut c_void) {
     dump(AtcRef(p), &mut h);
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
-pub fn ee_units_atc_replace(p: AtcId, swaps: &[(Unit, Unit)]) {
+pub fn ee_units_atc_replace(p: AtcId, swaps: &[(u64, u64)]) {
     replace_units(AtcRef(p), &mut host(), swaps);
 }
 

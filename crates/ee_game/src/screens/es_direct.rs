@@ -84,12 +84,12 @@ pub fn game_options_ptr() -> usize {
 
 /// `gWorld.mGhostUnitsLock->Enter()`.
 pub fn ghosts_lock_enter() {
-    crate::gamecpp::ghost_lock(true)
+    crate::sim_world::shared().ghost_units.enter()
 }
 
 /// `gWorld.mGhostUnitsLock->Leave()`.
 pub fn ghosts_lock_leave() {
-    crate::gamecpp::ghost_lock(false)
+    crate::sim_world::shared().ghost_units.leave()
 }
 
 // ---- plain globals
@@ -101,12 +101,12 @@ pub fn set_local_player_out(value: bool) {
 
 /// `gCameraFollowing = following`.
 pub fn set_camera_following(following: bool) {
-    set!(gCameraFollowing, following);
+    crate::sim_world::shared().camera.set_following(following);
 }
 
 /// `gFreeCamera`.
 pub fn gv_free_camera() -> bool {
-    get!(gFreeCamera)
+    crate::sim_world::shared().camera.free()
 }
 
 /// `gCameraMaxZoom`.

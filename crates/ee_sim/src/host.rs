@@ -11,131 +11,65 @@
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
-use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use ee_base::math::types::Ge3DPoint;
+
+/// A graphic resource can be preloaded, unloaded, or released when its
+/// owning template is destroyed. Unloading alone does not release ownership.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FxMediaOp {
+    Load,
+    Unload,
+    Release,
+}
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_ai_game_seed: fn() -> u32,
-    /// Shared random seed and count of processed input messages, after unit checksums.
-    pub ee_ai_physics_counters: fn() -> (i64, i64),
-    pub ee_game_log_line: fn(&[u8]),
-    /// The game lazily reads the manifest once. The simulation selects the seat's entry.
-    pub ee_ai_next_catalog: fn() -> &'static [crate::ai::manifest::Entry],
+    pub ee_units_fx_media: fn(u64, FxMediaOp),
+    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
     /// The game executes the same message records as a human player.
     pub ee_ai_execute: fn(&crate::ai::units_command::Message, u8),
-    pub ee_ai_stance: fn(u32, i32, bool),
-    pub ee_ai_tribute: fn(usize, bool, i32, i32),
     #[cfg(not(test))]
     pub apply_computer_civilization: fn(u64, &[u8]),
-    pub defer_computer_restore: fn() -> bool,
-    pub explore_unseen: fn(u64),
-    pub ee_screens_ae_recount: fn(usize, f32),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
-    pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
-    pub ui_post_saved_group: fn(i64),
-    pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
-    pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
-    /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
-    pub ee_units_g_calamity_active: fn(i32) -> bool,
-    pub calamity_class: fn(crate::tech::calamity_class::ClassKey) -> Option<crate::tech::calamity_class::ClassSnapshot>,
-    pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
-    pub ee_units_g_in_storm: fn(i32, i32) -> bool,
     /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
-    pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
-    pub ee_screens_ae_removed_from: fn(usize, usize),
-    pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
-    /// `EEPhysics`' unit kind swap (physics.rs)
-    pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
-    /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
-    pub ee_app_camera_unit: fn(u32) -> u32,
-    pub ee_rts_unit_invalidate: fn(*mut c_void),
-    /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
-    pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
-    pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
-    /// A new area effect of the manager (screens)
-    pub ee_screens_aem_create: fn(u64, usize) -> usize,
-    /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
-    pub ee_screenscpp_camera_clear_unit_a: fn(),
-    pub ee_screenscpp_camera_clear_unit_b: fn(),
-    pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
-    /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
-    pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
-    /// swap queue (physics.rs)
-    pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
-    /// `RTSWorld::FlushQueuedPlacements` (rts world)
-    pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
-    pub ee_rts_minimap_ping: fn(&[f32; 2]),
-    pub ee_screens_aem_find: fn(i32, f32, f32, u32, bool, Option<AreaOwnerHandle>) -> Option<AreaEffectHandle>,
     pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
-    pub ee_units_fx_media: fn(u64, bool),
-    pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRef, bool) -> i32,
-    pub graphic_part: fn(u64, usize, crate::geom::graphic::Tags) -> crate::geom::graphic::GraphicPart,
-    pub graphic_turret: fn(u64, usize) -> Option<crate::geom::graphic::TurretPart>,
-    pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub execute_player_message: fn(usize),
     pub player_effect_media: fn(u32) -> usize,
-    pub dock_shortcut: fn(Option<i32>),
     pub move_unit_to: fn(usize, [f32; 3]),
     pub remove_share_bonus: fn(),
-    pub ee_game_log_income: fn(u64, i32, i32),
-    pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
-    pub ee_rts_player_add_unit: fn(*mut c_void, *mut c_void, bool),
-    pub ee_game_log_unit_lost: fn(u64, u64),
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),
-    pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
-    pub ee_app_sight_close: fn(),
-    pub ee_rts_player_remove_killed_units: fn(*mut c_void),
-    pub ee_rts_world_add_unit_entry: fn(u64, u64),
-    pub ee_screens_aem_template_media: fn(u64, bool),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
-    /// Model parts copied into the caller's pending graphic, before the old angles are applied.
-    pub graphic_components: fn(u64) -> crate::units::cu_life::GraphicComponents,
-    pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
+    pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub ee_units_uu_host_sound_view: fn([f32; 3]) -> crate::units::uu_world::SoundProjection,
-    pub model_frame: fn(crate::geom::graphic::FrameSource, u32) -> crate::geom::graphic::ModelFrame,
-    pub tag_chain: fn(crate::geom::graphic::Tag, u32) -> crate::units::uc_create::TagChain,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(crate::units::uc_class::UnitClassRequest<'_>) -> i64,
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
-    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
-    /// `gFreeCamera`
-    pub g_free_camera: fn() -> bool,
-    /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
-    pub g_ghost_lock: fn(bool),
-    /// `gCameraFollowing`
-    pub stop_camera_following: fn(),
-    /// `gMiniMap`
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
-    /// Whether the game has a user interface to receive event notifications.
-    pub ui_exists: fn() -> bool,
 }
 
 /// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).

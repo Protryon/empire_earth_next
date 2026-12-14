@@ -594,7 +594,7 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
 pub(crate) fn set_game_view(input: GeRectangle) {
-    let r = if crate::gamecpp::globals::get!(gFreeCamera) {
+    let r = if crate::sim_world::shared().camera.free() {
         input
     } else {
         let settings = super::records::settings();
@@ -607,7 +607,7 @@ pub(crate) fn set_game_view(input: GeRectangle) {
     super::viewport_set_view_rect(&r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
-    crate::gamecpp::globals::set!(gCameraFollowing, false);
+    crate::sim_world::shared().camera.set_following(false);
     crate::gamecpp::globals::set!(gB529068, false);
 }
 
@@ -1534,10 +1534,8 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    super::calamity_objects::calamity_manager_destroy();
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
-    crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.

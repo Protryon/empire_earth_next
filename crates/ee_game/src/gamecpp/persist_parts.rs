@@ -802,7 +802,7 @@ pub fn pch_load(helper: P, major: u32, minor: u32, file: Pf) -> i32 {
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
-        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        &mut crate::gamecpp::calamity_io::GameContagion,
         file.0 as u64,
         major,
         minor,
@@ -862,7 +862,7 @@ pub fn pch_repair(helper: P) -> i32 {
     }
     let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
-    pch(helper).contagion_manager().restore(&mut ee_sim::tech::contagion_store_ffi::CppWorld, &ids);
+    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::GameContagion, &ids);
     0
 }
 
@@ -874,10 +874,9 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     if active == 0 {
         return 0;
     }
-    let list = crate::gamecpp::calamity_objects::mgr(active).mCalamities.clone();
+    let list = crate::gamecpp::calamity_objects::mgr(active).active_handles();
     file.write_long(list.len() as i32);
     for calamity in list {
-        let calamity = calamity as P;
         let found = crate::gamecpp::calamity_objects::calamity_index(
             active,
             super::records::cal_links(calamity).mClass as P,
@@ -904,7 +903,7 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     let world_helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
     // the world's chunk's contagion manager and the open file (EEContagionManager::Save)
     pch(world_helper).contagion_manager().save(
-        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        &mut crate::gamecpp::calamity_io::GameContagion,
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
     )

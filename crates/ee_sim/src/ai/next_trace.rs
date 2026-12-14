@@ -677,27 +677,30 @@ pub fn out_of_synch_dump() -> Vec<u8> {
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
-pub(crate) fn ee_ai_trace_hash(session: &Session, time: u32) {
-    if !trace_on(session) {
-        return;
+pub(super) fn unit_hash(session: &Session, time: u32) -> Option<TraceSample> {
+    if !trace_on(session) || !with_stats(session, |stats| stats.hash_due(time)) {
+        return None;
     }
-    if !with_stats(session, |stats| stats.hash_due(time)) {
-        return;
+    Some(TraceSample { time, units: next_host::sim_hash() })
+}
+
+/// Physics samples its counters between the unit and AI checksums.
+pub struct TraceSample {
+    time: u32,
+    units: [u32; 3],
+}
+
+impl TraceSample {
+    pub fn write(self, seed: u32, inputs: i32) {
+        let Self { time, units: [tick, count, units] } = self;
+        let line = format!(
+            "EE-AI {time} p0 sim hash pt={tick} units={count}/{units:08x} rng={seed:08x} inputs={inputs} \
+             ai={:08x} | f=0 w=0 s=0 g=0 i=0\n",
+            ee_ai_out_of_synch_checksum()
+        );
+        let c = cstr(line.as_bytes());
+        debug_out(&c);
     }
-    // the units' checksum (GetChecksum(3): hit points, tiles, positions, commands), the tick, the shared seed, the
-    // inputs
-    let v = next_host::sim_hash();
-    let line = format!(
-        "EE-AI {time} p0 sim hash pt={} units={}/{:08x} rng={:08x} inputs={} ai={:08x} | f=0 w=0 s=0 g=0 i=0\n",
-        v[0] as u32,
-        v[1] as u32,
-        v[2] as u32,
-        v[3] as u32,
-        v[4] as i32,
-        ee_ai_out_of_synch_checksum()
-    );
-    let c = cstr(line.as_bytes());
-    debug_out(&c);
 }
 
 #[cfg(test)]

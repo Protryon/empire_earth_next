@@ -7,6 +7,7 @@
 use super::dialog::request::Answer;
 use core::ffi::c_void;
 use ee_base::ts::{EeTsEvent, EeTsThread, PlatHost};
+use ee_sim::world::ui_posts::UiPosts;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -54,8 +55,11 @@ pub struct EeScreensUserInterfaceFields {
     pub(crate) mLocalPlayer: AtomicI32,
     pub mB05C: bool,
     pub(crate) mIsUpdating: AtomicU8,
-    pub(crate) mIconBarUpdatePosted: AtomicBool,
+    // Retain the original byte offset of mIsQuitting. The actual icon flag now
+    // lives with the queue endpoint shared by all producers.
+    _reserved_icon: u8,
     pub(crate) mIsQuitting: AtomicBool,
+    pub(crate) posts: Arc<UiPosts>,
     // The queue carries a scalar key. Abandoned replies drop with the UI.
     answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
     events: Mutex<std::collections::BTreeMap<usize, Arc<super::game_event::Record>>>,
@@ -178,8 +182,6 @@ pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
 /// message IDs and pointer-sized integer encoding.
 #[derive(Clone, Copy)]
 pub(crate) enum UiSignal {
-    BackgroundMedia,
-    SavedGroup(i64),
     PauseInformation(bool),
     HideMessages,
     SaveAndTest,
@@ -191,8 +193,6 @@ pub(crate) enum UiSignal {
 impl UiSignal {
     fn words(self) -> (u32, usize) {
         match self {
-            Self::BackgroundMedia => (0x403, 0),
-            Self::SavedGroup(group) => (0x435, group as usize),
             Self::PauseInformation(paused) => (0x427, usize::from(paused)),
             Self::HideMessages => (0x432, 0),
             Self::SaveAndTest => (0x40f, 0),
@@ -205,13 +205,6 @@ impl UiSignal {
     pub(crate) fn post(self) {
         let (message, arg) = self.words();
         ui_post(message, core::ptr::without_provenance_mut(arg), core::ptr::null_mut());
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn post_icon_bar_once() {
-    if let Some(ui) = ui().filter(|ui| icon_bar_once(ui)) {
-        ui.post(EE_SCREENS_UI_POST_ICON_BAR, core::ptr::null_mut(), core::ptr::null_mut(), true);
     }
 }
 
@@ -307,19 +300,19 @@ pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: *mut c_void) 
 /// The thread messages' ids the posts use (the UI thread's, `ui_thread.rs`' switch).
 pub const EE_SCREENS_UI_POST_START_LOADING: u32 = 0x407;
 pub const EE_SCREENS_UI_POST_START_LOADING_EDITOR: u32 = 0x413;
-pub const EE_SCREENS_UI_POST_ICON_BAR: u32 = 0x424;
 pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
 
 /// The constructor's stores (0x276631): the thread, the flags, the seed; the event is the caller's
 /// (`TSScheduler::CreateEvent`).
 pub(crate) fn construct(thread: Option<Arc<EeTsThread>>, time: u32) -> EeScreensUserInterfaceFields {
     EeScreensUserInterfaceFields {
+        posts: Arc::new(UiPosts::new(thread.clone())),
         mThread: thread,
         mIsUpdating: 1.into(),
         mRandomSeed: time.into(),
         mMessageQueueDone: None,
         mB05C: false,
-        mIconBarUpdatePosted: false.into(),
+        _reserved_icon: 0,
         mLocalPlayer: 0.into(),
         mIsQuitting: false.into(),
         answers: Default::default(),
@@ -334,11 +327,6 @@ pub(crate) fn start_loading_message(in_editor: bool) -> u32 {
     } else {
         EE_SCREENS_UI_POST_START_LOADING
     }
-}
-
-/// `PostMessage424Once`: whether to post (the guard set when it does).
-pub(crate) fn icon_bar_once(rec: &EeScreensUserInterfaceFields) -> bool {
-    !rec.mIconBarUpdatePosted.swap(true, Ordering::AcqRel)
 }
 
 /// `SetLoadProgress`'s last percentage (0x565370).
@@ -372,7 +360,7 @@ mod tests {
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mMessageQueueDone), p);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mRandomSeed), 2 * p);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mLocalPlayer), 2 * p + l);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mIconBarUpdatePosted), 2 * p + 2 * l + 2);
+        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, _reserved_icon), 2 * p + 2 * l + 2);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mIsQuitting), 2 * p + 2 * l + 3);
     }
 
@@ -382,7 +370,7 @@ mod tests {
         assert!(r.mThread.is_none());
         assert_eq!(r.seed(), 1234);
         assert_eq!(r.mIsUpdating.load(Ordering::Relaxed), 1);
-        assert!(!r.mIsQuitting.load(Ordering::Relaxed) && !r.mB05C && !r.mIconBarUpdatePosted.load(Ordering::Relaxed));
+        assert!(!r.mIsQuitting.load(Ordering::Relaxed) && !r.mB05C && r.posts.icon_bar_once());
         assert_eq!(r.mLocalPlayer.load(Ordering::Relaxed), 0);
         assert!(r.mMessageQueueDone.is_none());
     }
@@ -415,12 +403,9 @@ mod tests {
     #[test]
     fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
         use UiSignal::*;
-        assert_eq!(SavedGroup(-1).words(), (0x435, usize::MAX));
-        assert_eq!(SavedGroup(7).words(), (0x435, 7));
         assert_eq!(PauseInformation(true).words(), (0x427, 1));
         assert_eq!(PauseInformation(false).words(), (0x427, 0));
         for (signal, message) in [
-            (BackgroundMedia, 0x403),
             (HideMessages, 0x432),
             (SaveAndTest, 0x40f),
             (CloseEditor, 0x410),
@@ -484,10 +469,10 @@ mod tests {
         assert_eq!(start_loading_message(false), 0x407);
         assert_eq!(start_loading_message(true), 0x413);
         let r = EeScreensUserInterfaceFields::default();
-        assert!(icon_bar_once(&r));
-        assert!(!icon_bar_once(&r));
-        r.mIconBarUpdatePosted.store(false, Ordering::Release);
-        assert!(icon_bar_once(&r));
+        assert!(r.posts.icon_bar_once());
+        assert!(!r.posts.icon_bar_once());
+        r.posts.acknowledge_icon_bar();
+        assert!(r.posts.icon_bar_once());
     }
 
     #[test]
@@ -497,15 +482,15 @@ mod tests {
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    if icon_bar_once(&ui) {
+                    if ui.posts.icon_bar_once() {
                         claims.fetch_add(1, Ordering::Relaxed);
                     }
                 });
             }
         });
         assert_eq!(claims.into_inner(), 1);
-        ui.mIconBarUpdatePosted.store(false, Ordering::Release);
-        assert!(icon_bar_once(&ui));
+        ui.posts.acknowledge_icon_bar();
+        assert!(ui.posts.icon_bar_once());
     }
 
     #[test]
