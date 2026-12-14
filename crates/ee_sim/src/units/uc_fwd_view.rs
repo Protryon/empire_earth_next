@@ -161,7 +161,6 @@ pub(crate) fn fwd_view(
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
             }
-            }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
                 crate::units::eu_body::game::set_hit_points(a, long(b));
                 0
