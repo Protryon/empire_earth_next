@@ -101,8 +101,8 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     while part != 0 {
         h.deselect(unit, part);
         let mut i: i64 = 1;
-        while i < s(h, EE_UNITS_CU_NUM_PLAYERS, unit) {
-            let player = sb(h, EE_UNITS_CU_PLAYER_AT, unit, i);
+        while i < h.read_record(unit, Query::NumPlayers) {
+            let player = h.read_record(unit, Query::PlayerAt(i as u16));
             if sab(h, EE_UNITS_CU_PLAYER_VIEWS, unit, part, player) != 0 {
                 sab(h, EE_UNITS_CU_PLAYER_UPDATE_SELECTION, unit, part, player);
             }

@@ -42,6 +42,9 @@ impl CuHost for Mock {
 }
 
 impl CuMoreHost for Mock {
+    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
+        self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
+    }
     fn capture_active(&mut self) -> bool {
         self.active
     }
@@ -59,7 +62,7 @@ fn the_tqrs_tag_is_the_capture_tags_order() {
 fn queue_research_records_tqrs_around_the_body() {
     let mut h = Mock::default();
     queue_research(&mut h, 1, 7, true);
-    assert_eq!(h.ops(), vec![Trace::Other(EE_UNITS_CUM_QUEUE_UNCAPTURED)]);
+    assert_eq!(h.ops(), vec![Trace::QueueUncaptured]);
     assert!(h.records.is_empty());
     let mut h = Mock { active: true, ..Default::default() }
         .answer(Trace::Read(Query::PlayerId), 0, 2)
@@ -70,7 +73,7 @@ fn queue_research_records_tqrs_around_the_body() {
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     assert_eq!(h.records[0].data, bytes);
-    let at = h.ops().iter().position(|o| *o == Trace::Other(EE_UNITS_CUM_QUEUE_UNCAPTURED)).unwrap();
+    let at = h.ops().iter().position(|o| *o == Trace::QueueUncaptured).unwrap();
     assert_eq!(h.ops()[at - 1], Trace::Read(Query::QueueSize));
     assert_eq!(h.ops()[at + 1], Trace::Read(Query::QueueSize));
 }
@@ -93,7 +96,7 @@ fn turrets_offsets_and_heights() {
     // half built: half the scaled top
     let mut h = Mock::default()
         .float(Trace::Other(EE_UNITS_CUM_POINT_OUT), [0.0, 0.0, 4.0, 0.0])
-        .float(Trace::Other(EE_UNITS_CUM_STATS_SCALE), [1.5, 0.0, 0.0, 0.0])
+        .answer(Trace::Read(Query::Scale), 0, i64::from(1.5f32.to_bits()))
         .answer(Trace::Read(Query::HitPoints), 0, 5)
         .answer(Trace::Read(Query::MaxHitPoints), 0, 10);
     assert_eq!(effect_height(&mut h, 1, true), 3.0);
@@ -128,7 +131,7 @@ fn facing_a_target() {
     let mut h = Mock::default()
         .answer(Trace::Other(EE_UNITS_CUM_TOP_POINT_OF), 9, 1)
         .float(Trace::Other(EE_UNITS_CUM_TOP_POINT_OF), [1.0, 2.0, 3.0, 0.0])
-        .float(Trace::Other(EE_UNITS_CUM_SCALE_OF), [2.0, 0.0, 0.0, 0.0]);
+        .answer(Trace::Peer(Query::ComplexScale), 9, i64::from(2.0f32.to_bits()));
     face_target(&mut h, 1, 9);
     assert_eq!(h.asked(Trace::Other(EE_UNITS_CUM_APPLY_OF)).4, [2.0, 4.0, 3.0, 0.0]);
     assert!(!h.ops().contains(&Trace::Other(EE_UNITS_CUM_POSITION_OF)));
