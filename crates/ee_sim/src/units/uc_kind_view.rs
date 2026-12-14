@@ -37,7 +37,7 @@ pub(crate) fn kind_view(
 ) -> Option<i64> {
     match kind {
         Kind::Class => None,
-        Kind::Ground => ground(x, op, b, c, f),
+        Kind::Ground => ground(op, f),
         Kind::Kinds => kinds(x, op, b).or_else(|| kinds_call(scratch, x, op, b, c, f)),
         Kind::People => people(x, op, f).or_else(|| crate::units::ucp_view::people_view(scratch, x, op, b, c, f)),
         Kind::Shots => shots(x, op, b, c, f),
@@ -103,8 +103,7 @@ fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
     Some(due && effect_detailed(ripple.raw() as u64))
 }
 
-fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let (u, o) = (|| x.u(), || x.o());
+fn ground(op: i32, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
         // `gPhysics->mRandom.Generate()`, `gPhysics->GetRandom(f[0], f[1])`
         EE_UNITS_UCG_RANDOM_GENERATE => {
@@ -113,32 +112,6 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
         }
         EE_UNITS_UCG_RANDOM_RANGE => {
             f[0] = physics_generate() * (f[1] - f[0]) + f[0];
-            0
-        }
-        EE_UNITS_UCG_TILE_X_OF => o()?.tile_xy().0,
-        EE_UNITS_UCG_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCG_QUEUED_FOR_DELETE => i64::from(o()?.queued_for_delete()),
-        EE_UNITS_UCG_UNIT_TYPE => u()?.class()?.unit_type() as i64,
-        EE_UNITS_UCG_CRUISE_ALTITUDE_OF => {
-            f[0] = x.oc()?.unit_class().fields.mCruiseAltitude;
-            0
-        }
-        EE_UNITS_UCG_COLLISION_STATE => i64::from(u()?.complex_fields().mCollisionState),
-        EE_UNITS_UCG_COLLISION_RADIUS => {
-            f[0] = u()?.complex_fields().mCollisionRadius;
-            0
-        }
-        // `theOther->SetFlightTime((unsigned long)inB)` (a long member)
-        // `gWorld.GetMap()->GetTile(inB, inC)`
-        EE_UNITS_UCG_MAP_TILE => {
-            x.world()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |t| t.handle() as i64)
-        }
-        // `theUnit->mWaypoints.size()`, `GetNextWaypointPoint(f)` (the Rust list behind the member)
-        EE_UNITS_UCG_WAYPOINT_COUNT => crate::units::waypoints::with_list(x.unit, |l| l.len())? as i64,
-        EE_UNITS_UCG_NEXT_WAYPOINT => {
-            if let Some((point, _)) = crate::units::waypoints::with_list(x.unit, |l| l.path_start())? {
-                f[..3].copy_from_slice(&point);
-            }
             0
         }
         _ => return None,
@@ -423,7 +396,14 @@ fn kinds_call(
                 ee_units_ucx_call(EE_UNITS_UCX_DO_BADLY_HURT, k, n, a, 0, 0);
             }
             EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE => {
-                call_paratroop_plane(&mut Ground::default(), class, unit);
+                let (tx, ty) = x.u()?.tile_xy();
+                let start = {
+                    let map = x.world().and_then(|world| world.map());
+                    approach_tile([tx as i32, ty as i32], |i, j| {
+                        map.as_ref().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
+                    })
+                };
+                call_paratroop_plane(&mut Ground::default(), class, unit, start);
             }
             EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?

@@ -2,7 +2,7 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::AtcId;
-use crate::unit_ids::EEUnitGoalKind as K;
+
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -21,7 +21,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         }
     }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
-        let target = goal_obj::invoke(goal, EE_UNITS_GOAL_PATROL_TARGET, (0, 0)) as u64;
+        let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
         self.tile_xy(target)
     }
     fn location_point(&mut self, goal: u64) -> [f32; 3] {
@@ -30,14 +30,14 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn explore_center(&mut self, goal: u64) -> [f32; 3] {
         let mut target = [0.; 3];
-        goal_calls::ee_units_goal_explore_center(EE_UNITS_GOAL_EXPLORE_TILE, goal, &mut target);
+        goal_calls::ee_units_goal_explore_center(crate::units::rust_goal::GoalAction::ExploreTile, goal, &mut target);
         [target[0], target[1], 0.]
     }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
     }
     fn step_goal(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, EE_UNITS_GOAL_STEP, (unit, 0));
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Step, (unit, 0));
     }
     fn traffic_type(&mut self, unit: u64) -> i32 {
         rec::with_unit_class(unit, |_, c| c.fields.mAirTrafficType).unwrap_or_default()
@@ -48,13 +48,13 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
-        goal_obj::invoke_io(goal, EE_UNITS_GOAL_LOCATION, (0, 0), &mut io);
+        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
         [io.f[0], io.f[1], io.f[2]]
     }
     fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3]) {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(target);
-        goal_obj::invoke_io(goal, EE_UNITS_GOAL_DESTINATION, (unit, 0), &mut io);
+        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Destination, (unit, 0), &mut io);
         target.copy_from_slice(&io.f[..3]);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
@@ -151,7 +151,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         ) as u64
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
-        goal_obj::invoke(goal, crate::combat::goal_dispatch::EE_COMBAT_GOAL_SET_TARGET, (enemy, 0));
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
     }
     fn clear_goals(&mut self, unit: u64) {
         crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
@@ -166,7 +166,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     }
     fn goal_action(&mut self, goal: u64) -> i32 {
-        goal_obj::invoke(goal, EE_UNITS_GOAL_START_ACTION, (0, 0)) as i32
+        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
         use crate::units::uck_kinds;
@@ -214,14 +214,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         control.map_or(0, |id| atc::host_queue_request(id, p(self.home(unit)), p(unit), 1))
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
-        let goal = goal_calls::ee_units_goal_new_point(
-            K::kGoalAttackGround as u8,
-            flag,
-            crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_GROUND,
-            target[0],
-            target[1],
-            target[2],
-        );
+        let goal = crate::units::goal_calls::attack_ground(flag, [target[0], target[1], target[2]]);
         self.set_goal(unit, goal);
     }
     fn velocity(&mut self, unit: u64) -> f32 {

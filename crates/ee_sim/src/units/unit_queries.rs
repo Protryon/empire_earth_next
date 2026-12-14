@@ -70,7 +70,7 @@ impl UnitQueries {
             let record = w.goals().get_raw(goal);
             let call = crate::units::goal_obj::GoalCall::from_record(
                 goal,
-                crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS,
+                crate::units::rust_goal::GoalAction::MaxPathAttempts,
                 record,
             );
             Some((record.map_or(0, |g| g.path_attempts), call))

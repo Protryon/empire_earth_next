@@ -10,8 +10,7 @@ use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::goal_split::*;
 use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DUMP,
-    EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
@@ -171,7 +170,7 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: u64, ctx: EeUnitsGoalContext) -> String {
+fn run_goal_cmd(cmd: ee_sim::units::rust_goal::GoalAction, goal: u64, ctx: EeUnitsGoalContext) -> String {
     let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
@@ -183,7 +182,7 @@ pub(crate) fn goal_dump(goal: usize) -> String {
     if goal == 0 {
         return String::new();
     }
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
+    run_goal_cmd(ee_sim::units::rust_goal::GoalAction::Dump, goal as u64, EeUnitsGoalContext::default())
 }
 
 /// Unused `CStr` import guard helper for clippy.

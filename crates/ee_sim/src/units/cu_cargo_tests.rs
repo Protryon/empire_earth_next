@@ -211,7 +211,7 @@ fn unloading_now_needs_the_cargo_aboard() {
     assert!(!unload_cargo_now(&mut h, 1, 9));
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 9);
     assert!(unload_cargo_now(&mut h, 1, 9), "a dead cargo is released");
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_RELEASE_CARGO), 9, 0, 0)));
+    assert!(h.log.contains(&(Trace::ReleaseCargo, 9, 0, 0)));
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFERENCE)), 0, "a queued target is referenced already");
+    assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
     let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, -1).answer(
         Trace::Read(Query::ContactMissing(0)),
@@ -242,5 +242,5 @@ fn order_repair_puts_the_target_first() {
     );
     add_build_target(&mut h, 1, 9);
     add_contact(&mut h, 1, 9);
-    assert_eq!(h.count(Trace::Other(EE_UNITS_CU_REFERENCE)), 2);
+    assert_eq!(h.count(Trace::ReferenceOther), 2);
 }

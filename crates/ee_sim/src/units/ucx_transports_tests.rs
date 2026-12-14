@@ -76,7 +76,7 @@ fn the_helicopter_paths_to_its_landing_point() {
     helicopter_path(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UCX_CRUISE_ALTITUDE));
     assert_eq!(h.args(-4), [(2, 0, 0)]);
-    assert_eq!(h.args(-3), [(2, 0, 0)]);
+    assert_eq!(h.ground.path, Some((2, false)));
 }
 
 #[test]

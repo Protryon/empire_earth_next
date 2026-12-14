@@ -77,7 +77,6 @@ mod dm_group_view;
 pub mod dop_calls;
 mod dop_contacts;
 pub mod dop_file;
-mod dop_fwd_view;
 pub mod dop_load;
 pub mod dop_more;
 mod dop_records;

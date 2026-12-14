@@ -39,9 +39,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             i64::from(r != 0)
         }
         EE_UNITS_CG_ATTACK_IMPACT => {
-            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-            use crate::units::goal_calls::ee_units_goal_new_call;
-            let goal = ee_units_goal_new_call(2, false, EE_COMBAT_GOAL_NEW_ATTACK, unit, a, 0, 0, 0);
+            let goal = crate::units::goal_calls::attack(false, unit, a, false);
             crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
             0
         }
@@ -64,8 +62,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             Some(i64::from(hp > 0 && hp < stats_in(w, &o)?.max_hit_points() && o.is_built()))
         })?,
         EE_UNITS_CG_RETARGET_GATE => {
-            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
-            crate::units::goal_obj::invoke(a, EE_COMBAT_GOAL_RETARGET_GATE, (0, 0));
+            crate::units::goal_obj::invoke(a, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
             0
         }
         // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records

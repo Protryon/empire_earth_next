@@ -666,7 +666,7 @@ pub trait UcHost {
     }
     fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3]) {
         crate::units::goal_calls::ee_units_goal_point(
-            crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
+            crate::units::rust_goal::GoalAction::Location,
             goal,
             0,
             point,

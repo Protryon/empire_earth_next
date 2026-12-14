@@ -504,7 +504,7 @@ pub fn ee_cp_pl_refresh_resource_centers(player: u64) {
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_population_limit(player: u64, arg: i32) -> i32 {
+pub fn ee_cp_pl_population_limit(player: u64, _arg: i32) -> i32 {
     let (ignore_others, pop_cap, active) = crate::units::player::with_player(player, |p| {
         let f = &p.computer().expect("ee_sim::cp: player is not a computer player").fields;
         (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
@@ -512,14 +512,7 @@ pub fn ee_cp_pl_population_limit(player: u64, arg: i32) -> i32 {
     .expect("ee_sim::cp: null player handle");
     if ignore_others {
         let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
-        return crate::units::player_econ::ee_units_player_virtual(
-            &refs,
-            crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-            std::ptr::null_mut(),
-            arg as i64,
-            0,
-            true,
-        ) as i32;
+        return refs.base_population_limit();
     }
     if pop_cap == 0 && !active {
         let cp = Cp::of(player);
@@ -577,14 +570,7 @@ pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -
         return true;
     }
     let Some(refs) = crate::units::player::refs_of(player) else { return false };
-    crate::units::player_econ::ee_units_player_virtual(
-        &refs,
-        crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
-        ptr_mut(node),
-        unit_type as i64,
-        count as i64,
-        true,
-    ) != 0
+    refs.base_can_afford(node, unit_type, count)
 }
 
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
@@ -908,8 +894,7 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
     let cargo = || uid.and_then(|id| read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
     match goal {
         (g, Some(ops::GOAL_LOAD_TRANSPORT)) => {
-            if crate::units::goal_obj::invoke(g, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_UNIT_COUNT, (0, 0)) as u32
-                == 0
+            if crate::units::goal_obj::invoke(g, crate::units::rust_goal::GoalAction::LoadUnitCount, (0, 0)) as u32 == 0
             {
                 return;
             }
@@ -923,7 +908,7 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                 if complex == 0 || (unit_type != 0x20 && unit_type != 0x1e0) {
                     continue;
                 }
-                if crate::units::goal_obj::invoke(g, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_HAS_UNIT, (complex, 0))
+                if crate::units::goal_obj::invoke(g, crate::units::rust_goal::GoalAction::LoadHasUnit, (complex, 0))
                     == 0
                 {
                     continue;
@@ -937,14 +922,14 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                 if cargo() > 0
                     && crate::units::goal_obj::invoke(
                         g,
-                        crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE,
+                        crate::units::rust_goal::GoalAction::Evaluate,
                         (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
                     ) != 0
                 {
                     let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
                     crate::units::goal_obj::invoke_io(
                         g,
-                        crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
+                        crate::units::rust_goal::GoalAction::LoadFields,
                         (0, 0),
                         &mut data,
                     );
@@ -962,13 +947,13 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
                 let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
                 crate::units::goal_obj::invoke_io(
                     g,
-                    crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
+                    crate::units::rust_goal::GoalAction::UnloadFields,
                     (0, 0),
                     &mut gio,
                 );
                 let (x, y) = (gio.i[0] as i32 as i64, gio.i[1] as i32 as i64);
                 let new = cp.q(EE_CP_PLAYER_NEW_UNLOAD, unit, 0, &[x, y]) as u64;
-                if crate::units::goal_obj::invoke(new, crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD, (0, 0))
+                if crate::units::goal_obj::invoke(new, crate::units::rust_goal::GoalAction::UnloadCanUnload, (0, 0))
                     != 0
                 {
                     cp.q(EE_CP_PLAYER_QUEUE_GOAL, unit, new, &[]);

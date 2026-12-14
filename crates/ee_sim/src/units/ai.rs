@@ -18,8 +18,6 @@ use crate::units::store::EeUnitRecord;
 
 /// `kActionIdle` (the idle action's id).
 pub const EE_UNITS_ACTION_IDLE: u32 = 5000;
-/// `kGoalGather` (`EEUnitGoal::mKind` of `EEUGGather`).
-pub const EE_UNITS_GOAL_GATHER: i32 = 6;
 
 /// A trigger of an action, read by the host: `conditions` points to `count` trigger ids (the C++ vector's data,
 /// copied before any other host call).
@@ -144,7 +142,9 @@ fn read_step_in(world: &mut crate::World, object: u64, previous_id: Option<u32>,
     unit.state = world.with_unit_store_ctx(|store, diagnostics| {
         recorded_state(store, &mut diagnostics.reads, id, object, unit.state)
     });
-    let action = if previous_id.is_some() || (unit.is_citizen && unit.state.goal_kind == EE_UNITS_GOAL_GATHER) {
+    let action = if previous_id.is_some()
+        || (unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER))
+    {
         None
     } else {
         let first = if command == 0 || unit.state.waiting(time) {
@@ -379,7 +379,7 @@ fn ai_step_with_state(
     mut start: Option<ActionStart>,
 ) -> EeUnitsAIStepOut {
     let mut out = EeUnitsAIStepOut { path: 0, action: 0, first: u32::MAX, second: u32::MAX };
-    if is_citizen && s.goal_kind == EE_UNITS_GOAL_GATHER {
+    if is_citizen && s.goal_kind == i32::from(crate::units::gather::GOAL_GATHER) {
         start = None;
         if let Some(action) = host.gather_inactive() {
             host.start_action(action);
@@ -812,7 +812,7 @@ mod tests {
         m.log.clear();
         m.classes.clear();
         m.command = 0x10;
-        let gather = EeUnitsAIState { goal_kind: EE_UNITS_GOAL_GATHER, ..Default::default() };
+        let gather = EeUnitsAIState { goal_kind: i32::from(crate::units::gather::GOAL_GATHER), ..Default::default() };
         ai_step_with_state(&mut m, gather, true, 0, prepared());
         assert_eq!(m.log, ["is-active", "cond 2", "command 0x50 5"]);
         assert_eq!(m.classes, [None]);
@@ -822,7 +822,11 @@ mod tests {
     fn ai_step_paths() {
         // an inactive gather goal restarts its action
         let mut m = Mock {
-            state: EeUnitsAIState { command: 3, next_trigger_time: 0, goal_kind: EE_UNITS_GOAL_GATHER },
+            state: EeUnitsAIState {
+                command: 3,
+                next_trigger_time: 0,
+                goal_kind: i32::from(crate::units::gather::GOAL_GATHER),
+            },
             command: 0x10,
             gather_inactive: Some(5000),
             ..Default::default()
@@ -832,7 +836,7 @@ mod tests {
         assert_eq!(m.log, ["is-active", "start 5000"]);
         // not a citizen: no test; no command
         let mut m = Mock {
-            state: EeUnitsAIState { goal_kind: EE_UNITS_GOAL_GATHER, ..Default::default() },
+            state: EeUnitsAIState { goal_kind: i32::from(crate::units::gather::GOAL_GATHER), ..Default::default() },
             ..Default::default()
         };
         assert_eq!(ai_step(&mut m, false, 1000).path, 2);

@@ -185,9 +185,7 @@ impl GateHost for Mock {
 
 #[test]
 fn a_gate_fits_on_five_built_walls_on_level_tiles() {
-    let mut h = Mock::default();
-    h.units = vec![1, 2, 3, 4, 5];
-    h.level = true;
+    let mut h = Mock { units: vec![1, 2, 3, 4, 5], level: true, ..Default::default() };
     let mut out = Vec::new();
     assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out));
     assert_eq!(h.gate, Some(([3, 4], 2)));
@@ -202,8 +200,7 @@ fn a_gate_fits_on_five_built_walls_on_level_tiles() {
 
 #[test]
 fn uneven_tiles_preserve_five_candidates_for_the_capture() {
-    let mut h = Mock::default();
-    h.units = vec![1, 2, 3, 4, 5];
+    let mut h = Mock { units: vec![1, 2, 3, 4, 5], ..Default::default() };
     let mut out = Vec::new();
     assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out));
     assert_eq!(out, h.units);
