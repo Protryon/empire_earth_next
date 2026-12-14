@@ -110,6 +110,16 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
+    fn load_graphic(&mut self, index: u32) -> Option<(usize, GraphicKind)> {
+        self.log.push(format!("load {index}"));
+        (index != 0).then_some((43, GraphicKind::Weather))
+    }
+    fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]]) {
+        self.log.push(format!("weather {graphic} {tiles:?}"));
+    }
+    fn unload_graphic(&mut self, graphic: usize) {
+        self.log.push(format!("unload {graphic}"));
+    }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         self.log.push(if index == 0 { "6".into() } else { format!("6 {index}") });
         Some((false, false))
@@ -338,14 +348,19 @@ fn class_attributes_go_once_to_each_type_and_player() {
 fn weather_uses_area_order_and_releases_the_loaded_effect_after_creation() {
     let mut w = World::new(2);
     w.tiles = vec![(7, 4), (1, 9), (7, 4)];
-    w.answers.insert(Trace::GfxBegin, EE_SCENARIO_GFX_WEATHER);
     let mut e = effect(5);
     e.mGameAction = 3;
     e.mPlacedEffect = 4;
     e.mUsesPlaceArea = true;
     e.mPlaceArea = 6;
     execute(&mut w, &e, false);
-    assert_eq!(w.calls(), ["71 4", "6 6", "tiles 6", "537", "538 7 4", "538 1 9", "538 7 4", "539", "76"]);
+    assert_eq!(w.calls(), ["load 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]", "unload 43"]);
+    w.log.clear();
+    e.mPlacedEffect = 0;
+    execute(&mut w, &e, false);
+    assert_eq!(w.calls(), ["load 0"]);
+    assert_eq!(GraphicKind::from_id(0x21), GraphicKind::Pair);
+    assert_eq!(GraphicKind::from_id(0x2d), GraphicKind::Marching);
 }
 
 #[test]

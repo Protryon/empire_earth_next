@@ -179,26 +179,6 @@ fn a_lock_sets_only_what_differs() {
 }
 
 #[test]
-fn the_placed_effect_point_is_the_tile_centre_on_the_ground_or_the_water() {
-    let mut scene = Scene { height: Some(2.5), ..Default::default() };
-    for (water, z) in [(0, 2.5), (1, 0.0)] {
-        let (_, seen) = run_in(&mut scene, WorldOp::GfxPlaced(3, 4), &[(Trace::TileWater, water)]);
-        assert!(seen.iter().any(|s| s.0 == Trace::PlacedCreate));
-        assert_eq!(scene.state.mPoint, Ge3DPoint { x: 3.5, y: 4.5, z });
-    }
-}
-
-#[test]
-fn the_graphic_effect_kinds_answer_their_flags() {
-    let weather = run(WorldOp::GfxBegin(1), &[(Trace::GfxGet, 1), (Trace::GfxKind, 0x3d)]);
-    assert_eq!(weather.0, Some(EE_SCENARIO_GFX_WEATHER));
-    let pair = run(WorldOp::GfxBegin(1), &[(Trace::GfxGet, 1), (Trace::GfxKind, 0x21)]);
-    assert_eq!(pair.0, Some(EE_SCENARIO_GFX_PAIR));
-    let none = run(WorldOp::GfxBegin(1), &[]);
-    assert_eq!(none.0, Some(-1));
-}
-
-#[test]
 fn player_effects_keep_callback_order_and_only_redraw_for_the_current_player() {
     for (won, result) in [(true, 1), (false, 2)] {
         let (_, seen) = run(WorldOp::PlayerResult(7, won), &[]);

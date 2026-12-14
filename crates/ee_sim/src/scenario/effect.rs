@@ -71,12 +71,24 @@ pub enum EffectUnitField {
     Cargo,
 }
 
-/// [`WorldOp::GfxBegin`]'s bits: rain or snow (weather over the tiles).
-pub const EE_SCENARIO_GFX_WEATHER: i64 = 1;
-/// Tracers, shells, winter breath or a muzzle blast (between a complex unit and the next unit).
-pub const EE_SCENARIO_GFX_PAIR: i64 = 2;
-/// A marching line (between any unit and the next).
-pub const EE_SCENARIO_GFX_MARCHING: i64 = 4;
+/// Placement policy for a loaded graphic effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicKind {
+    Weather,
+    Pair,
+    Marching,
+    Single,
+}
+impl GraphicKind {
+    pub(super) fn from_id(kind: i32) -> Self {
+        match kind {
+            0x2a | 0x3d => Self::Weather,            // rain and snow
+            0x21 | 0x26 | 0x16 | 0x14 => Self::Pair, // tracers, shells, winter breath and smoke
+            0x2d => Self::Marching,
+            _ => Self::Single,
+        }
+    }
+}
 
 // the actions, categories and unit types the effects test (ee/EEUnitAction.h, ee/EEUnitCategory.h,
 // ee/EEUnitTypes.h)
@@ -468,24 +480,18 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 /// The Graphic Effect game action: at a random tile of the place area (weather over all of it), or on (or between)
 /// the place object's units.
 fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let kind = h.world(WorldOp::GfxBegin(e.mPlacedEffect));
-    if kind < 0 {
-        return;
-    }
+    let Some((graphic, kind)) = h.load_graphic(e.mPlacedEffect) else { return };
     if e.mUsesPlaceArea {
         if area_usable(h, e.mPlaceArea) {
             let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
-            if kind & EE_SCENARIO_GFX_WEATHER != 0 {
-                h.world(WorldOp::TilesClear);
-                for &(x, y) in &tiles {
-                    h.world(WorldOp::TilesPush(x, y));
-                }
-                h.world(WorldOp::WeatherCreate);
+            if kind == GraphicKind::Weather {
+                let tiles: Vec<_> = tiles.into_iter().map(|(x, y)| [x, y]).collect();
+                h.weather(graphic, &tiles);
             } else {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
                     if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
-                        h.world(WorldOp::GfxPlaced(x, y));
+                        h.place_graphic(graphic, (x, y));
                     }
                 }
             }
@@ -506,20 +512,20 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                 } else {
                     None
                 };
-                let pair = kind & EE_SCENARIO_GFX_PAIR != 0 && unit(h, id, EffectUnitField::Complex) != 0;
+                let pair = kind == GraphicKind::Pair && unit(h, id, EffectUnitField::Complex) != 0;
                 match next {
-                    Some(n) if pair || kind & EE_SCENARIO_GFX_MARCHING != 0 => {
-                        h.world(WorldOp::GfxBetween(id as u32, n as u32));
+                    Some(n) if pair || kind == GraphicKind::Marching => {
+                        h.graphic_between(graphic, [id as u32, n as u32]);
                     }
                     _ => {
-                        h.world(WorldOp::GfxUnit(id as u32));
+                        h.graphic_on_unit(graphic, id as u32);
                     }
                 }
                 i += 1;
             }
         }
     }
-    h.world(WorldOp::GfxEnd);
+    h.unload_graphic(graphic);
 }
 
 /// Evaluates the object when the original did (a pick-on-map object only when dynamic or empty).

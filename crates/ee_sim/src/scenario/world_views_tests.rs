@@ -142,11 +142,12 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(transform.m[2][3], 30.0);
     assert!(unit_transform(0).is_none());
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
-    let tile = |op| ask(&f, 0, op);
     let map = WorldView::fixture(&f.world).map().unwrap();
     assert!(map.tile(0, 0).is_some());
     assert!(map.tile(1, 0).is_none());
-    assert_eq!(tile(WorldOp::TileWater(0, 0)), Some(1));
+    let water = map.tile(0, 0).unwrap();
+    assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
+    assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
     assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     assert_eq!(x(WorldOp::EffectTech), Some(-3));
     assert_eq!(x(WorldOp::EffectTaskArea), Some(0xffff_fff0));
@@ -274,18 +275,18 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     let shared = crate::world::game_hooks::shared();
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 23, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
         object: 0,
         linked: [u32::MAX; 3],
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(23));
+    assert_eq!(graphic_kind(row), GraphicKind::Weather);
     records.replace(Vec::new());
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(row as u64)), Some(0));
-    assert_eq!(records.read(row, |r| r.fields.mKind), Some(23));
+    assert_eq!(graphic_kind(row), GraphicKind::Single);
+    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
     records.release(row);
-    assert_eq!(ask(&f, 0, WorldOp::GfxKind(0)), Some(0));
+    assert_eq!(graphic_kind(0), GraphicKind::Single);
 }
 
 #[test]

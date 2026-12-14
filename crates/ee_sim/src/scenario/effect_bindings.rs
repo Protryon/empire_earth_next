@@ -189,11 +189,6 @@ mod live {
             WorldOp::Convert(arg0, arg1) => {
                 crate::units::uu_body::game::convert(world_unit(arg0), i64::from(arg1), false, G::unit_action);
             }
-            WorldOp::GfxBetween(arg0, arg1) => {
-                G::between([world_unit(arg0), world_unit(arg1)], head.state.lists().graphic)
-            }
-            WorldOp::GfxUnit(arg0) => G::on_unit(world_unit(arg0), head.state.lists().graphic),
-            WorldOp::GfxEnd => G::unload_graphic(head.state.lists().graphic),
             WorldOp::RenameUnit(_) | WorldOp::RenameClass(..) => {
                 let Some(eid) = effect_id(head) else { return 0 };
                 let Some(name) = store::with_effect(eid, |eff| eff.mNewName.clone()) else {
@@ -362,22 +357,6 @@ mod live {
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     );
                 }
-            }
-            WorldOp::GfxGet(arg0) => {
-                let eff = G::graphic(arg0);
-                head.state.lists().graphic = eff;
-                return eff as i64;
-            }
-            WorldOp::GfxLoad => G::load_graphic(head.state.lists().graphic),
-            WorldOp::TilesClear => head.state.lists().tiles.clear(),
-            WorldOp::TilesPush(arg0, arg1) => head.state.lists().tiles.push([arg0, arg1]),
-            WorldOp::WeatherCreate => {
-                let lists = head.state.lists();
-                G::weather(&lists.tiles, lists.graphic);
-            }
-            WorldOp::PlacedCreate => {
-                let graphic = head.state.lists().graphic;
-                G::placed(&head.state.mPoint, graphic);
             }
             WorldOp::Set2DFromT(arg0) => {
                 let nx = head.state.mTransformation.m[0][3];

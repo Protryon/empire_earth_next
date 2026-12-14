@@ -162,16 +162,6 @@ pub enum WorldOp {
     CalUnit(u32, u32),
     /// Try casting calamity a on unit handle b, returning whether the attempt was allowed.
     CalTryUnit(u32, u64),
-    /// `EEGraphicEffect::Get(a)` kept and loaded: -1 for none, else `EE_SCENARIO_GFX_*` bits of its kind.
-    GfxBegin(u32),
-    /// The kept effect placed at tile (a, b) (its height; 0 on water).
-    GfxPlaced(i32, i32),
-    /// The kept effect between units a and b.
-    GfxBetween(u32, u32),
-    /// The kept effect on unit a.
-    GfxUnit(u32),
-    /// The kept effect unloaded.
-    GfxEnd,
     /// `StartCinematic()`.
     StartCinematic,
     /// `SetGameSpeed(a's f32)`.
@@ -472,18 +462,6 @@ pub enum WorldOp {
     TriggerStart(u32, u32),
     ApplyTriggerOn(u32, bool),
     ApplyTriggerFired(u32, bool),
-    /// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
-    /// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
-    GfxGet(u32),
-    GfxLoad,
-    GfxKind(u64),
-    /// The weather's tiles: `inRun->mTiles.clear()`, `.push_back(U2DPoint<long>(a, b))`,
-    /// `gEffectManager->CreateWeatherEffect(inRun->mTiles, inRun->mGraphic, NULL)`.
-    TilesClear,
-    TilesPush(i32, i32),
-    WeatherCreate,
-    TileWater(i32, i32),
-    PlacedCreate,
     /// `gWorld.mEnvironmentManager != NULL`, its `SetEnabled(a != 0)`.
     EnvExists,
     EnvSet(bool),
@@ -1081,11 +1059,6 @@ mod trace {
         CalLocation(v0,v1,v2) = 68,
         CalUnit(v0,v1) = 69,
         CalTryUnit(v0,v1) = 70,
-        GfxBegin(v0) = 71,
-        GfxPlaced(v0,v1) = 73,
-        GfxBetween(v0,v1) = 74,
-        GfxUnit(v0) = 75,
-        GfxEnd = 76,
         StartCinematic = 77,
         SetGameSpeed(v0) = 78,
         EndCinematic = 79,
@@ -1253,14 +1226,6 @@ mod trace {
         TriggerStart(v0,v1) = 523,
         ApplyTriggerOn(v0,v1) = 524,
         ApplyTriggerFired(v0,v1) = 525,
-        GfxGet(v0) = 534,
-        GfxLoad = 535,
-        GfxKind(v0) = 536,
-        TilesClear = 537,
-        TilesPush(v0,v1) = 538,
-        WeatherCreate = 539,
-        TileWater(v0,v1) = 541,
-        PlacedCreate = 543,
         EnvExists = 544,
         EnvSet(v0) = 545,
         AiSetActive(v0,v1) = 546,

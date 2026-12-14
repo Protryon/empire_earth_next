@@ -56,10 +56,8 @@ pub struct EeScenarioRunLists {
     pub created: Vec<u32>,
     pub load: Vec<u64>,
     pub rejected: Vec<u64>,
-    pub graphic: usize,
     pub node_ids: Vec<i32>,
     pub calamities: Vec<i32>,
-    pub tiles: Vec<[i32; 2]>,
     camera_keys: Vec<Option<crate::scenario::store::ScenarioCameraKey>>,
 }
 

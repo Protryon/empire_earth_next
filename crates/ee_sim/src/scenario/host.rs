@@ -134,6 +134,14 @@ pub trait Host {
     fn can_favor(&mut self, _slot: crate::scenario::world_route::Favorite, _class: i32) -> bool {
         false
     }
+    fn load_graphic(&mut self, _index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
+        None
+    }
+    fn unload_graphic(&mut self, _graphic: usize) {}
+    fn weather(&mut self, _graphic: usize, _tiles: &[[i32; 2]]) {}
+    fn place_graphic(&mut self, _graphic: usize, _tile: (i32, i32)) {}
+    fn graphic_between(&mut self, _graphic: usize, _ids: [u32; 2]) {}
+    fn graphic_on_unit(&mut self, _graphic: usize, _id: u32) {}
     /// Execute a world operation for the current effect run.
     fn world(&mut self, _op: WorldOp) -> i64 {
         0
@@ -334,6 +342,33 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn can_favor(&mut self, slot: crate::scenario::world_route::Favorite, class: i32) -> bool {
         crate::scenario::world_views::can_favor(slot, class)
+    }
+    fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
+        let graphic = G::graphic(index);
+        if graphic == 0 {
+            return None;
+        }
+        G::load_graphic(graphic);
+        Some((graphic, crate::scenario::world_views::graphic_kind(graphic)))
+    }
+    fn unload_graphic(&mut self, graphic: usize) {
+        G::unload_graphic(graphic)
+    }
+    fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]]) {
+        G::weather(tiles, graphic)
+    }
+    fn place_graphic(&mut self, graphic: usize, (x, y): (i32, i32)) {
+        use crate::scenario::world_views::{placement_point, read_tile};
+        let point = read_tile(x, y, |tile| placement_point(x, y, tile.height(), tile.terrain_type()))
+            .unwrap_or_else(|| placement_point(x, y, 0., 0));
+        self.ctx.run_state_mut().expect("effect run").mPoint = point;
+        G::placed(&point, graphic);
+    }
+    fn graphic_between(&mut self, graphic: usize, ids: [u32; 2]) {
+        G::between(ids.map(crate::world::game_hooks::world_unit), graphic)
+    }
+    fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
+        G::on_unit(crate::world::game_hooks::world_unit(id), graphic)
     }
     fn world(&mut self, op: WorldOp) -> i64 {
         let mut cpp = |op: WorldOp| self.call_world(op);

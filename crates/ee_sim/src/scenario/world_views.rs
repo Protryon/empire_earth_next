@@ -153,6 +153,16 @@ pub(super) fn cruise_altitude(handle: u64) -> Option<f32> {
     with_read(|t| Some(UnitView::of(t, handle)?.class()?.unit_class().fields.mCruiseAltitude))
 }
 
+pub(super) fn graphic_kind(handle: usize) -> GraphicKind {
+    let kind = crate::world::game_hooks::shared().graphic_effects.active_fields(handle as u64).map_or(0, |f| f.mKind);
+    GraphicKind::from_id(kind)
+}
+
+pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
+    let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
+    ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
+}
+
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
 pub(super) fn flare_tile(handle: u64) -> Option<(i32, i32)> {
     with_read(|t| {
@@ -457,15 +467,6 @@ fn answer_from(
                         Some(v as i64)
                     });
                 }
-                // the graphic effect's `mKind` (arg0 its record, which GFX_GET answered)
-                WorldOp::GfxKind(arg0) => {
-                    return Some(
-                        crate::world::game_hooks::shared()
-                            .graphic_effects
-                            .active_fields(arg0)
-                            .map_or(0, |f| f.mKind as i64),
-                    );
-                }
                 _ => {}
             }
             let w = match view {
@@ -569,10 +570,6 @@ fn answer_from(
                 WorldOp::HasComplex(arg0) => b(complex(arg0.into()).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0.into()).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),
-                WorldOp::TileWater(arg0, arg1) => {
-                    let terrain = tile(arg0, arg1)?.terrain_type();
-                    b(terrain == kTerrainDeepWater as i64 || terrain == kTerrainShallowWater as i64)
-                }
                 WorldOp::Locked(arg0) => b(complex(arg0.into()).is_some_and(|c| c.complex_fields().mIsLocked)),
                 WorldOp::PlayerIsCurrent(arg0) => {
                     b(h(player(i64::from(arg0)).map(|p| p.handle())) == h(w.current_player().map(|p| p.handle())))

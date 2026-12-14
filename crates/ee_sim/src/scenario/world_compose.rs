@@ -32,14 +32,6 @@ const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i64 = 8013;
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
 const ACTION_TURN_TO_FACE_HEALEE: i64 = 16002;
-/// The graphic effects' kinds (ee/EEEffectKindIDs.h).
-const EFFECT_SMOKE_MUZZLE_BLAST: i64 = 0x14;
-const EFFECT_WINTER_BREATH: i64 = 0x16;
-const EFFECT_TRACERS: i64 = 0x21;
-const EFFECT_SHELLS: i64 = 0x26;
-const EFFECT_RAIN: i64 = 0x2a;
-const EFFECT_MARCHING_LINE: i64 = 0x2d;
-const EFFECT_SNOW: i64 = 0x3d;
 /// `kSMEOneDegree` (0x446090, read by the facing test).
 const ONE_DEGREE: f32 = 0.017_453_292;
 /// The calamity target kinds (`EE_CALAMITY_TARGET_UNIT`, `_LOCATION`).
@@ -439,31 +431,6 @@ pub(super) fn compose(w: &mut dyn EffectWorld, op: WorldOp) -> Option<i64> {
                 SetOn(on) => WorldOp::ApplyTriggerOn(index, on),
                 SetFired(fired) => WorldOp::ApplyTriggerFired(index, fired),
             });
-            0
-        }
-        WorldOp::GfxBegin(arg0) => {
-            let graphic = w.apply(WorldOp::GfxGet(arg0)) as u64;
-            if graphic == 0 {
-                return Some(-1);
-            }
-            w.apply(WorldOp::GfxLoad);
-            let kind = w.apply(WorldOp::GfxKind(graphic));
-            let weather = matches!(kind, EFFECT_RAIN | EFFECT_SNOW);
-            let pair =
-                matches!(kind, EFFECT_TRACERS | EFFECT_SHELLS | EFFECT_WINTER_BREATH | EFFECT_SMOKE_MUZZLE_BLAST);
-            (if weather { EE_SCENARIO_GFX_WEATHER } else { 0 })
-                | (if pair { EE_SCENARIO_GFX_PAIR } else { 0 })
-                | (if kind == EFFECT_MARCHING_LINE { EE_SCENARIO_GFX_MARCHING } else { 0 })
-        }
-        WorldOp::GfxPlaced(arg0, arg1) => {
-            let x = arg0 as f32 + 0.5;
-            let y = arg1 as f32 + 0.5;
-            let mut z = w.terrain_height(arg0, arg1).unwrap_or_default();
-            if w.apply(WorldOp::TileWater(arg0, arg1)) != 0 {
-                z = 0.0;
-            }
-            w.state().mPoint = Ge3DPoint { x, y, z };
-            w.apply(WorldOp::PlacedCreate);
             0
         }
         WorldOp::Weather(enabled) => {
