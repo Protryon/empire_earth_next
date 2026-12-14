@@ -49,8 +49,6 @@ pub const EE_UNITS_UB_UPGRADE_AT: i32 = 15;
 pub const EE_UNITS_UB_UPGRADE_NAME: i32 = 16;
 /// player `a`'s `mCivilization.GetAvailablePoints()`
 pub const EE_UNITS_UB_AVAILABLE_POINTS: i32 = 17;
-/// player `a`'s `mCivilization.Buy(c, GetPlayerID(), true)`
-pub const EE_UNITS_UB_BUY: i32 = 20;
 /// player `a`'s `mCivilization.SetPoints(c)`
 pub const EE_UNITS_UB_SET_POINTS: i32 = 21;
 /// `gWorld.GetCurrentPlayer()`
@@ -103,8 +101,6 @@ pub const EE_UNITS_UB_START_COMMAND_OF: i32 = 44;
 pub const EE_UNITS_UB_QUEUE_SWAP: i32 = 45;
 /// complex unit `a`'s `mPreviousPart`
 pub const EE_UNITS_UB_PREVIOUS_PART: i32 = 46;
-/// unit `a`'s `GetUnitClass()->GateReplaced(a, complex b)`
-pub const EE_UNITS_UB_GATE_REPLACED: i32 = 47;
 /// complex unit `a`'s `ClearAllGoalQueues()`
 pub const EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES: i32 = 48;
 /// complex unit `a`'s `ClearBuildTargets()`
@@ -141,12 +137,8 @@ pub const EE_UNITS_UB_TILE_Y: i32 = 63;
 pub const EE_UNITS_UB_IS_FOUNDATION: i32 = 64;
 /// class `a`'s `CreateUnit(c, d, e, b != 0, NULL)`
 pub const EE_UNITS_UB_CREATE_UNIT: i32 = 65;
-/// unit `a`'s `CopyFrom(unit b)`
-pub const EE_UNITS_UB_COPY_FROM: i32 = 66;
 /// unit `a`'s `mTileNode`
 pub const EE_UNITS_UB_TILE_NODE: i32 = 67;
-/// complex unit `a`'s `SetBuilt(c, d, e)`
-pub const EE_UNITS_UB_SET_BUILT: i32 = 68;
 /// unit `a`'s `SetHitPoints(c)`
 pub const EE_UNITS_UB_SET_HIT_POINTS: i32 = 69;
 /// unit `a`'s `mStats->mMaxHitPoints`
@@ -185,8 +177,6 @@ pub const EE_UNITS_UB_SET_PAID_FOR: i32 = 85;
 pub const EE_UNITS_UB_ADD_PENDING_UNITS: i32 = 86;
 /// `gWorld.FlushQueuedPlacements()`
 pub const EE_UNITS_UB_FLUSH_PLACEMENTS: i32 = 87;
-/// the replant-farms message of unit `a` to the local input
-pub const EE_UNITS_UB_REPLANT_FARMS: i32 = 88;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UB_PLAYER_ID: i32 = 89;
 /// class `a`'s `mTechnology`
@@ -398,9 +388,6 @@ pub const EE_UNITS_UB_AREA_LEFT: i32 = 209;
 pub const EE_UNITS_UB_AREA_RIGHT: i32 = 210;
 
 // ---- the bodies (`ee_units_ub_body`'s `what`)
-pub const EE_UNITS_UB_DO_CONVERT_UNIT: i32 = 1;
-pub const EE_UNITS_UB_DO_MAKE_UNIT_COPY: i32 = 3;
-pub const EE_UNITS_UB_DO_REPLACE_UNIT: i32 = 4;
 pub const EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY: i32 = 6;
 pub const EE_UNITS_UB_DO_WORK_FARM: i32 = 7;
 pub const EE_UNITS_UB_DO_RETARGET_ATTACK: i32 = 8;
@@ -504,6 +491,16 @@ fn split_upgrade(upgrade: u32) -> (u32, u32) {
 fn adaptation_message(format: &[u8], name: &[u8]) -> Vec<u8> {
     let Some(pos) = format.windows(2).position(|w| w == b"%s") else { return format.to_vec() };
     [&format[..pos], name, &format[pos + 2..]].concat()
+}
+
+/// Construction and ownership changes may submit local input or grant an
+/// upgrade. Hosts for queries and same-player transfers lack that capability.
+pub trait ConstructionHost: UbHost {
+    fn grant(&mut self, player: u64, upgrade: u32);
+    fn copy_from(&mut self, new: u64, source: u64);
+    fn rebuild(&mut self, complex: u64);
+    fn replace_children(&mut self, unit: u64, new: u64);
+    fn replant(&mut self, unit: u64);
 }
 
 /// The C++ statements of the bodies.
@@ -651,7 +648,7 @@ pub fn has_civilization_upgrade<H: UbHost + ?Sized>(h: &mut H, civilization: u64
 
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
-pub fn convert_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
+pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
     let note = Note::begin(86);
     note.u(unit).i(player_index).b(conversion);
     let player = obj_c(h, EE_UNITS_UB_PLAYER_AT, player_index);
@@ -736,7 +733,7 @@ pub fn convert_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player_index: i64,
         old = obj(h, EE_UNITS_UB_COMPLEX_OF, unit);
         sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
         if obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
-            sab(h, EE_UNITS_UB_GATE_REPLACED, unit, new);
+            h.replace_children(unit, new);
         }
         sa(h, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, new);
         sa(h, EE_UNITS_UB_BUILD_QUEUE_CLEAR, new);
@@ -799,7 +796,7 @@ fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, f
 
 /// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
 /// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
-fn adaptation<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
+fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
     s(h, EE_UNITS_UB_STRINGS_RESET);
     let mut upgrade = 0i64;
     let mut granted = false;
@@ -834,7 +831,7 @@ fn adaptation<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
         return;
     }
     let points = sa(h, EE_UNITS_UB_AVAILABLE_POINTS, player);
-    sac(h, EE_UNITS_UB_BUY, player, upgrade);
+    h.grant(player, upgrade as u32);
     sac(h, EE_UNITS_UB_SET_POINTS, player, points);
     if obj_c(h, EE_UNITS_UB_CURRENT_PLAYER, 0) == player {
         s(h, EE_UNITS_UB_ADAPTATION_FORMAT);
@@ -845,20 +842,19 @@ fn adaptation<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
 
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
 /// its state (a built land building set built again); the new `EEUnit*`.
-pub fn make_unit_copy<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
+pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
     let class = if class == 0 { obj(h, EE_UNITS_UB_UNIT_CLASS, unit) } else { class };
     let y = sa(h, EE_UNITS_UB_TILE_Y, unit);
     let x = sa(h, EE_UNITS_UB_TILE_X, unit);
     let foundation = sa(h, EE_UNITS_UB_IS_FOUNDATION, unit);
     let new = h.ub(EE_UNITS_UB_CREATE_UNIT, class, foundation as u64, x, y, player, &mut [0.0; 4]) as u64;
-    sab(h, EE_UNITS_UB_COPY_FROM, new, unit);
+    h.copy_from(new, unit);
     if obj(h, EE_UNITS_UB_TILE_NODE, new) != 0 {
         let new_class = obj(h, EE_UNITS_UB_UNIT_CLASS, new);
         if yes(sa(h, EE_UNITS_UB_IS_LAND_BUILDING, new_class)) {
             let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, new);
             if yes(sa(h, EE_UNITS_UB_IS_BUILT, complex)) {
-                h.ub(EE_UNITS_UB_SET_BUILT, complex, 0, 0, 0, 1, &mut [0.0; 4]);
-                h.ub(EE_UNITS_UB_SET_BUILT, complex, 0, 1, 0, 1, &mut [0.0; 4]);
+                h.rebuild(complex);
             }
         }
     }
@@ -874,11 +870,11 @@ pub struct Replacement {
 
 /// `EEReplaceUnit(unit, player, class)` (pack/unpack): a new unit of `class` with the hit point share, the groups and
 /// the effects; the new complex unit.
-pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
+pub fn replace_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
     replace(h, Replacement { unit, player, class }, true)
 }
 
-fn replace<H: UbHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
+fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
     let Replacement { unit, player, class } = request;
     let note = Note::begin(85);
     note.u(unit).i(player).c(class);
@@ -892,7 +888,7 @@ fn replace<H: UbHost + ?Sized>(h: &mut H, request: Replacement, replace_children
     let old = obj(h, EE_UNITS_UB_COMPLEX_OF, unit);
     sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
     if replace_children && obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
-        sab(h, EE_UNITS_UB_GATE_REPLACED, unit, new);
+        h.replace_children(unit, new);
     }
     let new_player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
     if obj(h, EE_UNITS_UB_PLAYER_OF, old) == new_player {
@@ -949,7 +945,7 @@ pub fn space_energy_wall<H: UbHost + ?Sized>(h: &mut H, unit: u64, gate: bool) {
 
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
-pub fn make_building<H: UbHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u64 {
+pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u64 {
     let class = obj_c(h, EE_UNITS_UB_CLASS_OF_TYPE, unit_type);
     let player_id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
     let unit = h.ub(EE_UNITS_UB_CREATE_UNIT, class, 1, x, y, player_id, &mut [0.0; 4]) as u64;
@@ -985,7 +981,7 @@ pub fn make_building<H: UbHost + ?Sized>(h: &mut H, player: u64, unit_type: i64,
     let unit_class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
     let t = sa(h, EE_UNITS_UB_CLASS_TYPE, unit_class);
     if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
-        sa(h, EE_UNITS_UB_REPLANT_FARMS, unit);
+        h.replant(unit);
     }
     unit
 }
@@ -1286,19 +1282,20 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
 
 /// `EEMovePassengers(unit, container, conversion)`: the container's cargo into the unit (converted to its owner for
 /// a conversion).
-pub fn move_passengers<H: UbHost + ?Sized>(h: &mut H, unit: u64, container: u64, conversion: bool) {
+fn move_passengers<H: UbHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    container: u64,
+    mut transfer: impl FnMut(&mut H, u64, u64),
+) {
     let player = obj(h, EE_UNITS_UB_PLAYER_OF, unit);
     if container == 0 || sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 == 0 {
         return;
     }
     while sa(h, EE_UNITS_UB_NUM_CARGO, container) as u32 != 0 {
         let last = sa(h, EE_UNITS_UB_NUM_CARGO, container) - 1;
-        let mut cargo = obj_ac(h, EE_UNITS_UB_UNLOAD_CARGO_AT, container, last);
-        if conversion {
-            let id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
-            cargo = convert_unit(h, cargo, id, true);
-        }
-        sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, i64::from(conversion));
+        let cargo = obj_ac(h, EE_UNITS_UB_UNLOAD_CARGO_AT, container, last);
+        transfer(h, cargo, player);
     }
 }
 
@@ -1399,9 +1396,6 @@ pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 /// Runs body `what` (`EE_UNITS_UB_DO_*`; a float argument as its bits).
 pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
     match what {
-        EE_UNITS_UB_DO_CONVERT_UNIT => convert_unit(h, a, c, c_bool(d)) as i64,
-        EE_UNITS_UB_DO_MAKE_UNIT_COPY => make_unit_copy(h, a, c, b) as i64,
-        EE_UNITS_UB_DO_REPLACE_UNIT => replace_unit(h, a, c, b) as i64,
         EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY => {
             replace_queued_technology(h, a, b, c);
             0
@@ -1492,29 +1486,21 @@ pub mod game {
         }
     }
 
-    // Unit-class and goal dispatch still begin inside the simulation. Resolve
-    // their game hook lazily so query-only users need no registered game.
-    impl Default for Game<fn(UnitAction)> {
-        fn default() -> Self {
-            Self::new(|action| (crate::host::game().apply_unit_action)(action))
-        }
-    }
-
     /// Place an order's foundation and submit any automatic replant before
     /// the caller resolves its network ID and assigns nearby farmers.
     pub(in crate::units) fn place(
         player: u64,
         unit_type: i32,
         [x, y]: [i32; 2],
-        commands: impl FnMut(UnitAction),
+        mut commands: impl FnMut(UnitAction),
     ) -> u64 {
-        make_building(&mut Game::new(commands), player, unit_type.into(), x.into(), y.into())
+        make_building(&mut Game::new(&mut commands), player, unit_type.into(), x.into(), y.into())
     }
 
     /// A scenario conversion and all of its passenger conversions submit to
     /// the same command sink. The grant has to finish before the class copy.
-    pub fn convert(unit: u64, player_index: i64, conversion: bool, commands: impl FnMut(UnitAction)) -> u64 {
-        convert_unit(&mut Game::new(commands), unit, player_index, conversion)
+    pub fn convert(unit: u64, player_index: i64, conversion: bool, mut commands: impl FnMut(UnitAction)) -> u64 {
+        convert_unit(&mut Game::new(&mut commands), unit, player_index, conversion)
     }
 
     fn resource(id: i32) -> Option<Vec<u8>> {
@@ -1529,14 +1515,52 @@ pub mod game {
     }
 
     pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
-        helicopter_priest_destination(&mut Game::default(), unit, out);
+        helicopter_priest_destination(&mut Game::new(()), unit, out);
     }
 
     pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut Game::default(), matrix, unit)
+        update_unit_tile(&mut Game::new(()), matrix, unit)
     }
 
-    impl<C: FnMut(UnitAction)> UbHost for Game<C> {
+    impl<C: FnMut(UnitAction)> ConstructionHost for Game<&mut C> {
+        fn grant(&mut self, player: u64, upgrade: u32) {
+            (self.commands)(UnitAction::Grant { player, upgrade });
+        }
+
+        fn copy_from(&mut self, unit: u64, source: u64) {
+            crate::units::unit_calls::game::copy_from(unit, source, |other, conversion| {
+                // Only the command scope is shared with nested conversions. Each
+                // transport needs its own scratch arrays and adaptation text.
+                let mut child = Game::new(&mut *self.commands);
+                move_passengers(&mut child, unit, other, |h, mut cargo, player| {
+                    if conversion {
+                        let id = sa(h, EE_UNITS_UB_PLAYER_ID, player);
+                        cargo = convert_unit(h, cargo, id, true);
+                    }
+                    sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, i64::from(conversion));
+                });
+            });
+        }
+
+        fn rebuild(&mut self, complex: u64) {
+            use crate::units::cu_body::game::{clear_built, set_built_with_input};
+            clear_built(complex);
+            set_built_with_input(complex, true, false, true, |unit_id| {
+                (self.commands)(UnitAction::Replant { unit_id });
+            });
+        }
+
+        fn replace_children(&mut self, unit: u64, new: u64) {
+            crate::units::ucb_gate::game::on_replaced(unit, new, |request| replace(self, request, false));
+        }
+
+        fn replant(&mut self, unit: u64) {
+            let unit_id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).expect("live farm");
+            (self.commands)(UnitAction::Replant { unit_id });
+        }
+    }
+
+    impl<C> UbHost for Game<C> {
         fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
             crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
         }
@@ -1567,10 +1591,6 @@ pub mod game {
                 .unwrap_or_default(),
                 EE_UNITS_UB_AVAILABLE_POINTS => {
                     with_player_civ(a, |_, civ| i64::from(civ.mAvailablePoints)).unwrap_or_default()
-                }
-                EE_UNITS_UB_BUY => {
-                    (self.commands)(UnitAction::Grant { player: a, upgrade: c as u32 });
-                    0
                 }
                 EE_UNITS_UB_SET_POINTS => {
                     with_player_civ_mut(a, |_, civ| civ.mAvailablePoints = c as u32);
@@ -1686,36 +1706,6 @@ pub mod game {
                     }
                     0
                 }
-                EE_UNITS_UB_COPY_FROM => {
-                    crate::units::unit_calls::game::copy_from(a, b, |other, conversion| {
-                        // Preserve the outer adaptation's text and scratch arrays during
-                        // recursive cargo conversion. Only the input stream is shared.
-                        let commands: &mut dyn FnMut(UnitAction) = &mut self.commands;
-                        move_passengers(&mut Game::new(commands), a, other, conversion);
-                    });
-                    0
-                }
-                EE_UNITS_UB_GATE_REPLACED => {
-                    crate::units::ucb_gate::game::on_replaced(a, b, |request| replace(self, request, false));
-                    0
-                }
-                EE_UNITS_UB_SET_BUILT => {
-                    crate::units::cu_body::game::set_built_with_input(
-                        a,
-                        c as i32 != 0,
-                        d as i32 != 0,
-                        e as i32 == 1,
-                        |unit_id| {
-                            (self.commands)(UnitAction::Replant { unit_id });
-                        },
-                    );
-                    0
-                }
-                EE_UNITS_UB_REPLANT_FARMS => {
-                    let unit_id = rec::with_unit(a, |u| u.rts.mUnitID).expect("live farm");
-                    (self.commands)(UnitAction::Replant { unit_id });
-                    0
-                }
                 EE_UNITS_UB_UNITS_OF_TYPE => {
                     let Some(pid) = crate::units::player::with_player(a, |pl| pl.raw_id() as i32) else {
                         self.units.clear();
@@ -1804,17 +1794,19 @@ pub mod game {
 
     /// Pack or unpack a building. Its child replacements must use the same
     /// command stream as the parent.
-    pub fn replace_for_player(request: Replacement, commands: impl FnMut(UnitAction)) -> u64 {
-        replace(&mut Game::new(commands), request, true)
+    pub fn replace_for_player(request: Replacement, mut commands: impl FnMut(UnitAction)) -> u64 {
+        replace(&mut Game::new(&mut commands), request, true)
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::default(), unit, container, false);
+        move_passengers(&mut Game::new(()), unit, container, |h, cargo, _| {
+            sabc(h, EE_UNITS_UB_LOAD_CARGO, unit, cargo, 0);
+        });
     }
 
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
-        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], args[2])
+        run(&mut Game::new(()), stmt, objs[0], objs[1], args[0], args[1], args[2])
     }
 
     /// The unit utility `what` (`EE_UNITS_UB_DO_*`) over its arguments as the C++ function takes them.

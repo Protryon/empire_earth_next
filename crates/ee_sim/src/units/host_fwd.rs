@@ -1931,8 +1931,8 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 
 /// Unit-body operations that use shared simulation services:
 /// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
-pub(in crate::units) fn ub(
-    host: &mut crate::units::uu_body::game::Game<impl FnMut(crate::units::uu_body::UnitAction)>,
+pub(in crate::units) fn ub<C>(
+    host: &mut crate::units::uu_body::game::Game<C>,
     op: i32,
     a: u64,
     b: u64,

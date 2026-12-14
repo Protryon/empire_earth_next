@@ -583,20 +583,13 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
-            use crate::units::uu_body::*;
-            let (what, a, bb, cc, dd, ee) = match op {
-                crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
-                    EE_UNITS_UB_DO_FIND_TARGET_NEAR,
-                    x.unit,
-                    0,
-                    b as i32 as i64,
-                    c as i32 as i64,
-                    i64::from(f[0].to_bits()),
-                ),
-                _ => (EE_UNITS_UB_DO_CONVERT_UNIT, x.unit, 0, 0, 0, 0),
-            };
-            ub_body(what, [a, bb], [cc, dd, ee])
+        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => ub_body(
+            crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR,
+            [x.unit, 0],
+            [b as i32 as i64, c as i32 as i64, i64::from(f[0].to_bits())],
+        ),
+        crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
+            crate::units::uu_body::game::convert(x.unit, 0, false, crate::host::game().apply_unit_action) as i64
         }
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {

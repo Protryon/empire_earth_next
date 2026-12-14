@@ -38,10 +38,6 @@ impl CuHost for Mock {
         self.jit_count += 1;
     }
 
-    fn replant(&mut self, unit_id: u32) {
-        self.replanted.push((unit_id, self.log.len()));
-    }
-
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
         assert_eq!(tile, 5);
         vec![100]
@@ -216,7 +212,7 @@ fn completed_granaries_replant_with_the_part_id() {
         .answer(EE_UNITS_CU_EE_PLAYER, 1, 60)
         .answer(EE_UNITS_CU_PART_UNIT_TYPE, 1, UNIT_TYPE_GRANARY)
         .answer(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, 0x8000_0001);
-    set_built(&mut h, 1, 1, 1, 1);
+    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     let buttons = h.ops().iter().position(|&op| op == EE_UNITS_CU_PART_LOAD_BUTTONS).unwrap();
     assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
     assert_eq!(h.log[buttons - 1].0, crate::units::cu_more::EE_UNITS_CUM_UNIT_ID);
@@ -232,7 +228,7 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
         .answer(EE_UNITS_CU_PART_UNIT_TYPE, 2, UNIT_TYPE_GRANARY_IMPROVED)
         .sequence(crate::units::cu_more::EE_UNITS_CUM_UNIT_ID, 0, &[444, 555]);
     let mut sent = Vec::new();
-    set_built_with(&mut h, 1, true, true, true, |h, id| {
+    set_built_with(&mut h, 1, true, true, |h, id| {
         sent.push((
             id,
             h.count(EE_UNITS_CU_PART_UNIT_COMPLETED),
@@ -251,13 +247,13 @@ fn set_built_walks_the_parts() {
         2,
         0x34,
     );
-    set_built(&mut h, 1, 1, 1, 1);
+    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
     assert!(h.log.contains(&(EE_UNITS_CU_PART_UNIT_COMPLETED, 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
     assert_eq!(h.count(EE_UNITS_CU_PART_LOAD_BUTTONS), 2);
     assert_eq!(h.count(EE_UNITS_CU_PART_PAID), 2);
     let mut h = Mock::default();
-    set_built(&mut h, 1, 0, 1, 0);
+    clear_built_parts(&mut h, 1);
     assert_eq!(
         h.ops(),
         [EE_UNITS_CU_EE_PLAYER, EE_UNITS_CU_PART_SET_BUILT, EE_UNITS_CU_PART_NEXT],
