@@ -81,11 +81,11 @@ fn with_groups_mut<R>(f: impl FnOnce(&mut Groups) -> R) -> R {
 }
 
 fn with_group_ref<R>(g: G, f: impl FnOnce(&Group) -> R) -> R {
-    with_groups(|groups| f(groups.get_raw(raw_of(g)).expect("live group handle")))
+    try_group(raw_of(g), f).expect("live group handle")
 }
 
 fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
-    with_groups_mut(|groups| f(groups.get_raw_mut(raw_of(g)).expect("live group handle")))
+    try_group_mut(raw_of(g), f).expect("live group handle")
 }
 
 fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
@@ -383,7 +383,7 @@ pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
         group.fields.mIsSpecialAttack = false;
     }
     group.formation = h.acquire_formation(None, FormationSource::New(0));
-    let g = with_groups_mut(|groups| groups.alloc(group).to_raw()) as usize as G;
+    let g = alloc_group(group);
     if kind == EE_UNITS_GROUP_KIND_ACTIVE {
         h.compute_values(g as u64);
     }
@@ -432,7 +432,7 @@ fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
     if formation != 0 {
         h.formation_dereference(formation);
     }
-    with_groups_mut(|groups| groups.remove_raw(raw_of(g)));
+    free_detached(g);
 }
 
 /// `delete` a path request: its path released.
@@ -2189,16 +2189,16 @@ pub fn ee_units_player_groups_push(p: &mut EeUnitsPlayerGroups, list: u32, group
     p.push(list, group as usize as u64);
 }
 
-/// The test groups the other crates' tests read (`GroupView`): a plain group of `units`, owning no references.
-pub fn detached(units: &[u64]) -> G {
-    with_groups_mut(|groups| {
-        groups
-            .alloc(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() })
-            .to_raw()
-    }) as usize as G
+fn alloc_group(group: Group) -> G {
+    with_groups_mut(|groups| groups.alloc(group).to_raw()) as usize as G
 }
 
-/// Frees a [`detached`] group.
+/// A plain group for GroupView tests. It owns no references.
+pub fn detached(units: &[u64]) -> G {
+    alloc_group(Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() })
+}
+
+/// Release the arena slot once all group-owned references have been dropped.
 pub fn free_detached(g: G) {
     with_groups_mut(|groups| groups.remove_raw(raw_of(g)));
 }
