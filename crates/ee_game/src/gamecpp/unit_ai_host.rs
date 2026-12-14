@@ -166,7 +166,6 @@ fn _cstr_marker(_: &CStr) {}
 
 // ---- EEFOFindNewTargetNearOldTarget.cpp hosts
 
-
 // ---- EEComplexUnit.cpp hosts
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,
