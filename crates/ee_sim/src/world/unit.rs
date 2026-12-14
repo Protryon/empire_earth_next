@@ -484,6 +484,8 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    /// First unit of the x-sorted world chain.
+    pub(crate) chain_first: Option<UnitId>,
     /// Gatherers using each resource, keyed by the RTS unit id. Like the original
     /// world member, counts persist across arena removals and pool resets.
     resource_users: BTreeMap<u32, u32>,
@@ -807,6 +809,7 @@ impl Units {
 
     /// Drains and returns all entries in ascending slot order, clearing the arena and indices.
     pub fn drain_all(&mut self) -> Vec<UnitEntry> {
+        self.chain_first = None;
         let ids: Vec<UnitId> = self.arena.keys().collect();
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {

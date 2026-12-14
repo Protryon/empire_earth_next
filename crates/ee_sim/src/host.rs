@@ -56,7 +56,6 @@ pub struct GameHost {
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
     pub ee_screens_ae_removed_from: fn(usize, usize),
-    pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
     /// `EEPhysics`' unit kind swap (physics.rs)
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,

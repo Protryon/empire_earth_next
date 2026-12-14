@@ -1326,7 +1326,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EU_RESORT => {
-            (crate::host::game().ee_gamecpp_world_resort)(p(unit));
+            super::placement::resort(unit);
             0
         }
         EE_UNITS_EUM_DEACTIVATE => {
