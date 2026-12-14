@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn; `floats` fill f for an op.
 #[derive(Default)]
 struct Mock {
+    placement: Option<[[f32; 4]; 4]>,
     record: EeUnitsComplexUnitFields,
     source: EeUnitsComplexUnitFields,
     reset_reads: Vec<(usize, bool)>,
@@ -43,6 +44,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.placement = Some(*m);
+        self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
         self.copies.push((self.log.len(), step));
@@ -272,12 +277,15 @@ fn init_offsets_a_large_units_placement() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::CreateAreaEffect, 0, 12, 70);
-    init(&mut h, 1, 50, 55, 60, 4);
-    // the placement is copied into the body's own (the host's statement; the mock leaves it zero), offset by
-    // half the footprint less half a tile and set
-    assert!(h.at(Trace::Other(EE_UNITS_CU_TRANSFORMATION_COPY)) < h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)));
-    let set = h.log.iter().find(|e| e.0 == Trace::TPmSetLocation).unwrap();
-    assert_ne!(set.1, 0);
+    let mut placement = [[0.0; 4]; 4];
+    placement[0][3] = 10.5;
+    placement[1][3] = -7.25;
+    placement[2][3] = 5.0;
+    init(&mut h, 1, 50, placement, 60, 4);
+    assert!(h.at(Trace::Other(EE_UNITS_CU_UNIT_INIT)) < h.at(Trace::TPmSetLocation));
+    let set = h.placement.unwrap();
+    assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
+    assert_eq!((placement[0][3], placement[1][3]), (10.5, -7.25));
     assert!(h.record.mIsCitizen);
     assert!(!h.record.mIsDeletable);
     assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
@@ -441,7 +449,7 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
         .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
         .answer(Trace::Read(Query::TileY), 0, 0, 3)
         .answer(Trace::Read(Query::TileX), 0, 0, 4)
-        .answer(Trace::Other(EE_UNITS_CU_CHECKSUM_LOCATION), 0, 0, bits(-1.0))
+        .answer(Trace::Read(Query::ComplexLocation(0)), 0, 0, bits(-1.0))
         .answer(Trace::Read(Query::HasActiveGroup), 0, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_UNIT_CHECKSUM), 0, 3, 100);
     let x = i64::from((-1.0f32).to_bits() as i32);

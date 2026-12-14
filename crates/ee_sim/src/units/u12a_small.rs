@@ -228,9 +228,12 @@ pub mod game {
 
     /// `EEComplexUnit::SetTransformation(*m, update_tiles)` from a live transformation matrix handle.
     pub(crate) fn set_transformation_handle(unit: u64, m: u64, update_tiles: bool) {
+        set_transformation_of(unit, &transformation_rows(m), update_tiles);
+    }
+
+    fn transformation_rows(m: u64) -> [[f32; 4]; 4] {
         // SAFETY: `m` is a live row-major 4x4 transformation matrix on the simulation thread.
-        let rows = *unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(m as usize, 0) }.get();
-        set_transformation_of(unit, &rows, update_tiles);
+        *unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(m as usize, 0) }.get()
     }
 
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
@@ -246,7 +249,10 @@ pub mod game {
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        create_init(heap(), (class, transformation, player, goal_queues), crate::units::cu_life::game::ee_units_cu_init)
+        create_init(heap(), (class, transformation, player, goal_queues), |unit, (class, matrix, player, queues)| {
+            let placement = transformation_rows(matrix);
+            crate::units::cu_life::init(&mut Game::default(), unit, class, placement, player, i64::from(queues));
+        })
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are

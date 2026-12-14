@@ -14,10 +14,6 @@ pub const EE_UNITS_CU_WORLD_CLEARING: i32 = 3;
 pub const EE_UNITS_CU_UNIT_SET: i32 = 4;
 /// set `a`'s `Contains(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_SET_HAS_TYPE: i32 = 5;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_CU_NUM_PLAYERS: i32 = 6;
-/// `gWorld.mPlayers[(unsigned short)b]`
-pub const EE_UNITS_CU_PLAYER_AT: i32 = 7;
 
 /// `gUnitSetManager.Contains(GetUnitClass()->GetUnitType(), b)` (the power's `mUnitSet`)
 pub const EE_UNITS_CU_INSURANCE_COVERS: i32 = 23;
@@ -780,8 +776,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         let set = sb(h, EE_UNITS_CU_UNIT_SET, unit, 0x92) as u64;
         if set != 0 && sa(h, EE_UNITS_CU_SET_HAS_TYPE, unit, set) != 0 {
             let mut i: u32 = 0;
-            while i64::from(i as u16) < s(h, EE_UNITS_CU_NUM_PLAYERS, unit) {
-                let player = sb(h, EE_UNITS_CU_PLAYER_AT, unit, i64::from(i)) as u64;
+            while i64::from(i as u16) < h.read_record(unit, Query::NumPlayers) {
+                let player = h.read_record(unit, Query::PlayerAt(i as u16)) as u64;
                 if player != 0 && h.read_record(unit, Query::EnemyState(player)) == 1 {
                     h.update_free_unit_power(unit, player);
                 }
@@ -1398,10 +1394,6 @@ pub mod game {
                 _ => {}
             }
             if let Some(v) = crate::units::cu_fwd_view::cu_fwd(&mut self.geometry, op, unit, a, b, c, f) {
-                return v;
-            }
-            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
                 return v;
             }
             // Unhandled statements were no-ops in the legacy dispatcher.

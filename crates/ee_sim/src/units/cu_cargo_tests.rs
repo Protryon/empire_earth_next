@@ -230,12 +230,12 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 
 #[test]
 fn order_repair_puts_the_target_first() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, 2);
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
     assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, -1).answer(
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, -1).answer(
         Trace::Read(Query::ContactMissing(0)),
         9,
         1,
