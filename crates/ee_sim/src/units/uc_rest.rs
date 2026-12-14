@@ -84,18 +84,6 @@ pub fn ee_units_unit_type_at(index: u32) -> u32 {
         w.unit_classes().sorted_types().get(index as usize).map_or(0, |id| u32::from(id.raw()))
     })
 }
-/// `unit->mActiveGroup`
-pub const EE_UNITS_UC_R_ACTIVE_GROUP: i32 = 3147;
-/// `f[0] = ` group `a`'s `GetInverseMaxVelocity(unit)`
-pub const EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY: i32 = 3148;
-/// `f[0] = unit->mStats->mInverseMaxVelocity`
-pub const EE_UNITS_UC_R_STATS_INVERSE_VELOCITY: i32 = 3149;
-/// `unit->mCamouflageTimer`
-pub const EE_UNITS_UC_R_CAMOUFLAGE_TIMER: i32 = 3150;
-/// unit `a`'s `mNextPart`
-pub const EE_UNITS_UC_R_NEXT_PART: i32 = 3152;
-/// unit `a`'s `mPreviousPart`
-pub const EE_UNITS_UC_R_PREVIOUS_PART: i32 = 3153;
 /// `EECanHeal(unit, complex unit a)`
 pub const EE_UNITS_UC_R_CAN_HEAL: i32 = 3154;
 /// `unit->CanReachUnit(unit a)`
@@ -131,6 +119,8 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
+    fn group_speed_inverse(&mut self, unit: u64) -> Option<f32>;
+    fn stats_speed_inverse(&mut self, unit: u64) -> f32;
     fn volcano_radii(&mut self) -> Option<[f32; 2]>;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -375,21 +365,13 @@ pub(crate) fn unit_removed(class: u64) {
 }
 
 /// `EEComplexUnit::GetInverseMaxVelocity()`: the active group's, or the unit's stats'.
-pub fn inverse_max_velocity<H: UcHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
-    let mut s = S { h, class: 0, unit };
-    let group = s.s(EE_UNITS_UC_R_ACTIVE_GROUP) as u64;
-    if group != 0 {
-        return s.float(EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY, group, 0);
-    }
-    s.float(EE_UNITS_UC_R_STATS_INVERSE_VELOCITY, 0, 0)
+pub fn inverse_max_velocity<H: UcRestRust + ?Sized>(h: &mut H, unit: u64) -> f32 {
+    h.group_speed_inverse(unit).unwrap_or_else(|| h.stats_speed_inverse(unit))
 }
 
-/// `EEComplexUnit::SetCamouflaged(value)`: the camouflage timer's top bit.
+/// Toggle the high bit under the same borrow as the timer read.
 pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
-    let mut s = S { h, class: 0, unit };
-    let timer = s.s(EE_UNITS_UC_R_CAMOUFLAGE_TIMER) as u32;
-    let timer = if value { timer | 0x8000_0000 } else { timer & 0x7fff_ffff };
-    s.h.edit_unit(unit, UnitEdit::CamouflageTimer(timer));
+    h.edit_unit(unit, UnitEdit::Camouflaged(value));
 }
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
@@ -419,9 +401,8 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
 
 /// `GetLastLinked(unit)`: the last of the unit's linked parts.
 pub fn last_linked<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
-    let mut s = S { h, class: 0, unit: 0 };
     loop {
-        let next = s.a(EE_UNITS_UC_R_NEXT_PART, unit) as u64;
+        let next = h.next_part(unit);
         if next == 0 {
             return unit;
         }
@@ -432,10 +413,9 @@ pub fn last_linked<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
 /// `GetFourthPart(gate)`: the part before the last linked one's previous (`GetLastLinkedCarrier`'s).
 pub fn fourth_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
     let last = last_linked(&mut *h, gate);
-    let mut s = S { h, class: 0, unit: 0 };
-    let carrier = s.a(EE_UNITS_UC_R_PREVIOUS_PART, last) as u64;
+    let carrier = h.previous_part(last);
     if carrier != 0 {
-        s.a(EE_UNITS_UC_R_PREVIOUS_PART, carrier) as u64
+        h.previous_part(carrier)
     } else {
         0
     }
@@ -445,7 +425,7 @@ pub fn fourth_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
 pub fn second_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
     let fourth = fourth_part(&mut *h, gate);
     if fourth != 0 {
-        S { h, class: 0, unit: 0 }.a(EE_UNITS_UC_R_PREVIOUS_PART, fourth) as u64
+        h.previous_part(fourth)
     } else {
         0
     }
@@ -453,9 +433,8 @@ pub fn second_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
 
 /// `EEGetFirstPart(unit)`: the first of the unit's parts.
 pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
-    let mut s = S { h, class: 0, unit: 0 };
     loop {
-        let previous = s.a(EE_UNITS_UC_R_PREVIOUS_PART, unit) as u64;
+        let previous = h.previous_part(unit);
         if previous == 0 {
             return unit;
         }
@@ -631,6 +610,14 @@ pub mod game {
     }
 
     impl UcRestRust for Game {
+        fn group_speed_inverse(&mut self, unit: u64) -> Option<f32> {
+            let id = crate::units::rec::with_unit(unit, |u| u.complex.mActiveGroup)??;
+            let g = crate::units::group_obj::active_group_fields(id.to_raw());
+            g.mMovesTogether.then_some(g.mInverseSpeed)
+        }
+        fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
+            crate::units::rec::with_unit_stats(unit, |s| s.mInverseMaxVelocity).unwrap_or_default()
+        }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",

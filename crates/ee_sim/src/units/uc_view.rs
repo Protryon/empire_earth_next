@@ -214,12 +214,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_UNIT_CATEGORY
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
         | EE_UNITS_UC_R_TILE_HEIGHT_OF
-        | EE_UNITS_UC_R_NEXT_PART
-        | EE_UNITS_UC_R_PREVIOUS_PART
         | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CAN_GARRISON
         | EE_UNITS_UC_OUTER_SPHERE
-        | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
         | EE_UNITS_UC_UNIT_IS_WALL
@@ -237,7 +234,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_CONTAINER
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
-                EE_UNITS_UC_NEXT_PART if a == 0 => unit,
                 _ => a,
             };
             let current = match op {
@@ -272,10 +268,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         f[0] = tile()?.height();
                         0
                     }
-                    EE_UNITS_UC_R_NEXT_PART | EE_UNITS_UC_NEXT_PART => {
-                        w.units().handle_of_opt(u.complex.mNextPart) as i64
-                    }
-                    EE_UNITS_UC_R_PREVIOUS_PART => w.units().handle_of_opt(u.complex.mPreviousPart) as i64,
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
@@ -304,19 +296,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
-        EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
-        EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
-            f[0] = u()?.stats()?.upgrade().fields.mInverseMaxVelocity;
-            0
-        }
-        EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
-            // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
-            // stats' (units round 20: was EEGroup.cpp's)
-            let g = crate::units::group_obj::active_group_fields(a);
-            f[0] = if g.mMovesTogether { g.mInverseSpeed } else { u()?.stats()?.upgrade().fields.mInverseMaxVelocity };
-            0
-        }
-        EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         EE_UNITS_UC_ACTIVE_GOAL => o()?.active_goal_handle() as i64,
         EE_UNITS_UC_GOAL_STATE => o()?.goal_handle() as i64,

@@ -6,6 +6,14 @@ const VOLCANO_DRAW: i32 = -72;
 const VOLCANO_TILE: i32 = -73;
 
 impl UcRestRust for Mock {
+    fn group_speed_inverse(&mut self, _: u64) -> Option<f32> {
+        self.group_inverse
+    }
+    fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
+        self.stats_queries.push(unit);
+        0.25
+    }
+
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -196,13 +204,32 @@ fn only_the_final_unit_sets_the_time() {
 }
 
 #[test]
+fn camouflage_preserves_the_timer() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCamouflageTimer = 0x8000_0005;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut h = Mock::default();
+    for value in [false, true] {
+        set_camouflaged(&mut h, handle, value);
+        h.edits.pop().unwrap().2.apply_in(&mut world, handle).unwrap();
+        assert_eq!(world.units().get(id).unwrap().complex.mCamouflageTimer, if value { 0x8000_0005 } else { 5 });
+    }
+}
+
+#[test]
+fn group_speed_takes_precedence_without_reading_unit_stats() {
+    let mut h = Mock::default();
+    h.group_inverse = Some(0.75);
+    assert_eq!(inverse_max_velocity(&mut h, 2), 0.75);
+    assert!(h.stats_queries.is_empty());
+    h.group_inverse = None;
+    assert_eq!(inverse_max_velocity(&mut h, 2), 0.25);
+    assert_eq!(h.stats_queries, [2]);
+}
+
+#[test]
 fn small_unit_bodies() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_CAMOUFLAGE_TIMER, 0x8000_0005);
-    set_camouflaged(&mut h, 2, false);
-    assert!(h.edited(2, UnitEdit::CamouflageTimer(5)));
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_ACTIVE_GROUP, 3);
-    inverse_max_velocity(&mut h, 2);
-    assert!(!h.has(EE_UNITS_UC_R_STATS_INVERSE_VELOCITY));
     let mut h = Mock::default().on_tile(4);
     base_tile(&mut h, 2, false);
     assert_eq!(h.ground.tiles, [(4, 2, false)]);
@@ -213,10 +240,8 @@ fn small_unit_bodies() {
 #[test]
 fn the_parts_follow_their_links() {
     let mut h = Mock::default();
-    h.by_op_a.insert((EE_UNITS_UC_R_NEXT_PART, 1), 2);
-    h.by_op_a.insert((EE_UNITS_UC_R_NEXT_PART, 2), 3);
-    h.by_op_a.insert((EE_UNITS_UC_R_PREVIOUS_PART, 3), 2);
-    h.by_op_a.insert((EE_UNITS_UC_R_PREVIOUS_PART, 2), 1);
+    h.next_parts.extend([(1, 2), (2, 3)]);
+    h.previous_parts.extend([(3, 2), (2, 1)]);
     assert_eq!(last_linked(&mut h, 1), 3);
     assert_eq!(fourth_part(&mut h, 1), 1);
     assert_eq!(second_part(&mut h, 1), 0);

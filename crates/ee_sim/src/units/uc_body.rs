@@ -52,8 +52,6 @@ pub const EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER: i32 = 25;
 pub const EE_UNITS_UC_UPDATE_EFFECTS: i32 = 26;
 /// `unit->UpdateRottingAwayTime()`
 pub const EE_UNITS_UC_UPDATE_ROTTING: i32 = 28;
-/// unit `a`'s `mNextPart` (0: the unit's)
-pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
@@ -344,7 +342,7 @@ pub enum UnitEdit {
     AngularVelocity(ee_base::math::types::GeOrientation),
     Roll(f32),
     HealEffect(u32),
-    CamouflageTimer(u32),
+    Camouflaged(bool),
     ClearSpecial,
     WakeTimer(i32),
     TurretAngle(usize, f32),
@@ -461,7 +459,7 @@ impl UnitEdit {
                 }
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
-            Self::CamouflageTimer(v) => c.mCamouflageTimer = v,
+            Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
             Self::ClearSpecial => c.mIsSpecialAttack = false,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
@@ -816,6 +814,12 @@ pub trait UcHost {
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
+    }
+    fn next_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
     }
     fn unit_command(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_read(|t| {
@@ -1183,10 +1187,10 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
     if b.h.unit_command(unit) == ACTION_UNIT_ROTTING {
         let time = b.s(EE_UNITS_UC_UPDATE_ROTTING);
-        let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
+        let mut linked = b.h.next_part(unit);
         while linked != 0 {
             b.h.edit_unit(linked, UnitEdit::RottingTime(time as i32));
-            linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
+            linked = b.h.next_part(linked);
         }
     }
     b.s(EE_UNITS_UC_CONTINUE_PRODUCTION);

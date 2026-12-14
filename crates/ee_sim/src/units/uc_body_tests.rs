@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    next_parts: BTreeMap<u64, u64>,
     command: i64,
     stopped_effects: Vec<u64>,
     clock: crate::units::rec::Tick,
@@ -52,6 +53,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn next_part(&mut self, u: u64) -> u64 {
+        self.next_parts.get(&u).copied().unwrap_or_default()
+    }
     fn unit_command(&mut self, _: u64) -> i64 {
         self.command
     }
@@ -172,11 +176,8 @@ fn building_production_counts_down_and_produces() {
 
 #[test]
 fn a_rotting_building_rots_its_parts() {
-    let mut h = Mock::default()
-        .with_command(6002)
-        .answer(EE_UNITS_UC_UPDATE_ROTTING, 0, 900)
-        .answer(EE_UNITS_UC_NEXT_PART, 0, 2)
-        .answer(EE_UNITS_UC_NEXT_PART, 2, 3);
+    let mut h = Mock::default().with_command(6002).answer(EE_UNITS_UC_UPDATE_ROTTING, 0, 900);
+    h.next_parts.extend([(1, 2), (2, 3)]);
     update_building(&mut h, 100, 1);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }

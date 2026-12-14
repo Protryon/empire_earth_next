@@ -31,8 +31,6 @@ pub(crate) trait ShotHost: UcHost {
     fn unload(&mut self, unit: u64, cargo: u64);
     fn launch_cargo(&mut self, launch: CargoLaunch);
     fn tile(&mut self, unit: u64) -> u64;
-    fn previous(&mut self, unit: u64) -> u64;
-    fn next(&mut self, unit: u64) -> u64;
     fn footprint(&mut self, unit: u64) -> ([i32; 2], i32);
 }
 
@@ -210,7 +208,7 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
         return tile == s.h.tile(target);
     }
     loop {
-        let previous = s.h.previous(part);
+        let previous = s.h.previous_part(part);
         if previous == 0 {
             break;
         }
@@ -233,7 +231,7 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
                 x = x.wrapping_add(1);
             }
         }
-        part = s.h.next(part);
+        part = s.h.next_part(part);
     }
     result
 }
@@ -305,12 +303,6 @@ mod game {
         }
         fn tile(&mut self, unit: u64) -> u64 {
             rec::unit_tile_handle(unit)
-        }
-        fn previous(&mut self, unit: u64) -> u64 {
-            rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
-        }
-        fn next(&mut self, unit: u64) -> u64 {
-            rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
         }
         fn footprint(&mut self, unit: u64) -> ([i32; 2], i32) {
             rec::with_unit_and_class(unit, |_, u, c| {

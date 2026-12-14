@@ -10,6 +10,11 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub next_parts: BTreeMap<u64, u64>,
+    pub previous_parts: BTreeMap<u64, u64>,
+    pub group_inverse: Option<f32>,
+    pub stats_queries: Vec<u64>,
+
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
     pub command: i64,
@@ -282,6 +287,13 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn next_part(&mut self, unit: u64) -> u64 {
+        self.next_parts.get(&unit).copied().unwrap_or_default()
+    }
+    fn previous_part(&mut self, unit: u64) -> u64 {
+        self.previous_parts.get(&unit).copied().unwrap_or_default()
+    }
+
     fn unit_player_id(&mut self, _: u64) -> u32 {
         self.owner_id
     }
