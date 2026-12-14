@@ -422,7 +422,6 @@ pub mod game {
 
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
     pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
-        use crate::units::uc_create::{game::call as uc_call, EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT};
         use crate::units::ucb_release::{self, game::GameB};
         use crate::units::ucg_sea::{
             game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
@@ -455,7 +454,14 @@ pub mod game {
                 [player * 2 + found, 0],
                 SeaArg::Matrix(&m),
             ),
-            _ => uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, [class, 0, creator], [player, found], None, mat),
+            _ => crate::units::uc_create::base_create_unit_at(
+                &mut crate::units::uc_body::game::Game::default(),
+                class,
+                mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m),
+                player,
+                found & 1 != 0,
+                creator,
+            ) as i64,
         }
     }
 

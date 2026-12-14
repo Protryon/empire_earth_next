@@ -1104,12 +1104,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCB_UPDATE_TURRETS => {
             let m = crate::units::host_fwd::unit_model(unit);
             if crate::world::game_hooks::shared().graphics.turret_count(m) != 0 {
-                crate::units::uc_create::game::call(
-                    crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
-                    [crate::units::rec::unit_class_handle(unit), unit, 0],
-                    [0, 0],
-                    None,
-                    None,
+                crate::units::uc_anim::turn_turrets(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    crate::units::rec::unit_class_handle(unit),
+                    unit,
                 );
             }
             0
@@ -1334,8 +1332,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {
-            use crate::units::uc_body::{game::ee_units_uc_body, EE_UNITS_UC_DO_REFRESH_SOUND};
-            ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, p(class), p(unit));
+            refresh_sound(&mut crate::units::uc_body::game::Game::default(), class, unit);
             0
         }
         EE_COMBAT_SHOT_CREATE_CALAMITY => {

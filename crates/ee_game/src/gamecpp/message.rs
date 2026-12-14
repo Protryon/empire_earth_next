@@ -315,7 +315,6 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
 /// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
 mod units_sys {
-    pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
 }
 
@@ -1223,13 +1222,7 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            units_sys::ee_units_uc_call(
-                ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
-                [unit_class(u) as u64, u as u64, a as u64],
-                [0, 0],
-                None,
-                None,
-            );
+            ee_sim::units::uc_create::game::replant(unit_class(u) as u64, u as u64, a as u64);
         }
         EE_NETMSG_ACT_HOME_BASE => {
             cu(EE_UNITS_CU_DO_SET_HOME_BASE, u, pa(a));

@@ -348,10 +348,10 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             body(EE_UNITS_CU_DO_QUEUE_RESEARCH, unit, b as i32 as i64, i64::from(c != 0), 0)
         }
         EE_UNITS_CU_CREATE_DEATH_UNIT => {
-            crate::units::uc_body::game::ee_units_uc_body(
-                crate::units::uc_body::EE_UNITS_UC_DO_CREATE_DEATH_UNIT,
-                pm(rec::unit_class_handle(unit)),
-                pm(unit),
+            crate::units::uc_body::create_death_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                rec::unit_class_handle(unit),
+                unit,
             );
             0
         }

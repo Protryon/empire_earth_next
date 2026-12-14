@@ -45,7 +45,6 @@ use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
-use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uc_rest::game::call as uc_rest_call;
 use crate::units::ucb_release::game::GameB;
@@ -378,7 +377,15 @@ pub(crate) fn fwd_view(
                 done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, u, a as i64, 0, 0))
             }
             (Kind::Shots, EE_UNITS_UCS_LAUNCH_SHOT) => {
-                done(uc_call(EE_UNITS_UC_DO_LAUNCH_SHOT, [class, unit, a], [b, 0], Some([f[0], f[1], f[2]]), None))
+                launch_shot(
+                    &mut crate::units::uc_body::game::Game::default(),
+                    class,
+                    unit,
+                    a,
+                    [f[0], f[1], f[2]],
+                    b as u64,
+                );
+                0
             }
             // the transports'
             (Kind::Transports, EE_UNITS_UCX_UNLOAD_AT_TILE) => {

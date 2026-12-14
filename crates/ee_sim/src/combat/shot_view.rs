@@ -69,8 +69,11 @@ pub(crate) fn shot_op(
         // ---- operations
         // `theClass->CreateRemainsUnit(theUnit)` (its inline body's one call)
         EE_COMBAT_SHOT_CREATE_REMAINS => {
-            let w = crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT;
-            crate::units::uc_create::game::call(w, [class, unit, 0], [0, 0], None, None);
+            crate::units::uc_create::create_remains_unit(
+                &mut crate::units::uc_body::game::Game::default(),
+                class,
+                unit,
+            );
             0
         }
         EE_COMBAT_SHOT_SET_ANIMATION => {

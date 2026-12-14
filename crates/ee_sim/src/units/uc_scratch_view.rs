@@ -232,13 +232,14 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
-        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
-            EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
-            [class, 0, creator],
-            [(player_flag >> 1) as i32 as i64, player_flag & 1],
-            None,
-            Some(m),
-        ),
+        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => base_create_unit_at(
+            &mut crate::units::uc_body::game::Game::default(),
+            class,
+            m,
+            (player_flag >> 1) as i32 as i64,
+            player_flag & 1 != 0,
+            creator,
+        ) as i64,
         UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
             use crate::units::uck_dispatch::game::create_unit_at;
             match op {

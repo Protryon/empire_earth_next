@@ -16,7 +16,6 @@ use super::update::UpdateSteps;
 use super::update_views::UnitStore;
 use crate::units::cu_fwd_view::p;
 use crate::units::notes;
-use crate::units::uc_create::game::call as uc;
 
 use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
 use std::ptr::null_mut;
@@ -251,12 +250,10 @@ impl UpdateSteps for LiveUpdate {
     fn turrets(&mut self) {
         notes::update(22, 0, 0);
         if crate::units::pm_host::model_parts(self.queries.unit) != 0 {
-            uc(
-                EE_UNITS_UC_DO_TURN_TURRETS,
-                [crate::units::uai_fwd_view::class_of(self.queries.unit), self.queries.unit, 0],
-                [0, 0],
-                None,
-                None,
+            turn_turrets(
+                &mut crate::units::uc_body::game::Game::default(),
+                crate::units::uai_fwd_view::class_of(self.queries.unit),
+                self.queries.unit,
             );
         }
     }
@@ -306,7 +303,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn animate(&mut self) -> i32 {
         notes::update(29, 0, 0);
-        uc(EE_UNITS_UC_DO_ANIMATE, [self.queries.class, self.queries.unit, 0], [0, 0], None, None) as i32
+        animate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit) as i32
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
@@ -314,17 +311,17 @@ impl UpdateSteps for LiveUpdate {
     }
     fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
         notes::update(33, i64::from(attack), i64::from(frame));
-        uc(
-            EE_UNITS_UC_DO_FIRE_ON_ATTACK_FRAME,
-            [self.queries.class, self.queries.unit, 0],
-            [i64::from(attack), i64::from(frame as i32)],
-            None,
-            None,
+        fire_on_attack_frame(
+            &mut crate::units::uc_body::game::Game::default(),
+            self.queries.class,
+            self.queries.unit,
+            i64::from(attack),
+            i64::from(frame as i32),
         );
     }
     fn regenerate(&mut self) {
         notes::update(37, 0, 0);
-        uc(EE_UNITS_UC_DO_REGENERATE, [self.queries.class, self.queries.unit, 0], [0, 0], None, None);
+        regenerate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit);
     }
     fn animal(&mut self) {
         notes::update(39, 0, 0);
