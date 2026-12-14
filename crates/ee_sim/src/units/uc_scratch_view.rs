@@ -137,9 +137,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
         }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
-        EE_UNITS_UC_SAMPLE_ID => {
-            crate::world::game_hooks::shared().sounds.record(x.a as usize).map_or(0, |r| i64::from(r.snapshot().1))
-        }
         // tile a's `GetHeight()`
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {

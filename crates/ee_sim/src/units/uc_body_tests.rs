@@ -4,6 +4,13 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    playing: Option<u32>,
+    audio_samples: usize,
+    audio_view_checks: usize,
+    audible: bool,
+    queries: Vec<(u64, u64, u64)>,
+    adjusted: Vec<(u64, [f32; 3])>,
+
     produced: Vec<(u64, u64, u64)>,
     spawned: Vec<(u64, u64, [i32; 2], i32)>,
     goal: u64,
@@ -36,7 +43,6 @@ struct Mock {
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
-    sequences: BTreeMap<(i32, u64), Vec<i64>>,
     points: Vec<[f32; 4]>,
 }
 
@@ -78,10 +84,6 @@ impl Mock {
         self.answers.insert((op, a), value);
         self
     }
-    fn sequence(mut self, op: i32, a: u64, values: &[i64]) -> Self {
-        self.sequences.insert((op, a), values.to_vec());
-        self
-    }
     fn ops(&self) -> Vec<i32> {
         self.log.iter().map(|e| e.0).collect()
     }
@@ -91,6 +93,35 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn sound_active(&self, _: u64) -> bool {
+        self.playing.is_some()
+    }
+    fn playing_sample(&mut self, _: u64) -> u32 {
+        self.audio_samples += 1;
+        self.playing.unwrap()
+    }
+    fn sound_in_view(&mut self, _: u64) -> bool {
+        self.audio_view_checks += 1;
+        self.audible
+    }
+    fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
+        [70, 80]
+    }
+    fn sample_id(&self, sound: u64) -> u32 {
+        if sound == 80 {
+            9
+        } else {
+            7
+        }
+    }
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        self.queries.push((class, unit, sound));
+        [0.5, 0., 0.]
+    }
+    fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
+        self.adjusted.push((unit, params));
+    }
+
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         self.produced.push((class, unit, made));
         false
@@ -237,16 +268,8 @@ impl UcHost for Mock {
         assert_eq!((class, unit), (100, 1));
         self.log.push((op, a, b, c));
         match op {
-            EE_UNITS_UC_SOUND_PARAMETERS => f[0] = 0.5,
-            EE_UNITS_UC_SET_SOUND_PARAMETERS | EE_UNITS_UC_NEW_ATTACK_GROUND | EE_UNITS_UC_PLACED_EFFECT => {
-                self.points.push(*f)
-            }
+            EE_UNITS_UC_NEW_ATTACK_GROUND | EE_UNITS_UC_PLACED_EFFECT => self.points.push(*f),
             _ => {}
-        }
-        if let Some(values) = self.sequences.get_mut(&(op, a)) {
-            if !values.is_empty() {
-                return values.remove(0);
-            }
         }
         *self.answers.get(&(op, a)).unwrap_or(&0)
     }
@@ -352,23 +375,25 @@ fn an_animal_fires_on_its_attack_frames() {
 
 #[test]
 fn the_sound_is_refreshed_on_its_ticks() {
-    let base = || {
-        Mock::default()
-            .answer(EE_UNITS_UC_HAS_SOUND, 0, 1)
-            .with_count(21)
-            .with_number(42)
-            .answer(EE_UNITS_UC_SOUND_SAMPLE, 0, 9)
-            .answer(EE_UNITS_UC_MODEL_SOUND2, 0, 80)
-            .answer(EE_UNITS_UC_SAMPLE_ID, 80, 9)
-    };
+    let base = || Mock { playing: Some(9), ..Default::default() }.with_count(21).with_number(42);
     let mut h = base();
     refresh_sound(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_IN_VIEW), 0, "42 and 21 agree mod 21");
-    assert!(h.log.contains(&(EE_UNITS_UC_SOUND_PARAMETERS, 80, 0, 0)));
-    assert_eq!(h.points, [[0.5, 0.0, 0.0, 0.0]]);
+    assert_eq!(h.audio_view_checks, 0, "42 and 21 agree mod 21");
+    assert_eq!(h.queries, [(100, 1, 80)]);
+    assert_eq!(h.adjusted, [(1, [0.5, 0., 0.])]);
     let mut h = base().with_count(22);
     refresh_sound(&mut h, 100, 1);
-    assert_eq!(h.count(EE_UNITS_UC_SOUND_SAMPLE), 0, "not this unit's tick");
+    assert_eq!((h.audio_view_checks, h.audio_samples), (0, 0), "not this unit's tick");
+    let mut h = base().with_count(24);
+    refresh_sound(&mut h, 100, 1);
+    assert_eq!((h.audio_view_checks, h.audio_samples), (1, 0), "offscreen");
+    h.audible = true;
+    h.playing = Some(7);
+    refresh_sound(&mut h, 100, 1);
+    assert_eq!(h.queries, [(100, 1, 70)]);
+    h.playing = None;
+    refresh_sound(&mut h, 100, 1);
+    assert_eq!(h.audio_view_checks, 2, "inactive voices skip the camera test");
 }
 
 #[test]
@@ -386,7 +411,6 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
-    let _ = h.sequence(EE_UNITS_UC_HAS_SOUND, 0, &[]);
 }
 
 #[test]

@@ -795,9 +795,8 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
         let sound = s.h.death_sound(unit);
         if sound != 0 {
-            let mut f = [0.0f32; 4];
-            s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
-            s.h.play_death_sound(sound, [f[0], f[1], f[2]]);
+            let params = s.h.sound_parameters(UnitSound { class, unit, sound });
+            s.h.play_death_sound(sound, params);
         }
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));

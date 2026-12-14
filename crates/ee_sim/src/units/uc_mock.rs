@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub sound_params: [f32; 3],
     pub spawn_tiles: Vec<(u64, u64, [i32; 2], i32)>,
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i64)>,
     pub path_drops: Vec<(u64, usize, usize)>,
@@ -343,6 +344,16 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
+        self.sound_params
+    }
+    fn unit_sound(&self, _: u64) -> Option<crate::ids::SoundInstanceHandle> {
+        None
+    }
+    fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
+        [0; 2]
+    }
+
     fn drop_unit_path(&mut self, unit: u64) {
         self.path_drops.push((unit, self.log.len(), self.edits.len()));
     }
