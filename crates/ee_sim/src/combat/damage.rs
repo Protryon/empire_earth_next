@@ -7,39 +7,18 @@
 //! Determinism (RUST_PLAN 2.1): the food share is `long x float` rounded by `lrintf` (ApplyHit) or the x86 ceiling
 //! (the splash), as the original; the formulas are lib.rs's; no random draw.
 
-use crate::combat::reads::{
-    Stored, EE_COMBAT_H_COMPLEX, EE_COMBAT_H_OWNER, EE_COMBAT_H_PLAYER, EE_COMBAT_Q_CATEGORY, EE_COMBAT_Q_ENEMY,
-    EE_COMBAT_Q_HIT_POINTS, EE_COMBAT_Q_PLAYER_ID, EE_COMBAT_Q_TARGETABLE, EE_COMBAT_Q_TILE_X, EE_COMBAT_Q_TILE_Y,
-    EE_COMBAT_Q_UNIT_TYPE,
-};
+use crate::combat::reads::{Stored, EE_COMBAT_H_COMPLEX, EE_COMBAT_H_OWNER, EE_COMBAT_H_PLAYER};
 use crate::combat::walks::{area_victims, AreaHost, EeCombatAreaIn, EeCombatHandle};
-use crate::combat::world::{EeCombatWorldHost, WorldHost, EE_COMBAT_Q_DISTANCE_SQUARED};
+use crate::combat::world::{EeCombatWorldHost, WorldHost};
 use crate::combat::{
     ceil, damage, hit_factor, EeCombatDamageIn, EeCombatDamageOut, DAMAGE_DIRECT, DAMAGE_SPLASH, DAMAGE_TRAMPLE,
 };
 use ee_base::math::um::lrintf;
 
-// ---- the reads (world.rs's numbering goes on); the first three are the store's (never asked of the C++)
-
-/// `EEUnit::mResourceAmount` (the store's).
-pub const EE_COMBAT_Q_RESOURCE_AMOUNT: i32 = 68;
-/// `mHerd != NULL` (the store's).
-pub const EE_COMBAT_Q_HERD: i32 = 69;
-/// `mCloaked`, the fanatic's timer (the store's).
-pub const EE_COMBAT_Q_CLOAK_TIMER: i32 = 70;
-/// `EEUnit::mResourceType`.
-pub const EE_COMBAT_Q_RESOURCE_TYPE: i32 = 71;
-/// `mStats->mArmor[arg]` (the stats table's; arg: the weapon column).
-pub const EE_COMBAT_Q_ARMOR: i32 = 72;
-
 const TYPE_VOLCANO_PROJECTILE: u32 = 0x16f;
 const CATEGORY_LAND: u32 = 5;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const RESOURCE_FOOD: u32 = 2;
-
-fn read<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle) -> u32 {
-    h.read(code, object, 0)
-}
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -68,14 +47,14 @@ pub fn compute_damage<H: WorldHost>(
     let mut i = EeCombatDamageIn { form: call.form, attack: call.attack, ..Default::default() };
     let want_factors = i.form != DAMAGE_DIRECT || i.attack > 0.0;
     h.damage_inputs(unit, target, want_factors.then_some((call.ammo, call.weapon)), &mut i);
-    i.armor = f32::from_bits(h.read(EE_COMBAT_Q_ARMOR, target, call.weapon));
+    i.armor = h.armor(target, call.weapon);
     i.elevation = 1.0;
     let (player, other) = (h.handle(EE_COMBAT_H_PLAYER, unit, 0), h.handle(EE_COMBAT_H_PLAYER, target, 0));
     i.same_player = i32::from(other == player);
     // `inUnit->mPlayer->mEnemies[inTarget->mPlayer->GetPlayerID()] == 0`
-    let id = read(h, EE_COMBAT_Q_PLAYER_ID, other);
-    i.allied = i32::from(h.read(EE_COMBAT_Q_ENEMY, player, id as i32) == 0);
-    i.herd = i32::from(read(h, EE_COMBAT_Q_HERD, unit) != 0);
+    let id = h.player_id(other);
+    i.allied = i32::from(!h.is_enemy(player, id));
+    i.herd = i32::from(h.has_herd(unit));
     i.friendly_factor = call.friendly_factor;
     if call.form != DAMAGE_TRAMPLE && hit_factor(&i) > 0.0 {
         let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
@@ -83,7 +62,7 @@ pub fn compute_damage<H: WorldHost>(
         let owner = h.handle(EE_COMBAT_H_OWNER, unit, 0);
         let fanatic = if owner != 0 { owner } else { unit };
         // `IsCloaked()`: `mCloaked > 0` (an unsigned long)
-        i.fanatic = i32::from(call.form == DAMAGE_DIRECT && read(h, EE_COMBAT_Q_CLOAK_TIMER, fanatic) != 0);
+        i.fanatic = i32::from(call.form == DAMAGE_DIRECT && h.cloak_timer(fanatic) != 0);
     }
     let out: EeCombatDamageOut = damage(&i);
     h.capture_damage(unit, target, &i, &out);
@@ -156,7 +135,7 @@ pub(super) fn hit_class(class: u64, unit: u64) -> HitClass {
 
 /// The volcano projectile's hit only plays the victim's effect 3 (when it has one).
 fn volcano_effect<H: WorldHost>(h: &mut H, unit: EeCombatHandle, victim: EeCombatHandle) -> bool {
-    read(h, EE_COMBAT_Q_UNIT_TYPE, unit) == TYPE_VOLCANO_PROJECTILE && victim != 0 && h.volcano_effect(victim)
+    h.unit_type(unit) == TYPE_VOLCANO_PROJECTILE && victim != 0 && h.volcano_effect(victim)
 }
 
 /// A hunted animal just killed keeps `share` of its food (`round` the rounding): not after a citizen's attack, only
@@ -165,20 +144,20 @@ fn hunted_food<H: WorldHost>(
     h: &mut H,
     category: u32,
     victim: EeCombatHandle,
-    before: u32,
+    before: i32,
     share: f32,
     round: fn(f32) -> i32,
 ) {
     if category == CATEGORY_LAND_CITIZEN
         || victim == 0
         || before == 0
-        || read(h, EE_COMBAT_Q_HIT_POINTS, victim) != 0
-        || read(h, EE_COMBAT_Q_CATEGORY, victim) != CATEGORY_LAND
-        || read(h, EE_COMBAT_Q_RESOURCE_TYPE, victim) != RESOURCE_FOOD
+        || h.hit_points(victim) != 0
+        || h.category(victim) != CATEGORY_LAND
+        || h.resource_type(victim) != RESOURCE_FOOD
     {
         return;
     }
-    let amount = read(h, EE_COMBAT_Q_RESOURCE_AMOUNT, victim) as i32;
+    let amount = h.resource_amount(victim);
     let remaining = round(amount as f32 * share);
     if amount != remaining {
         h.set_food(victim, remaining);
@@ -201,10 +180,10 @@ impl<H: WorldHost> AreaHost for AreaWorld<'_, H> {
         self.h.occupant_complex(unit)
     }
     fn distance_squared(&mut self, unit: EeCombatHandle) -> f32 {
-        f32::from_bits(read(self.h, EE_COMBAT_Q_DISTANCE_SQUARED, unit))
+        self.h.distance_squared(unit)
     }
     fn targetable(&mut self, unit: EeCombatHandle) -> bool {
-        self.h.read(EE_COMBAT_Q_TARGETABLE, unit, 1) != 0
+        self.h.class_targetable(unit, true)
     }
     fn same_player(&mut self, unit: EeCombatHandle) -> bool {
         self.h.handle(EE_COMBAT_H_PLAYER, unit, 0) == self.h.handle(EE_COMBAT_H_PLAYER, self.unit, 0)
@@ -225,9 +204,9 @@ impl<H: WorldHost> AreaHost for AreaWorld<'_, H> {
             amount: 0,
         };
         let Some(amount) = compute_damage(h, unit, victim, &call) else { return };
-        let before = read(h, EE_COMBAT_Q_HIT_POINTS, victim);
+        let before = h.hit_points(victim);
         h.take_hit(victim, unit, amount);
-        if (read(h, EE_COMBAT_Q_HIT_POINTS, victim) as i32) <= 0 {
+        if h.hit_points(victim) <= 0 {
             h.gain_experience(unit);
         }
         hunted_food(h, c.splash_category, victim, before, c.dead_food_share, ceil);
@@ -237,7 +216,7 @@ impl<H: WorldHost> AreaHost for AreaWorld<'_, H> {
 /// `EEUnitClass::ApplyAreaDamage(unit, radius, ...)`: every victim of the walk (walks.rs `area_victims`) around the
 /// unit's tile takes its splash hit; `target` (its complex unit) counts as hit already.
 fn area_damage<H: WorldHost>(h: &mut H, unit: EeCombatHandle, class: HitClass, target: EeCombatHandle) {
-    let (x, y) = (read(h, EE_COMBAT_Q_TILE_X, unit) as i32, read(h, EE_COMBAT_Q_TILE_Y, unit) as i32);
+    let (x, y) = (h.tile_x(unit), h.tile_y(unit));
     let complex = if target != 0 { h.handle(EE_COMBAT_H_COMPLEX, target, 0) } else { 0 };
     let input = EeCombatAreaIn {
         tile_x: x,
@@ -272,7 +251,7 @@ fn hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
     if target == 0 {
         return;
     }
-    let before = read(h, EE_COMBAT_Q_HIT_POINTS, target);
+    let before = h.hit_points(target);
     let call = EeCombatDamageCall {
         form: DAMAGE_DIRECT,
         attack: class.attack,
@@ -286,7 +265,7 @@ fn hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
     if complex != 0 && !class.shot_effect {
         h.notify_damage(target, unit, amount);
     }
-    if (read(h, EE_COMBAT_Q_HIT_POINTS, target) as i32) <= 0 {
+    if h.hit_points(target) <= 0 {
         h.gain_experience(unit);
     }
     if amount > 0 {

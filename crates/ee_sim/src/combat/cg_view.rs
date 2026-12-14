@@ -196,95 +196,14 @@ pub(crate) fn cg_set_transformation(unit: u64, m: &ee_base::math::types::GeTrans
     crate::units::u12a_small::game::set_transformation_of(unit, &m.m, true);
 }
 
-/// `EEQueryRead`'s plain reads of `object`.
-pub(crate) fn query_plain_read(w: &crate::World, code: i32, object: u64) -> Option<u32> {
-    let o = || UnitView::from_world_handle(w, object);
-    Some(match code {
-        EE_COMBAT_Q_SCALE => o()?.model_scale_in(w).to_bits(),
-        // units round 18: a Rust-owned array of the unit's record
-        EE_COMBAT_Q_IGNORED_COUNT => w.units().get_by_handle(object)?.complex.mIgnoredTargets.len() as u32,
-        EE_COMBAT_Q_LINE_OF_SIGHT => {
-            let o = o()?;
-            let sight: f32 = stats_in(w, &o)?.upgrade().fields.mLineOfSight;
-            (sight + o.sight()).to_bits()
-        }
-        EE_COMBAT_Q_CONTACT_X => o()?.contact_location()[0].to_bits(),
-        EE_COMBAT_Q_CONTACT_Y => o()?.contact_location()[1].to_bits(),
-        EE_COMBAT_Q_CONTACT_Z => o()?.contact_location()[2].to_bits(),
-        EE_COMBAT_Q_PROJECTILE_CATEGORY => {
-            let class = o()?.class_in(w)?;
-            class
-                .links()
-                .mProjectileClass
-                .and_then(|cid| w.class(cid))
-                .map_or(EE_COMBAT_Q_NONE, |k| k.fields.mCategory as u32)
-        }
-        EE_COMBAT_Q_TARGETS_ENEMIES => {
-            let b = crate::world::unit_fields::behavior_fields(w.units().get_by_handle(object)?.complex.mBehavior)?;
-            u32::from(b.mCanTargetEnemies)
-        }
-        EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!o()?.class_in(w)?.links().mImpactSparksEffect.is_null()),
-        _ => return None,
-    })
-}
-
 /// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
 fn player_of(unit: u64) -> u64 {
     crate::units::rec::unit_player_handle(unit)
 }
 
-/// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
-/// call of a Rust entry point with the context's unit or class.
-pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object: u64, arg: i32) -> Option<u32> {
-    let (unit, goal, class) = {
-        let c = ctx.borrow();
-        (c.unit, c.goal, c.class)
-    };
-    Some(match code {
-        // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
-        EE_COMBAT_Q_UNIT_SET => read_world(|w| {
-            let cid = w.units().get_by_handle(object)?.unit.mUnitClass?;
-            let unit_type = w.class(cid)?.fields.mUnitType as u32;
-            Some(u32::from(crate::app::unit_sets::contains_in(w, arg as u32 as usize, unit_type)))
-        })?,
-        EE_COMBAT_Q_PASSABLE => u32::from(crate::units::unit_calls::game::is_passable_by(object, unit)),
-        EE_COMBAT_Q_IGNORED => u32::from(crate::units::cu_small::is_target_ignored(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            object,
-            true,
-        )),
-        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => {
-            read_unit(object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
-        }
-        crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => crate::units::goal_obj::goal_path_attempts(goal) as u32,
-        EE_COMBAT_Q_TARGETABLE => {
-            let class = crate::units::rec::unit_class_handle(object);
-            u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
-        }
-        EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(crate::units::cu_small::reach(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            object,
-            false,
-        )),
-        EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
-        EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
-        EE_COMBAT_Q_HIT_DISTANCE_SQUARED => cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits(),
-        EE_COMBAT_Q_IN_RANGE_TO_HIT => {
-            u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
-        }
-        EE_COMBAT_Q_BALLISTIC_HIT => u32::from(crate::units::uu_body::game::can_ballistic_hit(unit, object)),
-        EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
-        // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
-        EE_COMBAT_Q_SHOT_CLASS => shot_class(class)?,
-        _ => return None,
-    })
-}
-
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
 /// effect).
-fn shot_class(class: u64) -> Option<u32> {
+pub(super) fn shot_class(class: u64) -> Option<u32> {
     crate::combat::world_views::read_class(class, |k| {
         let l = &k.links;
         let uses: bool = k.fields.mUsesAmmunition;

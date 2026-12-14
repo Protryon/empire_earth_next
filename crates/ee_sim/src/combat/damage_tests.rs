@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::{QueryHost, EE_COMBAT_H_OWNER};
 use crate::combat::world::EeCombatWorldArgs;
 use ee_base::math::types::{Ge3DLine, GeTransformation};
@@ -29,7 +30,7 @@ const ENEMY: u64 = 0x9100;
 /// the weapon factor 1, armour `armor`, minimum 1), each tile's unit list, every operation logged; a hit takes its
 /// amount off the reads' hit points.
 struct World {
-    reads: BTreeMap<(i32, u64), u32>,
+    reads: BTreeMap<(Field, u64), u32>,
     handles: BTreeMap<(i32, u64), u64>,
     class: HitClass,
     armor: f32,
@@ -58,11 +59,11 @@ impl World {
         for (unit, player, id) in [(UNIT, PLAYER, 1), (TARGET, ENEMY, 2), (OTHER, ENEMY, 2)] {
             w.handles.insert((EE_COMBAT_H_PLAYER, unit), player);
             w.handles.insert((EE_COMBAT_H_COMPLEX, unit), unit);
-            w.reads.insert((EE_COMBAT_Q_PLAYER_ID, player), id);
-            w.reads.insert((EE_COMBAT_Q_HIT_POINTS, unit), 100);
+            w.reads.insert((Field::PlayerId, player), id);
+            w.reads.insert((Field::HitPoints, unit), 100);
         }
         // the attacker's player is at war with player 2
-        w.reads.insert((EE_COMBAT_Q_ENEMY, PLAYER), 1);
+        w.reads.insert((Field::Enemy, PLAYER), 1);
         w.set_class(10.0, 0.0);
         w
     }
@@ -71,7 +72,7 @@ impl World {
         self.class.radius = radius;
         self.class.dead_food_share = 0.25;
     }
-    fn set(&mut self, code: i32, object: u64, value: u32) {
+    fn set(&mut self, code: Field, object: u64, value: u32) {
         self.reads.insert((code, object), value);
     }
     fn ops(&self) -> Vec<Event> {
@@ -79,20 +80,22 @@ impl World {
     }
 }
 
-impl QueryHost for World {
-    fn read(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> u32 {
-        if code == EE_COMBAT_Q_ENEMY {
+impl FixtureReads for World {
+    fn sample(&mut self, code: Field, object: EeCombatHandle, arg: i32) -> u32 {
+        if code == Field::Enemy {
             // only the attacker's player's table: at war with every other id but its own
             return u32::from(object == PLAYER && arg != 1 && self.reads.get(&(code, object)) == Some(&1));
         }
-        if code == EE_COMBAT_Q_TARGETABLE {
+        if code == Field::Targetable {
             return 1;
         }
-        if code == EE_COMBAT_Q_ARMOR {
+        if code == Field::Armor {
             return self.armor.to_bits();
         }
         self.reads.get(&(code, object)).copied().unwrap_or(0)
     }
+}
+impl QueryHost for World {
     fn handle(&mut self, code: i32, object: EeCombatHandle, _arg: i32) -> EeCombatHandle {
         self.handles.get(&(code, object)).copied().unwrap_or(0)
     }
@@ -144,7 +147,7 @@ impl WorldHost for World {
     }
     fn take_hit(&mut self, victim: u64, source: u64, amount: i32) {
         self.log.push((Event::Hit, victim, source, amount));
-        let hp = self.reads.entry((EE_COMBAT_Q_HIT_POINTS, victim)).or_default();
+        let hp = self.reads.entry((Field::HitPoints, victim)).or_default();
         *hp = (*hp as i32 - amount).max(0) as u32;
     }
     fn notify_damage(&mut self, victim: u64, source: u64, amount: i32) {
@@ -218,7 +221,7 @@ fn a_direct_hit_without_attack_reads_no_elevation_and_does_nothing() {
 fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
     let mut w = World::new();
     w.handles.insert((EE_COMBAT_H_OWNER, UNIT), OTHER);
-    w.set(EE_COMBAT_Q_CLOAK_TIMER, OTHER, 500);
+    w.set(Field::CloakTimer, OTHER, 500);
     compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
     assert_eq!(w.records[0].fanatic, 1);
     // splash is never fanatic
@@ -227,7 +230,7 @@ fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
     assert_eq!(w.records[1].fanatic, 0);
     // the own player's unit
     w.handles.insert((EE_COMBAT_H_PLAYER, TARGET), PLAYER);
-    w.set(EE_COMBAT_Q_HERD, UNIT, 1);
+    w.set(Field::Herd, UNIT, 1);
     compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
     assert_eq!((w.records[2].same_player, w.records[2].allied, w.records[2].herd), (1, 1, 1));
 }
@@ -268,7 +271,7 @@ fn a_hit_damages_the_target_and_its_class_reacts() {
 #[test]
 fn the_volcano_projectile_only_plays_the_targets_effect() {
     let mut w = World::new();
-    w.set(EE_COMBAT_Q_UNIT_TYPE, UNIT, TYPE_VOLCANO_PROJECTILE);
+    w.set(Field::UnitType, UNIT, TYPE_VOLCANO_PROJECTILE);
     w.effect = true;
     apply_hit(&mut w, UNIT, TARGET);
     assert_eq!(w.ops(), vec![Event::Immunity, Event::EndHit]);
@@ -282,10 +285,10 @@ fn the_volcano_projectile_only_plays_the_targets_effect() {
 #[test]
 fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     let mut w = World::new();
-    w.set(EE_COMBAT_Q_HIT_POINTS, TARGET, 5);
-    w.set(EE_COMBAT_Q_CATEGORY, TARGET, CATEGORY_LAND);
-    w.set(EE_COMBAT_Q_RESOURCE_TYPE, TARGET, RESOURCE_FOOD);
-    w.set(EE_COMBAT_Q_RESOURCE_AMOUNT, TARGET, 150);
+    w.set(Field::HitPoints, TARGET, 5);
+    w.set(Field::Category, TARGET, CATEGORY_LAND);
+    w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
+    w.set(Field::ResourceAmount, TARGET, 150);
     apply_hit(&mut w, UNIT, TARGET);
     let ops = w.ops();
     assert_eq!(&ops[ops.len() - 3..], &[Event::Experience, Event::Food, Event::EndHit]);
@@ -295,8 +298,8 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     for (category, before) in [(CATEGORY_LAND_CITIZEN, 5), (0, 0)] {
         let mut w = World::new();
         w.class.category = category;
-        w.set(EE_COMBAT_Q_HIT_POINTS, TARGET, before);
-        w.set(EE_COMBAT_Q_CATEGORY, TARGET, CATEGORY_LAND);
+        w.set(Field::HitPoints, TARGET, before);
+        w.set(Field::Category, TARGET, CATEGORY_LAND);
         w.set(EE_COMBAT_Q_RESOURCE_TYPE, TARGET, RESOURCE_FOOD);
         w.set(EE_COMBAT_Q_RESOURCE_AMOUNT, TARGET, 150);
         apply_hit(&mut w, UNIT, TARGET);
@@ -311,17 +314,17 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     let mut w = World::new();
     w.set_class(10.0, 1.0);
     w.class.splash_category = 3;
-    w.set(EE_COMBAT_Q_TILE_X, UNIT, 4);
-    w.set(EE_COMBAT_Q_TILE_Y, UNIT, 4);
+    w.set(Field::TileX, UNIT, 4);
+    w.set(Field::TileY, UNIT, 4);
     // the target (counted as hit), another unit twice (two tiles), the attacker's own unit (no friendly factor)
     const OWN: u64 = 0x400;
     w.handles.insert((EE_COMBAT_H_PLAYER, OWN), PLAYER);
     w.tiles.insert((4, 4), vec![TARGET, OTHER, OWN]);
     w.tiles.insert((5, 4), vec![OTHER]);
-    w.set(EE_COMBAT_Q_HIT_POINTS, OTHER, 5);
-    w.set(EE_COMBAT_Q_CATEGORY, OTHER, CATEGORY_LAND);
-    w.set(EE_COMBAT_Q_RESOURCE_TYPE, OTHER, RESOURCE_FOOD);
-    w.set(EE_COMBAT_Q_RESOURCE_AMOUNT, OTHER, 150);
+    w.set(Field::HitPoints, OTHER, 5);
+    w.set(Field::Category, OTHER, CATEGORY_LAND);
+    w.set(Field::ResourceType, OTHER, RESOURCE_FOOD);
+    w.set(Field::ResourceAmount, OTHER, 150);
     apply_hit(&mut w, UNIT, TARGET);
     assert_eq!(w.victims, vec![OTHER]);
     let takes: Vec<_> = w.log.iter().filter(|l| l.0 == Event::Hit).map(|l| (l.1, l.3)).collect();

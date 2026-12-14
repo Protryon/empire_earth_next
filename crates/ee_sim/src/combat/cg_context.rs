@@ -46,50 +46,6 @@ pub(crate) fn moves_freely(object: u64) -> Option<bool> {
     })
 }
 
-/// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
-fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) -> u32 {
-    let me = ctx.map_or(0, |c| c.borrow().unit);
-    let answer = match code {
-        EE_COMBAT_Q_DISTANCE_SQUARED => {
-            let (a, b) = read_world(|w| {
-                let transform = |h| UnitView::from_world_handle(w, h).map(|u| u.transform_in(w));
-                (transform(me), transform(object))
-            });
-            a.zip(b).map(|(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b).to_bits())
-        }
-        // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
-        EE_COMBAT_Q_GOAL_B1C => {
-            unit(object, |w, u| Some(u32::from(crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))))
-        }
-        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
-        // units round 22 (were the C++ host's): the unit's top speed (its pace in a group)
-        crate::combat::leaves::EE_COMBAT_Q_MAX_VELOCITY => {
-            use crate::units::pm_flight::unit_rates;
-            Some(unit_rates(object).linear.max.to_bits())
-        }
-        EE_COMBAT_Q_MODEL => Some(u32::from(crate::units::host_fwd::unit_has_model(object))),
-        EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
-        EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-            let player = crate::units::rec::unit_player_handle(object);
-            let epoch = crate::units::host_fwd::player_epoch(player);
-            Some(crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32)
-        }
-        EE_COMBAT_Q_TAG_COUNT => {
-            let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let model = crate::units::host_fwd::unit_model(object);
-            let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            Some(part.tag_count.unwrap_or(0) as u32)
-        }
-        EE_COMBAT_Q_TURRET_PARTS => {
-            let model = crate::units::host_fwd::unit_model(object);
-            Some(crate::world::game_hooks::shared().graphics.turret_count(model) as u32)
-        }
-        _ => None,
-    };
-    answer.unwrap_or(0)
-}
-
 /// `EEQueryHandle`: every read is the views' (cg_view.rs).
 fn handle(_ctx: Option<&RefCell<QueryContext>>, _code: i32, _object: u64, _arg: i32) -> u64 {
     0
@@ -291,7 +247,6 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),
-        read,
         handle,
         act,
         location,
