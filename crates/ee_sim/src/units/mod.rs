@@ -225,7 +225,6 @@ pub mod ucp_people;
 pub mod ucs_impact;
 pub mod ucs_shots;
 pub mod ucx_transports;
-mod ucx_view;
 pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_calls;

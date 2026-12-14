@@ -30,14 +30,6 @@ pub const EE_UNITS_CU_S_WORLD_IGNORE: i32 = 4016;
 pub const EE_UNITS_CU_S_WORLD_IS_IGNORED: i32 = 4018;
 /// `EECombatCaptureIgnored(EE_COMBAT_XR_IS_IGNORED, this, a, b, c)` (TEST ONLY: CBXR)
 pub const EE_UNITS_CU_S_CAPTURE_IS_IGNORED: i32 = 4019;
-/// `EECombatWorld(EE_COMBAT_WORLD_CAN_REACH_UNIT, this, a) != 0`
-pub const EE_UNITS_CU_S_WORLD_CAN_REACH: i32 = 4020;
-/// `EECombatCaptureXRead(EE_COMBAT_XR_CAN_REACH_UNIT, this, a, b)` (TEST ONLY: CBXR)
-pub const EE_UNITS_CU_S_CAPTURE_CAN_REACH: i32 = 4021;
-/// `EECombatWorld(EE_COMBAT_WORLD_BORDERING, this, a) != 0`
-pub const EE_UNITS_CU_S_WORLD_BORDERING: i32 = 4022;
-/// `EECombatCaptureXRead(EE_COMBAT_XR_BORDERING, this, a, b)` (TEST ONLY: CBXR)
-pub const EE_UNITS_CU_S_CAPTURE_BORDERING: i32 = 4023;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
 pub const EE_UNITS_CU_S_ANIMATION_MODEL: i32 = 4050;
@@ -182,14 +174,15 @@ pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, 
 /// `CanReachUnit(target)` (`bordering` false) or `IsOnTileBorderingTarget(target)`: the combat world's answer,
 /// recorded.
 pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, bordering: bool) -> bool {
-    let (world, capture) = if bordering {
-        (EE_UNITS_CU_S_WORLD_BORDERING, EE_UNITS_CU_S_CAPTURE_BORDERING)
+    if bordering {
+        let result = h.world_bordering(unit, target);
+        h.capture_bordering(unit, target, result);
+        result
     } else {
-        (EE_UNITS_CU_S_WORLD_CAN_REACH, EE_UNITS_CU_S_CAPTURE_CAN_REACH)
-    };
-    let result = qa(h, world, unit, target) != 0;
-    qab(h, capture, unit, target, i64::from(result));
-    result
+        let result = h.world_can_reach(unit, target);
+        h.capture_can_reach(unit, target, result);
+        result
+    }
 }
 
 /// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
@@ -452,16 +445,10 @@ mod tests {
         );
         let mut r = Rec::default();
         assert!(!reach(&mut r, 1, 9, false));
-        assert_eq!(
-            r.log,
-            [
-                (Trace::Other(EE_UNITS_CU_S_WORLD_CAN_REACH), 9, 0, 0),
-                (Trace::Other(EE_UNITS_CU_S_CAPTURE_CAN_REACH), 9, 0, 0)
-            ]
-        );
-        let mut r = Rec { answers: vec![(Trace::Other(EE_UNITS_CU_S_WORLD_BORDERING), 1)], ..Default::default() };
+        assert_eq!(r.log, [(Trace::WorldCanReach, 9, 0, 0), (Trace::SCaptureCanReach, 9, 0, 0)]);
+        let mut r = Rec { answers: vec![(Trace::WorldBordering, 1)], ..Default::default() };
         assert!(reach(&mut r, 1, 9, true));
-        assert_eq!(r.log[1], (Trace::Other(EE_UNITS_CU_S_CAPTURE_BORDERING), 9, 1, 0));
+        assert_eq!(r.log[1], (Trace::SCaptureBordering, 9, 1, 0));
         let mut r = Rec::default();
         ignore_target(&mut r, 1, 9);
         assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_S_WORLD_IGNORE), Trace::CaptureIgnore]);

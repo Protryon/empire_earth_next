@@ -11,24 +11,12 @@ use crate::units::kinds::*;
 
 /// `EEUnitClass::ActionChanged`
 pub const EE_UNITS_BODY_ACTION_CHANGED: usize = 0;
-/// `EEUnitClass::AddToRegion`
-pub const EE_UNITS_BODY_ADD_TO_REGION: usize = 1;
 /// `EEUnitClass::AddToTile`
 pub const EE_UNITS_BODY_ADD_TO_TILE: usize = 2;
 /// `EEUnitClass::AdjustPath`
 pub const EE_UNITS_BODY_ADJUST_PATH: usize = 3;
-/// `EEUnitClass::BadlyHurt`
-pub const EE_UNITS_BODY_BADLY_HURT: usize = 4;
-/// `EEUnitClass::CallParatroopPlane`
-pub const EE_UNITS_BODY_CALL_PARATROOP_PLANE: usize = 5;
 /// `EEUnitClass::CanAttackMove`
 pub const EE_UNITS_BODY_CAN_ATTACK_MOVE: usize = 6;
-/// `EEUnitClass::CargoAdded`
-pub const EE_UNITS_BODY_CARGO_ADDED: usize = 7;
-/// `EEUnitClass::CargoRemoved`
-pub const EE_UNITS_BODY_CARGO_REMOVED: usize = 8;
-/// `EEUnitClass::CargoUnloaded`
-pub const EE_UNITS_BODY_CARGO_UNLOADED: usize = 9;
 /// `EEUnitClass::CheckGroundImpact`
 pub const EE_UNITS_BODY_CHECK_GROUND_IMPACT: usize = 10;
 /// `EEUnitClass::CheckWaterImpact`
@@ -38,43 +26,32 @@ pub const EE_UNITS_BODY_CREATE_UNIT: usize = 12;
 /// `EEUnitClass::CreateUnitAt`
 pub const EE_UNITS_BODY_CREATE_UNIT_AT: usize = 13;
 /// `EEUnitClass::FliesOver`
-pub const EE_UNITS_BODY_FLIES_OVER: usize = 14;
+#[cfg(test)]
+const EE_UNITS_BODY_FLIES_OVER: usize = 14;
 /// `EEUnitClass::GateReplaced`
-pub const EE_UNITS_BODY_GATE_REPLACED: usize = 15;
+#[cfg(test)]
+const EE_UNITS_BODY_GATE_REPLACED: usize = 15;
 /// `EEUnitClass::GetSoundParameters`
 pub const EE_UNITS_BODY_GET_SOUND_PARAMETERS: usize = 16;
-/// `EEUnitClass::GetUnloadFailedTextID`
-pub const EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID: usize = 17;
 /// `EEUnitClass::GroundLocation`
 pub const EE_UNITS_BODY_GROUND_LOCATION: usize = 18;
-/// `EEUnitClass::HasSunk`
-pub const EE_UNITS_BODY_HAS_SUNK: usize = 19;
 /// `EEUnitClass::IsBuilding`
-pub const EE_UNITS_BODY_IS_BUILDING: usize = 20;
+#[cfg(test)]
+const EE_UNITS_BODY_IS_BUILDING: usize = 20;
 /// `EEUnitClass::IsLandBuilding`
-pub const EE_UNITS_BODY_IS_LAND_BUILDING: usize = 21;
-/// `EEUnitClass::IsPartLeftOut`
-pub const EE_UNITS_BODY_IS_PART_LEFT_OUT: usize = 22;
-/// `EEUnitClass::IsPickable`
-pub const EE_UNITS_BODY_IS_PICKABLE: usize = 23;
-/// `EEUnitClass::IsSelectable`
-pub const EE_UNITS_BODY_IS_SELECTABLE: usize = 24;
+#[cfg(test)]
+const EE_UNITS_BODY_IS_LAND_BUILDING: usize = 21;
 /// `EEUnitClass::LaunchProjectile`
 pub const EE_UNITS_BODY_LAUNCH_PROJECTILE: usize = 25;
 /// `EEUnitClass::LoadMedia`
 pub const EE_UNITS_BODY_LOAD_MEDIA: usize = 26;
 /// `EEUnitClass::LocationToTile`
 pub const EE_UNITS_BODY_LOCATION_TO_TILE: usize = 27;
-/// `EEUnitClass::RemoveFromRegion`
-pub const EE_UNITS_BODY_REMOVE_FROM_REGION: usize = 28;
 /// `EEUnitClass::RemoveFromTile`
 pub const EE_UNITS_BODY_REMOVE_FROM_TILE: usize = 29;
-/// `EEUnitClass::SimpleUnitCreated`
-pub const EE_UNITS_BODY_SIMPLE_UNIT_CREATED: usize = 30;
 /// `EEUnitClass::UnitCreated`
-pub const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
-/// `EEUnitClass::UnloadAt`
-pub const EE_UNITS_BODY_UNLOAD_AT: usize = 32;
+#[cfg(test)]
+pub(super) const EE_UNITS_BODY_UNIT_CREATED: usize = 31;
 /// `EEUnitClass::UnloadMedia`
 pub const EE_UNITS_BODY_UNLOAD_MEDIA: usize = 33;
 /// `EEUnitClass::Update`
@@ -321,6 +298,53 @@ const fn body_table() -> [[u8; 256]; EE_UNITS_BODY_COUNT] {
 /// The body each virtual runs by `EEUnitClass::mCategory` (below 256), read by `EE_CLASS_BODY` (ee/EEUnitKind.h).
 pub static EE_UNIT_CLASS_BODIES: [[u8; 256]; EE_UNITS_BODY_COUNT] = body_table();
 
+/// Ordinary clicks ignore ambient objects. Group selection may include a path point.
+pub fn pickable(category: usize, unit_type: u32, flare: bool) -> bool {
+    let kinds = EE_UNIT_CLASS_KINDS.get(category).copied().unwrap_or(0);
+    kinds & EE_CLASS_KIND_AMBIENT == 0 && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type != 0x16e))
+}
+
+pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
+    if EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0) {
+        unit_type == 0xdf
+    } else {
+        pickable(category, unit_type, flare)
+    }
+}
+
+pub fn unload_failed_text(class: u64) -> i32 {
+    crate::units::rec::with_class(class, |c| {
+        let kinds = class_kinds_of(c.category() as u32);
+        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+            0x7c39
+        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+            0x7c38
+        } else {
+            0
+        }
+    })
+    .unwrap_or(0)
+}
+
+pub fn is_building(category: usize) -> bool {
+    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_BUILDING != 0)
+}
+
+pub fn flies_over(category: usize, domains: u8) -> bool {
+    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| {
+        k & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER) != 0
+            || (k & EE_CLASS_KIND_TRANSPORT != 0 && domains & 1 != 0)
+    })
+}
+
+pub fn class_flies_over(class: u64) -> bool {
+    crate::units::rec::with_class(class, |c| flies_over(c.category() as usize, c.domains())).unwrap_or(false)
+}
+
+pub fn class_is_land_building(class: u64) -> bool {
+    crate::units::rec::with_class(class, |c| is_land_building(c.category() as usize)).unwrap_or(false)
+}
+
 /// Fortresses override the naval and space exclusions before the base building test.
 pub fn is_land_building(category: usize) -> bool {
     EE_UNIT_CLASS_KINDS.get(category).is_some_and(|&k| {
@@ -334,11 +358,36 @@ pub fn is_land_building(category: usize) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn land_building_matches_all_dispatch_categories() {
+    fn path_points_are_group_selectable_and_volcanoes_cannot_be_picked() {
+        assert!(!pickable(0, 0xdf, false));
+        assert!(selectable(0, 0xdf, false));
+        assert!(!selectable(0, 0xde, false));
+        for query in [pickable, selectable] {
+            assert!(!query(2, 0x16e, false));
+            assert!(!query(2, 1, true));
+            assert!(query(2, 1, false));
+            assert!(query(5, 1, true));
+        }
+    }
+    #[test]
+    fn flags_match_all_dispatch_categories() {
         for (category, &body) in EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING].iter().enumerate() {
             assert_eq!(is_land_building(category), matches!(body, 1 | 3), "category {category}");
         }
         assert!(!is_land_building(256));
+        for (category, _) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+            assert_eq!(is_building(category), EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category] == 1);
+            for domains in [0, 1, 2, 3, 255] {
+                let expected = match EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_FLIES_OVER][category] {
+                    1 => true,
+                    2 => domains & 1 != 0,
+                    _ => false,
+                };
+                assert_eq!(flies_over(category, domains), expected);
+            }
+        }
+        assert!(!is_building(256));
+        assert!(!flies_over(256, 1));
     }
 
     #[test]

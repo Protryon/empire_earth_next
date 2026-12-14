@@ -1,27 +1,18 @@
 //! Goal keys encode generational IDs in the world's goal arena. The arena owns both
 //! the base fields and the kind-specific state. Release each arena borrow before
 //! invoking a host callback, including destruction and cloning.
-//!
-//! The base fields' host operations (`BASE_FIELDS`, `GOAL_ARG`, `SET_ACTIVE`, `RESET_PATH_ATTEMPTS`, `NEW_GOAL`)
-//! are answered here: [`ee_units_rust_goal`](crate::units::rust_goal::ee_units_rust_goal) wraps every host table in
-//! [`base_host_op`], which forwards the rest.
-
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rust_goal::GoalAction;
+#[cfg(test)]
+use crate::units::rust_goal::GoalOp;
 use std::sync::OnceLock;
 
 use crate::units::gather::GOAL_GATHER;
-use crate::units::goals;
+
 use crate::units::location::GOAL_LOCATION;
-use crate::units::rust_goal::{
-    EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_HOST_BASE_FIELDS, EE_UNITS_GOAL_HOST_FILE_OPEN,
-    EE_UNITS_GOAL_HOST_GOAL_ARG, EE_UNITS_GOAL_HOST_LOCATION_GOAL, EE_UNITS_GOAL_HOST_NEW_GATHER,
-    EE_UNITS_GOAL_HOST_NEW_GOAL, EE_UNITS_GOAL_HOST_READ, EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH,
-    EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS, EE_UNITS_GOAL_HOST_SET_ACTIVE, EE_UNITS_GOAL_HOST_SET_GOAL,
-    EE_UNITS_GOAL_HOST_WRITE,
-};
+use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo};
 use crate::world::goal::Goals;
 use crate::world::state::World;
 
@@ -279,126 +270,6 @@ static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
 fn registered() -> Option<EeUnitsGoalHostOp> {
     REGISTERED.get().copied()
-}
-
-/// The base fields' host operations, then `inner`'s.
-pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mut EeUnitsGoalIo) -> i64 {
-    let [a, b] = targets;
-    match op {
-        EE_UNITS_GOAL_HOST_NEW_GOAL => goal_new(a as u8, b != 0) as i64,
-        EE_UNITS_GOAL_HOST_GOAL_ARG => i64::from(goal_b1c(a)),
-        EE_UNITS_GOAL_HOST_BASE_FIELDS if b == 0 => {
-            if let Some(g) = goal_base(a) {
-                io.i[..6].copy_from_slice(&[
-                    g.action as i64,
-                    i64::from(g.b1c),
-                    g.id as i64,
-                    i64::from(g.b1d),
-                    g.start_time as i64,
-                    g.creation_time as i64,
-                ]);
-            }
-            0
-        }
-        EE_UNITS_GOAL_HOST_SET_ACTIVE | EE_UNITS_GOAL_HOST_BASE_FIELDS => {
-            with_goals_mut(|goals| {
-                let Some(g) = goals.get_raw_mut(a) else { return };
-                if op == EE_UNITS_GOAL_HOST_SET_ACTIVE {
-                    g.is_active = io.i[0] != 0;
-                } else {
-                    g.action = io.i[0] as u32;
-                    g.b1c = io.i[1] != 0;
-                    g.id = io.i[2] as u32;
-                    g.b1d = io.i[3] != 0;
-                    g.start_time = io.i[4] as u32;
-                    g.creation_time = io.i[5] as u32;
-                }
-            });
-            0
-        }
-        EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS => {
-            set_path_attempts(a, 0, None, Some(inner));
-            0
-        }
-        // the goal calls of a unit (goals.rs): `SetGoal(b, i[0], i[1])`, a new gather goal on resource `a` and
-        // storage `b`, a forced move to the point (`SetGoal(NewLocation(&f, false, true, false, 0, false, 0), 0, 0)`),
-        // the active goal's `SetPathAttempts(0)`
-        EE_UNITS_GOAL_HOST_SET_GOAL => {
-            let index = io.i[1] as i32;
-            if index >= 0 {
-                goals::set_goal(a, b, io.i[0] != 0, index as usize, &mut goals::Goals);
-            }
-            0
-        }
-        EE_UNITS_GOAL_HOST_NEW_GATHER => {
-            construct_goal((GOAL_GATHER, io.i[0] != 0), GoalAction::NewGather, (a, b), &mut EeUnitsGoalIo::default())
-                as i64
-        }
-        EE_UNITS_GOAL_HOST_LOCATION_GOAL => {
-            let mut args = EeUnitsGoalIo { i: [1, 0, 0, 0, 0, 0, 0, 0], ..Default::default() };
-            args.f[..3].copy_from_slice(&io.f[..3]);
-            let goal = construct_goal((GOAL_LOCATION, false), GoalAction::NewLocation, (0, 0), &mut args);
-            goals::set_goal(a, goal, false, 0, &mut goals::Goals);
-            0
-        }
-        EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH => {
-            let active =
-                crate::units::rec::with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
-            if active != 0 {
-                set_path_attempts(active, 0, None, None);
-            }
-            0
-        }
-        // the typed file calls on the context's C++ file (`GetIsOpen`, `Write`, `Read` of `i[0]`'s kind)
-        EE_UNITS_GOAL_HOST_FILE_OPEN | EE_UNITS_GOAL_HOST_WRITE | EE_UNITS_GOAL_HOST_READ => {
-            file_call(&mut ee_base::fs::cppfile::CppFile(inner.context.file), op, io)
-        }
-        // the compound operations in their statements (goal_split.rs), the rest one statement of the wrapped table
-        _ => {
-            let mut h = crate::units::goal_split::FfiSplit(inner);
-            crate::units::goal_split::split(&mut h, op, a, b, io)
-                .unwrap_or_else(|| crate::units::goal_split::GoalSplitHost::raw(&mut h, op, a, b, io))
-        }
-    }
-}
-
-/// The goal file calls (the C++ `GoalOp`'s were `ReadInto<T>` and the typed `Write`s): `GetIsOpen()`; `Write` and
-/// `Read` of kind `i[0]` (0 `uint32_t`, 1 `int32_t`, 3 a float's bits, else `bool`) with the value in `i[1]`. A read
-/// starts from the old value and stores the value back whatever the status (a float as its bits, a bool as 0 or 1).
-pub fn file_call<F: GoalFile>(f: &mut F, op: i32, io: &mut EeUnitsGoalIo) -> i64 {
-    let v = io.i[1];
-    if op == EE_UNITS_GOAL_HOST_FILE_OPEN {
-        return i64::from(f.is_open());
-    }
-    if op == EE_UNITS_GOAL_HOST_WRITE {
-        return i64::from(match io.i[0] {
-            0 => f.write_u32(v as u32),
-            1 => f.write_i32(v as i32),
-            3 => f.write_f32(f32::from_bits(v as u32)),
-            _ => f.write_bool(v != 0),
-        });
-    }
-    let (status, value) = match io.i[0] {
-        0 => {
-            let mut x = v as u32;
-            (f.read_u32(&mut x), i64::from(x))
-        }
-        1 => {
-            let mut x = v as i32;
-            (f.read_i32(&mut x), i64::from(x))
-        }
-        3 => {
-            let mut x = f32::from_bits(v as u32);
-            (f.read_f32(&mut x), i64::from(x.to_bits()))
-        }
-        _ => {
-            let mut x = v != 0;
-            (f.read_bool(&mut x), i64::from(x))
-        }
-    };
-    io.i[1] = value;
-    i64::from(status)
 }
 
 /// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
@@ -712,23 +583,20 @@ mod tests {
         let goal = goal_new(1, true);
         let inner = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: inner_op };
         let mut io = EeUnitsGoalIo::default();
-        assert_eq!(base_host_op(&inner, EE_UNITS_GOAL_HOST_GOAL_ARG, [goal, 0], &mut io), 1);
-        io.i[0] = 0;
-        base_host_op(&inner, EE_UNITS_GOAL_HOST_SET_ACTIVE, [goal, 0], &mut io);
+        use super::super::rust_goal::{GoalBase, GoalUpdate, OpHost};
+        let host = OpHost(&inner);
+        assert!(goal_b1c(goal));
+        let fields = GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6 };
+        host.update_goal(goal, GoalUpdate::Active(false));
+        host.update_goal(goal, GoalUpdate::Restore(fields));
         assert!(!goal_base(goal).unwrap().is_active);
-        io.i[..6].copy_from_slice(&[7, 0, 99, 1, 5, 6]);
-        base_host_op(&inner, EE_UNITS_GOAL_HOST_BASE_FIELDS, [goal, 1], &mut io);
-        let g = goal_base(goal).unwrap();
-        assert_eq!((g.action, g.b1c, g.id, g.b1d, g.start_time, g.creation_time), (7, false, 99, true, 5, 6));
-        io = EeUnitsGoalIo::default();
-        base_host_op(&inner, EE_UNITS_GOAL_HOST_BASE_FIELDS, [goal, 0], &mut io);
-        assert_eq!(&io.i[..6], &[7, 0, 99, 1, 5, 6]);
+        assert_eq!(host.base_fields(goal), fields);
+        let mut split = crate::units::goal_split::FfiSplit(&inner);
         assert_eq!(
-            base_host_op(&inner, crate::units::goal_split::EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT, [0, 0], &mut io),
+            crate::units::goal_split::GoalSplitHost::raw(&mut split, GoalOp::RandomContinent, 0, 0, &mut io),
             3042
         );
-        io.text.push_str("goal dump");
-        base_host_op(&inner, crate::units::rust_goal::EE_UNITS_GOAL_HOST_APPEND, [0, 0], &mut io);
+        inner.append("goal dump");
         dealloc(goal);
         assert_eq!(inner.context.dump.into_inner(), "goal dump");
     }
@@ -802,43 +670,37 @@ mod tests {
         }
     }
 
-    fn io2(kind: i64, value: i64) -> EeUnitsGoalIo {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = kind;
-        io.i[1] = value;
-        io
-    }
-
     #[test]
-    fn the_file_calls_go_by_kind_and_store_the_read_value() {
+    fn combat_fields_retain_wire_width_and_failed_read_values() {
+        use crate::combat::goal_objects::transfer_field;
         let mut f = TestFile::default();
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_FILE_OPEN, &mut io2(0, 0)), 1);
-        for (kind, value) in [(0, -1), (1, -2), (3, i64::from(1.5f32.to_bits())), (2, 7)] {
-            assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_WRITE, &mut io2(kind, value)), 0);
+        for (code, mut value) in [
+            (GoalOp::WriteU32, -1),
+            (GoalOp::WriteI32, -2),
+            (GoalOp::WriteF32, i64::from(1.5f32.to_bits())),
+            (GoalOp::WriteBool, 7),
+        ] {
+            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
         }
-        assert_eq!(f.log, ["open", "w u32 4294967295", "w i32 -2", "w f32 1.5", "w bool true"]);
-        // reads: a u32 zero-extended, an i32 sign-extended, a float as its bits, a bool as 0 or 1
+        assert_eq!(f.log, ["w u32 4294967295", "w i32 -2", "open", "w f32 1.5", "w bool true"]);
         f.data = [0xffu8, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff].to_vec();
         f.data.extend_from_slice(&2.5f32.to_le_bytes());
         f.data.push(3);
-        let mut io = io2(0, 9);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0);
-        assert_eq!(io.i[1], 0xffff_ffff);
-        let mut io = io2(1, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], -2);
-        let mut io = io2(3, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], i64::from(2.5f32.to_bits()));
-        let mut io = io2(2, 0);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
-        // a short read keeps the old value and passes the status on
-        let mut io = io2(1, -7);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0x12);
-        assert_eq!(io.i[1], -7);
-        let mut io = io2(2, 5);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
+        for (code, expected) in [
+            (GoalOp::ReadU32, 0xffff_ffff),
+            (GoalOp::ReadI32, -2),
+            (GoalOp::ReadF32, i64::from(2.5f32.to_bits())),
+            (GoalOp::ReadBool, 1),
+        ] {
+            let mut value = 0;
+            assert_eq!(transfer_field(&mut f, code, &mut value), Some(0));
+            assert_eq!(value, expected);
+        }
+        let mut value = -7;
+        assert_eq!(transfer_field(&mut f, GoalOp::ReadI32, &mut value), Some(0x12));
+        assert_eq!(value, -7);
+        value = 5;
+        assert_eq!(transfer_field(&mut f, GoalOp::ReadBool, &mut value), Some(0x12));
+        assert_eq!(value, 1);
     }
 }

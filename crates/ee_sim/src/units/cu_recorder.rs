@@ -338,6 +338,140 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
 }
 
 impl<H: CuHost + ?Sized> UnitServices for H {
+    fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit) {
+        use crate::units::uc_body::UnitEdit;
+        let (op, source, a, b) = match edit {
+            UnitEdit::Command(command) => (Trace::ApplyCommand, unit, crate::ids::ActionHandle::opt_u64(command), 0),
+            UnitEdit::Planet(id) => (Trace::UnitSetPlanet, 0, unit, i64::from(id)),
+            UnitEdit::NextFrame(frame) => (Trace::SetNextFrame, unit, 0, i64::from(frame)),
+            UnitEdit::KeepMapPosition => (Trace::KeepMapPosition, 0, unit, 0),
+            _ => panic!("unexpected complex-unit edit"),
+        };
+        self.record(op, source, a, b, 0, &mut [0.0; 4]);
+    }
+    fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle> {
+        crate::ids::ActionHandle::from_u64(
+            self.record(Trace::SetCommand, unit, 0, i64::from(action), 0, &mut [0.0; 4]) as u64
+        )
+    }
+    fn land_continent(&mut self, unit: u64) -> u16 {
+        self.record(Trace::LandContinent, 0, unit, 0, 0, &mut [0.0; 4]) as u16
+    }
+    fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
+        self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4]);
+    }
+    fn part_unit_completed(&mut self, part: u64, player: i64) {
+        self.record(Trace::PartUnitCompleted, 0, part, player, 0, &mut [0.0; 4]);
+    }
+    fn player_views(&mut self, part: u64, player: i64) -> i64 {
+        self.record(Trace::PlayerViews, 0, part, player, 0, &mut [0.0; 4])
+    }
+    fn player_selected_views(&mut self, part: u64, player: i64) -> i64 {
+        self.record(Trace::PlayerSelectedViews, 0, part, player, 0, &mut [0.0; 4])
+    }
+    fn player_update_selection(&mut self, part: u64, player: i64) {
+        self.record(Trace::PlayerUpdateSelection, 0, part, player, 0, &mut [0.0; 4]);
+    }
+    fn player_clear_selected_viewed(&mut self, part: u64, player: i64) {
+        self.record(Trace::PlayerClearSelectedViewed, 0, part, player, 0, &mut [0.0; 4]);
+    }
+    fn set_off_map_reason(&mut self, other: u64, reason: i64) {
+        self.record(Trace::SetOffMapReason, 0, other, reason, 0, &mut [0.0; 4]);
+    }
+    fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
+        self.record(Trace::FliesOver, unit, selected.map_or(0, std::num::NonZeroU64::get), 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
+        self.record(Trace::ClassIsAircraft, unit, selected.map_or(0, std::num::NonZeroU64::get), 0, 0, &mut [0.0; 4])
+            != 0
+    }
+    fn transport_domains(&mut self, unit: u64) -> i64 {
+        self.record(Trace::TransportDomains, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn transport_unload_range(&mut self, unit: u64) -> i64 {
+        self.record(Trace::TransportUnloadRange, unit, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
+        let (reach, before) = result;
+        self.record(Trace::TCaptureInReach, unit, target, i64::from(reach), before, &mut [0.0; 4]);
+    }
+    fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
+        self.record(Trace::SCaptureCanReach, unit, target, i64::from(result), 0, &mut [0.0; 4]);
+    }
+    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
+        self.record(Trace::SCaptureBordering, unit, target, i64::from(result), 0, &mut [0.0; 4]);
+    }
+    fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
+        let (x, y) = tile;
+        self.record(Trace::SightOn, unit, 0, x, y, &mut [0.0; 4]);
+    }
+    fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
+        let (x, y) = tile;
+        self.record(Trace::SightOff, unit, 0, x, y, &mut [0.0; 4]);
+    }
+    fn kill_part(&mut self, part: u64, killed: bool) {
+        self.record(Trace::KillPart, 0, part, i64::from(killed), 0, &mut [0.0; 4]);
+    }
+    fn kill_unit(&mut self, other: u64) {
+        self.record(Trace::KillUnit, 0, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_kill(&mut self, unit: u64, flags: i64) {
+        self.record(Trace::UnitKill, unit, 0, flags, 0, &mut [0.0; 4]);
+    }
+    fn unit_remove(&mut self, unit: u64) {
+        self.record(Trace::UnitRemove, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
+        self.record(Trace::UnitLoadMedia, unit, 0, i64::from(foundation), 0, &mut [0.0; 4]);
+    }
+    fn remove_cloak_effect(&mut self, unit: u64) {
+        self.record(Trace::RemoveCloakEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> i64 {
+        self.record(Trace::RandomPointAhead, unit, 0, 0, 0, point)
+    }
+    fn part_set_away(&mut self, part: u64) {
+        self.record(Trace::PartSetAway, 0, part, 0, 0, &mut [0.0; 4]);
+    }
+    fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
+        self.record(Trace::InReachOf, unit, other, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn get_position(&mut self, unit: u64, position: &mut [f32; 4]) {
+        self.record(Trace::GetPosition, unit, 0, 0, 0, position);
+    }
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+        let (x, y) = tile;
+        self.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.0; 4])
+    }
+    fn unit_container_dereference(&mut self, other: u64) {
+        self.record(Trace::UnitContainerDereference, 0, other, 0, 0, &mut [0.0; 4]);
+    }
+    fn holder_release(&mut self, unit: u64) {
+        self.record(Trace::HolderRelease, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
+        let (kind, player) = identity;
+        self.record(Trace::UnitInit, unit, kind, player, 0, &mut [0.0; 4]);
+    }
+    fn unit_checksum(&mut self, flags: i64) -> i64 {
+        self.record(Trace::UnitChecksum, 0, 0, flags, 0, &mut [0.0; 4])
+    }
+    fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
+        self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters);
+    }
+    fn has_swim_animation(&mut self, unit: u64) -> bool {
+        self.record(Trace::HasSwimAnimation, unit, 0, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn is_swimming(&mut self, unit: u64) -> bool {
+        self.record(Trace::IsSwimming, unit, 0, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn fanaticism_period(&mut self) -> i64 {
+        self.record(Trace::FanaticismPeriod, 0, 0, 0, 0, &mut [0.0; 4])
+    }
+    fn fanaticism_param(&mut self, index: i64) -> f32 {
+        f32::from_bits(self.record(Trace::FanaticismParam, 0, 0, index, 0, &mut [0.0; 4]) as u32)
+    }
+
     fn reference_other(&mut self, unit: u64, other: u64) {
         self.record(Trace::ReferenceOther, unit, other, 0, 0, &mut [0.0; 4]);
     }
@@ -471,6 +605,13 @@ impl<H: CuHost + ?Sized> UnitServices for H {
 }
 
 impl<H: CuHost + ?Sized> UnitActions for H {
+    fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
+        self.record(Trace::WorldCanReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
+        self.record(Trace::WorldBordering, unit, target, 0, 0, &mut [0.0; 4]) != 0
+    }
+
     fn has_camouflage(&mut self, unit: u64) -> bool {
         self.record(Trace::HasCamouflage, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }

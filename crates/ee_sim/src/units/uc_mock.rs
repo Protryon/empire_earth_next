@@ -4,12 +4,36 @@
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{UcHost, UnitEdit};
-use crate::units::uc_create::UcCreateRust;
+use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub shots: crate::units::ucs_shots::fixture::Shots,
+    pub regeneration: crate::combat::EeCombatRegenerateIn,
+    pub regeneration_reads: Vec<u64>,
+    pub healing: crate::combat::EeCombatHealIn,
+    pub physical: [f32; 3],
+    pub physical_reads: Vec<u64>,
+    pub position: [f32; 3],
+    pub position_reads: Vec<(usize, u64)>,
+    pub human: bool,
+    pub limit: i32,
+    pub cargo_rooms: Vec<i32>,
+    pub transport: crate::units::ucx_transports::tests::Transport,
+    pub grounded: Option<[f32; 3]>,
+    pub ground_calls: Vec<(u64, [f32; 3])>,
+    pub locations_2d: Vec<[f32; 2]>,
+    pub locations_3d: Vec<[f32; 3]>,
+    pub forced_move: u64,
+    pub new_goal_2d: u64,
+    pub start_actions: Vec<(u64, i64)>,
+    pub changed_actions: Vec<u64>,
+    pub action_at: usize,
+    pub goals_queued: Vec<(u64, u64)>,
+    pub copied_goal: u64,
+    pub goal_cleared: Vec<u64>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
@@ -37,10 +61,16 @@ pub struct Mock {
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
+    pub allocations: Vec<(u64, u64, Placement)>,
+    pub new_unit: u64,
+    pub notices: Vec<CreationEvent>,
+    pub projections: Vec<[f32; 3]>,
+    pub projected: Option<[f32; 3]>,
+    pub levels: Vec<f32>,
+    pub leveled: Option<f32>,
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
-    pub media_requests: Vec<(u64, u64, bool, bool)>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
@@ -63,6 +93,18 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn allocating(mut self, unit: u64) -> Self {
+        self.new_unit = unit;
+        self
+    }
+    pub fn with_physical(mut self, point: [f32; 3]) -> Self {
+        self.physical = point;
+        self
+    }
+    pub fn with_position(mut self, point: [f32; 3]) -> Self {
+        self.position = point;
+        self
+    }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
         self
@@ -187,6 +229,38 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn new_location(&mut self, p: [f32; 3]) -> u64 {
+        self.locations_3d.push(p);
+        self.forced_move
+    }
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
+        self.allocations.push((class, player, placement));
+        self.new_unit
+    }
+    fn created(&mut self, _class: u64, event: CreationEvent) {
+        self.notices.push(event);
+    }
+    fn placement_player(&mut self, _id: i64) -> u64 {
+        0
+    }
+    fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
+        self.projections.push(point);
+        self.projected.unwrap_or(point)
+    }
+    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
+        self.levels.push(*height);
+        if let Some(z) = self.leveled {
+            *height = z;
+        }
+    }
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.position_reads.push((self.log.len(), unit));
+        self.position
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.physical_reads.push(unit);
+        self.physical
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords
@@ -215,17 +289,73 @@ impl UcHost for Mock {
         }
     }
 
+    fn world_map(&mut self) -> u64 {
+        0
+    }
+    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+        self.ground_calls.push((class, *at));
+        if let Some(p) = self.grounded {
+            *at = p;
+        }
+    }
+    fn new_location_2d(&mut self, xy: [f32; 2]) -> u64 {
+        self.locations_2d.push(xy);
+        self.new_goal_2d
+    }
+    fn start_unit_action(&mut self, unit: u64, action: i64) {
+        self.action_at = self.log.len();
+        self.start_actions.push((unit, action));
+    }
+    fn unit_action_changed(&mut self, unit: u64) {
+        self.changed_actions.push(unit)
+    }
+    fn human_owner(&mut self, _: u64) -> bool {
+        self.human
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        self.creation.unit_type
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
+    }
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn cargo_room(&mut self, _: u64) -> i32 {
+        self.cargo_rooms.remove(0)
+    }
+    fn goal_suits(&mut self, _: u64, _: u64) -> bool {
+        self.copied_goal != 0
+    }
+    fn clone_goal(&mut self, _: u64) -> u64 {
+        self.copied_goal
+    }
+    fn queue_goal(&mut self, unit: u64, goal: u64) {
+        self.goals_queued.push((unit, goal))
+    }
+    fn clear_goal_queue(&mut self, unit: u64) {
+        self.goal_cleared.push(unit)
+    }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.complex_reads.push(unit);
         self.linked_unit
     }
     fn current_goal(&mut self, _unit: u64) -> u64 {
+        self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
     fn goal_type(&mut self, goal: u64) -> u8 {
         self.goal_queries.push(goal);
         self.goal_kind
     }
+    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+        self.regeneration_reads.push(unit);
+        self.regeneration
+    }
+    fn healing_input(&mut self, _unit: u64, _cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+        Some(self.healing)
+    }
+
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.model_reads.push((unit, input.state));
         if let Some(frames) = self.animation_models.get(&input.state) {
@@ -265,7 +395,8 @@ impl UcHost for Mock {
         let (op, a, b) = match record {
             UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
             UnitCapture::Impact { water, .. } => {
-                (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
+                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water));
+                return;
             }
             UnitCapture::CanConvert { input, output } => {
                 self.conversion_records.push((*input, *output));

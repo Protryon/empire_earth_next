@@ -1,7 +1,6 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
-use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
@@ -13,8 +12,7 @@ fn population(c: &ClassView<'_>) -> i32 {
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
 pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
     let category = c.category();
-    let body = if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize] } else { 0 };
-    body == 1 || body == 3
+    crate::units::cls_dispatch::is_land_building(category as usize)
 }
 
 /// Bookkeeping record of unit `u` (the C++ read the class, then the unit, then its complex unit)

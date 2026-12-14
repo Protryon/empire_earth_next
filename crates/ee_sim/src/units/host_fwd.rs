@@ -250,14 +250,8 @@ pub(super) fn unit_model_state(unit: u64) -> UnitModel {
         Some(Source::Foundation { owner, class }) => {
             // A foundation's player-specific graphic is a host call. It may
             // re-enter simulation, so fetch the animation only after it returns.
-            let handle = crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                owner,
-                class,
-                0,
-                0,
-                0,
-            ) as u64;
+            let handle =
+                crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), owner, class);
             with_unit(unit, |u| UnitModel::from_unit(u, handle)).unwrap_or(UnitModel { handle, ..Default::default() })
         }
     }
@@ -304,16 +298,6 @@ pub(crate) fn is_protected(unit: u64) -> bool {
         u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
     })
     .unwrap_or(false)
-}
-
-/// `EEComplexUnit::IsRepairable()`.
-pub(crate) fn is_repairable(unit: u64) -> bool {
-    crate::units::goal_obj::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
-        let Some(stats) = u.stats() else { return false };
-        let hp = u.hit_points();
-        hp > 0 && hp < stats.max_hit_points() && u.is_built()
-    })
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.
@@ -652,10 +636,7 @@ pub(in crate::units) fn cu(
             };
             let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
             let edit = if op == EE_UNITS_CU_INIT_COLLIDABLE {
-                let flies_over = || {
-                    let row = crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
-                    crate::units::cu_fwd_view::class_test(row, class) != 0
-                };
+                let flies_over = || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains);
                 let v = k.mIsCollidable
                     && (!air || flies_over())
                     && !k.mIsProjectile
@@ -774,7 +755,7 @@ pub(in crate::units) fn cu(
         }
 
         EE_UNITS_CU_TAKE_OVER_LOAD => {
-            crate::units::uu_body::game::call(crate::units::uu_body::EE_UNITS_UB_DO_TAKE_OVER_LOAD, [unit, a], [0; 3]);
+            crate::units::uu_body::take_over_load(&mut crate::units::uu_body::game::host(), unit, a);
             0
         }
         // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
@@ -812,8 +793,7 @@ pub(in crate::units) fn cu(
             cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, a, b as i32, u32::from(c != 0));
             0
         }
-        EE_UNITS_CU_S_WORLD_CAN_REACH => i64::from(world(cw::EE_COMBAT_WORLD_CAN_REACH_UNIT) != 0),
-        EE_UNITS_CU_S_WORLD_BORDERING => i64::from(world(cw::EE_COMBAT_WORLD_BORDERING) != 0),
+
         // gContinentManager (astar cm_inline.rs, cm_queries.rs, cm_unit.rs)
         EE_UNITS_CU_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, b as i32, c as i32)),
 
@@ -826,14 +806,10 @@ pub(in crate::units) fn cu(
         // `EEGetWaitingGatherer(mGatheredResource)` (uu_body.rs)
         EE_UNITS_CU_WAITING_GATHERER => {
             let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_WAITING_GATHERER,
+            crate::units::uu_body::waiting_gatherer(
+                &mut crate::units::uu_body::game::host(),
                 crate::units::rec::unit_handle(gathered),
-                0,
-                0,
-                0,
-                0,
-            )
+            ) as i64
         }
         // the goal queues (goals.rs)
         EE_UNITS_CU_QUEUE_PUSH_GOAL => {
@@ -962,14 +938,11 @@ pub(in crate::units) fn cu(
             part.sounds[usize::from(op == EE_UNITS_CU_MODEL_SOUND2)] as i64
         }
         EE_UNITS_CU_PM_SET_FOUNDATION_MODEL => {
-            let g = crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+            let g = crate::units::uu_body::player_class_graphic(
+                &mut crate::units::uu_body::game::host(),
                 crate::units::rec::unit_player_handle(unit),
                 crate::units::rec::unit_class_handle(unit),
-                0,
-                0,
-                0,
-            ) as u64;
+            );
             set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.main(g));
             0
         }
@@ -1539,14 +1512,18 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_GROUP_NUM_UNITS => crate::units::group_host::ee_units_group_len(pm(a)) as i64,
         EE_UNITS_UB_GROUP_UNIT => crate::units::group_host::ee_units_group_unit(pm(a), c as u32 as i32) as usize as i64,
         EE_UNITS_UB_GROUP_ADD => {
-            crate::units::group_host::ee_units_group_do(pm(a), 0, p(b));
+            crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, pm(a), b);
             0
         }
         EE_UNITS_UB_GROUP_CONTAINS => {
             i64::from(crate::units::group_host::ee_units_group_contains(group(player_of(a), c), p(complex_of(a))))
         }
         EE_UNITS_UB_GROUP_REMOVE => {
-            crate::units::group_host::ee_units_group_do(group(player_of(a), c), 1, p(complex_of(a)));
+            crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups,
+                group(player_of(a), c),
+                complex_of(a),
+            );
             0
         }
         EE_UNITS_UB_DROP_UNSUITED_GOALS => {
@@ -1554,17 +1531,8 @@ pub(in crate::units) fn ub<C>(
             0
         }
         EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
-        EE_UNITS_UB_PART_LEFT_OUT => i64::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (a, b),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
-        EE_UNITS_UB_IS_LAND_BUILDING => {
-            crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, a)
-        }
+        EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
+        EE_UNITS_UB_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(
             crate::units::cu_small::game::ee_units_cu_small(
@@ -1574,11 +1542,6 @@ pub(in crate::units) fn ub<C>(
                 i64::from(c != 0),
             ) != 0,
         ),
-        EE_UNITS_UB_OTHER_CONTINENT => i64::from(crate::units::cu_world::is_on_other_continent_than(
-            &mut crate::units::cu_body::game::Game::default(),
-            a,
-            b as u64,
-        )),
         EE_UNITS_UB_LOAD_CARGO => {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::default(),
@@ -1616,19 +1579,6 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_GATHER_RESOURCE => invoke(a, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_CALAMITY_TYPE => crate::units::goal_calls::calamity_type(a) as i64,
-        // the stats' and the unit's floats (as bits), the containers' counts
-        EE_UNITS_UB_RANGE | EE_UNITS_UB_ATTACK | EE_UNITS_UB_LINE_OF_SIGHT => with_unit_and_class(a, |world, u, _| {
-            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-            world.upgrade(stats).map_or(0, |s| {
-                let value = match op {
-                    EE_UNITS_UB_RANGE => s.fields.mRange,
-                    EE_UNITS_UB_ATTACK => s.fields.mAttack,
-                    _ => s.fields.mLineOfSight + u.complex.mSight,
-                };
-                i64::from(value.to_bits())
-            })
-        })
-        .unwrap_or(0),
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
@@ -1837,14 +1787,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // EECreateSpaceWallEnergyWall(a) (uu_body.rs)
         54 => {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
-                a,
-                0,
-                0,
-                0,
-                0,
-            );
+            crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
             0
         }
         // case 14: deposit (a container, b carrier, c near, x amount, y carried, f bonus)
@@ -1892,14 +1835,9 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
 /// The answer of `ee_units_uu_host_spot`'s question `which` (None: the C++ switch answers it).
 pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> {
     Some(match which {
-        1 => i32::from(
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                (crate::units::rec::unit_class_handle(unit), unit),
-                (0, 0, 0),
-                None,
-            ) != 0,
-        ),
+        1 => {
+            i32::from(crate::units::uck_dispatch::game::part_left_out(crate::units::rec::unit_class_handle(unit), unit))
+        }
         8 => {
             out[0] = with_complex_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0);
             0
@@ -1952,31 +1890,22 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
     })
 }
 
-/// The answer of `ee_units_lf_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_fill::*;
-    use crate::units::uu_line::*;
-    Some(match op {
-        EE_UNITS_LF_MODEL => unit_model(a) as i64,
-        EE_UNITS_LF_FRAME => unit_frame(a) as i64,
-        EE_UNITS_LF_SCALE => {
-            f[0] = unit_scale(a);
-            0
-        }
-        EE_UNITS_LF_Z => {
-            f[0] = unit_location(a)[2];
-            0
-        }
-        EE_UNITS_LF_REPAIRABLE => i64::from(is_repairable(a)),
-        EE_UNITS_LF_SOUND_FRAME0 => {
-            let model = unit_model(a);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
-        }
-        _ => return None,
-    })
-}
-
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+    fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
+        crate::combat::cg_query::cgq_world(
+            crate::combat::world::EE_COMBAT_WORLD_CAN_REACH_UNIT,
+            unit,
+            target,
+            0,
+            None,
+            None,
+        ) != 0
+    }
+    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
+        crate::combat::cg_query::cgq_world(crate::combat::world::EE_COMBAT_WORLD_BORDERING, unit, target, 0, None, None)
+            != 0
+    }
+
     fn has_camouflage(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_CAMOUFLAGE) != 0
     }
@@ -2073,12 +2002,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         world_float(W::kWorldReloadTimeRandomRange as u32, endpoint != 0)
     }
     fn unload_failed_text(&mut self, unit: u64) -> i64 {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-            (crate::units::cu_fwd_view::transport_class(unit), 0),
-            (0, 0, 0),
-            None,
-        ) as i32 as i64
+        i64::from(crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit)))
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);

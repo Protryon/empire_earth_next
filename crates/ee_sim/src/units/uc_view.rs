@@ -88,8 +88,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
 pub(crate) enum Kind {
     Class,
     Kinds,
-    Shots,
-    Transports,
 }
 
 /// A statement's objects over one world read: the class, its unit and the object `a`.
@@ -162,22 +160,6 @@ pub(crate) fn uc_view(
     if let Some(v) = shots(scratch.capture, op, class, unit, b) {
         return Some(v);
     }
-    // Plain record writes need only the target and a typed edit. Decode them
-    // before opening any read views. Host calls, including roll computation,
-    // stay on the forwarding path and may re-enter the simulation.
-    use crate::units::uc_kind_view::point;
-    use crate::units::ucs_shots::{
-        EE_UNITS_UCS_FULL_SPEED, EE_UNITS_UCS_SET_CONTACT_LOCATION, EE_UNITS_UCS_SET_FLIGHT_TIME,
-    };
-    let edit = match (kind, op) {
-        (Kind::Shots, EE_UNITS_UCS_SET_CONTACT_LOCATION) => Some((unit, UnitEdit::Contact(point(f)))),
-        (Kind::Shots, EE_UNITS_UCS_SET_FLIGHT_TIME) => Some((unit, UnitEdit::FlightTime(b as i32))),
-        (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => Some((unit, UnitEdit::FullSpeed)),
-        _ => None,
-    };
-    if let Some((target, edit)) = edit {
-        return apply_unit_edit(target, edit).map(|()| 0);
-    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
         if kind != Kind::Class {
@@ -188,7 +170,7 @@ pub(crate) fn uc_view(
         if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
             return Some(v);
         }
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)
@@ -219,9 +201,7 @@ fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit
         }
         EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
         EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
-        EE_UNITS_UCK_PROJECTILE_UPDATE | crate::units::ucs_shots::EE_UNITS_UCS_PROJECTILE_UPDATE => {
-            step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE)
-        }
+        EE_UNITS_UCK_PROJECTILE_UPDATE => step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE),
         EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
         EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
         EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
@@ -239,12 +219,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        EE_UNITS_UC_PENDING_PUSH => {
-            crate::units::player_lists::with_lists_mut(a, |l| {
-                l.lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64);
-            });
-            0
-        }
         // Resolve the source and its linked records together. NEXT_PART alone
         // treats a null argument as a request for the receiver's successor.
         EE_UNITS_UC_HEAL_EFFECT
@@ -258,9 +232,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_PLAYER_IS_CURRENT
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
-        | EE_UNITS_UC_PRODUCER_TYPE
-        | EE_UNITS_UC_TRANSPORT_CAPACITY
-        | EE_UNITS_UC_PARATROOPER_BOMBER
         | EE_UNITS_UC_R_CATEGORY_OF
         | EE_UNITS_UC_UNIT_CATEGORY
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
@@ -291,8 +262,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_IS_CURRENT_PLAYER
                 | EE_UNITS_UC_PLAYER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
-                | EE_UNITS_UC_PRODUCER_TYPE
-                | EE_UNITS_UC_TRANSPORT_CAPACITY
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_CONTAINER
                 | EE_UNITS_UC_UNIT_TILE
@@ -333,9 +302,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         i64::from(player().map_or(0, |p| p.handle()) == current?)
                     }
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
-                    EE_UNITS_UC_PRODUCER_TYPE => long(class()?.fields.mUnitType as i32),
-                    EE_UNITS_UC_TRANSPORT_CAPACITY => long(class()?.fields.mTransportCapacity),
-                    EE_UNITS_UC_PARATROOPER_BOMBER => i64::from(class()?.fields.mIsParatrooperBomber),
                     EE_UNITS_UC_R_CATEGORY_OF | EE_UNITS_UC_UNIT_CATEGORY => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
                     EE_UNITS_UC_R_TILE_HEIGHT_OF | EE_UNITS_UC_TILE_HEIGHT => {
@@ -363,7 +329,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
-        EE_UNITS_UC_CARGO_ROOM => long(u()?.complex_fields().mCargoRoom),
         // round 9's bodies'
         EE_UNITS_UC_R_LINE_OF_SIGHT => {
             let u = u()?;
@@ -384,10 +349,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             p.mNumUnits -= 1;
             long(p.mNumUnits)
         }),
-        EE_UNITS_UC_NUM_UNITS_INC => {
-            with_class_mut(&cls()?, |p| p.mNumUnits += 1);
-            0
-        }
         EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
         EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
             f[0] = u()?.stats()?.upgrade().fields.mInverseMaxVelocity;
@@ -407,7 +368,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
+        EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
         EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
@@ -427,9 +388,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         // the creations', launches' and deaths'
-        EE_UNITS_UC_WORLD_MAP => world()?.map().map_or(0, |m| m.handle() as i64),
-        EE_UNITS_UC_PLAYER_AT => world()?.player(b as usize).map_or(0, |p| p.handle() as i64),
-        EE_UNITS_UC_ATTACHED_EFFECT => cls()?.links().mAttachedEffect.raw() as i64,
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
         EE_UNITS_UC_REMAINS_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mRemainsClass) as i64,
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
