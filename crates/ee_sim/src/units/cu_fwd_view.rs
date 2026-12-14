@@ -322,7 +322,6 @@ pub(in crate::units) fn cu_fwd(
                 pk::unit_completed(b as u64, a);
                 0
             }
-
             // the player's objects record
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
                 let _ = crate::units::player_lists::with_player_lists_mut(owner(a), |l| {

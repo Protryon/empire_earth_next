@@ -105,14 +105,6 @@ pub const EE_UNITS_PLAYER_METALLURGY: i32 = 7;
 pub const EE_UNITS_PLAYER_TAKE: i32 = 8;
 /// `AddResource(i[0], i[1])` (virtual)
 pub const EE_UNITS_PLAYER_ADD: i32 = 9;
-/// `GetExtraPopulation(i[0])` (virtual)
-pub const EE_UNITS_PLAYER_EXTRA_POPULATION: i32 = 11;
-/// `GetPopulationLimit(0)` (virtual)
-pub const EE_UNITS_PLAYER_POPULATION_LIMIT: i32 = 12;
-/// `GetHeroCount(i[0], i[1])` (virtual)
-pub const EE_UNITS_PLAYER_HERO_COUNT: i32 = 13;
-/// `CanAfford(node i[0], i[1], i[2])` (virtual)
-pub const EE_UNITS_PLAYER_CAN_AFFORD: i32 = 15;
 /// the reason text `i[1]` (1 the maximum built, 2 the hero limit, 3 the population limit, 4 the construction's
 /// resources, 5 the research's, 6 the improvements' maximum) into the `UWideString*` `i[0]`
 pub const EE_UNITS_PLAYER_REASON: i32 = 16;
@@ -212,6 +204,27 @@ pub trait PlayerHost {
     }
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
+    }
+    fn population_limit(&mut self) -> i32 {
+        #[cfg(not(test))]
+        return self.live().refs().population_limit(0);
+        #[cfg(test)]
+        panic!("missing population limit")
+    }
+    fn extra_population(&mut self, _: i64) -> i32 {
+        1
+    }
+    fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
+        #[cfg(not(test))]
+        return self.live().refs().hero_count(living, requests);
+        #[cfg(test)]
+        panic!("missing hero count {living} {requests}")
+    }
+    fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
+        #[cfg(not(test))]
+        return self.live().refs().can_afford(node, unit_type, count);
+        #[cfg(test)]
+        panic!("missing affordability {node} {unit_type} {count}")
     }
     fn level(&mut self, t: u32, index: i32) -> Option<i32> {
         self.live().read(super::player_upgrades::UpgradeLevel(t, index))
@@ -554,16 +567,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 let fits = class.weight == 0
                     || {
                         let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
-                        let extra = self.h.ask(EE_UNITS_PLAYER_EXTRA_POPULATION, &[n.unit_class]) as i32;
-                        need <= extra.wrapping_add(self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32)
+                        let extra = self.h.extra_population(n.unit_class);
+                        need <= extra.wrapping_add(self.h.population_limit())
                     }
-                    || (self.saved_ref(|s| s.mPopulationCount)
-                        == (self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32).wrapping_sub(1)
-                        && {
-                            let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
-                            let extra = self.h.ask(EE_UNITS_PLAYER_EXTRA_POPULATION, &[n.unit_class]) as i32;
-                            need <= extra.wrapping_add(self.h.ask(EE_UNITS_PLAYER_POPULATION_LIMIT, &[]) as i32)
-                        });
+                    || (self.saved_ref(|s| s.mPopulationCount) == (self.h.population_limit()).wrapping_sub(1) && {
+                        let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
+                        let extra = self.h.extra_population(n.unit_class);
+                        need <= extra.wrapping_add(self.h.population_limit())
+                    });
                 if fits {
                     if class.teleporter {
                         allowed = self.fields_ref(|f| f.mNumTeleporters) < 1;
@@ -572,9 +583,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         }
                     }
                     if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
-                        let heroes = |me: &mut Self, a: bool, b: bool| {
-                            me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as i32
-                        };
+                        let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(a, b);
                         match wonder_mode {
                             3 => allowed = heroes(self, true, true) < self.fields_ref(|f| f.mHeroLimit),
                             1 => allowed = heroes(self, false, true) < self.fields_ref(|f| f.mHeroLimit),
@@ -592,7 +601,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         if check_cost && allowed {
-            allowed = self.h.ask(EE_UNITS_PLAYER_CAN_AFFORD, &[node, unit_class as i64, count as i64]) != 0;
+            allowed = self.h.can_afford(node as u64, unit_class, count);
             if !allowed {
                 self.reason(reason, if n.makes_unit { REASON_CONSTRUCTION } else { REASON_RESEARCH });
             }
@@ -1024,6 +1033,10 @@ pub(crate) trait PlayerQuery: Sized {
 }
 
 impl FnHost {
+    #[cfg(not(test))]
+    fn refs(&self) -> EeUnitsPlayerRefs {
+        EeUnitsPlayerRefs { player: self.player, host: self.f, stats: self.stats }
+    }
     pub(crate) fn resolve(&self, other: i64) -> u64 {
         if other == 0 {
             self.player as u64

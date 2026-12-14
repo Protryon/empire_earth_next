@@ -761,35 +761,6 @@ pub fn player(
                 crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, a0 as u64);
                 return Some(0);
             }
-            // the virtuals EEComputerPlayer overrides, dispatched here on the player's `mComputerPlayer`
-            // (ee/EEComputerPlayer.h): ScaleCost, TakeResource; GetExtraPopulation is 1 and WonderStarted empty for
-            // every player
-            // EEPlayer's virtuals that EEComputerPlayer overrides, dispatched on `mComputerPlayer` (player_econ.rs)
-            #[cfg(not(test))]
-            crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT
-            | crate::units::player::EE_UNITS_PLAYER_HERO_COUNT
-            | crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD => {
-                let refs = crate::units::player::EeUnitsPlayerRefs {
-                    player: pv,
-                    host: host.0,
-                    stats: std::ptr::with_exposed_provenance(host.1),
-                };
-                let (object, a, b) = match op {
-                    crate::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT => (0, 0, 0),
-                    crate::units::player::EE_UNITS_PLAYER_HERO_COUNT => {
-                        (0, i64::from(a0 != 0), i64::from(io.i[1] != 0))
-                    }
-                    _ => (a0, io.i[1] as i32 as i64, io.i[2] as i32 as i64),
-                };
-                return Some(crate::units::player_econ::ee_units_player_virtual(
-                    &refs,
-                    op,
-                    object as usize as *mut c_void,
-                    a,
-                    b,
-                    false,
-                ));
-            }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
                 return Some(
                     crate::units::host_fwd::with_player(p as u64, |pl| {
@@ -806,7 +777,6 @@ pub fn player(
                 }
                 return Some(0);
             }
-            crate::units::player::EE_UNITS_PLAYER_EXTRA_POPULATION => return Some(1),
             EE_UNITS_PLAYER_X_WONDER_STARTED => return Some(0),
             // the dead unit's statistic (player_rest.rs)
             #[cfg(not(test))]
