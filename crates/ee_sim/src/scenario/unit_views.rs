@@ -68,7 +68,7 @@ mod tests {
     fn trigger_attribute_reads_do_not_reenter_the_registered_world() {
         use crate::ids::{ClassId, StatsHandle};
 
-        use crate::scenario::world_views::{read_world, write_world};
+        use crate::scenario::world_views::write_world;
         use crate::world::{Unit, UnitClass, UnitClassUpgrade};
 
         // Carrier Strike and The Meat Grinder evaluate a unit attribute on the first tick.
@@ -93,6 +93,7 @@ mod tests {
         assert_eq!(read_attribute(handle, 33, false), 30);
         // Attribute 33 is the upgrade bonus as a percentage of the current class.
         assert_eq!(read_attribute(handle, 33, true), 50);
+        assert_eq!(read(&mut |_| handle as i64, ScenarioRead::UnitHasComplex), Some(0));
 
         write_world(|w| {
             w.units_mut().remove(id);
