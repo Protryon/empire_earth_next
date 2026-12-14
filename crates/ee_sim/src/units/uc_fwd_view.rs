@@ -10,18 +10,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_view::{Ctx, Kind};
-use std::os::raw::c_void;
 
 use crate::units::uc_anim::*;
-use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
-
-
-fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
@@ -46,18 +37,6 @@ pub(crate) fn fwd_view(
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
 
-            (_, EE_UNITS_UC_SET_OWNER) => {
-                crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
-                0
-            }
-            (_, EE_UNITS_UC_SET_GOAL) => {
-                crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
-                0
-            }
-            (_, EE_UNITS_UC_SET_GOAL_SELF) => {
-                crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
-                0
-            }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
                 crate::units::cu_small::set_animation_frame(
                     &mut crate::units::cu_body::game::Game::default(),

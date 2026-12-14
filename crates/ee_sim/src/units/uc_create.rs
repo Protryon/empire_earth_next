@@ -169,8 +169,6 @@ pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
-/// `unit->SetGoal(goal a, 0, 0)`
-pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 
@@ -252,9 +250,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     }
     pub(crate) fn b(&mut self, op: i32, b: i64) -> i64 {
         self.h.uc(op, self.class, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn ab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, 0, &mut [0.0; 4])
     }
     pub(crate) fn abc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, b, c, &mut [0.0; 4])
@@ -628,16 +623,15 @@ fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, ta
     }
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
-    s.a(EE_UNITS_UC_SET_OWNER, complex);
+    s.h.set_projectile_owner(complex, s.unit);
     let goal = if target != 0 {
         let complex = s.h.complex_handle(shot);
-        s.h.new_attack_goal(complex, target) as i64
+        s.h.new_attack_goal(complex, target)
     } else {
-        let mut p = location;
-        s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)
+        s.h.ground_attack(location)
     };
     let complex = s.h.complex_handle(shot);
-    s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
+    s.h.assign_unit_goal(complex, goal);
     let velocity = s.h.unit_velocity(s.unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
@@ -815,12 +809,11 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let Some(point) = h.escape_point(unit) else {
         return;
     };
-    let mut s = S { h, class, unit };
-    s.h.drop_unit_path(unit);
-    let goal = s.h.new_location_2d(point);
-    s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
-    s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
-    s.h.unit_action_changed(unit);
+    h.drop_unit_path(unit);
+    let goal = h.new_location_2d(point);
+    h.assign_unit_goal(unit, goal);
+    h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
+    h.unit_action_changed(unit);
 }
 
 /// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
@@ -833,7 +826,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
         let goal = s.h.new_location([x, y, z]);
-        s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
+        s.h.assign_unit_goal(unit, goal);
     } else {
         let [tx, ty] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
         let here = s.h.physical_position(unit);

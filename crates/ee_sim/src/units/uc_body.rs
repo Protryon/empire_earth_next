@@ -15,20 +15,6 @@ pub const EE_UNITS_UC_RESEARCH: i32 = 21;
 pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
-/// `class->mDeathSpawnClass`
-pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
-/// `unit->mContainer`
-pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// `EEUGRust::NewAttackGround(f[0..3], false)`
-pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
-/// complex unit `a`'s `SetOwner(unit)`
-pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
-/// complex unit `a`'s `SetGoal(goal b, 0, 0)`
-pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
-/// complex unit `a`'s `mUnitClass->mMuzzleFlashEffect`
-pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
-/// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
-pub const EE_UNITS_UC_PLACED_EFFECT: i32 = 72;
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -713,6 +699,41 @@ pub trait UcHost {
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
+    fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
+        crate::units::goal_calls::attack_ground(false, location)
+    }
+    fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
+        #[cfg(not(test))]
+        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        #[cfg(test)]
+        panic!("unexpected goal {goal} on {unit}");
+    }
+    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
+        #[cfg(not(test))]
+        crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), shot, owner);
+        #[cfg(test)]
+        panic!("unexpected projectile {shot} owned by {owner}");
+    }
+    fn death_spawn(&mut self, class: u64) -> u64 {
+        let id = crate::units::rec::with_class(class, |c| c.links().mDeathSpawnClass).flatten();
+        crate::world::unit_class::class_id_to_handle(id)
+    }
+    fn death_origin(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        {
+            let container = crate::units::cu_records::Query::Container.live(unit) as u64;
+            if container == 0 {
+                unit
+            } else {
+                container
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected death origin {unit}")
+    }
+    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
+    }
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
@@ -1192,7 +1213,7 @@ pub trait UcHost {
         let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
         Some((graphic, fields.mKind as u32))
     }
-    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         crate::world::effects::effects().create(&request)
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
@@ -1350,12 +1371,6 @@ impl<H: UcHost + ?Sized> Body<'_, H> {
     fn sa(&mut self, op: i32, a: u64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
     }
-    fn sab(&mut self, op: i32, a: u64, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn sf(&mut self, op: i32, a: u64, f: &mut [f32; 4]) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, f)
-    }
 }
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
@@ -1378,7 +1393,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         None
     };
     let handle = if let Some(place) = place {
-        let created = h.create_heal_effect(EffectRequest { graphic_effect, place });
+        let created = h.create_effect_at(EffectRequest { graphic_effect, place });
         if created.result != 0 {
             return;
         }
@@ -1500,36 +1515,35 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
 pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let spawn = b.s(EE_UNITS_UC_DEATH_SPAWN_CLASS) as u64;
+    let spawn = h.death_spawn(class);
     if spawn == 0 {
         return;
     }
-    let container = b.s(EE_UNITS_UC_CONTAINER) as u64;
-    let at = if container == 0 { unit } else { container };
-    let [px, py, pz] = b.h.physical_position(at);
-    let mut point = [px, py, pz, 0.];
-    let tile = b.h.tile_coords(at);
+    let at = h.death_origin(unit);
+    let mut point = h.physical_position(at);
+    let tile = h.tile_coords(at);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = b.h.spawn_owner(unit) {
-        let new_unit = b.h.spawn_on_tile(spawn, None, tile, id as i32);
-        b.h.complex_handle(new_unit)
+    let created = if let Some(id) = h.spawn_owner(unit) {
+        let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
+        h.complex_handle(new_unit)
     } else {
         0
     };
-    let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
-    b.h.edit_unit(created, UnitEdit::Velocity(0.));
-    b.h.edit_unit(created, UnitEdit::OwnLauncher);
-    b.sa(EE_UNITS_UC_SET_OWNER, created);
-    b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
-    b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
-    b.h.start_unit_action(created, ACTION_ADVANCE);
-    b.h.unit_action_changed(created);
-    let flash = b.sa(EE_UNITS_UC_MUZZLE_FLASH, created) as u64;
+    let goal = h.ground_attack(point);
+    h.edit_unit(created, UnitEdit::Velocity(0.));
+    h.edit_unit(created, UnitEdit::OwnLauncher);
+    h.set_projectile_owner(created, unit);
+    h.edit_unit(created, UnitEdit::ProjectileStart(point));
+    h.assign_unit_goal(created, goal);
+    h.start_unit_action(created, ACTION_ADVANCE);
+    h.unit_action_changed(created);
+    let flash = h.muzzle_flash(created);
     if flash != 0 {
-        b.sf(EE_UNITS_UC_PLACED_EFFECT, flash, &mut point.clone());
+        let [x, y, z] = point;
+        let at = ee_base::math::types::Ge3DPoint { x, y, z };
+        h.create_effect_at(EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } });
     }
 }
 

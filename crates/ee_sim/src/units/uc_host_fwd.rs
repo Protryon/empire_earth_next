@@ -257,18 +257,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
         // the effects (world effects.rs: the game's registered ones)
-        EE_UNITS_UC_PLACED_EFFECT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-            effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
         EE_UNITS_UC_TRAIL_EFFECT_ON => {
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
             0
