@@ -31,6 +31,7 @@ impl Default for EeScenarioHostContext {
     }
 }
 
+
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
