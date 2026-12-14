@@ -12,8 +12,7 @@ use crate::units::cls_condition::{
     EeUnitsCondIo, EE_UNITS_COND_CAN_BE_ATTACKED, EE_UNITS_COND_CAN_CONVERT, EE_UNITS_COND_DAMAGE_FACTOR,
     EE_UNITS_COND_DISTANCE_3D, EE_UNITS_COND_ENEMY_IN_RANGE, EE_UNITS_COND_HIT_DISTANCE, EE_UNITS_COND_MAX_VELOCITY,
 };
-use crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
-use crate::units::cu_world::EE_UNITS_CU_DO_FIND_PASSENGER;
+
 use crate::units::rec::with_unit;
 use crate::units::uai_cond::{
     EE_UNITS_UAI_ATTACK_GOAL, EE_UNITS_UAI_ATTACK_TARGET, EE_UNITS_UAI_CITIZEN_QUEUE_SIZE, EE_UNITS_UAI_CONVERT_ATTACK,
@@ -42,20 +41,15 @@ pub(crate) fn action_changed(class: u64, unit: u64) -> i64 {
     0
 }
 
-pub(crate) fn cu_body(stmt: i32, unit: u64, args: [i64; 2]) -> i64 {
-    // SAFETY: live complex unit handle
-    crate::units::cu_body::game::ee_units_cu_body(stmt, p(unit), args[0], args[1], 0)
-}
-
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(unit: u64, action: i64) -> i64 {
-    cu_body(EE_UNITS_CU_DO_START_ACTION, unit, [action as i32 as i64, 0]);
+    crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
     0
 }
 
 /// `unit->FindPassenger(id)`
 pub(crate) fn find_passenger(unit: u64, id: u32) -> i64 {
-    cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, [id as i64, 0])
+    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, id as i64) as i64
 }
 
 /// `unit->GetNextWaypointPoint(*point)`

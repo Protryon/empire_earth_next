@@ -412,21 +412,22 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
 
 #[test]
 fn the_fanaticism_colour_pulses_once_a_tick() {
-    let mut c = FanaticismColors::START;
+    let mut world = crate::World::new();
+    let c = &mut world.fanaticism_colors;
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_GAME_TIME), 0, 0, 1000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250)
         .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD), 0, 0, 500)
         .answer(Trace::Other(EE_UNITS_CU_FANATICISM_PARAM), 0, 1, bits(1.0));
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     // phase 250 of 500: half way
     assert_eq!(c.color, [0.5, 0.0, 0.0]);
     assert_eq!(c.time, 1000);
     let set = h.log.iter().find(|e| e.0 == Trace::Other(EE_UNITS_CU_SET_COLOR)).unwrap();
     assert_eq!(set.4[0], 0.5);
     // the same tick again: no new reading, the colour set again
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_FANATICISM_PERIOD)), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 2);
     // run out: the tint cleared
@@ -434,7 +435,7 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_GAME_TIME), 0, 0, 2000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250);
-    update_fanaticism_color(&mut h, 1, &mut c);
+    update_fanaticism_color(&mut h, 1, c);
     assert_eq!(h.count(Trace::SetTinted), 1);
     assert_eq!(h.count(Trace::Other(EE_UNITS_CU_SET_COLOR)), 0);
 }

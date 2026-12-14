@@ -122,7 +122,7 @@ pub fn netmsg_host(op: u32, c: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
             0
         }
         EE_NETMSG_OP_UNIT_FACT if i[0] == EE_NETMSG_UNIT_CAN_DELETE => {
-            (cu(ee_sim::units::cu_world::EE_UNITS_CU_DO_CAN_DELETE, b, 0) != 0) as i64
+            (ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), b as u64)) as i64
         }
         EE_NETMSG_OP_UNIT_FACT => unit_call_fact(i[0], b, i[1]).unwrap_or(0),
         EE_NETMSG_OP_WORLD_FACT => match i[0] {

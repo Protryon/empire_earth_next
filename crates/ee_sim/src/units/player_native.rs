@@ -613,8 +613,11 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         button.load_media(op == EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE);
                     }
                     pr::EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE => {
-                        let what = crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE;
-                        crate::units::cu_body::game::ee_units_cu_body(what, av, b as u32 as i64, 0, 0);
+                        crate::units::cu_misc::clear_goal_queue(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            a,
+                            b as u32 as i64,
+                        );
                     }
                     pr::EE_UNITS_PLAYER_BODY_FINISH_LOAD => {
                         unit_call(vc::EE_UNITS_VC_FINISH_LOAD, a, b as i32 as i64, c as i32 as i64);
@@ -626,18 +629,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         return Some(crate::units::waypoints::ee_units_waypoints_next(a) as i32 as i64)
                     }
                     EE_UNITS_PLAYER_BODY_NEAREST_TOWN => {
-                        let what = crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN;
-                        return Some(crate::units::cu_body::game::ee_units_cu_body(what, av, 0, 0, 0));
+                        return Some(crate::units::cu_world::find_nearest_town(
+                            &mut crate::units::cu_body::game::Game::default(),
+                            a,
+                        ) as i64);
                     }
                     pr::EE_UNITS_PLAYER_BODY_DROP_PATH => crate::units::waypoints::ee_units_waypoints_drop(a),
                     pr::EE_UNITS_PLAYER_BODY_START_IDLE => {
-                        crate::units::cu_body::game::ee_units_cu_body(
-                            crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-                            av,
-                            5000,
-                            0,
-                            0,
-                        );
+                        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), a, 5000);
                     }
                     pr::EE_UNITS_PLAYER_BODY_ACTION_CHANGED => {
                         let class = std::ptr::with_exposed_provenance_mut::<c_void>(
@@ -959,8 +958,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
-                    let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP;
-                    crate::units::cu_body::game::ee_units_cu_body(what, uv, 0, 0, 0);
+                    crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), u0, 0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_KILL => {

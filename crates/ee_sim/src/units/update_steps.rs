@@ -1,6 +1,5 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::units::cu_life::*;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -198,10 +197,9 @@ impl UpdateSteps for LiveUpdate {
 
     fn release_conversion_effect(&mut self) {
         notes::update(45, 0, 0);
-        crate::units::cu_body::game::run_body(
-            crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT,
+        crate::units::cu_world::release_conversion_effect(
+            &mut crate::units::cu_body::game::Game::default(),
             self.queries.unit,
-            (0, 0, 0),
         );
     }
 
@@ -212,10 +210,9 @@ impl UpdateSteps for LiveUpdate {
         })
         .unwrap_or(false);
         if should_start {
-            crate::units::cu_body::game::run_body(
-                crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION,
+            crate::units::cu_body::start_production(
+                &mut crate::units::cu_body::game::Game::default(),
                 self.queries.unit,
-                (0, 0, 0),
             );
         }
     }
@@ -310,7 +307,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
-        crate::units::cu_body::game::run_body(EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR, self.queries.unit, (0, 0, 0));
+        crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), self.queries.unit);
     }
     fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
         notes::update(33, i64::from(attack), i64::from(frame));

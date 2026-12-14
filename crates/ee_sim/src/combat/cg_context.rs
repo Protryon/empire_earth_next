@@ -166,9 +166,12 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             u64::from(crate::units::script::ee_units_script_find(script, action) != 0)
         }
         EE_COMBAT_W_HELP_START_ACTION => {
-            use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_ACTION};
             let action = start_action(ctx.borrow().help_goal);
-            ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(object), action as i64, 0, 0);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                object,
+                action as i64,
+            );
             0
         }
         EE_COMBAT_W_SHOT_EFFECT_AT => {

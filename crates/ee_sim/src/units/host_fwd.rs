@@ -1475,11 +1475,6 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     })
 }
 
-/// `gWorld.mMap->mTerrainMesh->GetMeshZ(x, y)` of the floats in the low 32 bits of `x` and `y`, as bits
-pub(crate) fn mesh_z_bits(x: i64, y: i64) -> i64 {
-    i64::from(crate::terrain::ground::mesh_z(f32::from_bits(x as u32), f32::from_bits(y as u32)).to_bits())
-}
-
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
 pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
     let Some(m) = crate::units::rec::MapSource::Active(0).read(|m| m.rts) else {
@@ -1609,7 +1604,6 @@ pub(in crate::units) fn ub<C>(
     };
     let unit_call =
         |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
-    let body = |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
     Some(match op {
         EE_UNITS_UB_DESELECT => {
             crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
@@ -1748,7 +1742,12 @@ pub(in crate::units) fn ub<C>(
             let (count, pop) =
                 with_unit(b, |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation)).unwrap_or((0, 0));
             let initial = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mInitialGarrisonCount).unwrap_or(0);
-            body(crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON, a, (count - initial) as i64, pop as i64);
+            crate::units::cu_cargo::add_garrison(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                (count - initial) as i64,
+                pop as i64,
+            );
             0
         }
         // gCivPowersManager.HasPower(player a or unit a's player, c)
@@ -1815,16 +1814,18 @@ pub(in crate::units) fn ub<C>(
                 i64::from(c != 0),
             ) != 0,
         ),
-        EE_UNITS_UB_OTHER_CONTINENT => {
-            i64::from(body(crate::units::cu_world::EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN, a, b as i64, 0) != 0)
-        }
+        EE_UNITS_UB_OTHER_CONTINENT => i64::from(crate::units::cu_world::is_on_other_continent_than(
+            &mut crate::units::cu_body::game::Game::default(),
+            a,
+            b as u64,
+        )),
         EE_UNITS_UB_LOAD_CARGO => {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO,
-                p(a),
-                b as i64,
-                0,
-                i64::from(c != 0),
+            crate::units::cu_cargo::load_cargo(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                b as u64,
+                false,
+                c != 0,
             );
             0
         }
@@ -1922,15 +1923,11 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
             crate::units::rec::unit_player_handle(unit),
             true,
         )),
-        EE_UNITS_SR_OTHER_CONTINENT => i64::from(
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_world::EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN,
-                p(unit),
-                a as i64,
-                0,
-                0,
-            ) != 0,
-        ),
+        EE_UNITS_SR_OTHER_CONTINENT => i64::from(crate::units::cu_world::is_on_other_continent_than(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            a as u64,
+        )),
         EE_UNITS_SR_PART_LEFT_OUT => i64::from(
             crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
@@ -2028,10 +2025,6 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
 
 /// Unit utility operations on the simulation world.
 pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
-    let body = |what: i32, u: u64, p1: i64, p2: i64, p3: i64| {
-        crate::units::cu_body::game::ee_units_cu_body(what, p(u), p1, p2, p3);
-        0
-    };
     Some(match which {
         8 => {
             if let Some(regions) = crate::units::rec::MapSource::Active(0).read(|m| m.unit_regions_handle()) {
@@ -2132,13 +2125,14 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             0
         }
         // StartAction(kActionIdle), the class's ActionChanged(a)
-        23 => body(
-            crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
-            a,
-            crate::unit_ids::EEUnitActionID::kActionIdle as i32 as i64,
-            0,
-            0,
-        ),
+        23 => {
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                a,
+                crate::unit_ids::EEUnitActionID::kActionIdle as i32 as i64,
+            );
+            0
+        }
         24 => {
             crate::units::uck_kinds::game::ee_units_uck_call(
                 crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,

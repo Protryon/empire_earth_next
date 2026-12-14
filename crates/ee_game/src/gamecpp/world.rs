@@ -1085,7 +1085,10 @@ fn world_create_players(w: P, st: P) {
             let u = direct::pending_unit(pl, j);
             direct::update_tile(u, sf(st).mMap as P);
             if !sf(st).mIsLoadedGame && crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-                direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, u);
+                ee_sim::units::cu_world::make_area_effects(
+                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    u as u64,
+                );
             }
             ee_sim::units::placement::queue(u as u64, 0);
             j += 1;
@@ -1555,9 +1558,6 @@ pub(crate) mod direct {
     #[cfg(not(test))]
     use std::ffi::c_void;
 
-    #[cfg(not(test))]
-    use ee_sim::units::cu_body::game::ee_units_cu_body;
-
     /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
     pub fn pending_unit(player: P, index: i64) -> P {
         #[cfg(not(test))]
@@ -1572,15 +1572,6 @@ pub(crate) mod direct {
         crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
         #[cfg(test)]
         panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
-    }
-
-    /// The complex unit's body `what` (ee_sim cu_body: `EE_UNITS_CU_DO_*`) with no arguments.
-    pub fn cu_body(what: i32, unit: P) {
-        #[cfg(not(test))]
-        // SAFETY: a live complex unit, on the simulation thread (the caller's)
-        ee_units_cu_body(what, unit as *mut c_void, 0, 0, 0);
-        #[cfg(test)]
-        panic!("no C++ in the tests (the body {what} of {unit:#x})")
     }
 
     /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).

@@ -90,14 +90,10 @@ pub mod game {
     use super::*;
     use std::ptr::null_mut;
 
-    use crate::units::cu_body::game::ee_units_cu_body;
-    use crate::units::cu_body::{EE_UNITS_CU_DO_INVALIDATE, EE_UNITS_CU_DO_KILL};
-    use crate::units::cu_life::{EE_UNITS_CU_DO_FREE_NODE, EE_UNITS_CU_DO_GET_CHECKSUM};
-    use crate::units::cu_misc::EE_UNITS_CU_DO_LOAD_MEDIA;
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR, EE_UNITS_CU_S_DO_LAST_DEREFERENCE};
     use crate::units::cu_world::game::ee_units_cu_sight_moved;
-    use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_AREA_TILE, EE_UNITS_CU_DO_IS_PASSABLE_BY};
+
     use crate::units::dop_repair::game::ee_units_dop_repair_pointers;
     use crate::units::eu_more::game::ee_units_eu_more;
     use crate::units::eu_more::{
@@ -161,7 +157,7 @@ pub mod game {
         let call = stmt & !EE_UNITS_VC_AS_UNIT;
         match (call, complex) {
             (EE_UNITS_VC_INVALIDATE, true) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, unit, 0, 0, 0);
+                crate::units::cu_body::invalidate(&mut crate::units::cu_body::game::Game::default(), u);
             }
             (EE_UNITS_VC_INVALIDATE, false) => ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, unit, null_mut(), 0, 0),
             (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
@@ -173,7 +169,7 @@ pub mod game {
             }
             (EE_UNITS_VC_CLEAR, false) => ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, unit, null_mut(), 0, 0),
             (EE_UNITS_VC_FREE_NODE, true) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, unit, 0, 0, 0);
+                crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), u);
             }
             (EE_UNITS_VC_FREE_NODE, false) => crate::world::game_hooks::rts_free_node(u),
             (EE_UNITS_VC_LAST_DEREFERENCE, true) => {
@@ -187,25 +183,49 @@ pub mod game {
             }
             (EE_UNITS_VC_SIGHT_MOVED, true) => ee_units_cu_sight_moved(unit, a, b, c, d),
             (EE_UNITS_VC_IS_PASSABLE_BY, true) => {
-                return ee_units_cu_body(EE_UNITS_CU_DO_IS_PASSABLE_BY, unit, a, 0, 0)
+                return i64::from(crate::units::cu_world::is_passable_by(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    u,
+                    a as u64,
+                ))
             }
             (EE_UNITS_VC_IS_PASSABLE_BY, false) => return i64::from(unit_is_passable_by(u, a as u64)),
-            (EE_UNITS_VC_GET_CHECKSUM, true) => return ee_units_cu_body(EE_UNITS_CU_DO_GET_CHECKSUM, unit, a, 0, 0),
+            (EE_UNITS_VC_GET_CHECKSUM, true) => {
+                return crate::units::cu_life::get_checksum(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    u,
+                    a as u32,
+                )
+            }
             (EE_UNITS_VC_FIND_AREA_TILE, true) => {
-                return ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, unit, a, b, 0)
+                return {
+                    let (x, y) = crate::units::cu_world::find_area_tile(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        u,
+                        a != 0,
+                        b,
+                    );
+                    i64::from(x as u32) | (i64::from(y as u32) << 32)
+                }
             }
             (EE_UNITS_VC_FIND_AREA_TILE, false) => {
                 let (x, y) = crate::units::eu_body::game::area_tile(u, a != 0, b);
                 return i64::from(x as u32) | i64::from(y as u32) << 32;
             }
             (EE_UNITS_VC_KILL, true) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_KILL, unit, a, 0, 0);
+                crate::units::cu_body::kill(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    u,
+                    a & 1 != 0,
+                    a & 2 != 0,
+                    a & 4 != 0,
+                );
             }
             (EE_UNITS_VC_KILL, false) => {
                 crate::units::eu_body::game::kill(u, a & 1 != 0, a & 2 != 0, a & 4 != 0);
             }
             (EE_UNITS_VC_LOAD_MEDIA, true) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, unit, a, 0, 0);
+                crate::units::cu_misc::load_media(&mut crate::units::cu_body::game::Game::default(), u, a != 0);
             }
             (EE_UNITS_VC_LOAD_MEDIA, false) => ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, null_mut(), a, 0),
             (EE_UNITS_VC_FINISH_LOAD, true) => {

@@ -415,8 +415,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
                 LinkedData::Home(home) => {
-                    use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
-                    ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, p(home), unit as i64, 1, 0);
+                    crate::units::cu_cargo::load_cargo(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        home,
+                        unit as u64,
+                        true,
+                        false,
+                    );
                     0
                 }
                 // A player under construction can be staged outside the owned slots.
@@ -762,16 +767,22 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCA_SET_GOAL => set_goal(unit, a),
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
-            use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET};
             let target = call(EE_UNITS_GOAL_BUILD_FIELDS, cast(b as u64, K::kGoalBuildRepair), 0, 0);
-            ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, p(other), target, 0, 0);
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::default(),
+                other,
+                target as u64,
+            );
             0
         }
         EE_UNITS_UC_START_GOAL_ACTION => {
-            use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_ACTION};
             let goal = with_unit(other, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
             let action = call(EE_UNITS_GOAL_START_ACTION, goal, 0, 0) as i32;
-            ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(other), action as i64, 0, 0);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::default(),
+                other,
+                action as i64,
+            );
             0
         }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
@@ -842,11 +853,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, null_mut(), p(unit), 0, 0) as i32 as i64
         }
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
-            use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_PRODUCTION};
             let ready = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
                 .unwrap_or(false);
             if ready {
-                ee_units_cu_body(EE_UNITS_CU_DO_START_PRODUCTION, p(unit), 0, 0, 0);
+                crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
             }
             0
         }
@@ -1267,10 +1277,14 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_UNLOAD_CARGO => {
-            use crate::units::cu_body::game::ee_units_cu_body;
-            use crate::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE;
             let (x, y) = (f32::from_bits(arg as u32) as i32, f32::from_bits(arg1 as u32) as i32);
-            ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE, p(unit), x as i64, y as i64, 0);
+            crate::units::cu_cargo::unload_cargo_at_tile(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                x as i64,
+                y as i64,
+                false,
+            );
             0
         }
         EE_COMBAT_SHOT_SIGHT_OFF | EE_COMBAT_SHOT_SIGHT_ON => {

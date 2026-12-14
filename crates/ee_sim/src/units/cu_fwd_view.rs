@@ -299,7 +299,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 i64::from(matches!(t, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c))
             }
             EE_UNITS_EUM_CX_RESET_COMPLEX => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_RESET, p(unit), 1, 0, 0);
+                crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
                 0
             }
             EE_UNITS_EUM_RESET_EE_UNIT => {
@@ -610,7 +610,7 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_OTHER_IS_FOUNDATION => is_foundation(a),
             EE_UNITS_CU_IS_FOUNDATION_NOW => is_foundation(unit),
             EE_UNITS_CU_S_RESET_COMPLEX => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_RESET, p(unit), 1, 0, 0);
+                crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
                 0
             }
             EE_UNITS_CU_S_RESET_UNIT => {
@@ -618,7 +618,7 @@ pub(in crate::units) fn cu_fwd(
                 0
             }
             EE_UNITS_CU_S_FREE_NODE => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, p(unit), 0, 0, 0);
+                crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
                 0
             }
             EE_UNITS_CU_ACTION_CHANGED => {
@@ -648,7 +648,13 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_KILL_PART => {
                 let flags = i64::from(b != 0);
                 if mark_dying_is_complex(a) {
-                    crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), flags, 0, 0);
+                    crate::units::cu_body::kill(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        a,
+                        flags & 1 != 0,
+                        flags & 2 != 0,
+                        flags & 4 != 0,
+                    );
                 } else {
                     crate::units::eu_body::game::kill(a, b != 0, false, false);
                 }
@@ -656,7 +662,13 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_KILL_UNIT => {
                 if mark_dying_is_complex(a) {
-                    crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(a), 0, 0, 0);
+                    crate::units::cu_body::kill(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        a,
+                        false,
+                        false,
+                        false,
+                    );
                 } else {
                     crate::units::eu_body::game::kill(a, false, false, false);
                 }
@@ -751,12 +763,10 @@ pub(in crate::units) fn cu_fwd(
                 if container {
                     unit_dereference(link);
                 } else {
-                    crate::units::cu_body::game::ee_units_cu_body(
-                        EE_UNITS_CU_DO_RELEASE_HELD,
-                        p(link),
-                        unit as i64,
-                        0,
-                        0,
+                    crate::units::cu_world::release_held(
+                        &mut crate::units::cu_body::game::Game::default(),
+                        link,
+                        unit as u64,
                     );
                 }
                 0
@@ -816,8 +826,7 @@ impl Relocation for LiveUnit {
             player_lists::player_off_map(owner(unit), player_lists::OffMapOp::Remove { unit });
         }
         if origin.complex {
-            cu_view::UnitEdit::KeepCollisionCount.apply(unit);
-            cu_view::UnitEdit::ClearCollisionCount.apply(unit);
+            cu_view::UnitEdit::FinishCollisionPass.apply(unit);
         }
         if with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
             && !self.cloaked_enemy()

@@ -845,12 +845,12 @@ pub(crate) mod game {
             crate::units::rec::complex_handle(plane as u64)
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
-            crate::units::cu_body::game::ee_units_cu_body(
-                crate::units::cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO,
-                crate::units::host_fwd::p(carrier),
-                aircraft as i64,
-                1,
-                0,
+            crate::units::cu_cargo::load_cargo(
+                &mut crate::units::cu_body::game::Game::default(),
+                carrier,
+                aircraft as u64,
+                true,
+                false,
             );
         }
     }

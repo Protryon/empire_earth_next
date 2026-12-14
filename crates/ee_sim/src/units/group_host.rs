@@ -238,11 +238,7 @@ impl GroupHost for GameGroups {
         crate::units::waypoints::ee_units_waypoints_group_path_goals(unit, points);
     }
     fn clear_build_targets(&mut self, unit: u64) {
-        crate::units::cu_body::game::run_body(
-            crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS,
-            unit,
-            (0, 0, 0),
-        );
+        crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn time(&mut self) -> i32 {
         // `(long)TMGetTime()`
@@ -476,11 +472,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         edit_unit(complex, |u| u.complex.mFlightTime = value);
     }
     fn make_area_effects(&mut self, complex: u64) {
-        crate::units::cu_body::game::run_body(
-            crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS,
-            complex,
-            (0, 0, 0),
-        );
+        crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
     }
 }
 
