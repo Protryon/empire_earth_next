@@ -108,6 +108,18 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
             eff.mNewUnitClass as i64
         }
+        EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
+            use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
+            // Staged players may have no world slot yet. Resolve the same
+            // player handle as the old unit before replacement mutates it.
+            let player = rec::read_unit(rec::UnitKey::Handle(a as P), |world, unit| {
+                let owner = world.player_handle(unit.rts.mPlayer?);
+                Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
+            })
+            .unwrap_or(0);
+            replace_for_player(Replacement { unit: a, player, class: b }, apply_unit_action);
+            0
+        }
         // The worker's FinishBuilding transaction may submit a local replant
         // before loading buttons or advancing to the next building part.
         EE_UNITS_GOAL_HOST_X_SET_BUILT => {
