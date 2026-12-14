@@ -425,20 +425,13 @@ pub mod game {
         use crate::units::uc_body::game::Game;
         use crate::units::uc_create::{game::call as uc_call, EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT};
         use crate::units::ucb_release;
-        use crate::units::ucg_sea::{
-            game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
-            EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
-        };
+        use crate::units::{ucg_ground::GameG, ucg_sea};
         use ee_base::math::types::GeTransformation;
         let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
         match body_of(class, EE_UNITS_BODY_CREATE_UNIT_AT) {
             1 => ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
-            2 => sea_call(
-                EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
-                [class, 0, creator],
-                [player * 2 + found, 0],
-                SeaArg::Matrix(&m),
-            ),
+            2 => ucg_sea::naval_priest_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator)
+                as i64,
             3 => ucb_release::space_create_unit(
                 &mut Game::default(),
                 class,
@@ -448,31 +441,25 @@ pub mod game {
                 creator,
             ) as i64,
             4 => ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64,
-            5 => sea_call(
-                EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
-                [class, 0, creator],
-                [player * 2 + found, 0],
-                SeaArg::Matrix(&m),
-            ),
+            5 => {
+                ucg_sea::submerged_create_unit_at(&mut GameG::default(), class, &m, player, found != 0, creator) as i64
+            }
             _ => uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, [class, 0, creator], [player, found], None, mat),
         }
     }
 
     /// Typed `LocationToTile` dispatch: passes `point` by value and writes `(x, y)` through typed references.
     pub fn location_to_tile(class: u64, point: [f32; 3], x: &mut i32, y: &mut i32) {
-        use crate::units::ucg_sea::{
-            game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE,
-            EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE, EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE,
-            EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE,
-        };
-        let w = match body_of(class, EE_UNITS_BODY_LOCATION_TO_TILE) {
-            1 => EE_UNITS_UCG_DO_NAVAL_CITIZEN_LOCATION_TO_TILE,
-            2 => EE_UNITS_UCG_DO_SPACE_BUILDING_LOCATION_TO_TILE,
-            3 => EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE,
-            4 => EE_UNITS_UCG_DO_SUBMERGED_LOCATION_TO_TILE,
-            _ => return,
-        };
-        sea_call(w, [class, 0, 0], [0, 0], SeaArg::ToTile { point, x, y });
+        use crate::units::{ucg_ground::GameG, ucg_sea};
+        let out = ucg_sea::OutTile { x, y };
+        let h = &mut GameG::default();
+        match body_of(class, EE_UNITS_BODY_LOCATION_TO_TILE) {
+            1 => ucg_sea::location_to_tile_at(h, class, point, out, false),
+            2 => ucg_sea::location_to_tile_at(h, class, point, out, true),
+            3 => ucg_sea::ambient_location_to_tile(h, class, point, out),
+            4 => ucg_sea::submerged_location_to_tile(h, class, point, out),
+            _ => {}
+        }
     }
 
     impl UckRust for GameD {

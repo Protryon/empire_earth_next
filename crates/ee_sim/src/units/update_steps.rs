@@ -268,12 +268,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn wheels(&mut self) {
         notes::update(23, 0, 0);
-        crate::units::ucg_sea::game::call(
-            EE_UNITS_UCG_DO_UPDATE_WHEELS,
-            [0, self.queries.unit, 0],
-            [0, 0],
-            crate::units::ucg_sea::SeaArg::None,
-        );
+        update_wheels(&mut GameG::default(), self.queries.unit);
     }
     fn orbitals(&mut self) {
         notes::update(24, 0, 0);

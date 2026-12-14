@@ -55,17 +55,6 @@ pub const EE_UNITS_UCG_COLLISION_RADIUS: i32 = 1621;
 /// `unit->UpdateResourcesRotting()`
 pub const EE_UNITS_UCG_RESOURCES_ROTTING: i32 = 1622;
 
-// ---- the bodies (`ee_units_ucg_call`'s `what`)
-pub const EE_UNITS_UCG_DO_AMBIENT_ADD: i32 = 1;
-pub const EE_UNITS_UCG_DO_AMBIENT_REMOVE: i32 = 2;
-pub const EE_UNITS_UCG_DO_RESOURCE_ADD: i32 = 3;
-pub const EE_UNITS_UCG_DO_RESOURCE_CREATED: i32 = 4;
-pub const EE_UNITS_UCG_DO_LAND_CREATED: i32 = 5;
-pub const EE_UNITS_UCG_DO_CALL_PARATROOP_PLANE: i32 = 6;
-pub const EE_UNITS_UCG_DO_NAVAL_CREATED: i32 = 7;
-pub const EE_UNITS_UCG_DO_NAVAL_ARRIVED: i32 = 8;
-pub const EE_UNITS_UCG_DO_UPDATE_RESOURCE_UNIT: i32 = 9;
-
 const UNIT_TYPE_RADIO_MAN: i64 = 0x2ef;
 const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
 const ACTION_FLY: i64 = 1006;
@@ -243,27 +232,9 @@ pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
     }
 }
 
-/// Runs body `what` of `class` on `unit` (`a` a simple unit, `f` a value); the choice, or 0.
-pub fn run<H: UcHost + UcgRust + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, f: f32) -> i64 {
-    match what {
-        EE_UNITS_UCG_DO_AMBIENT_ADD => ambient_tiles(h, class, a, true),
-        EE_UNITS_UCG_DO_AMBIENT_REMOVE => ambient_tiles(h, class, a, false),
-        EE_UNITS_UCG_DO_RESOURCE_ADD => resource_add(h, class, a),
-        EE_UNITS_UCG_DO_RESOURCE_CREATED => resource_created(h, class, a),
-        EE_UNITS_UCG_DO_LAND_CREATED => land_created(h, class, unit),
-        EE_UNITS_UCG_DO_CALL_PARATROOP_PLANE => call_paratroop_plane(h, class, unit),
-        EE_UNITS_UCG_DO_NAVAL_CREATED => naval_created(h, class, unit),
-        EE_UNITS_UCG_DO_NAVAL_ARRIVED => return i64::from(naval_arrived(h, class, unit, f)),
-        EE_UNITS_UCG_DO_UPDATE_RESOURCE_UNIT => update_resource_unit(h, class, unit),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     use crate::units::uc_body::game::uc_host;
 
@@ -312,16 +283,6 @@ pub(crate) mod game {
                 u8::from(snap),
             );
         }
-    }
-
-    /// The ground classes' body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit, `f` a value;
-    /// the choice, or 0.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `a` a live `EEUnit` (or 0), on the
-    /// simulation thread.
-    pub fn ee_units_ucg_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, f: f32) -> i64 {
-        run(&mut GameG::default(), what, class as usize as u64, unit as usize as u64, a, f)
     }
 }
 
