@@ -318,6 +318,23 @@ pub mod game {
         run(&mut Game::default(), action, unit, args.0, args.1, args.2, f);
     }
 
+    /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
+    /// Snapshot the position before the ground query and movement callbacks.
+    pub fn place_unit_on_ground(unit: u64) {
+        const CAMERA_OBJECT: u32 = 0x167;
+        let at = crate::units::rec::with_unit_class(unit, |u, class| {
+            if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
+                return None;
+            }
+            let t = &u.physical_model.location;
+            Some([t.x(), t.y(), t.z()])
+        })
+        .flatten();
+        if let Some(point) = at {
+            place_on_ground(&mut Game::default(), unit, point);
+        }
+    }
+
     /// Safe internal entry for `AddCenterOffset`.
     pub(crate) fn center_offset(unit: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0, 0.0];

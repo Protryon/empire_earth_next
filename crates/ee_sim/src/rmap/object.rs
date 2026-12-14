@@ -53,9 +53,8 @@ pub enum EeRmapCpp {
     MapSetCliffTexture,
     /// `UpdateCliffs(0, mSize, 0, mSize)`
     MapUpdateCliffs,
-    MapRaisedCorners,
     /// `mTerrainMesh.GetZ` (float)
-    MeshZ,
+    MeshZ = 8,
     MeshSetZ,
     MeshValidPoint,
     MeshValidTile,
@@ -616,7 +615,9 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
             let complex = views::unit(unit as usize).complex;
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             placed.push([x, y]);
-            let raised = h(O::MapRaisedCorners, c, &[x as i64, y as i64]) as i32;
+            let raised = crate::units::rec::MapSource::Installed(world.map as u64)
+                .read(|m| m.raised_corners(x as u32, y as u32))
+                .unwrap_or(0);
             shape_wall(complex as u64, corners.get(k).copied().unwrap_or(0), raised);
         }
     }

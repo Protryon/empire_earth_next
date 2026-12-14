@@ -96,11 +96,6 @@ pub struct GameHost {
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
     pub ee_gamecpp_fx_place_track_decal: fn(*mut c_void),
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
-    pub ee_gamecpp_map_raised_corners: fn(*mut c_void, u32, u32) -> i32,
-    pub ee_gamecpp_map_tile_flat: fn(*mut c_void, u32, u32) -> bool,
-    pub ee_gamecpp_map_tile_location: fn(*mut c_void, i32, i32, *mut Ge3DPoint) -> bool,
-    pub ee_gamecpp_map_clear_runs: fn(*mut c_void),
-    pub ee_gamecpp_map_area_outlines: fn(&[[i32; 4]], &[u16]),
     pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
     pub ee_screens_ael_add: fn(usize, AreaEffectHandle),
     pub ee_screens_ael_clear: fn(usize, UnitEffectList),
@@ -194,9 +189,7 @@ pub struct GameHost {
     pub EEPlayerUnitOperation: crate::units::player_save::EeUnitsPlayerSaveFn,
     pub ee_rts_player_save_units: fn(*mut c_void, u32, u32, *mut c_void) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
-    pub ee_units_pm_host_collision: fn(u8) -> u32,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub ee_gamecpp_map_place_on_ground: fn(*mut c_void),
     /// the virtual `LoadMedia` / `UnloadMedia` of a node or an epoch (ee_game tech_tree objects.rs)
     pub ee_gamecpp_tech_obj_media: fn(crate::ids::TechNodeId, *mut c_void, bool),
     /// the virtual `GetBuildTime` of a node or an epoch (as above)

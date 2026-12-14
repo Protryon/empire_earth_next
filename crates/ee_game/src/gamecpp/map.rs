@@ -18,11 +18,9 @@ use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regio
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
-#[cfg(not(test))]
-use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::uu_ffi::tiles_near_point;
-use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
+use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, WorldView};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
@@ -33,15 +31,12 @@ use ee_sim::terrain::ground::SlopeAxis;
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::units::cu_more::game::ee_units_cu_more;
     pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
 }
 
 use super::db_media;
-use super::{fwrite_bytes, position, ptr, P};
+use super::{fwrite_bytes, P};
 
-/// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
-const MP_TYPE_CAMERA_OBJECT: u32 = 0x167;
 fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     // SAFETY: a live `Map` owned by `World`
     crate::rts::map::map_mut(m)
@@ -242,38 +237,6 @@ fn make_regions(m: P) {
     map.set_effect_regions_handle(effect_reg);
 }
 
-/// `ClearU1955DC` (0x1225ef): the continent outlines' runs emptied (EESelectedGroup::ShowSelectionAreas).
-pub fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
-    map_mut(map as P).tile_runs.clear();
-}
-
-/// `BuildAreaOutlines` (0x123e36): the runs emptied, then every edge of the `count` areas (`U2DRectangle<long>`s)
-/// not covered by another area of the same continent, split on space maps into the runs on the continent
-/// (ee_ge map_raise.rs area_outlines).
-///
-/// # Safety
-/// `areas` and `continents` hold `count` entries.
-pub fn ee_gamecpp_map_area_outlines(areas: &[[i32; 4]], continents: &[u16]) {
-    let m = world_map();
-    let count = areas.len().min(continents.len());
-    map_mut(m).tile_runs.clear();
-    if count == 0 {
-        return;
-    }
-    let space = super::rast::terrain_of(m).is_space_map();
-    let rects: Vec<ee_sim::terrain::raise::EeGeAreaRect> = areas[..count]
-        .iter()
-        .map(|a| ee_sim::terrain::raise::EeGeAreaRect { bottom: a[0], left: a[1], right: a[2], top: a[3] })
-        .collect();
-    ee_sim::terrain::raise::area_outlines(
-        &rects,
-        &continents[..count],
-        space,
-        &mut |x, y| ee_sim::astar::world_view::registered().region_id(x, y, 4),
-        &mut |r| map_mut(m).tile_runs.push(EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] }),
-    );
-}
-
 /// The map's dimensions for ee_app map.rs.
 fn dims(m: P) -> EeAppMapDims {
     let (r, f) = (rts(m), fields(m));
@@ -319,36 +282,6 @@ pub fn map_set_player_count(m: P, players: u32) {
 /// EEMap::GetTileCount (ee_app map.rs).
 pub fn map_tile_count(m: P) -> u32 {
     tile_count(&dims(m))
-}
-
-/// EEMap::PlaceUnitOnGround: a placed unit dropped onto the ground at its position (camera objects excluded).
-pub fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
-    let cx = unit as P;
-    if crate::gamecpp::gameops_direct::un_tile_node(cx, &[], &[]) as usize == 0 {
-        return;
-    }
-    let kind = super::records::try_with_unit_class(cx, |class| class.fields.mUnitType);
-    if kind.is_some_and(|kind| kind != MP_TYPE_CAMERA_OBJECT) {
-        let mut t = GeTransformation::IDENTITY;
-        crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
-        let at = position(&t);
-        // `EEComplexUnit::PlaceOnGround` at the point (ee_units cu_more.rs)
-        #[cfg(not(test))]
-        sys::ee_units_cu_more(
-            EE_UNITS_CUM_DO_PLACE_ON_GROUND,
-            unit as usize as u64,
-            0,
-            0,
-            0,
-            at.x,
-            at.y,
-            at.z,
-            None,
-            None,
-        );
-        #[cfg(test)]
-        let _ = at;
-    }
 }
 
 /// EEMap::CreateMap's body (after its capture scope): the base map, fresh region tables, every tile on the base
@@ -400,20 +333,6 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     *super::records::ref_mut(x) = tx;
     *super::records::ref_mut(y) = ty;
     super::map::map_tile(m, tx as i64, ty as i64) as *mut c_void
-}
-
-/// EEMap::GetTileLocation: the ground point at a tile's centre; false without the tile.
-pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut Ge3DPoint) -> bool {
-    let m = map as P;
-    if super::map::map_tile(m, x as i64, y as i64) == 0 {
-        return false;
-    }
-    let px = x as f32 + 0.5;
-    let py = y as f32 + 0.5;
-    let z = super::rast::terrain_of(m).mesh_z(px, py);
-    // SAFETY: the caller's point
-    *super::records::at_head_mut(out as usize, 0) = Ge3DPoint::new(px, py, z);
-    true
 }
 
 fn slope(m: P, t: &GeTransformation, axis: SlopeAxis) -> f32 {

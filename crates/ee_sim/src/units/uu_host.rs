@@ -28,11 +28,6 @@ const WORLD_HAS_GATHER_POINT: i32 = 18;
 const WORLD_F_GATHER_REACH: i32 = 1;
 const WORLD_F_DEPOSIT_FACTOR: i32 = 4;
 
-#[inline]
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
     player_read(player, |p| p.player().objects.mActiveGroup.cast())
@@ -108,7 +103,7 @@ impl UuHost for Game {
     }
     #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
-        (crate::host::game().ee_gamecpp_map_raised_corners)(ptr_mut(map), x as u32, y as u32) as i32
+        crate::units::rec::MapSource::Installed(map).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         ee_units_uu_host_mesh_z(map, x, y)
@@ -296,7 +291,7 @@ impl UuHost for Game {
         crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
-        (crate::host::game().ee_gamecpp_map_tile_flat)(ptr_mut(crate::units::host_fwd::world_map()), x as u32, y as u32)
+        crate::units::host_fwd::with_map(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
         crate::units::goal_fwd_view::tile_visible_to(tile, player)

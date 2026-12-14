@@ -1781,9 +1781,8 @@ pub fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
     let action = with_game_host(|h| {
         let unit = h.view(obj);
-        let t = h.tick();
+        let (t, input) = crate::units::pm_host::tick_snapshot(Some(obj));
         let mut ctx = Ctx { h, t };
-        let input = ctx.h.step_inputs(obj);
         step_action(&mut ctx, k, unit, input);
         input.action
     });

@@ -8,6 +8,31 @@ use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
+impl crate::world::Map {
+    /// Count corners at least 0.4 above the lowest one, ignoring holes in the tile grid.
+    pub(crate) fn raised_corners(&self, x: u32, y: u32) -> i32 {
+        super::raise::terrain_raised_corners(&self.terrain, |tx, ty| self.tile(tx.into(), ty.into()).is_some(), x, y)
+    }
+
+    pub(crate) fn tile_flat(&self, x: u32, y: u32) -> bool {
+        super::raise::terrain_tile_flat(
+            &self.terrain,
+            |tx, ty| self.tile(tx.into(), ty.into()).is_some(),
+            self.rts.mF1955F4,
+            x,
+            y,
+        )
+    }
+
+    /// The ground point at the tile's centre, absent off the playable diamond.
+    pub(crate) fn tile_location(&self, x: i32, y: i32) -> Option<[f32; 3]> {
+        self.tile(i64::from(x), i64::from(y))?;
+        let px = x as f32 + 0.5;
+        let py = y as f32 + 0.5;
+        Some([px, py, self.terrain.mesh_z(px, py)])
+    }
+}
+
 /// Resolve the slope first, then record it after releasing the map.
 pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
     let result = map.read(|m| slope(&m.terrain, transform, axis)).expect("terrain map");
@@ -113,6 +138,39 @@ pub fn capture_slope(axis: SlopeAxis, location: &GeTransformation, result: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tile_queries_respect_grid_holes_and_scale() {
+        let mut map = crate::world::Map::new(1.0);
+        map.terrain.create_flat_mesh(8, 8);
+        map.rts.mSize = 16;
+        map.reserve_tiles(1);
+        map.reset_grid(16 * 16);
+        let (index, _) = map.take_next_tile(7.0).unwrap();
+        map.set_grid_slot(8, 8, Some(index));
+        assert_eq!(map.tile_location(8, 8), Some([8.5, 8.5, 0.0]));
+        assert_eq!(map.tile_location(-1, 8), None);
+        assert!(map.tile_flat(8, 8));
+        map.terrain.set_z(8, 8, 1.0);
+        assert_eq!(map.raised_corners(8, 8), 1);
+        assert!(!map.tile_flat(8, 8));
+        map.rts.mF1955F4 = 2.0;
+        assert!(map.tile_flat(8, 8));
+        assert!(!map.tile_flat(7, 8));
+        assert_eq!(map.raised_corners(7, 8), 0);
+        assert_eq!(map.tile_location(7, 8), None);
+    }
+
+    #[test]
+    fn selection_runs_replace_old_edges_and_ignore_unpaired_areas() {
+        let mut runs = Vec::new();
+        let areas = [[2, 3, 6, 7], [7, 9, 10, 11]];
+        super::super::raise::selection_runs(&areas, &[1], false, &mut |_, _| unreachable!(), &mut runs);
+        let lines: Vec<_> = runs.iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect();
+        assert_eq!(lines, [[2, 6, 3, 6], [2, 7, 3, 7], [2, 6, 2, 7], [3, 6, 3, 7]]);
+        super::super::raise::selection_runs(&areas, &[], true, &mut |_, _| unreachable!(), &mut runs);
+        assert!(runs.is_empty());
+    }
+
     #[test]
     fn off_map_projection_preserves_the_input_height() {
         let terrain = TerrainField::default();
