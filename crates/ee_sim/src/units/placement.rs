@@ -336,9 +336,8 @@ pub fn link(unit: u64, after: usize) {
 /// Capture the tile x before callbacks, and ignore an invalidated creator.
 #[cfg(not(test))]
 fn place_entry(unit: u64, creator: u64) {
-    use super::cls_dispatch::{EE_UNITS_BODY_ADD_TO_REGION, EE_UNITS_BODY_ADD_TO_TILE};
     use super::host_fwd::with_unit_and_class;
-    use super::uck_dispatch::game::call;
+    use super::uck_dispatch::game;
     let Some((class, x, anchor)) = with_unit_and_class(unit, |w, u, cls| {
         if !u.rts.mIsValid {
             let (id, x, y) = (u.rts.mUnitID, u.rts.mTileX, u.rts.mTileY);
@@ -360,7 +359,7 @@ fn place_entry(unit: u64, creator: u64) {
     .flatten() else {
         return;
     };
-    call(EE_UNITS_BODY_ADD_TO_TILE, [class, 0, unit], [0, 0], None);
+    game::tile_membership(class, unit, true);
     let Some((tx, ty)) = super::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
         return;
     };
@@ -373,7 +372,7 @@ fn place_entry(unit: u64, creator: u64) {
         return;
     };
     if let Some(class) = region {
-        call(EE_UNITS_BODY_ADD_TO_REGION, [class, 0, unit], [0, 0], None);
+        game::region_membership(class, unit, true);
         if let Some(tile) =
             with_unit_and_class(unit, |_, u, cls| (cls?.fields.mInfluence != 0).then_some((u.rts.mTileX, u.rts.mTileY)))
                 .flatten()

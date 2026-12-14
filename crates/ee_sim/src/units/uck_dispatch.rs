@@ -18,24 +18,6 @@ use crate::units::uc_rest::{self, SoundOuts};
 use crate::units::uck_kinds::EE_UNITS_UCK_BODY;
 
 // ---- the statements (3500..3599)
-/// `class->BaseAddToRegion(unit a)`
-pub const EE_UNITS_UCK_D_BASE_ADD_TO_REGION: i32 = 3500;
-/// `class->SpaceTransportAddToTile(unit a)`
-pub const EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE: i32 = 3501;
-/// `class->AmbientAddToTile(unit a)`
-pub const EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE: i32 = 3502;
-/// `class->ResourceAddToTile(unit a)`
-pub const EE_UNITS_UCK_D_RESOURCE_ADD_TO_TILE: i32 = 3503;
-/// `class->SubmergedNavalAddToTile(unit a)`
-pub const EE_UNITS_UCK_D_SUBMERGED_ADD_TO_TILE: i32 = 3504;
-/// `class->LandTransportBadlyHurt(unit a)`
-pub const EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT: i32 = 3505;
-/// `class->LandCallParatroopPlane(unit)`
-pub const EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE: i32 = 3506;
-/// `unit->mPlayer->mPopulationCount -= ` cargo `a`'s `mUnitClass->GetPopulationCost()`
-pub const EE_UNITS_UCK_D_POPULATION_SUB: i32 = 3507;
-/// `unit->mPlayer->mPopulationCount += ` cargo `a`'s `mUnitClass->GetPopulationCost()`
-pub const EE_UNITS_UCK_D_POPULATION_ADD: i32 = 3508;
 /// `class->TorpedoCheckGroundImpact(unit)`
 pub const EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT: i32 = 3509;
 /// `class->MissileCheckGroundImpact(unit)`
@@ -75,27 +57,54 @@ pub const EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE: i32 = 3540;
 pub const EE_UNITS_UCK_D_SPACE_BUILDING_TO_TILE: i32 = 3541;
 pub const EE_UNITS_UCK_D_AMBIENT_TO_TILE: i32 = 3542;
 pub const EE_UNITS_UCK_D_SUBMERGED_TO_TILE: i32 = 3543;
-/// `class->BaseRemoveFromRegion(unit a)`
-pub const EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION: i32 = 3544;
-/// `class->SpaceTransportRemoveFromTile(unit a)`
-pub const EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE: i32 = 3545;
-/// `class->AmbientRemoveFromTile(unit a)`
-pub const EE_UNITS_UCK_D_AMBIENT_REMOVE: i32 = 3546;
-/// `class->FortressUnloadAt(unit, b, c)`
-pub const EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT: i32 = 3563;
-/// `class->TransportUnloadAt(unit, b, c)`
-pub const EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT: i32 = 3564;
-
 const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
-/// The unit utilities' footprint calls the dispatchers make (as the C++ made them).
-pub trait UckRust {
-    fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool);
-    /// `ee_units_uu_footprint(which, unit)`: 0 link, 1 unlink, 2 the building's region, 3 off it
-    fn footprint(&mut self, which: i32, unit: u64);
-}
-
 fn body<H: UcHost + ?Sized>(s: &mut S<'_, H>, row: usize) -> i64 {
     s.b(EE_UNITS_UCK_BODY, row as i64)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TilePlacement {
+    Footprint,
+    OwnTile,
+    Ambient,
+    Resource,
+    Submerged,
+    Base,
+}
+fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
+    use crate::units::kinds::*;
+    if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
+        TilePlacement::Footprint
+    } else if kinds
+        & (EE_CLASS_KIND_HELICOPTER_PRIEST
+            | EE_CLASS_KIND_HELICOPTER_TRANSPORT
+            | EE_CLASS_KIND_NAVAL_TRANSPORT
+            | EE_CLASS_KIND_SPACE_TRANSPORT
+            | EE_CLASS_KIND_HELICOPTER
+            | EE_CLASS_KIND_LANDABLE
+            | EE_CLASS_KIND_NAVAL
+            | EE_CLASS_KIND_SPACESHIP)
+        != 0
+    {
+        TilePlacement::OwnTile
+    } else if kinds & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        if add {
+            TilePlacement::Submerged
+        } else {
+            TilePlacement::OwnTile
+        }
+    } else if add && kinds & EE_CLASS_KIND_RESOURCE != 0 {
+        TilePlacement::Resource
+    } else if kinds & (EE_CLASS_KIND_AMBIENT | EE_CLASS_KIND_RESOURCE) != 0 {
+        TilePlacement::Ambient
+    } else {
+        TilePlacement::Base
+    }
+}
+
+fn priest_media(kinds: u64) -> bool {
+    use crate::units::kinds::*;
+    kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
 }
 
 /// Class-specific initialization after allocation. Specialized transport and
@@ -159,7 +168,7 @@ fn initializer(kinds: u64) -> Initializer {
 /// # Safety
 /// Dispatches virtual class body `row` (`EE_UNITS_BODY_*`) of `class` on `unit` over `h`.
 #[allow(clippy::too_many_arguments)]
-pub fn dispatch<H: UcHost + UckRust + ?Sized>(
+pub fn dispatch<H: UcHost + ?Sized>(
     h: &mut H,
     row: usize,
     class: u64,
@@ -172,41 +181,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
     let mut s = S { h: &mut *h, class, unit };
     let chosen = body(&mut s, row);
     match row {
-        EE_UNITS_BODY_ADD_TO_REGION => match chosen {
-            1 => h.footprint(2, a),
-            2 => {}
-            _ => {
-                s.a(EE_UNITS_UCK_D_BASE_ADD_TO_REGION, a);
-            }
-        },
-        EE_UNITS_BODY_ADD_TO_TILE => match chosen {
-            1 => h.footprint(0, a),
-            2 => return s.a(EE_UNITS_UCK_D_SPACE_TRANSPORT_ADD_TO_TILE, a),
-            3 => return s.a(EE_UNITS_UCK_D_AMBIENT_ADD_TO_TILE, a),
-            4 => return s.a(EE_UNITS_UCK_D_RESOURCE_ADD_TO_TILE, a),
-            5 => return s.a(EE_UNITS_UCK_D_SUBMERGED_ADD_TO_TILE, a),
-            _ => uc_rest::base_tile(h, class, a, true),
-        },
-        EE_UNITS_BODY_BADLY_HURT => {
-            if chosen == 1 {
-                s.a(EE_UNITS_UCK_D_LAND_TRANSPORT_BADLY_HURT, a);
-            }
-        }
-        EE_UNITS_BODY_CALL_PARATROOP_PLANE => {
-            if chosen == 1 {
-                s.s(EE_UNITS_UCK_D_LAND_CALL_PARATROOP_PLANE);
-            }
-        }
-        EE_UNITS_BODY_CARGO_ADDED => {
-            if chosen == 1 && b == 0 {
-                s.a(EE_UNITS_UCK_D_POPULATION_SUB, a);
-            }
-        }
-        EE_UNITS_BODY_CARGO_REMOVED | EE_UNITS_BODY_CARGO_UNLOADED => {
-            if chosen == 1 {
-                s.a(EE_UNITS_UCK_D_POPULATION_ADD, a);
-            }
-        }
         EE_UNITS_BODY_CHECK_GROUND_IMPACT => {
             return match chosen {
                 1 => s.s(EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT),
@@ -279,9 +253,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 _ => 0,
             }
         }
-        EE_UNITS_BODY_LOAD_MEDIA | EE_UNITS_BODY_UNLOAD_MEDIA => {
-            h.base_media(class, a, row == EE_UNITS_BODY_LOAD_MEDIA, matches!(chosen, 1 | 2))
-        }
         EE_UNITS_BODY_LOCATION_TO_TILE => {
             let op = match chosen {
                 1 => EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE,
@@ -291,27 +262,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 _ => return 0,
             };
             s.abc(op, a, b, c);
-        }
-        EE_UNITS_BODY_REMOVE_FROM_REGION => match chosen {
-            1 => h.footprint(3, a),
-            2 => {}
-            _ => {
-                s.a(EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION, a);
-            }
-        },
-        EE_UNITS_BODY_REMOVE_FROM_TILE => match chosen {
-            1 => h.footprint(1, a),
-            2 => return s.a(EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE, a),
-            3 => return s.a(EE_UNITS_UCK_D_AMBIENT_REMOVE, a),
-            _ => uc_rest::base_tile(h, class, a, false),
-        },
-        EE_UNITS_BODY_UNLOAD_AT => {
-            let op = match chosen {
-                1 => EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT,
-                2 => EE_UNITS_UCK_D_TRANSPORT_UNLOAD_AT,
-                _ => return 0,
-            };
-            s.abc(op, 0, b, c);
         }
         _ => {}
     }
@@ -374,6 +324,77 @@ pub mod game {
 
     fn kinds(class: u64) -> u64 {
         crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
+    }
+
+    pub(crate) fn tile_membership(class: u64, unit: u64, add: bool) {
+        use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
+        match tile_placement(kinds(class), add) {
+            TilePlacement::Footprint => uu_ffi::ee_units_uu_footprint(if add { 0 } else { 1 }, unit),
+            TilePlacement::OwnTile => ucx_transports::space_tile(&mut Game::default(), class, unit, add),
+            TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
+            TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
+            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
+            TilePlacement::Base => uc_rest::base_tile(&mut GameD::default(), class, unit, add),
+        }
+    }
+    pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
+        use crate::units::kinds::*;
+        let kinds = kinds(class);
+        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
+            crate::units::uu_ffi::ee_units_uu_footprint(if add { 2 } else { 3 }, unit);
+        } else if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::default(), class, unit, add);
+        }
+    }
+    pub(crate) fn unload_at(class: u64, unit: u64, x: i64, y: i64) {
+        use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
+        let kinds = kinds(class);
+        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+            ucx_transports::fortress_unload_at(&mut Game::default(), class, unit, x, y);
+        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+            ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
+        }
+    }
+    pub(crate) fn class_media(class: u64, player: u64, load: bool) {
+        crate::units::uc_media::base_media(class, player, load, priest_media(kinds(class)));
+    }
+    pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
+        use crate::units::{ucg_ground, unit_queries::UnitQueries};
+        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
+            return;
+        }
+        let Some(start) = (UnitQueries { unit, class }).inspect_link(|world, u| {
+            let rts = &u?.rts;
+            Some(ucg_ground::approach_tile([rts.mTileX, rts.mTileY], |i, j| {
+                world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
+            }))
+        }) else {
+            return;
+        };
+        ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::default(), class, unit, start);
+    }
+    pub(crate) fn cargo_population(unit: u64, cargo: u64, add: bool) {
+        use crate::units::{kinds::*, rec, unit_queries::UnitQueries};
+        // Only fortress cargo leaves the player's population total while aboard.
+        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link(|world, u| {
+            let unit = u?;
+            let category = world.class(unit.unit.mUnitClass?)?.fields.mCategory;
+            if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
+                return None;
+            }
+            let carried = rec::unit_in(world, cargo)?;
+            let cost = world.class(carried.unit.mUnitClass?)?.fields.mWeight;
+            Some((rec::player_handle_in(world, unit.rts.mPlayer), cost))
+        }) else {
+            return;
+        };
+        rec::with_player_mut(player, |p| {
+            if add {
+                p.saved.mPopulationCount += cost;
+            } else {
+                p.saved.mPopulationCount -= cost;
+            }
+        });
     }
 
     pub(crate) fn part_left_out(class: u64, unit: u64) -> bool {
@@ -470,15 +491,6 @@ pub mod game {
             3 => ucg_sea::ambient_location_to_tile(h, class, point, out),
             4 => ucg_sea::submerged_location_to_tile(h, class, point, out),
             _ => {}
-        }
-    }
-
-    impl UckRust for GameD {
-        fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool) {
-            crate::units::uc_media::base_media(class, player, load, priest);
-        }
-        fn footprint(&mut self, which: i32, unit: u64) {
-            crate::units::uu_ffi::ee_units_uu_footprint(which, unit);
         }
     }
 

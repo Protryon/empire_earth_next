@@ -869,28 +869,15 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_ADDED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, i64::from(flag), 0),
-            None,
-        );
+        if !flag {
+            crate::units::uck_dispatch::game::cargo_population(unit, cargo, false);
+        }
     }
     fn cargo_removed(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_REMOVED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, 0, 0),
-            None,
-        );
+        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
     }
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CARGO_UNLOADED,
-            (rec::unit_class_handle(unit), unit),
-            (cargo, 0, 0),
-            None,
-        );
+        crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
         map_tile(x, y) as u64

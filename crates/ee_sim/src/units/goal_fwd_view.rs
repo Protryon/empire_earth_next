@@ -250,9 +250,8 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 i64::from(ok)
             }
             rust_goal::EE_UNITS_GOAL_HOST_UNLOAD_AT => {
-                let row = crate::units::cls_dispatch::EE_UNITS_BODY_UNLOAD_AT;
                 let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                crate::units::uck_dispatch::game::run_dispatch(row, (class_of(a), a), (0, x, y), None);
+                crate::units::uck_dispatch::game::unload_at(class_of(a), a, x, y);
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_NO_WAYPOINTS => i64::from(waypoint_count(a) == 0),
