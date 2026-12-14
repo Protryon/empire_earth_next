@@ -6,6 +6,7 @@ measure, not an audit).
     python -I tools/port/unsafe_census.py --ratchet BASE  # fail if any crate's count of any form went up vs BASE
                                                           # (a JSON from --json, or a git revision)
     python -I tools/port/unsafe_census.py --world-sites [CRATE]   # list the global World access sites
+    python -I tools/port/unsafe_census.py --shared-sites [CRATE]  # list direct session-owner lookups separately
     python -I tools/port/unsafe_census.py --selftest      # the tool's own checks (no repository read)
 
 Forms: `unsafe {` blocks, `unsafe fn`, `unsafe impl`, `extern "C" fn` definitions, `#[no_mangle]`, `extern "C" {`
@@ -246,6 +247,27 @@ def revision_files(rev: str):
         yield parts[1], "/".join(parts[1:]), text.decode("utf-8", errors="replace")
 
 
+def shared_sites(files, only=None):
+    """List direct calls that recover the session owner. These bypass the arena lock.
+    Count qualified paths and unqualified calls in the defining modules or after a
+    direct import. Aliases, reexports and callers of wrappers need separate review.
+    """
+    qualified = re.compile(r"\b(?:game_hooks|sim_world)::shared\s*\(")
+    local = re.compile(r"(?<![.\w:])(?<!fn )shared\s*\(")
+    imported = re.compile(r"\buse\s+(?:\w+::)*(?:game_hooks|sim_world)::(?:shared\s*;|\{[^}]*\bshared\s*[,}])")
+    for crate, path, text in files:
+        p = pathlib.PurePath(path)
+        if (only and crate != only) or is_test(p) or "shared" not in text:
+            continue
+        text = strip_cfg_test(text)
+        in_scope = p.name in ("game_hooks.rs", "sim_world.rs") or imported.search(text)
+        for number, line in enumerate(text.splitlines(), 1):
+            code = line.partition("//")[0]
+            for pattern in ((qualified, local) if in_scope else (qualified,)):
+                for _ in pattern.finditer(code):
+                    yield crate, path, number, "shared", code.strip()
+
+
 def world_sites(files, only=None):
     """(crate, path, line, kind, text) of every global World access site."""
     by_crate = collections.defaultdict(list)
@@ -311,6 +333,17 @@ def selftest() -> int:
     checks.append((got == want, f"counts {got} != {want}"))
     sites = list(world_sites([("ee_x", "src/a.rs", hooks)]))
     checks.append((len(sites) == 10 and sites[0][2] == 1, f"sites {sites}"))
+    shared = (
+        "use crate::world::game_hooks::shared;\n"
+        "fn read() { shared(); access.shared(); sim_world::shared(); } // shared()\n"
+        "#[cfg(test)]\nfn probe() { shared(); }\n"
+    )
+    seen = list(shared_sites([("ee_sim", "src/a.rs", shared),
+                              ("ee_game", "src/sim_world.rs", "fn shared() {}\nfn f() { shared(); }"),
+                              ("ee_game", "src/tests.rs", shared),
+                              ("ee_game", "src/other.rs", "fn f() { shared(); }")]))
+    checks.append(([(r[0], r[2]) for r in seen] == [("ee_sim", 2), ("ee_sim", 2), ("ee_game", 2)],
+                   f"session lookups {seen}"))
     bad = [msg for ok, msg in checks if not ok]
     for msg in bad:
         print("SELFTEST FAIL:", msg)
@@ -322,14 +355,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", help="write the counts here")
     ap.add_argument("--ratchet", help="a JSON from --json or a git revision: fail if any count went up")
-    ap.add_argument("--world-sites", nargs="?", const="", metavar="CRATE",
+    listing = ap.add_mutually_exclusive_group()
+    listing.add_argument("--shared-sites", nargs="?", const="", metavar="CRATE",
+                         help="list direct session owner lookups separately from arena and token sites")
+    listing.add_argument("--world-sites", nargs="?", const="", metavar="CRATE",
                     help="list the global World access sites (of one crate, or all) and exit")
     ap.add_argument("--selftest", action="store_true", help="run the tool's own checks and exit")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    if a.world_sites is not None:
-        for crate, path, line, kind, text in world_sites(worktree_files(), a.world_sites or None):
+    if a.world_sites is not None or a.shared_sites is not None:
+        sites = shared_sites if a.shared_sites is not None else world_sites
+        for crate, path, line, kind, text in sites(worktree_files(), a.shared_sites or a.world_sites or None):
             print(f"crates/{pathlib.PurePath(path).as_posix()}:{line}: {kind} {text}")
         return 0
     now = census_of(worktree_files())
