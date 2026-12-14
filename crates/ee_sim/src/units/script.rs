@@ -197,7 +197,7 @@ fn ensure_action(script: &mut Script, id: i32) {
 }
 
 /// `EELoadScript`: the file's actions and triggers into the script (the includes first where they stand).
-pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
+pub fn load(name: &[u8], script: &mut Script, source: &mut (impl ScriptSource + ?Sized)) {
     let Some(bytes) = source.read(name) else { return };
     let text = strip(&bytes);
     let mut cursor = 0usize;
@@ -317,7 +317,7 @@ pub fn link(script: &mut Script) {
 
 /// `EEUnitAction::GetScript`: the named script, loaded, linked and kept on first use (an idle action added when it
 /// has none). The handle is the script's address.
-pub fn get_script(name: &[u8], source: &mut dyn ScriptSource) -> u64 {
+pub fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> u64 {
     if let Some(handle) = crate::world::game_hooks::with_world(|w| {
         w.scripts.by_name.get(name).map(|s| std::ptr::from_ref(s.as_ref()) as u64)
     }) {
@@ -422,22 +422,6 @@ pub fn read_script(file: &mut impl ScriptFile, name: &[u8]) -> Option<Vec<u8>> {
     };
     file.close();
     bytes
-}
-
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-
-    struct Game;
-    impl ScriptSource for Game {
-        fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-            (crate::host::game().load_unit_script)(name)
-        }
-    }
-
-    pub fn ee_units_script_get(name: &[u8]) -> u64 {
-        get_script(name, &mut Game)
-    }
 }
 
 /// The script's action of an id (0: none).
