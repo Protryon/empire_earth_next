@@ -21,7 +21,12 @@ pub enum MediaRequest {
 impl ButtonHandle {
     /// Missing button numbers in object records and commands are negative.
     pub fn from_index(index: i32) -> Self {
-        usize::try_from(index).map_or(Self::NONE, |i| Self::from_ptr(ee_data::db_tables::buttons().at(i).cast()))
+        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(ee_data::db_tables::buttons().at(i)))
+    }
+
+    /// Retain the row across texture I/O without holding the table lock.
+    pub fn load_media(self, load: bool) -> i32 {
+        ee_data::db_tables::buttons().lookup(self.raw()).map_or(0, |button| button.load_media(load))
     }
 }
 

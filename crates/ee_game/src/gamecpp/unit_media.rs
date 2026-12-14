@@ -9,7 +9,7 @@ pub fn ee_units_media_load(request: ee_sim::units::upgrade_media::MediaRequest) 
         MediaRequest::Object(handle, load) => media_load_inner(handle as usize, load),
         MediaRequest::Sound(sound, true) => sound_load_media(sound.raw()),
         MediaRequest::Sound(sound, false) => sound_unload_media(sound.raw()),
-        MediaRequest::Button(button, load) => super::db_media::button_media(button, load),
+        MediaRequest::Button(button, load) => button.load_media(load),
         MediaRequest::Effect(handle, load) => {
             if load {
                 effect_load(handle as usize, false);

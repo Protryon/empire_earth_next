@@ -497,7 +497,7 @@ pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64) -
 
 /// `EEButtonObject::Get(index)` (NULL past the table).
 fn button_at(index: u32) -> usize {
-    ee_data::db_tables::buttons().at(index as usize) as usize
+    ee_data::db_tables::buttons().at(index as usize)
 }
 use super::uit_direct::button_fields;
 pub(crate) fn mg_button_object(index: u32) -> usize {
