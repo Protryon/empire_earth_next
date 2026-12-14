@@ -954,7 +954,7 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
                 1 => CastTarget::Global,
                 _ => continue,
             };
-            CastOrder { class: row, caster: cid, player, target }.execute(super::calamity_objects::start_cast);
+            CastOrder { class: row, caster: cid, player, target }.execute();
         }
     }
 }

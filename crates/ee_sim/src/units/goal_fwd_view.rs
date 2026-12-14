@@ -78,7 +78,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                     _ => (CastTarget::Global, io.i[3]),
                 };
                 let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                i64::from(order.execute(crate::host::game().ee_units_g_calamity_create))
+                i64::from(order.execute())
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
                 crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);

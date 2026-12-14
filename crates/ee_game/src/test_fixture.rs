@@ -139,7 +139,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 _ => CastTarget::Global,
             };
             let order = CastOrder { class: i[0] as u32, caster: i[1] as u32, player: i[2] as u32, target };
-            i64::from(order.execute(gc::calamity_objects::start_cast))
+            i64::from(order.execute())
         }
         Op::FxCalamityCount => {
             let m = gc::calamity_objects::calamity_manager();

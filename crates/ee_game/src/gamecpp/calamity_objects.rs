@@ -397,7 +397,7 @@ pub fn contagion_create(functor: P, c: P, target: P) -> i32 {
 
 // ---- EECalamityManager
 
-use ee_sim::tech::calamity_record::Calamities;
+use ee_sim::tech::calamity_record::{Calamities, CalamityClass, LoadedClass, ResolvedCast};
 use ee_sim::world::game_hooks::environment;
 use std::sync::Arc;
 
@@ -429,19 +429,27 @@ fn active_push(m: P, c: P) {
     mgr(m).add_active(c, klass(class_of(c)).mClassEnum);
 }
 
-/// `new EECalamityClass`: every number 0, no effect, sound or functor (the class is its record).
-fn class_new() -> P {
-    Box::into_raw(Box::<EeCalamityClassFields>::default()) as P
+/// Unique owner of the boxed record at its stable legacy address. Simulation
+/// reads use its ClassSnapshot rather than borrowing the native allocation.
+#[derive(Debug)]
+struct GameClass {
+    handle: P,
 }
 
-/// `delete class` (none when NULL): the class's own releases (its media list's destroy steps), the object freed.
-fn class_delete(kl: P) {
-    if kl == 0 {
-        return;
+impl GameClass {
+    fn load(data: &EeCalamityData) -> Self {
+        let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
+        calamity_class_initialize(handle, data);
+        Self { handle }
     }
-    media_steps(kl, cc::EE_CALAMITY_MEDIA_DESTROY, 0, false);
-    // SAFETY: made by `class_new`, deleted once (the manager's list is emptied after)
-    drop(super::take_boxed::<EeCalamityClassFields>(kl));
+}
+
+impl Drop for GameClass {
+    fn drop(&mut self) {
+        media_steps(self.handle, cc::EE_CALAMITY_MEDIA_DESTROY, 0, false);
+        // SAFETY: GameClass::load allocates this record once. Only this owner frees it.
+        drop(super::take_boxed::<EeCalamityClassFields>(self.handle));
+    }
 }
 
 /// `GetCalamityClass`: the class of the enum, NULL out of range.
@@ -502,16 +510,8 @@ pub fn calamity_load_classes(m: P, file: P) -> i32 {
             result = super::db_text::file_read(file, &mut bytes, &mut read) as i32;
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
-            let kl =
-                if data.mID >= 0 && cc::ee_calamity_class_target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE {
-                    class_new()
-                } else {
-                    0
-                };
-            if kl != 0 {
-                calamity_class_initialize(kl, &data);
-            }
-            rows.push((kl != 0).then(|| cc::ClassSnapshot::read(kl as u64, klass(kl))));
+            let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
+            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data))));
         }
         mgr(m).replace_classes(rows);
     }
@@ -547,17 +547,22 @@ fn capture_active() -> bool {
     ee_sim::app::capture::ee_app_capture_active()
 }
 
-pub(crate) fn start_cast(request: ee_sim::tech::calamity_record::ResolvedCast) {
-    use ee_sim::tech::calamity_record::Destination;
-    let (at, target) = match request.target {
-        Destination::Global => (None, 0),
-        Destination::Location(point) => (Some(point), 0),
-        Destination::Unit(unit) => (None, unit as P),
-    };
-    let m = calamity_manager();
-    let c = new_calamity(request.class as P, request.caster as P, at, target);
-    cal(c).mPlayerNumber = request.player;
-    calamity_add(m, c);
+impl CalamityClass for GameClass {
+    fn snapshot(&self) -> cc::ClassSnapshot {
+        cc::ClassSnapshot::read(self.handle as u64, klass(self.handle))
+    }
+    fn start(&self, request: ResolvedCast) {
+        use ee_sim::tech::calamity_record::Destination;
+        let (at, target) = match request.target {
+            Destination::Global => (None, 0),
+            Destination::Location(point) => (Some(point), 0),
+            Destination::Unit(unit) => (None, unit as P),
+        };
+        let m = calamity_manager();
+        let c = new_calamity(self.handle, request.caster as P, at, target);
+        cal(c).mPlayerNumber = request.player;
+        calamity_add(m, c);
+    }
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
@@ -640,12 +645,8 @@ pub fn calamity_destroy_classes(m: P) {
     let index = mgr(m);
     let n = index.class_count();
     calamity_destroy_all(m);
-    let list: Vec<P> = (0..n).map(|i| index.class(cc::ClassKey::Index(i)).map_or(0, |row| row.handle as P)).collect();
-    for &kl in &list {
-        class_delete(kl);
-    }
-    index.unload();
-    crate::gamecpp::gameops_direct::verify(0, &[(list.len() as u32 == n) as i64, 690], &[]);
+    let released = index.unload();
+    crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the

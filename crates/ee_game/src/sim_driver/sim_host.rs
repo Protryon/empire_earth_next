@@ -313,8 +313,7 @@ pub fn volcano(player: u32) -> EeSimDriverSpot {
     let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as i32 + 6;
     let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as i32 + 6;
     use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
-    let cast = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) }
-        .execute(gc::calamity_objects::start_cast);
+    let cast = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) }.execute();
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }
 }
 
