@@ -668,10 +668,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
-        EE_UNITS_UC_R_MAP_TILE_AT_TILE | EE_UNITS_UC_GET_TILE => {
-            let map = Game.map();
-            Game.map_tile(map, b as i32 as i32, c as i32 as i32) as i64
-        }
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
             let target = crate::units::upd_entry::UpdateTarget::of(unit);

@@ -64,8 +64,6 @@ pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `unit->GetTileX()`
-pub const EE_UNITS_UC_TILE_X: i32 = 36;
 /// `class->mPhysicsModel->Step(unit)`
 pub const EE_UNITS_UC_PHYSICS_STEP: i32 = 37;
 /// `unit->UpdateReloadTimer()`
@@ -106,10 +104,6 @@ pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
 /// unit `a`'s location's X, Y, Z into `f[0..3]`
 pub const EE_UNITS_UC_LOCATION: i32 = 59;
-/// unit `a`'s `GetTileX()`
-pub const EE_UNITS_UC_UNIT_TILE_X: i32 = 60;
-/// unit `a`'s `GetTileY()`
-pub const EE_UNITS_UC_UNIT_TILE_Y: i32 = 61;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -634,6 +628,20 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        #[cfg(not(test))]
+        {
+            use crate::units::{uu::UuHost, uu_host::Game};
+            let map = Game.map();
+            Game.map_tile(map, xy[0], xy[1])
+        }
+        #[cfg(test)]
+        panic!("unexpected tile read at {xy:?}");
+    }
+
     /// Set the complex unit's transformation, updating tile membership.
     fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         #[cfg(not(test))]
@@ -918,7 +926,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, class, unit);
-    if b.h.class_profile(class).physics && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map) {
+    if b.h.class_profile(class).physics && start.map_or_else(|| b.h.tile_coords(b.unit)[0] != -10000, |t| t.on_map) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
@@ -984,7 +992,7 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let at = if container == 0 { unit } else { container };
     let mut point = [0.0; 4];
     b.sf(EE_UNITS_UC_LOCATION, at, &mut point);
-    let (x, y) = (b.sa(EE_UNITS_UC_UNIT_TILE_X, at), b.sa(EE_UNITS_UC_UNIT_TILE_Y, at));
+    let [x, y] = b.h.tile_coords(at).map(i64::from);
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }

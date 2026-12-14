@@ -379,8 +379,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             f[0] = u()?.height();
             0
         }
-        EE_UNITS_UC_R_TILE_X_OF | EE_UNITS_UC_UNIT_TILE_X => o()?.tile_xy().0,
-        EE_UNITS_UC_R_TILE_Y_OF | EE_UNITS_UC_UNIT_TILE_Y => o()?.tile_xy().1,
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_R_TABLE_GET | EE_UNITS_UC_CLASS_AT => {
             ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64)
@@ -411,8 +409,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_ACTIVE_GOAL => o()?.active_goal_handle() as i64,
         EE_UNITS_UC_GOAL_STATE => o()?.goal_handle() as i64,
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
-        EE_UNITS_UC_PRODUCER_TILE_X | EE_UNITS_UC_TILE_X => u()?.tile_xy().0,
-        EE_UNITS_UC_PRODUCER_TILE_Y => u()?.tile_xy().1,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),

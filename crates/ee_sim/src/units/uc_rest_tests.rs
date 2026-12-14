@@ -129,8 +129,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
 #[test]
 fn a_simple_unit_sounds_at_its_tile_corner() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_TILE_X_OF, 4)
-        .answer(EE_UNITS_UC_R_TILE_Y_OF, 5)
+        .with_coords(4, 5)
         .float(EE_UNITS_UC_R_TILE_HEIGHT_OF, [0.5, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_R_COMPUTE_SOUND, [0.1, 0.2, 0.3, 0.0]);
     let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
@@ -233,7 +232,7 @@ fn the_target_near_is_the_last_healable_reachable_unit() {
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_R_CONTINENT_AT_TILE, 7)
-        .answer(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 8)
+        .with_tile(8)
         .sequence(EE_UNITS_UC_R_CONTINENT_IS_LAND, &[0, 1]);
     assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
     let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_R_CONTINENT_AT_TILE).iter().map(|e| (e.1, e.2)).collect();
@@ -244,19 +243,16 @@ fn the_container_continent_scans_the_tiles_from_the_end() {
 
 #[test]
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_GET_TILE, 4).answer(EE_UNITS_UC_R_TERRAIN_OF, 3);
+    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, 3);
     assert!(tile_free(&mut h, 1, 2));
-    let mut h = Mock::default().answer(EE_UNITS_UC_GET_TILE, 4).answer(EE_UNITS_UC_R_TERRAIN_OF, TERRAIN_SPACE);
+    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, TERRAIN_SPACE);
     assert!(!tile_free(&mut h, 1, 2));
     assert!(!h.has(EE_UNITS_UC_R_EDGE_TILE));
 }
 
 #[test]
 fn a_unit_faces_its_target_tile_centre_when_simple() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_TILE_X_OF, 3)
-        .answer(EE_UNITS_UC_R_TILE_Y_OF, 4)
-        .answer(EE_UNITS_UC_R_FACES_POINT, 1);
+    let mut h = Mock::default().with_coords(3, 4).answer(EE_UNITS_UC_R_FACES_POINT, 1);
     assert!(faces_target(&mut h, 1, 2, 9, true));
     assert_eq!(h.floats_of(EE_UNITS_UC_R_FACES_POINT)[0], [3.5, 4.5, 0.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UC_R_FACES_POINT), [(0, 1, 0)]);

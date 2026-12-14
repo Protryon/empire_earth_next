@@ -232,7 +232,7 @@ pub fn space_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: boo
     let complex = s.a(EE_UNITS_UCX_COMPLEX_FIELD_OF, unit);
     let x = s.a(EE_UNITS_UCX_TILE_X_OF, unit);
     let y = s.a(EE_UNITS_UCX_TILE_Y_OF, unit);
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, x, y) as u64;
+    let tile = s.h.tile_at([x as i32, y as i32]);
     if tile != 0 {
         s.ab(if add { EE_UNITS_UCX_TILE_ADD } else { EE_UNITS_UCX_TILE_REMOVE }, tile, complex);
     }

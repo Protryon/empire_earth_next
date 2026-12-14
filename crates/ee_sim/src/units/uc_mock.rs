@@ -11,6 +11,11 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Mock {
     pub sea: crate::units::ucg_sea::tests::Sea,
+    pub coords: [i32; 2],
+    pub coord_reads: Vec<u64>,
+    pub tile_queries: Vec<[i32; 2]>,
+    pub tile_answer: u64,
+    pub tile_results: std::collections::VecDeque<u64>,
     /// Statement count, unit handle and height for each transformation applied.
     pub transform_writes: Vec<(usize, u64, f32)>,
     /// Unit, statements and edits completed when reading its transformation.
@@ -58,6 +63,18 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
+    pub fn with_tile(mut self, tile: u64) -> Self {
+        self.tile_answer = tile;
+        self
+    }
+    pub fn with_tiles(mut self, tiles: &[u64]) -> Self {
+        self.tile_results.extend(tiles);
+        self
+    }
     pub fn with_first_goal(mut self, goal: u64) -> Self {
         self.first_goal = goal;
         self
@@ -170,6 +187,15 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        self.coord_reads.push(unit);
+        self.coords
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        self.tile_queries.push(xy);
+        self.tile_results.pop_front().unwrap_or(self.tile_answer)
+    }
+
     fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         self.transform_writes.push((self.log.len(), unit, m[2][3]));
     }

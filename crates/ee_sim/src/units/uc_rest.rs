@@ -53,10 +53,6 @@ pub const EE_UNITS_UC_R_WORLD_FLOAT: i32 = 3119;
 pub const EE_UNITS_UC_R_HIGH_GROUND_BONUS: i32 = 3120;
 /// `f[0] = EECombatElevation(the borrowed record)` (its CBEL record)
 pub const EE_UNITS_UC_R_ELEVATION: i32 = 3121;
-/// unit `a`'s `mTileX`
-pub const EE_UNITS_UC_R_TILE_X_OF: i32 = 3122;
-/// unit `a`'s `mTileY`
-pub const EE_UNITS_UC_R_TILE_Y_OF: i32 = 3123;
 /// `f[0] = ` unit `a`'s `mTile->mHeight`
 pub const EE_UNITS_UC_R_TILE_HEIGHT_OF: i32 = 3124;
 /// `f[0] = ` sound `a`'s `mVolume`
@@ -127,8 +123,6 @@ pub const EE_UNITS_UC_R_CAN_REACH: i32 = 3155;
 pub const EE_UNITS_UC_R_CONTINENT_OF: i32 = 3156;
 /// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
 pub const EE_UNITS_UC_R_CONTINENT_AT_TILE: i32 = 3160;
-/// `gWorld.mMap->GetTileAtLocation(EETileCoordinate(b, c))`
-pub const EE_UNITS_UC_R_MAP_TILE_AT_TILE: i32 = 3161;
 /// continent `a`'s `GetCategory() == kContinentCategoryLand`
 pub const EE_UNITS_UC_R_CONTINENT_IS_LAND: i32 = 3162;
 /// tile `a`'s `mTerrainType`
@@ -313,11 +307,8 @@ pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u
     let point = if owner != 0 {
         position_of(&location(&mut s, owner))
     } else {
-        [
-            s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32 as f32,
-            s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32 as f32,
-            s.float(EE_UNITS_UC_R_TILE_HEIGHT_OF, unit, 0),
-        ]
+        let [x, y] = s.h.tile_coords(unit);
+        [x as f32, y as f32, s.float(EE_UNITS_UC_R_TILE_HEIGHT_OF, unit, 0)]
     };
     let volume = if sound != 0 { s.float(EE_UNITS_UC_R_SOUND_VOLUME, sound, 0) } else { 1.0 };
     let mut f = [point[0], point[1], point[2], volume];
@@ -540,7 +531,7 @@ pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u6
     while i >= 0 && !found {
         let [x, y] = tiles[i as usize];
         continent = s.abc(EE_UNITS_UC_R_CONTINENT_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
-        let tile = s.abc(EE_UNITS_UC_R_MAP_TILE_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
+        let tile = s.h.tile_at([x, y]);
         found = continent != 0
             && tile != 0
             && s.a(EE_UNITS_UC_R_CONTINENT_IS_LAND, continent) != 0
@@ -563,7 +554,7 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
     let mut s = S { h, class: 0, unit: 0 };
-    let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;
+    let tile = s.h.tile_at([x as i32, y as i32]);
     tile != 0
         && {
             let terrain = s.a(EE_UNITS_UC_R_TERRAIN_OF, tile);
@@ -583,8 +574,9 @@ pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target
         f[0] = p[0];
         f[1] = p[1];
     } else {
-        f[0] = s.a(EE_UNITS_UC_R_TILE_X_OF, target) as i32 as f32 + 0.5;
-        f[1] = s.a(EE_UNITS_UC_R_TILE_Y_OF, target) as i32 as f32 + 0.5;
+        let [x, y] = s.h.tile_coords(target);
+        f[0] = x as f32 + 0.5;
+        f[1] = y as f32 + 0.5;
     }
     s.f(EE_UNITS_UC_R_FACES_POINT, 0, i64::from(tolerance), 0, &mut f) != 0
 }
@@ -603,8 +595,7 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     if !append && s.a(EE_UNITS_UC_R_VEC_TILES_SIZE, tiles) > 0 {
         s.a(EE_UNITS_UC_R_VEC_TILES_CLEAR, tiles);
     }
-    let x = s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32;
-    let y = s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32;
+    let [x, y] = s.h.tile_coords(unit);
     let size = s.h.class_profile(s.class).tile_size;
     let size2 = s.h.class_profile(s.class).tile_size;
     h.block_ring(corners, [x, y, size, size2], tiles, append);

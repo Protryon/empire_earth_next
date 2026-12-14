@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// `sequences`; the searches answer `placed` and record their arguments.
 #[derive(Default)]
 struct Mock {
+    coords: [i32; 2],
     queued: u64,
     targets: BTreeMap<u64, u64>,
     goal_kinds: BTreeMap<u64, u8>,
@@ -19,6 +20,10 @@ struct Mock {
 }
 
 impl Mock {
+    fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
     fn with_first_goal(mut self, goal: u64) -> Self {
         self.queued = goal;
         self
@@ -55,6 +60,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tile_coords(&mut self, _unit: u64) -> [i32; 2] {
+        self.coords
+    }
     fn first_queued_goal(&mut self, _: u64, _: usize) -> u64 {
         self.queued
     }
@@ -146,8 +154,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.docks, [true]);
     assert_eq!(h.count(EE_UNITS_UC_ALIGN_YAW), 1);
-    let mut h =
-        base().answer(EE_UNITS_UC_PRODUCER_TILE_X, 0, 12).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().with_coords(12, 0).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     let find = h.finds[0];
     assert_eq!((find.x, find.size, find.rings, find.target, find.class), (12, 2, 5, 1, 40));
