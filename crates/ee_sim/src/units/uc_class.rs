@@ -9,12 +9,20 @@ use crate::ids::ClassId;
 use crate::units::kinds::EE_UNIT_CLASS_KINDS;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
+
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 
 // ---- the statements (600..699)
 /// `class->mPhysicsModel = ` model `a`
 pub const EE_UNITS_UC_SET_PHYSICS_MODEL: i32 = 600;
+/// node `a`'s `mData->mKind`
+pub const EE_UNITS_UC_NODE_KIND: i32 = 536;
+/// `class->mIsMediaLoaded = b != 0`
+pub const EE_UNITS_UC_SET_MEDIA_LOADED: i32 = 555;
+/// `class->mAIScript = NULL`
+pub const EE_UNITS_UC_CLEAR_AI_SCRIPT: i32 = 556;
+/// `class->*kRelated[b] = NULL`
+pub const EE_UNITS_UC_CLEAR_RELATED: i32 = 558;
 /// the record's `mNumAttributes`
 pub const EE_UNITS_UC_RECORD_ATTRIBUTES: i32 = 601;
 /// `class->mResearchTechnologies.resize(b)`
@@ -79,8 +87,6 @@ pub const EE_UNITS_UC_REGISTER_CLASS: i32 = 652;
 pub const EE_UNITS_UC_RECORD_RELATED: i32 = 653;
 /// class `a`'s related class `b` `= gUnitClassTable[c]`
 pub const EE_UNITS_UC_SET_RELATED: i32 = 654;
-/// class `a`'s related class `b`'s `Reference()`
-pub const EE_UNITS_UC_REFERENCE_RELATED: i32 = 655;
 /// `gDatabaseObjects.Clear()`
 pub const EE_UNITS_UC_DB_CLEAR: i32 = 666;
 /// `std::sort(EEUnitClass::sUnitTypes, EEUnitClassNameLess())`
@@ -368,9 +374,6 @@ pub fn create_unit_classes<H: ClassHost + ?Sized>(h: &mut H, objects: Result<(),
             new_class = s.ab(EE_UNITS_UC_NEW_CLASS, record, i64::from(model)) as u64;
         }
         s.a(EE_UNITS_UC_REGISTER_CLASS, new_class);
-        if new_class != 0 {
-            s.a(EE_UNITS_UC_CLASS_DEREFERENCE, new_class);
-        }
     }
     // each class's related classes, from its own record
     for i in 0..count {
@@ -387,7 +390,6 @@ pub fn create_unit_classes<H: ClassHost + ?Sized>(h: &mut H, objects: Result<(),
             let related = s.ab(EE_UNITS_UC_RECORD_RELATED, record, k) as i32;
             if related > 0 {
                 s.abc(EE_UNITS_UC_SET_RELATED, c, k, i64::from(related));
-                s.ab(EE_UNITS_UC_REFERENCE_RELATED, c, k);
             }
         }
         s.h.classify(c);

@@ -498,14 +498,13 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     }
                     #[cfg(not(test))]
                     pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA | pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA => {
-                        let (what, class) = if op == pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA {
-                            let class = crate::units::player_upgrades::class_slot(b as usize, 0).handle;
-                            (crate::units::uc_media::EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, class)
+                        let load = op == pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA;
+                        let class = if load {
+                            crate::world::unit_class_upgrade::upgrade_class_handle(a)?
                         } else {
-                            let class = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-                            (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class)
+                            crate::units::player_upgrades::class_slot(b as usize, 0).handle
                         };
-                        crate::units::uc_create::game::call(what, [class, 0, 0], [0, 0], None, None);
+                        crate::units::uc_media::class_media(class, load);
                     }
                     pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
                         if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {

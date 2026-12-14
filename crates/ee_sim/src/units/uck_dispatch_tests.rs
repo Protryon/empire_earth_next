@@ -2,6 +2,9 @@ use super::*;
 use crate::units::uc_mock::Mock;
 
 impl UckRust for Mock {
+    fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool) {
+        self.media_requests.push((class, player, load, priest));
+    }
     fn footprint(&mut self, which: i32, unit: u64) {
         self.log.push((-7, unit, i64::from(which), 0));
     }
@@ -63,7 +66,7 @@ fn the_plain_answers() {
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_LAND_BUILDING, 0, 0, 0), 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_VOLCANO);
+    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).unit_type(UNIT_TYPE_VOLCANO);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 0, 0, 0), 0);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1).answer(EE_UNITS_UCK_D_UNIT_TYPE_OF, UNIT_TYPE_PATH_POINT);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 8, 0, 0), 1);
@@ -79,7 +82,7 @@ fn the_ground_location_lifts_or_drops_the_point() {
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2);
     dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
     assert_eq!(p[2], 0.0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).float(EE_UNITS_UC_R_CRUISE_ALTITUDE, [9.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).cruise(9.0);
     dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
     assert_eq!(p[2], 9.0);
 }
@@ -117,4 +120,15 @@ fn the_dock_sinks_by_the_trigger_test() {
     assert!(h.args(-8).is_empty());
     let mut h = Mock::default();
     assert_eq!(run(&mut h, EE_UNITS_BODY_HAS_SUNK, 0, 0, 0), 0);
+}
+
+#[test]
+fn priest_media_includes_the_indicator_in_both_directions() {
+    for (chosen, priest) in [(0, false), (1, true), (2, true)] {
+        for (row, load) in [(EE_UNITS_BODY_LOAD_MEDIA, true), (EE_UNITS_BODY_UNLOAD_MEDIA, false)] {
+            let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, chosen);
+            dispatch(&mut h, row, 10, 0, 50, 0, 0, None);
+            assert_eq!(h.media_requests, [(10, 50, load, priest)]);
+        }
+    }
 }

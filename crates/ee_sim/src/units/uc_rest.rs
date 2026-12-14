@@ -31,16 +31,12 @@ pub const EE_UNITS_UC_R_FIND_DROP_LOCATION: i32 = 3104;
 pub const EE_UNITS_UC_R_GOAL_DESTINATION: i32 = 3105;
 /// `EEGetHelicopterPriestDestination(unit, f[0..3])`
 pub const EE_UNITS_UC_R_PRIEST_DESTINATION: i32 = 3106;
-/// `f[0] = class->mCruiseAltitude`
-pub const EE_UNITS_UC_R_CRUISE_ALTITUDE: i32 = 3107;
 /// `EEFindLandingPoint(unit, f[0..3])`
 pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
 /// `f[0] = class->GetHeightAt(unit, f[0..3])`
 pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
 /// `unit->SetTransformation(the transformation at a, true)`
 pub const EE_UNITS_UC_R_SET_TRANSFORMATION: i32 = 3110;
-/// `class->mCategory`
-pub const EE_UNITS_UC_R_CATEGORY: i32 = 3112;
 /// unit `a`'s `mUnitClass->mCategory`
 pub const EE_UNITS_UC_R_CATEGORY_OF: i32 = 3113;
 /// `EEGetRules().mCombat.IsElevationLauncher(b)`
@@ -75,14 +71,6 @@ pub const EE_UNITS_UC_R_IS_SEEN: i32 = 3127;
 pub const EE_UNITS_UC_R_DOPPLER_PITCH: i32 = 3128;
 /// unit `a`'s `mTileNode != NULL`
 pub const EE_UNITS_UC_R_HAS_TILE_NODE: i32 = 3129;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Load(false)`
-pub const EE_UNITS_UC_R_LOAD_INDICATOR: i32 = 3130;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Unload()`
-pub const EE_UNITS_UC_R_UNLOAD_INDICATOR: i32 = 3131;
-/// `class->BaseLoadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_LOAD_MEDIA: i32 = 3132;
-/// `class->BaseUnloadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_UNLOAD_MEDIA: i32 = 3133;
 /// unit `a`'s `mTile`
 pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
 /// RTS tile `a`'s `mUnits = AddUnit(unit b, mUnits)`
@@ -141,8 +129,6 @@ pub const EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY: i32 = 3148;
 pub const EE_UNITS_UC_R_STATS_INVERSE_VELOCITY: i32 = 3149;
 /// `unit->mCamouflageTimer`
 pub const EE_UNITS_UC_R_CAMOUFLAGE_TIMER: i32 = 3150;
-/// `unit->mCamouflageTimer = b`
-pub const EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER: i32 = 3151;
 /// unit `a`'s `mNextPart`
 pub const EE_UNITS_UC_R_NEXT_PART: i32 = 3152;
 /// unit `a`'s `mPreviousPart`
@@ -180,8 +166,6 @@ pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH: i32 = 3200;
 pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED: i32 = 3201;
 pub const EE_UNITS_UC_DO_R_ELEVATION_FACTOR: i32 = 3203;
 pub const EE_UNITS_UC_DO_R_UPDATE_ORBITALS: i32 = 3204;
-pub const EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA: i32 = 3205;
-pub const EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA: i32 = 3206;
 pub const EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE: i32 = 3207;
 pub const EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE: i32 = 3208;
 pub const EE_UNITS_UC_DO_R_REGISTER_CLASS: i32 = 3209;
@@ -275,7 +259,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
     }
     let mut s = S { h: &mut *h, class, unit };
     if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
-        target[2] = s.float(EE_UNITS_UC_R_CRUISE_ALTITUDE, 0, 0);
+        target[2] = s.h.class_profile(s.class).cruise;
     }
     s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
     h.path_toward(unit, position, target, false);
@@ -321,7 +305,7 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
     let mut s = S { h, class, unit };
-    let mut category = s.s(EE_UNITS_UC_R_CATEGORY);
+    let mut category = s.h.class_profile(s.class).category;
     let target_category = s.a(EE_UNITS_UC_R_CATEGORY_OF, target);
     let own_height = if s.b(EE_UNITS_UC_R_ELEVATION_LAUNCHER, category) != 0 {
         category = s.s(EE_UNITS_UC_R_LAUNCHER_CATEGORY);
@@ -430,19 +414,6 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
 }
 
-/// `BasicPriestLoadMedia(player)` (`load`) / `BasicPriestUnloadMedia(player)`: the conversion indicator, then the
-/// class's media.
-pub fn priest_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: bool) {
-    let mut s = S { h, class, unit: 0 };
-    if load {
-        s.s(EE_UNITS_UC_R_LOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_LOAD_MEDIA, player);
-    } else {
-        s.s(EE_UNITS_UC_R_UNLOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, player);
-    }
-}
-
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
 pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
     let mut s = S { h, class, unit: 0 };
@@ -459,9 +430,9 @@ pub fn register_class<H: UcHost + ?Sized>(h: &mut H, class: u64) {
         return;
     }
     s.a(EE_UNITS_UC_R_CLASS_REFERENCE, class);
-    let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
+    let unit_type = s.h.class_profile(class).signed_type();
     s.ab(EE_UNITS_UC_R_TABLE_SET, class, unit_type);
-    let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
+    let unit_type = s.h.class_profile(class).signed_type();
     s.b(EE_UNITS_UC_R_TYPES_PUSH, unit_type);
 }
 
@@ -511,7 +482,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
     let mut s = S { h, class: 0, unit };
     let timer = s.s(EE_UNITS_UC_R_CAMOUFLAGE_TIMER) as u32;
     let timer = if value { timer | 0x8000_0000 } else { timer & 0x7fff_ffff };
-    s.b(EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER, i64::from(timer));
+    s.h.edit_unit(unit, UnitEdit::CamouflageTimer(timer));
 }
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
@@ -690,8 +661,8 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     }
     let x = s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32;
     let y = s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32;
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
-    let size2 = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let size = s.h.class_profile(s.class).tile_size;
+    let size2 = s.h.class_profile(s.class).tile_size;
     h.block_ring(corners, [x, y, size, size2], tiles, append);
 }
 
@@ -760,8 +731,6 @@ pub fn run<H: UcHost + UcRestRust + ?Sized>(
         EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED => helicopter_priest_created(h, class, unit),
         EE_UNITS_UC_DO_R_ELEVATION_FACTOR => f[0] = elevation_factor(h, class, unit, a),
         EE_UNITS_UC_DO_R_UPDATE_ORBITALS => update_orbitals(h, unit),
-        EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA => priest_media(h, class, a, true),
-        EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA => priest_media(h, class, a, false),
         EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE => base_tile(h, class, a, true),
         EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE => base_tile(h, class, a, false),
         EE_UNITS_UC_DO_R_REGISTER_CLASS => register_class(h, a),

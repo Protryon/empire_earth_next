@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    physics: bool,
     edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
@@ -29,6 +30,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn class_profile(&mut self, _: u64) -> crate::units::uc_create::ClassProfile {
+        crate::units::uc_create::ClassProfile { physics: self.physics, ..Default::default() }
+    }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((unit, edit));
     }
@@ -75,12 +79,12 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x21);
     heal(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_HEAL_BETWEEN, 30, 7, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_HEAL_HANDLE, 0, 55, 0)));
+    assert!(h.edits.contains(&(1, UnitEdit::HealEffect(55))));
     assert!(h.log.contains(&(EE_UNITS_UC_SET_ANIMATION, 0, 3, 0)));
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x2c).answer(EE_UNITS_UC_HEAL_HANDLE, 0, 55);
     heal(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_HEAL_ON_TARGET), 1);
-    assert_eq!(h.count(EE_UNITS_UC_SET_HEAL_HANDLE), 0, "the same handle is not stored again");
+    assert!(h.edits.is_empty(), "the same handle is not stored again");
     // a failed creation keeps the old handle; an unlisted kind creates nothing
     let mut h = base().answer(EE_UNITS_UC_EFFECT_KIND, 30, 0x14).answer(EE_UNITS_UC_HEAL_BETWEEN, 30, 1);
     heal(&mut h, 100, 1);
@@ -129,11 +133,12 @@ fn a_rotting_building_rots_its_parts() {
 
 #[test]
 fn an_animal_fires_on_its_attack_frames() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FRAME, 0, 12)
-        .answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021)
-        .answer(EE_UNITS_UC_HAS_PHYSICS_MODEL, 0, 1)
-        .answer(EE_UNITS_UC_TILE_X, 0, -10000);
+    let mut h = Mock::default().answer(EE_UNITS_UC_FRAME, 0, 12).answer(EE_UNITS_UC_COMMAND_TYPE, 0, 2021).answer(
+        EE_UNITS_UC_TILE_X,
+        0,
+        -10000,
+    );
+    h.physics = true;
     update_animal(&mut h, 100, 1);
     // the animation (uc_anim.rs), then the attack frame's test, in place
     assert_eq!(h.count(crate::units::uc_anim::EE_UNITS_UC_ATTACK_FRAME_SET), 1);
@@ -181,6 +186,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert!(h.log.contains(&(EE_UNITS_UC_START_ACTION, 9, 10003, 0)));
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
+    assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
     let _ = h.sequence(EE_UNITS_UC_HAS_SOUND, 0, &[]);
 }
 

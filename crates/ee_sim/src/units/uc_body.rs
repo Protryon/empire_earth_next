@@ -24,8 +24,6 @@ pub const EE_UNITS_UC_HEAL_BETWEEN: i32 = 7;
 pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
 /// `unit->mHealEffect.mValue`
 pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
-/// `unit->mHealEffect.mValue = b`
-pub const EE_UNITS_UC_SET_HEAL_HANDLE: i32 = 10;
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
 /// `unit->mHitPoints`
@@ -66,8 +64,6 @@ pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `class->mPhysicsModel != NULL`
-pub const EE_UNITS_UC_HAS_PHYSICS_MODEL: i32 = 35;
 /// `unit->GetTileX()`
 pub const EE_UNITS_UC_TILE_X: i32 = 36;
 /// `class->mPhysicsModel->Step(unit)`
@@ -118,12 +114,8 @@ pub const EE_UNITS_UC_UNIT_TILE_Y: i32 = 61;
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
-/// complex unit `a`'s `SetVelocity(0.0f)`
-pub const EE_UNITS_UC_STOP: i32 = 64;
 /// complex unit `a`'s `SetOwner(unit)`
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
-/// complex unit `a`'s `SetProjectileStart(f[0..3])`
-pub const EE_UNITS_UC_SET_PROJECTILE_START: i32 = 67;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
 /// complex unit `a`'s `StartAction(b)`
@@ -394,6 +386,7 @@ pub enum UnitEdit {
     Facing(u32),
     Tinted(bool),
     Power(i32),
+    SpendFaith(i64),
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
@@ -414,6 +407,7 @@ pub enum UnitEdit {
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
     StartContact([f32; 3]),
+    ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
@@ -506,6 +500,12 @@ impl UnitEdit {
             Self::Cloaked(v) => c.mCloaked = v,
             Self::GrowTime(v) => c.mGrowTime = v,
             Self::Contact(p) => c.mInitialContactLocation = p,
+            Self::ProjectileStart([x, y, z]) => {
+                let start = &mut c.mProjectileStart;
+                if start.x != x || start.y != y || start.z != z {
+                    *start = ee_base::math::types::Ge3DPoint { x, y, z };
+                }
+            }
             Self::StartContact([x, y, z]) => {
                 let p = ee_base::math::types::Ge3DPoint { x, y, z };
                 if c.mInitialContactLocation != p {
@@ -617,6 +617,7 @@ impl UnitEdit {
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
+            Self::SpendFaith(cost) => c.mPower = (i64::from(c.mPower) - cost) as i32,
             Self::Power(power) => c.mPower = power,
         }
         if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
@@ -666,6 +667,10 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
+    }
+
     fn terrain_tilt(
         &mut self,
         map: u64,
@@ -887,7 +892,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let handle = b.s(EE_UNITS_UC_HANDLE);
     if b.s(EE_UNITS_UC_HEAL_HANDLE) != handle {
-        b.sb(EE_UNITS_UC_SET_HEAL_HANDLE, handle);
+        b.h.edit_unit(unit, UnitEdit::HealEffect(handle as u32));
     }
 }
 
@@ -958,8 +963,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, class, unit);
-    if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map)
-    {
+    if b.h.class_profile(class).physics && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
@@ -1031,10 +1035,10 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
-    b.sa(EE_UNITS_UC_STOP, created);
+    b.h.edit_unit(created, UnitEdit::Velocity(0.));
     b.h.edit_unit(created, UnitEdit::OwnLauncher);
     b.sa(EE_UNITS_UC_SET_OWNER, created);
-    b.sf(EE_UNITS_UC_SET_PROJECTILE_START, created, &mut point.clone());
+    b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
     b.sab(EE_UNITS_UC_START_ACTION, created, ACTION_ADVANCE);
     b.sa(EE_UNITS_UC_ACTION_CHANGED, created);

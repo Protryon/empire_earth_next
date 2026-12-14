@@ -117,13 +117,14 @@ fn a_conversion_not_due_advances_the_work_timer() {
 #[test]
 fn a_conversion_converts_and_spends_the_faith() {
     let mut h = Mock::default()
+        .answer(EE_UNITS_UCP_CONVERSION_COST, 5)
         .answer(EE_UNITS_UCP_CONVERT_UNIT, 50)
         .answer(EE_UNITS_UCP_STATS_OF, 60)
         .answer(EE_UNITS_UCP_STATS_CREATION_SOUND, 70)
         .answer(EE_UNITS_UCP_UNIT_PLAYER_CURRENT, 1);
     convert_target(&mut h, 1, 2, 7, convert);
     assert_eq!(h.args(EE_UNITS_UCP_CONVERT_UNIT), [(7, 0, 0)]);
-    assert!(h.at(EE_UNITS_UCP_SPEND_FAITH) > h.at(EE_UNITS_UCP_CONVERT_UNIT));
+    assert!(h.edit_at(UnitEdit::SpendFaith(5)) > h.at(EE_UNITS_UCP_CONVERT_UNIT));
     assert_eq!(h.args(EE_UNITS_UCP_PLAY_FULL), [(70, 0, 0)]);
 }
 

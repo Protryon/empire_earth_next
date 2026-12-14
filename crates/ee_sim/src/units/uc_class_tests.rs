@@ -72,7 +72,7 @@ fn classes_are_built_by_category_and_linked() {
     // the building category's model 8; an unknown category registers no class
     assert_eq!(h.args(EE_UNITS_UC_NEW_CLASS), [(10, 8, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_REGISTER_CLASS), [(20, 0, 0), (0, 0, 0)]);
-    assert_eq!(h.count(EE_UNITS_UC_CLASS_DEREFERENCE), 1);
+    assert!(h.at(EE_UNITS_UC_REGISTER_CLASS) < h.at(EE_UNITS_UC_SET_RELATED));
     assert_eq!(h.args(EE_UNITS_UC_SET_RELATED), [(20, 1, 3)]);
     assert_eq!(h.classified, [20, 20]);
     assert!(h.at(EE_UNITS_UC_DB_CLEAR) < h.at(EE_UNITS_UC_SORT_TYPES));

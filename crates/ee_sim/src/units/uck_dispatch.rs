@@ -14,10 +14,7 @@
 use crate::units::cls_dispatch::*;
 use crate::units::uc_body::UcHost;
 use crate::units::uc_create::{base_unit_created, S};
-use crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE;
-use crate::units::uc_rest::{
-    self, SoundOuts, EE_UNITS_UC_R_BASE_LOAD_MEDIA, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, EE_UNITS_UC_R_CRUISE_ALTITUDE,
-};
+use crate::units::uc_rest::{self, SoundOuts};
 use crate::units::uck_kinds::EE_UNITS_UCK_BODY;
 
 // ---- the statements (3500..3599)
@@ -128,6 +125,7 @@ const ACTION_CLOSED: i64 = 15001;
 
 /// The unit utilities' footprint calls the dispatchers make (as the C++ made them).
 pub trait UckRust {
+    fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool);
     /// `ee_units_uu_footprint(which, unit)`: 0 link, 1 unlink, 2 the building's region, 3 off it
     fn footprint(&mut self, which: i32, unit: u64);
     /// The naval building's `HasSunk` (cls_condition.rs `sunk`, the trigger's test)
@@ -255,9 +253,9 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                         p[2] = 0.0;
                     }
                 }
-                3 => p[2] = s.float(EE_UNITS_UC_R_CRUISE_ALTITUDE, 0, 0),
+                3 => p[2] = s.h.class_profile(s.class).cruise,
                 4 => {
-                    if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) == UNIT_TYPE_AMB_CATTAILS_1 {
+                    if s.h.class_profile(s.class).unit_type == UNIT_TYPE_AMB_CATTAILS_1 {
                         p[2] = 0.0;
                     }
                 }
@@ -310,18 +308,9 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 _ => 0,
             }
         }
-        EE_UNITS_BODY_LOAD_MEDIA => match chosen {
-            1 | 2 => uc_rest::priest_media(h, class, a, true),
-            _ => {
-                s.a(EE_UNITS_UC_R_BASE_LOAD_MEDIA, a);
-            }
-        },
-        EE_UNITS_BODY_UNLOAD_MEDIA => match chosen {
-            1 | 2 => uc_rest::priest_media(h, class, a, false),
-            _ => {
-                s.a(EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, a);
-            }
-        },
+        EE_UNITS_BODY_LOAD_MEDIA | EE_UNITS_BODY_UNLOAD_MEDIA => {
+            h.base_media(class, a, row == EE_UNITS_BODY_LOAD_MEDIA, matches!(chosen, 1 | 2))
+        }
         EE_UNITS_BODY_LOCATION_TO_TILE => {
             let op = match chosen {
                 1 => EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE,
@@ -372,7 +361,7 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
 }
 
 fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
-    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_VOLCANO
+    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.h.class_profile(s.class).unit_type != UNIT_TYPE_VOLCANO
 }
 
 /// `GetSoundParameters(unit, sound, outs)`: the class's body (the air animal's and the landable's are the C++
@@ -486,6 +475,9 @@ pub mod game {
     }
 
     impl UckRust for GameD {
+        fn base_media(&mut self, class: u64, player: u64, load: bool, priest: bool) {
+            crate::units::uc_media::base_media(class, player, load, priest);
+        }
         fn footprint(&mut self, which: i32, unit: u64) {
             crate::units::uu_ffi::ee_units_uu_footprint(which, unit);
         }

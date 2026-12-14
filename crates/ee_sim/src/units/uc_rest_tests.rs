@@ -60,9 +60,7 @@ fn a_helicopter_priest_aims_at_its_attack_and_lands() {
         Mock::default().answer(EE_UNITS_UC_GOAL_STATE_SELF, 9).answer(EE_UNITS_UC_GOAL_KIND, GOAL_CAST_CALAMITY);
     helicopter_priest_path(&mut h, 1, 2);
     assert!(h.at(EE_UNITS_UC_R_GOAL_DESTINATION) < h.at(EE_UNITS_UC_R_PRIEST_DESTINATION));
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE)
-        .float(EE_UNITS_UC_R_CRUISE_ALTITUDE, [7.0, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().answer(EE_UNITS_UC_GOAL_KIND, GOAL_EXPLORE).cruise(7.0);
     helicopter_priest_path(&mut h, 1, 2);
     assert_eq!(h.floats_of(EE_UNITS_UC_R_LANDING_POINT)[0][2], 7.0);
 }
@@ -138,7 +136,7 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
 
 #[test]
 fn the_class_table_references_and_releases() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_UNIT_TYPE, 17);
+    let mut h = Mock::default().unit_type(17);
     register_class(&mut h, 5);
     assert_eq!(h.args(EE_UNITS_UC_R_TABLE_SET), [(5, 17, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_R_TYPES_PUSH), [(0, 17, 0)]);
@@ -156,7 +154,7 @@ fn the_class_table_references_and_releases() {
 fn small_unit_bodies() {
     let mut h = Mock::default().answer(EE_UNITS_UC_R_CAMOUFLAGE_TIMER, 0x8000_0005);
     set_camouflaged(&mut h, 2, false);
-    assert_eq!(h.args(EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER), [(0, 5, 0)]);
+    assert!(h.edited(2, UnitEdit::CamouflageTimer(5)));
     let mut h = Mock::default().answer(EE_UNITS_UC_R_UNIT_REMOVED, 0);
     unit_removed(&mut h, 1);
     assert!(h.has(EE_UNITS_UC_R_SET_GONE_TIME));
@@ -248,7 +246,7 @@ fn a_unit_faces_its_target_tile_centre_when_simple() {
 
 #[test]
 fn the_base_ring_empties_the_list_unless_appending() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_VEC_TILES_SIZE, 2).answer(EE_UNITS_UC_TILE_SIZE, 3);
+    let mut h = Mock::default().answer(EE_UNITS_UC_R_VEC_TILES_SIZE, 2).tile_size(3);
     base_surrounding(&mut h, 1, 2, 77, 1, false);
     assert!(h.has(EE_UNITS_UC_R_VEC_TILES_CLEAR));
     assert_eq!(h.rings, [(1, [0, 0, 3, 3], 77, false)]);
