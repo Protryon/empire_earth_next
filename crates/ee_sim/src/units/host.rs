@@ -429,13 +429,18 @@ impl GameHost {
         Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
-    #[cfg(not(test))]
     pub(super) fn building<C>(commands: C) -> GameHost<C> {
         GameHost { commands, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     pub(super) fn for_sweep() -> Self {
         Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
+    }
+}
+
+impl<C: FnMut(crate::units::uu_body::UnitAction)> GameHost<C> {
+    fn replant(&mut self, unit_id: u32) {
+        (self.commands)(crate::units::uu_body::UnitAction::Replant { unit_id });
     }
 }
 
@@ -1154,7 +1159,7 @@ pub mod game {
             uh::hack_create_building(&mut UhGame::default(), unit_type, x, y, player_id, |unit| {
                 let complex = crate::units::rec::complex_handle(unit);
                 crate::units::cu_body::game::set_built_with_input(complex, true, false, true, |unit_id| {
-                    (self.commands)(crate::units::uu_body::UnitAction::Replant { unit_id });
+                    self.replant(unit_id);
                 });
             })
         }
@@ -1165,6 +1170,20 @@ pub mod game {
 pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn construction_routes_replants_to_the_active_sender() {
+        use crate::units::uu_body::UnitAction;
+        let mut sent = Vec::new();
+        let mut first = GameHost::building(|action| sent.push(action));
+        let mut other = Vec::new();
+        let mut second = GameHost::building(|action| other.push(action));
+        first.replant(17);
+        second.replant(9);
+        first.replant(42);
+        assert!(matches!(other[..], [UnitAction::Replant { unit_id: 9 }]));
+        assert!(matches!(sent[..], [UnitAction::Replant { unit_id: 17 }, UnitAction::Replant { unit_id: 42 }]));
+    }
 
     /// A host call as the mock saw it (goals by kind)
     #[derive(Debug, PartialEq)]

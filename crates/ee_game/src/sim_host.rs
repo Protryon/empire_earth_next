@@ -3,9 +3,7 @@
 use ee_sim::host::GameHost;
 
 /// The table (crates/ee_sim/src/host.rs).
-pub(crate) static GAME_HOST: GameHost = GameHost {
-    apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action,
-};
+pub(crate) static GAME_HOST: GameHost = GameHost { apply_unit_action: crate::gamecpp::unit_ai_host::apply_unit_action };
 
 /// Registers the tables with the simulation (before any simulation call).
 pub fn register() {
