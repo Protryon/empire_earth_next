@@ -1,5 +1,4 @@
 use super::*;
-use crate::units::cls_dispatch::*;
 
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
@@ -28,12 +27,23 @@ fn creation_and_sound_match_each_category() {
         SoundKind::Air,
     ];
     for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
-        for row in [EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT] {
-            assert_eq!(creation(kinds), creation_rows[EE_UNIT_CLASS_BODIES[row][category] as usize]);
-        }
+        assert_eq!(
+            creation(kinds),
+            creation_rows[[
+                0, 0, 4, 0, 2, 0, 0, 0, 0, 0, 5, 0, 0, 0, 2, 0, 0, 0, 2, 4, 0, 2, 2, 0, 1, 4, 0, 5, 0, 0, 4, 0, 3, 0, 0
+            ]
+            .get(category)
+            .copied()
+            .unwrap_or(0) as usize]
+        );
         assert_eq!(
             sound_kind(kinds),
-            sound_rows[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GET_SOUND_PARAMETERS][category] as usize]
+            sound_rows[[
+                0, 0, 0, 6, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 3, 0, 5, 6
+            ]
+            .get(category)
+            .copied()
+            .unwrap_or(0) as usize]
         );
     }
 }
@@ -58,7 +68,13 @@ fn creation_matches_all_categories() {
         Initializer::Transport,
     ];
     for (cat, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
-        let expected = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UNIT_CREATED][cat] as usize;
+        let expected = [
+            0, 0, 8, 10, 12, 9, 0, 4, 9, 13, 0, 13, 11, 0, 0, 9, 14, 5, 14, 8, 11, 6, 0, 9, 8, 3, 4, 0, 1, 2, 8, 4, 6,
+            7, 10,
+        ]
+        .get(cat)
+        .copied()
+        .unwrap_or(0) as usize;
         assert_eq!(initializer(kinds), bodies[expected], "category {cat}");
     }
 }
@@ -71,14 +87,22 @@ fn tile_membership_and_priest_media_follow_all_class_categories() {
         let removed = [Base, Footprint, OwnTile, Ambient];
         assert_eq!(
             tile_placement(kinds, true),
-            added[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_ADD_TO_TILE][category] as usize]
+            added[[
+                3, 4, 1, 2, 2, 0, 0, 2, 0, 0, 5, 0, 0, 0, 0, 0, 0, 2, 2, 1, 0, 1, 0, 0, 1, 1, 2, 5, 2, 1, 1, 2, 1, 2, 2
+            ]
+            .get(category)
+            .copied()
+            .unwrap_or(0) as usize]
         );
         assert_eq!(
             tile_placement(kinds, false),
-            removed[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_REMOVE_FROM_TILE][category] as usize]
+            removed[[
+                3, 3, 1, 2, 2, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 2, 1, 0, 1, 0, 0, 1, 1, 2, 2, 2, 1, 1, 2, 1, 2, 2
+            ]
+            .get(category)
+            .copied()
+            .unwrap_or(0) as usize]
         );
-        for row in [EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA] {
-            assert_eq!(priest_media(kinds), matches!(EE_UNIT_CLASS_BODIES[row][category], 1 | 2));
-        }
+        assert_eq!(priest_media(kinds), matches!(category, 13 | 14 | 26 | 30));
     }
 }
