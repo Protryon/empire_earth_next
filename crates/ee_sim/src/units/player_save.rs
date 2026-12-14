@@ -1121,14 +1121,10 @@ impl PlayerSaveHost for PlayerFile<'_> {
             }
             EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => io.i = crate::units::eu_more::game::new_unit() as i64,
             EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
-                unit_calls::game::call(
-                    unit_calls::EE_UNITS_VC_REPAIR_POINTERS,
-                    item,
-                    [major.into(), minor.into(), 0, 0],
-                );
+                unit_calls::game::repair_pointers(item, major, minor);
             }
             EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
-                unit_calls::game::call(unit_calls::EE_UNITS_VC_CLEAR, item, [0; 4]);
+                unit_calls::game::clear(item);
             }
             EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => unit_calls::shims::dereference(item as usize),
             EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {

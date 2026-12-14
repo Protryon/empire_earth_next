@@ -1607,8 +1607,6 @@ pub(in crate::units) fn ub<C>(
         crate::units::rec::with_player_ref(player, |pl| pl.objects.mGroups[i as usize].cast::<c_void>() as *mut _)
             .unwrap_or(null_mut())
     };
-    let unit_call =
-        |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
     let body = |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
     Some(match op {
         EE_UNITS_UB_DESELECT => {
@@ -1758,7 +1756,7 @@ pub(in crate::units) fn ub<C>(
             crate::tech::civ::ee_tech_civ_power_level(c as u32 as u32),
         )),
         EE_UNITS_UB_KILL => {
-            unit_call(crate::units::unit_calls::EE_UNITS_VC_KILL, a, c & 7);
+            crate::units::unit_calls::game::kill(a, c & 1 != 0, c & 2 != 0, c & 4 != 0);
             0
         }
         // the players' statistics (mSavedGroups' Reset and Lower, amount 1)
@@ -2153,14 +2151,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // Kill(), the player's KillUnit(a, false)
         32 => {
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                p(a),
-                0,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(a, false, false, false);
             0
         }
         33 => {

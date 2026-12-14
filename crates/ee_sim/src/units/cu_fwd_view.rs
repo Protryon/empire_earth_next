@@ -308,14 +308,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             }
             // units round 20: the statements that called a former virtual or a one-call member
             EE_UNITS_EUM_FREE_NODE => {
-                crate::units::unit_calls::game::ee_units_unit_call(
-                    crate::units::unit_calls::EE_UNITS_VC_FREE_NODE,
-                    p(unit),
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                crate::units::unit_calls::game::free_node(unit);
                 0
             }
             EE_UNITS_EUM_RTS_RESET => {

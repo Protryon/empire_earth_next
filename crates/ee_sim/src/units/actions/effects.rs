@@ -154,8 +154,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_KILL};
-            ee_units_unit_call(EE_UNITS_VC_KILL, p(unit), i64::from(visible), 0, 0, 0);
+            crate::units::unit_calls::game::kill(unit, visible, false, false);
         }
     }
     pub(super) fn place_track_decal(&mut self) {

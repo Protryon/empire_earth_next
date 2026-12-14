@@ -701,7 +701,6 @@ impl RepairBuffers {
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     /// the game's host (dop_load.rs's live state uses it too: one module declares the import)
     #[derive(Default)]
@@ -765,11 +764,6 @@ pub(crate) mod game {
     pub(crate) fn model_parts(unit: u64) -> i64 {
         let m = crate::units::host_fwd::unit_model(unit);
         crate::world::game_hooks::shared().graphics.turret_count(m) as i64
-    }
-
-    /// `EEComplexUnit::RepairPointers(major, minor)` on `unit`.
-    pub fn ee_units_dop_repair_pointers(unit: *mut c_void, major: u32, minor: u32) -> i64 {
-        repair_pointers(&mut Game::default(), unit as usize as u64, i64::from(major), i64::from(minor))
     }
 }
 
