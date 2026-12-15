@@ -43,7 +43,9 @@ fn owned_world() -> WorldStore {
     let effects = ee_sim::world::effects::Provider::new(&crate::gamecpp::fx_world::GameEffects);
     #[cfg(test)]
     let effects = Default::default();
-    let mut world = World::with_renderer(ee_render::model_cache::cache().model_reader(), effects);
+    let mut world = World::with_renderer(ee_render::model_cache::cache().model_reader(), effects, || {
+        ee_base::plat_core::time::PlatSleep(1);
+    });
     world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
