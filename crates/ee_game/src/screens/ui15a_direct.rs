@@ -743,13 +743,10 @@ pub(crate) fn remove_cargo(shell: usize) {
 }
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
-    let fields = ee_sim::app::ghosts::at(index as usize)
-        .and_then(|g| r::ghost(g.to_raw()))
-        .map(|o| o.fields)
-        .unwrap_or_default();
-    let uc_ptr = fields.class_handle() as usize;
-    let unit_type = r::uc(uc_ptr).mUnitType as usize;
-    r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
+    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return false };
+    g.class.handle != 0
+        && r::with_class_at(g.class.kind as u32 as usize, |c| c.fields().get().mAngularAcceleration > 0.)
+            .unwrap_or_default()
 }
 
 // A placement edit copies the transform in, changes its orientation, then writes it back.
@@ -757,8 +754,8 @@ pub(crate) fn sh_ghost_turns(index: u32) -> bool {
 static PLACEMENT: std::sync::Mutex<GeTransformation> = std::sync::Mutex::new(GeTransformation { m: [[0.0; 4]; 4] });
 
 pub(crate) fn sh_tr_from_ghost(index: u32) {
-    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
-    let Some(t) = r::ghost(g.to_raw()).map(|o| o.transformation) else { return };
+    let Some(g) = ee_sim::units::obj_fields::GhostKey::Index(index as usize).snapshot() else { return };
+    let t = g.transformation;
     *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 

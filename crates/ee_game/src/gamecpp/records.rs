@@ -568,8 +568,8 @@ pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
 
 /// The `EEGhostUnit` an integer handle names (its [`ee_sim::ids::GhostId`]'s `to_raw`), read by value (None when
 /// it is gone).
-pub fn ghost(g: u64) -> Option<ee_sim::units::obj_fields::GhostObj> {
-    ee_sim::units::obj_fields::with_ghost(g, |o| *o)
+pub fn ghost(g: u64) -> Option<ee_sim::units::obj_fields::GhostSnapshot> {
+    ee_sim::units::obj_fields::GhostKey::Handle(g).snapshot()
 }
 
 /// An `EETown`'s record (`EeTownFields`).

@@ -4,7 +4,7 @@ use super::obj_fields::ghost_id;
 use crate::World;
 
 impl Class {
-    fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+    pub(super) fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
         Self {
             handle,
             kind: f.mUnitType as i32 as i64,
@@ -330,8 +330,18 @@ mod tests {
         assert_eq!(p.class.handle, class);
         assert_eq!(p.class.size, 4);
         assert_eq!(p.class.overlap, 17);
+        use crate::units::obj_fields::GhostKey;
+        crate::app::ghosts::push_in(&mut world, id);
+        let snapshot = GhostKey::Index(0).read(&world).unwrap();
+        assert_eq!(snapshot.class.size, 4);
+        assert_eq!(snapshot.class.handle, class);
+        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().class.handle, class);
+        assert!(GhostKey::Index(1).read(&world).is_none());
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());
+        assert!(GhostKey::Index(0).read(&world).is_none());
+        assert!(GhostKey::Handle(g).read(&world).is_none());
+        assert_eq!(snapshot.class.size, 4);
         assert!(Placement::read(&world, g).is_none());
         assert_eq!(Placement::read(&world, next.to_raw()).unwrap().tile, [0, 0]);
     }
