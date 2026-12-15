@@ -186,9 +186,7 @@ fn initialize(goal: u64, p: &GoalPlan) {
     io.f[..4].copy_from_slice(&p.f);
     crate::units::goal_obj::initialize(goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
-        let mut record = crate::units::location::get(goal);
-        record.group_movement = g;
-        crate::units::location::put(goal, record);
+        crate::units::goal_calls::set_group_movement(goal, g);
     }
 }
 
