@@ -377,6 +377,74 @@ pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
     h.split_casters(group, (class, node), target);
 }
 
+/// Delivered goods use the live RTS registry, while the amount carried by
+/// a non-farm worker comes from the refreshed store record.
+pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, check_load: Option<u32>) -> bool {
+    if carrier == 0 || site == 0 {
+        return false;
+    }
+    if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
+        return false;
+    }
+    let resource = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.unit.mResourceType);
+    let have = resource(site);
+    have == 1 || have == resource(carrier)
+}
+
+pub(super) fn targetable(
+    class: crate::world::ClassView<'_>,
+    has_attacker: bool,
+    attacker: Option<crate::world::UnitView<'_>>,
+    can_target: bool,
+) -> bool {
+    use crate::combat::leaves;
+    let mut input = leaves::EeCombatTargetableIn {
+        attacker: i32::from(has_attacker),
+        category: class.category() as i32,
+        unit_type: class.unit_type() as u32,
+        family: class.family() as u32,
+        can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
+        ..Default::default()
+    };
+    if let Some(unit) = attacker {
+        let ac = unit.class().expect("an attacker has a class");
+        input.ammo_type = ac.unit_class().fields.mAmmoType;
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.computer = i32::from(unit.player().is_some_and(|p| p.has_computer_player()));
+    }
+    if can_target {
+        leaves::can_target_class(&input)
+    } else {
+        leaves::targetable(&input)
+    }
+}
+
+pub(crate) fn targetable_in(
+    world: &crate::World,
+    attacker: u64,
+    class: crate::world::ClassView<'_>,
+    can_target: bool,
+) -> bool {
+    let view = crate::world::UnitView::from_world_handle(world, attacker);
+    targetable(class, attacker != 0, view, can_target)
+}
+
+/// The ghost belongs to the live registry entry. The target class follows
+/// UnitView::by_id's saved index and store fallback, even across reload.
+pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
+    if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
+        return false;
+    }
+    let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+    let Some((_, unit)) = key.resolve(world) else {
+        return false;
+    };
+    unit.unit
+        .mUnitClass
+        .and_then(|c| crate::world::ClassView::from_world(world, c))
+        .is_some_and(|class| targetable_in(world, 0, class, false))
+}
+
 /// Look up the unit, tile and images in one World, ignoring any retired image IDs.
 pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
     let Some(unit) = w.units().get_by_handle(handle as u64) else { return false };
