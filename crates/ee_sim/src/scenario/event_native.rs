@@ -53,7 +53,11 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         crate::scenario::world_views::read_world(|w| EventUnit::read(w, unit))
     }
     fn first_unit(&mut self, player: u64) -> u64 {
-        crate::units::rec::with_player(player, |p| p.first_unit().map_or(0, |u| u.handle())).unwrap_or_default()
+        crate::scenario::world_views::read_world(|w| {
+            w.player_by_handle(player)
+                .and_then(|p| crate::world::PlayerView::from_player(p).first_unit_in(w))
+                .map_or(0, |u| u.handle())
+        })
     }
     fn unit_handles(&mut self, player: u64) -> Vec<u64> {
         crate::scenario::world_views::read_world(|w| {
