@@ -105,13 +105,6 @@ impl UnitLookup {
     }
 }
 
-/// Place a unit in the editor. Resolve its complex part, write the transform and
-/// update the matching store record while the same World owns both.
-pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
-    use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
-    apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::Transform(matrix))
-}
-
 /// Read both parts before any per-unit checksum can call back into the game.
 pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
     if flags & (3 | 8 | 0x20) == 0 {
@@ -537,6 +530,7 @@ mod tests {
     fn linked_edits_follow_the_complex_link_and_reject_retired_parts() {
         use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
         use crate::world::Unit;
+        let editor_id = 0xe500_0023;
         let (parent, handle, part) = with_world_mut(|w| {
             let mut linked = Box::new(Unit::new(true));
             linked.complex.mPower = 13;
@@ -545,21 +539,30 @@ mod tests {
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
             let (parent, handle) = w.units_mut().insert(unit, false);
+            w.unit_ids.register(editor_id, handle as usize);
             (parent, handle, part)
         });
         let matrix = [[42.; 4]; 4];
-        place_complex_unit(handle, matrix).unwrap();
+        assert!(EditTarget::EditorUnit(u32::MAX).set_transform(matrix).is_none());
+        let direct = [[13.; 4]; 4];
+        EditTarget::Direct(handle).set_transform(direct).unwrap();
+        EditTarget::EditorUnit(editor_id).set_transform(matrix).unwrap();
         apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::RestoreCombatReadiness).unwrap();
         with_world_mut(|w| {
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
             assert_eq!(linked.complex.mPower, 0); // absent stats
             assert_eq!(linked.complex.mReloadTimer, 0);
-            assert_ne!(w.units().get(parent).unwrap().physical_model.location.m, matrix);
+            assert_eq!(w.units().get(parent).unwrap().physical_model.location.m, direct);
             w.units_mut().remove(part);
         });
-        assert_eq!(place_complex_unit(handle, matrix), None);
-        with_world_mut(|w| w.units_mut().remove(parent));
+        assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix), None);
+        assert_eq!(EditTarget::ComplexOf(handle).set_transform(matrix), None);
+        with_world_mut(|w| {
+            w.units_mut().remove(parent);
+            assert!(w.unit_ids.unregister(editor_id, handle as usize));
+            assert!(!w.unit_ids.unregister(editor_id, handle as usize));
+        });
     }
 
     #[test]

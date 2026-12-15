@@ -1304,7 +1304,7 @@ pub mod game {
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::host_fwd::set_unit_transform(unit, *m);
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform(*m);
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {
