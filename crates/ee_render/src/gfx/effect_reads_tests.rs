@@ -231,7 +231,7 @@ fn refs(w: &World) -> EeGfxEffectRefs {
 }
 
 fn ask<'a>(w: &World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
-    Ask { context: std::ptr::null_mut(), refs: r, unit: w.unit_handles[unit], player: 0 }
+    Ask { context: std::ptr::null_mut(), refs: r, unit: w.unit_handles[unit] }
 }
 
 #[test]

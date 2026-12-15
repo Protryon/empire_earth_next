@@ -327,7 +327,12 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
+    rec(e).local_only = true;
+    rec(e).player = 1;
+    assert_eq!(ee_gfx_effect_base_queue(e, false), 10, "a different viewer");
+    rec(e).player = 0;
     assert_eq!(ee_gfx_effect_base_queue(e, false), 0);
+    rec(e).local_only = false;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     rec(e).transformation = t;

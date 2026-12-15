@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
-use ee_sim::world::{PlayerView, UnitView};
+use ee_sim::world::{PlayerView, UnitView, WorldView};
 
 use crate::gfx::effect_additive::EeGfxUnitFrame;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
@@ -347,12 +347,11 @@ pub struct EeGfxEffectRefs {
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
 }
 
-/// One answer's view of the effect: the host's context and refs, its unit and the current player.
+/// One answer's view of the effect: the host's context and refs, and its unit.
 pub struct Ask<'a> {
     pub context: *mut c_void,
     pub refs: &'a EeGfxEffectRefs,
     pub unit: u64,
-    pub player: u64,
 }
 
 /// All unit handles for one effect read are resolved in the same arena.
@@ -360,14 +359,13 @@ pub struct Ask<'a> {
 pub(crate) struct EffectViews<'w> {
     pub world: &'w ee_sim::World,
     source: u64,
-    player: u64,
 }
 impl<'w> EffectViews<'w> {
     pub fn source(&self) -> Option<UnitView<'w>> {
         UnitView::from_world_handle(self.world, self.source)
     }
     pub fn player(&self) -> Option<PlayerView<'w>> {
-        PlayerView::from_world_handle(self.world, self.player)
+        WorldView::from_world(self.world)?.current_player_in(self.world)
     }
     fn unit(&self, handle: u64) -> UnitView<'w> {
         UnitView::from_world_handle(self.world, handle).expect("a live unit")
@@ -404,7 +402,7 @@ impl Ask<'_> {
         Gobj((self.refs.unit_graphic)(self.context, unit) as usize)
     }
     pub(crate) fn with_views<R>(&self, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
-        ee_sim::world::game_hooks::with_world(|world| f(EffectViews { world, source: self.unit, player: self.player }))
+        ee_sim::world::game_hooks::with_world(|world| f(EffectViews { world, source: self.unit }))
     }
     /// The unit's complex unit's handle (`mUnit->mComplexUnit`).
     fn complex_handle(&self) -> u64 {
@@ -972,19 +970,13 @@ impl Ask<'_> {
         let (frame, mut location, scale);
         match p {
             Some((c, p)) => {
-                let player = self.player;
-                let (cloaked, other, unbuilt) = self.view_in(c, |w, c| {
-                    let cloaked = if c.cloakable() { c.cloaked() } else { false };
-                    let owner = c.player_in(w).map_or(0, |o| o.handle());
-                    let land = c.class_in(w).expect("the unit's class").land_building();
-                    (cloaked, owner != player, land && !c.is_built())
+                place.show = self.with_views(|v| {
+                    let c = v.unit(c);
+                    let cloaked = c.cloakable() && c.cloaked();
+                    let hidden = cloaked && c.player_in(v.world).map(|o| o.handle()) != v.player().map(|p| p.handle());
+                    let land = c.class_in(v.world).expect("the unit's class").land_building();
+                    !hidden && (!land || c.is_built())
                 });
-                if cloaked && other {
-                    place.show = false;
-                }
-                if unbuilt {
-                    place.show = false;
-                }
                 scale = p.scale;
                 frame = p.frame;
                 location = p.location;
