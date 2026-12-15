@@ -322,30 +322,6 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
         .flatten()
 }
 
-/// Runs `f` on the player for `player` in `World`.
-/// Never call any host function or re-enter the world lock inside `f`.
-pub(crate) fn with_player_ref<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let id = w.player_id_of_addr(player as usize)?;
-        w.player(id).map(f)
-    })
-}
-
-/// Runs `f` mutably on the player for `player` in `World`.
-/// Never call any host function or re-enter the world lock inside `f`.
-pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let id = w.player_id_of_addr(player as usize)?;
-        w.player_mut(id).map(f)
-    })
-}
-
 /// `gWorld.mLoadingSavedGame`.
 pub(crate) fn loading_saved_game() -> bool {
     let t = read_token();

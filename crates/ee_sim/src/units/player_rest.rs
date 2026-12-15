@@ -766,7 +766,9 @@ pub mod game {
     use crate::units::rec;
     fn tree_for(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
         let tb = to::tree_bodies()?;
-        let tree = rec::with_player_ref(player, |p| to::tree_raw(p.objects.mTechnologies))?;
+        let tree = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            to::tree_raw(p.objects.mTechnologies)
+        })?;
         Some((tb, tree))
     }
 
@@ -786,7 +788,9 @@ pub mod game {
         }
 
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
-            rec::with_player_ref(player, |p| crate::units::player_units::checksum(p, out));
+            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                crate::units::player_units::checksum(p, out)
+            });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
             to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, 0) as u32
@@ -968,7 +972,12 @@ pub mod game {
             );
         }
         fn update_air_control(&mut self, player: u64, index: usize) {
-            if let Some(id) = rec::with_player_ref(player, |pl| pl.objects.mAirTraffic[index]).flatten() {
+            if let Some(id) =
+                crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                    pl.objects.mAirTraffic[index]
+                })
+                .flatten()
+            {
                 crate::units::atc::host_update(id);
             }
         }
@@ -1114,8 +1123,10 @@ pub mod game {
             .flatten()
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
-                .unwrap_or_else(|| (Vec::new(), Vec::new()))
+            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
+                (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec())
+            })
+            .unwrap_or_else(|| (Vec::new(), Vec::new()))
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);

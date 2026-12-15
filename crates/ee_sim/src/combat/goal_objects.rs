@@ -179,7 +179,7 @@ pub trait GoalHost {
     fn begin_attack(&mut self, unit: u64, restored_live: bool) {
         let player = self.player(unit);
         if player != 0 {
-            crate::units::rec::with_player_mut(player, |pl| {
+            crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
                 if pl.fields.mNumAttacks == 0 && !restored_live {
                     pl.saved.mCombatState = 2;
                 }
@@ -190,7 +190,7 @@ pub trait GoalHost {
     fn end_attack(&mut self, unit: u64) {
         let player = self.player(unit);
         if player != 0 {
-            crate::units::rec::with_player_mut(player, |pl| {
+            crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
                 pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
                 if pl.fields.mNumAttacks == 0 {
                     pl.saved.mCombatState = 1;

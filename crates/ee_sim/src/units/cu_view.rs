@@ -504,14 +504,22 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mInsuranceRefunds.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn resource(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mResourceCaps.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
         let (index, total) = refund;
-        rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
                 *slot = total as i32;
             }
