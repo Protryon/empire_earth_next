@@ -818,14 +818,21 @@ impl World {
         &mut self,
         f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
     ) -> R {
-        let mut ctx = crate::units::store::StoreCtx::new(
+        let (mut ctx, diagnostics) = self.unit_store_parts();
+        f(&mut ctx, diagnostics)
+    }
+
+    pub(crate) fn unit_store_parts(
+        &mut self,
+    ) -> (crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) {
+        let ctx = crate::units::store::StoreCtx::new(
             &mut self.unit_store,
             &self.goals,
             &mut self.units,
             &self.unit_classes,
             &self.scripts,
         );
-        f(&mut ctx, &mut self.unit_diagnostics)
+        (ctx, &mut self.unit_diagnostics)
     }
 }
 
