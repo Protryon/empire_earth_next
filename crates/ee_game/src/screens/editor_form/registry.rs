@@ -23,9 +23,15 @@ impl EditorRegistry {
     pub(crate) fn register(
         &self,
         shell: usize,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> Arc<EditorForm> {
-        let editor = Arc::new(EditorForm::new(shell, session));
+        let editor = Arc::new(EditorForm::new(
+            shell,
+            #[cfg(not(test))]
+            owner,
+            session,
+        ));
         let mut state = self.state();
         state.by_form.insert(shell, editor.clone());
         state.current = Some(editor.clone());

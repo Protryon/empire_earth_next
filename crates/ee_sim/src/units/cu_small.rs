@@ -201,10 +201,7 @@ pub fn set_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sound: u64) {
 
 /// `ReleaseHealEffect()`: the heal effect destroyed and its handle cleared.
 pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if h.read_record(unit, Query::NoHealEffect) == 0 {
-        h.destroy_heal_effect(unit);
-        h.write_record(unit, Change::Field(Field::ClearHeal));
-    }
+    super::cu_world::AttachedEffect::Heal.release(h, unit);
 }
 
 /// `HoldUnit(other)`: the other unit referenced, held by this one and kept in the growth order.

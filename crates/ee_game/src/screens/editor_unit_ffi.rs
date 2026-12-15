@@ -62,7 +62,7 @@ impl UnitAction {
     }
 }
 
-struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld);
+struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld, &'a crate::sim_world::WorldCell);
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
 /// p1's placeable flags, the tech node p1's data's kind and id, the unit p1's id, the tab p1's gate's and wall's
@@ -307,16 +307,20 @@ impl SeplHost for Host<'_> {
     }
 
     fn class_row(&mut self, id: i32, sort: UnitSort) -> classes::ClassRow {
-        use crate::screens::{hud_direct::resource_string, uit_direct as ui};
+        use crate::screens::hud_direct::resource_string;
         let mut row = classes::ClassRow { id, ..Default::default() };
         crate::screens::editor_world::host(EE_SCREENS_SEUN_OP_LIST_ADD, &mut [id, 0, 0, 0], &mut [0.0; 4], |_, _| {
-            let id = i64::from(id);
-            row.rank = match sort {
-                UnitSort::Alpha => 0,
-                UnitSort::Epoch => ui::sh_class_epoch(id) as i32,
-                UnitSort::Family => ui::sh_class_family(id) as i32,
-            };
-            row.name = resource_string(ui::sh_class_name_id(id)).unwrap_or_default().to_vec();
+            let (rank, name_id) = self.1.inspect(std::panic::Location::caller(), |world| {
+                let Some(c) = super::editor_world::class_at(world, id) else { return (0, 0) };
+                let rank = match sort {
+                    UnitSort::Alpha => 0,
+                    UnitSort::Epoch => c.fields.mEpoch as i32,
+                    UnitSort::Family => c.fields.mFamily as i32,
+                };
+                (rank, i64::from(c.fields.mNameStringID))
+            });
+            row.rank = rank;
+            row.name = resource_string(name_id).unwrap_or_default().to_vec();
             0
         });
         row
@@ -342,6 +346,12 @@ impl SeplHost for Host<'_> {
             return 0;
         }
         super::editor_world::host(op, i, f, |i, f| {
+            use super::editor_unit::{EE_SCREENS_SEUN_OP_CLASS, EE_SCREENS_SEUN_OP_CLASS_COUNT};
+            if matches!(op, EE_SCREENS_SEUN_OP_CLASS_COUNT | EE_SCREENS_SEUN_OP_CLASS) {
+                return self
+                    .1
+                    .inspect(std::panic::Location::caller(), |world| super::editor_world::class_answer(world, op, i));
+            }
             if op < 300 {
                 return super::editor_direct::sepl(op, p, i, f);
             }
@@ -414,12 +424,12 @@ pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
 pub(crate) fn ee_screens_seun_new(shell: usize, form: usize, index: &mut u32) -> Arc<UnitTab> {
-    let (model, session) = crate::screens::editor_form_ffi::building_tab(form);
-    Arc::new(UnitTab::new(&mut Host(&session), shell, form, index, model, session.clone()))
+    let (model, owner, session) = crate::screens::editor_form_ffi::building_tab(form);
+    Arc::new(UnitTab::new(&mut Host(&session, owner), shell, form, index, model, session.clone(), owner))
 }
 
 pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
-    tab.destroy(&mut Host(&tab.session));
+    tab.destroy(&mut Host(&tab.session, tab.owner));
 }
 
 pub(crate) enum UnitEvent {
@@ -475,7 +485,7 @@ pub(crate) fn send_unit_event(group: usize, event: UnitEvent) {
 }
 
 pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent) {
-    let h = &mut Host(&u.session);
+    let h = &mut Host(&u.session, u.owner);
     match event {
         UnitEvent::Update => u.update(h),
         UnitEvent::Leave => {

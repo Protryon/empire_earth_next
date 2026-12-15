@@ -32,7 +32,7 @@ pub(crate) fn addr<T>(v: &T) -> usize {
 fn read_token() -> WorldRead {
     // SAFETY: tests construct live owned fixtures on the current thread
     {
-        WorldRead::begin()
+        WorldRead::unpublished()
     }
 }
 

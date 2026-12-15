@@ -82,13 +82,6 @@ pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
     TechnologyClass(tech).query(player).unwrap_or(0)
 }
 
-/// `CreateUnitEffect` ignoring its output handle.
-pub(crate) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
-    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
-}
-
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
 pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassLinks> {
     read_class(class, |k| *k.links())

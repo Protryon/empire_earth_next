@@ -114,24 +114,8 @@ fn init_game(
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     let owner = sim_world::cell();
     #[cfg(not(test))]
-    let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
-        effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
-        world: owner,
-        records: {
-            use gamecpp::global_objects::WorldM;
-            let object = gamecpp::records::g_world();
-            ee_sim::world::view::PublishedWorld {
-                clock: owner.shared.clock.clone(),
-                records: ee_sim::world::view::WorldRecords {
-                    object,
-                    rts: object + core::mem::offset_of!(WorldM, rts),
-                    fields: object + core::mem::offset_of!(WorldM, fields),
-                    game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
-                    lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
-                },
-            }
-        },
-    });
+    let session =
+        ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks { world: owner }, owner.publication());
     #[cfg(not(test))]
     session.ai.configure(ai_host::inputs());
     #[cfg(not(test))]

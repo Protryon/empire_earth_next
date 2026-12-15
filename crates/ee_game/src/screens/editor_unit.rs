@@ -301,6 +301,8 @@ impl UnitRotation {
 /// The unit tab (`EESEUnit`).
 #[derive(Debug)]
 pub struct UnitTab {
+    #[cfg(not(test))]
+    pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Shared directly with the simulation while this tab is attached.
     pub(super) under_mouse: Arc<AtomicI32>,
@@ -401,8 +403,11 @@ impl UnitTab {
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
     ) -> UnitTab {
         let mut u = UnitTab {
+            #[cfg(not(test))]
+            owner,
             form,
             model,
             shell,

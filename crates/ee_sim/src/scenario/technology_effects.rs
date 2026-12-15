@@ -20,20 +20,23 @@ pub trait TechnologyEffects {
 // Keep that comparison separate from the real obsolete epoch stored on a node.
 const ADD_EPOCH_BOUND: i32 = 0;
 
-fn unlock_epoch<T>(
-    tech: i32,
-    epoch_bound: i32,
-    range: impl FnOnce() -> (T, i32, i32),
-    reset: impl FnOnce(T, i32, i32),
-) -> bool {
+#[derive(Debug, PartialEq)]
+enum Epoch<T> {
+    Research,
+    Available,
+    Extend(T, i32, i32),
+}
+
+fn unlock_epoch<T>(tech: i32, epoch_bound: i32, range: impl FnOnce() -> (T, i32, i32)) -> Epoch<T> {
     if tech >= epoch_bound {
-        return false;
+        return Epoch::Research;
     }
     let (tree, start, end) = range();
     if end < tech {
-        reset(tree, start, tech);
+        Epoch::Extend(tree, start, tech)
+    } else {
+        Epoch::Available
     }
-    true
 }
 
 fn allow_wonders(tree: &mut crate::tech::nodes::EeTechTreeFields, kind: i32) {
@@ -117,91 +120,84 @@ mod live {
     }
 
     impl Technology<'_> {
-        fn technology(&self) -> i32 {
-            effect_bindings::effect_technology(self.source).unwrap_or_default()
+        fn technology(&self, world: &crate::World) -> i32 {
+            effect_bindings::effect_technology(world.scenario(), self.source).unwrap_or_default()
         }
 
         fn player_handle(&self) -> u64 {
             self.scene.player(self.player as usize).unwrap_or_default()
         }
 
-        fn node(&self) -> TechNodeId {
-            PlayerTechnology(self.technology()).query(self.player_handle()).expect("the tree's tech node")
+        fn node(&self, world: &crate::World) -> TechNodeId {
+            PlayerTechnology(self.technology(world)).read(world, self.player_handle()).expect("the tree's tech node")
         }
 
         fn pending_media(&self) -> Option<i32> {
-            let tech = effect_bindings::effect_technology(self.source).expect("the running effect");
             let player = self.player_handle();
             world_views::read_world(|world| {
+                let tech =
+                    effect_bindings::effect_technology(world.scenario(), self.source).expect("the running effect");
                 let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
                 trees::needed_unit_media(world, node).filter(|_| !world.tech().fields(node).mIsUnitMediaLoaded)
             })
         }
 
-        fn action_node(&self) -> Option<(BoundTree, TechNodeId)> {
-            let player = self.player_handle();
-            let tech = self.technology();
-            world_views::read_world(|world| {
-                let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
-                Some((BoundTree::of_node(world, node)?, node))
-            })
-        }
-        fn make_available(&self) {
-            if let Some((tree, node)) = self.action_node() {
-                tree.walk().make_available(node);
-            }
+        fn action_node(&self, world: &crate::World) -> Option<(BoundTree, TechNodeId)> {
+            let node = self.node(world);
+            Some((BoundTree::of_node(world, node)?, node))
         }
 
         fn add(&self) {
-            if unlock_epoch(
-                self.technology(),
-                ADD_EPOCH_BOUND,
-                || {
-                    let player = self.player_handle();
-                    world_views::read_world(|world| {
-                        let id = active_tree(world, player).expect("the player's technology tree");
-                        let tree = world.tech().tree_fields(id);
-                        (BoundTree::resolve(world, id), tree.mStartEpoch, tree.mEndEpoch)
-                    })
-                },
-                |tree, start, tech| {
-                    if let Some(tree) = tree {
-                        tree.walk().reset_epoch_range(start, tech);
-                    }
-                },
-            ) {
-                self.make_available();
+            let epoch = world_views::read_world(|world| {
+                unlock_epoch(self.technology(world), ADD_EPOCH_BOUND, || {
+                    let id = active_tree(world, self.player_handle()).expect("the player's technology tree");
+                    let tree = world.tech().tree_fields(id);
+                    (BoundTree::resolve(world, id), tree.mStartEpoch, tree.mEndEpoch)
+                })
+            });
+            if let Epoch::Extend(Some(tree), start, tech) = &epoch {
+                tree.walk().reset_epoch_range(*start, *tech);
+            }
+            if let Some((tree, node)) = world_views::read_world(|world| self.action_node(world)) {
+                tree.walk().make_available(node);
+            }
+            if !matches!(epoch, Epoch::Research) {
                 return;
             }
-            self.make_available();
             let count = crate::tech::tech_ids::epoch_count();
-            trees::with_node_mut(self.node(), |node| {
-                node.mEpoch = 0;
-                node.mObsoleteEpoch = count;
+            let action = world_views::write_world(|world| {
+                let node = self.node(world);
+                let fields = world.tech_mut().fields_mut(node);
+                fields.mEpoch = 0;
+                fields.mObsoleteEpoch = count;
+                Some((BoundTree::of_node(world, node)?, node))
             });
-            if let Some((tree, node)) = self.action_node() {
+            if let Some((tree, node)) = action {
                 tree.walk().set_editor_obsoleted(node, false, false);
             }
-            if let Some((tree, node)) = self.action_node() {
+            if let Some((tree, node)) = world_views::read_world(|world| self.action_node(world)) {
                 tree.walk().set_obsolete(node, false);
             }
-            if let Some(class) = self.pending_media() {
+            let media = self.pending_media();
+            if let Some(class) = media {
                 crate::units::host_fwd::player_class_media(
                     self.scene.player(self.player as usize).unwrap_or_default(),
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 );
-                trees::with_node_mut(self.node(), |nd| nd.mIsUnitMediaLoaded = true);
             }
             let player = self.player_handle();
-            let technology = self.technology();
-            let tree = world_views::write_world(|world| {
+            let (tree, technology) = world_views::write_world(|world| {
+                let technology = self.technology(world);
                 let id = active_tree(world, player).expect("the player's technology tree");
                 let store = world.tech_mut();
                 let node = store.tree_get(id, technology).expect("the tree's tech node");
+                if media.is_some() {
+                    store.fields_mut(node).mIsUnitMediaLoaded = true;
+                }
                 let kind = store.node_data(node).expect("live node data").fields.mKind;
                 allow_wonders(store.tree_fields_mut(id), kind);
-                BoundTree::resolve(world, id)
+                (BoundTree::resolve(world, id), technology)
             });
             if let Some(tree) = tree {
                 tree.walk().research(technology, None);
@@ -210,8 +206,8 @@ mod live {
 
         fn remove(&self) {
             let player = self.scene.player(self.player as usize).unwrap_or_default();
-            let technology = self.technology();
-            let class = crate::scenario::world_views::read_world(|world| {
+            let class = world_views::read_world(|world| {
+                let technology = self.technology(world);
                 let owner = crate::world::PlayerView::from_world_handle(world, player).expect("a scenario player");
                 let tree = owner.player().objects.mTechnologies.expect("the player's technology tree");
                 let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
@@ -229,8 +225,11 @@ mod live {
                     100000,
                 );
             }
-            if let Some(tree) = ActiveTree.query(self.player_handle()) {
-                tree.walk().make_obsolete(self.technology());
+            let action = world_views::read_world(|world| {
+                Some((ActiveTree.read(world, self.player_handle())?, self.technology(world)))
+            });
+            if let Some((tree, technology)) = action {
+                tree.walk().make_obsolete(technology);
             }
         }
     }
@@ -337,13 +336,11 @@ mod tests {
         let mut tree =
             crate::tech::nodes::EeTechTreeFields { mEndEpoch: 1, mEpochsBeforeWonders: 4, ..Default::default() };
         let range = || (42, tree.mStartEpoch, tree.mEndEpoch);
-        let no_reset = |_: i32, _, _| panic!("unexpected epoch range change");
-        assert!(!unlock_epoch(3, ADD_EPOCH_BOUND, || panic!("non-epoch read"), no_reset));
-        let mut reset = None;
-        assert!(unlock_epoch(3, 15, range, |handle, start, end| reset = Some((handle, start, end))));
-        assert_eq!(reset, Some((42, 0, 3)));
-        assert!(unlock_epoch(1, 15, range, no_reset));
-        assert!(!unlock_epoch(300, 15, || panic!("non-epoch read"), no_reset));
+        let no_read = || -> (i32, i32, i32) { panic!("non-epoch read") };
+        assert_eq!(unlock_epoch(3, ADD_EPOCH_BOUND, no_read), Epoch::Research);
+        assert_eq!(unlock_epoch(3, 15, range), Epoch::Extend(42, 0, 3));
+        assert_eq!(unlock_epoch(1, 15, range), Epoch::Available);
+        assert_eq!(unlock_epoch(300, 15, no_read), Epoch::Research);
         allow_wonders(&mut tree, 0);
         assert_eq!(tree.mEpochsBeforeWonders, 4);
         allow_wonders(&mut tree, 4);

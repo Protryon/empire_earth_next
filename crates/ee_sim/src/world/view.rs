@@ -114,7 +114,7 @@ impl WorldPublication {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
     }
 
-    /// The caller must already own simulation access, as for WorldRead::begin.
+    /// The caller must already own simulation access, as for WorldRead::from_publication.
     pub(crate) fn read(self) -> WorldRead {
         WorldRead { publication: self, handles: RecordRead::new() }
     }
@@ -224,9 +224,13 @@ impl WorldRead {
     /// inside a call from C++ (which holds the world), or holds the world's lock. A call back into C++ while views
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
-    pub fn begin() -> WorldRead {
-        WorldPublication { records: crate::world::game_hooks::hooks().map(|h| h.records.clone()), _thread: PhantomData }
-            .read()
+    pub fn from_publication(records: &PublishedWorld) -> WorldRead {
+        WorldPublication { records: Some(records.clone()), _thread: PhantomData }.read()
+    }
+
+    /// A token for owned handles without a published RTS or lobby.
+    pub fn unpublished() -> WorldRead {
+        WorldPublication { records: None, _thread: PhantomData }.read()
     }
 }
 

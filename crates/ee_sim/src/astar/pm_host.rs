@@ -103,12 +103,7 @@ fn contact_of(world: &crate::World, u: &UnitView<'_>) -> Contact {
 /// `EEGetUnitTiles(unit, tiles, margin)` with an empty list, its UUNT note as the C++ call made it.
 #[cfg(not(test))]
 fn unit_tiles(unit: u64, margin: f32) -> Vec<(i64, i64)> {
-    use crate::units::uu_note::Note;
-    let n = Note::begin(53);
-    let mut tiles: Vec<crate::units::uu_tiles::Tile> = Vec::new();
-    n.u(unit).f(margin).t(&tiles);
-    crate::units::uu_world::unit_tiles(&mut crate::units::uu_host::Game, unit, &mut tiles, margin);
-    n.t(&tiles);
+    let tiles = crate::units::uu_ffi::unit_tiles(unit, margin);
     tiles.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
 }
 

@@ -1650,6 +1650,25 @@ pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, u
     true
 }
 
+/// The actor can be absent when a class is placed by the editor. A supplied
+/// class takes precedence over the actor's default class for collision checks.
+pub(super) struct PlacementActor {
+    handle: u64,
+    pub unit: Option<UuView>,
+    pub class: UuClassView,
+}
+impl PlacementActor {
+    pub(super) fn read(reader: &mut dyn PlacementReader, handle: u64, class: u64) -> Self {
+        let unit = (handle != 0).then(|| reader.record(handle));
+        let class = if class != 0 {
+            UuClassView(reader.class_record_for(class).fields, class)
+        } else {
+            unit.map_or_else(|| UuClassView(Default::default(), 0), |u| u.class())
+        };
+        Self { handle, unit, class }
+    }
+}
+
 /// `EEFindPlaceOnTile` (0x240ddb): a free spot for a unit (`obj`, or one of `class`) on tile (`to_x`, `to_y`), the
 /// spots of [`sub_tile_steps`] tried in turn (entering from (`x`, `y`)); a spot is free of the tile's living units
 /// (but farms and buildings) by the two collision spheres, of the units that do not let it pass, and of the unit's
@@ -1667,9 +1686,21 @@ pub fn find_place_on_tile<H: UuHost + ?Sized>(
     square: i32,
     out: &mut [f32; 3],
 ) -> bool {
-    let me = if obj != 0 { Some(UuView(h.unit(obj))) } else { None };
-    let class_obj = if class != 0 { class } else { me.map_or(0, |m| m.0.class_obj) };
-    let cls = UuClassView(h.class(class_obj).fields, class_obj);
+    let actor = h.read_placement(|reader| PlacementActor::read(reader, obj, class));
+    place_on_tile(h, actor, [x, y], size, [to_x, to_y], square, out)
+}
+
+pub(super) fn place_on_tile<H: UuHost + ?Sized>(
+    h: &mut H,
+    actor: PlacementActor,
+    [x, y]: Tile,
+    size: i32,
+    [to_x, to_y]: Tile,
+    square: i32,
+    out: &mut [f32; 3],
+) -> bool {
+    let PlacementActor { handle: obj, unit: me, class: cls } = actor;
+    let class_obj = cls.1;
     let own_size = cls.inner();
     let mut clamped = own_size;
     if 1.0 < clamped {
@@ -1823,8 +1854,19 @@ pub fn pick_tile_near<H: UuHost + ?Sized>(
     ignore_blocked_line: bool,
     out: &mut [f32; 3],
 ) -> bool {
-    let me = UuView(h.unit(obj));
-    let box_ = UuView(h.unit(container));
+    let actors = h.read_placement(|reader| (reader.record(obj), reader.record(container)));
+    pick_near(h, tiles, obj, container, actors, ignore_blocked_line, out)
+}
+
+pub(super) fn pick_near<H: UuHost + ?Sized>(
+    h: &mut H,
+    tiles: &[Tile],
+    obj: u64,
+    container: u64,
+    (me, box_): (UuView, UuView),
+    ignore_blocked_line: bool,
+    out: &mut [f32; 3],
+) -> bool {
     let mut continent = 0;
     if box_.on_map() {
         continent = h.container_continent(container, me.0.complex);
@@ -1895,38 +1937,45 @@ pub fn nearest_footprint_tile<H: UuHost + ?Sized>(h: &mut H, obj: u64, point: [f
     (best, at)
 }
 
+pub(super) struct PlacementSearch {
+    request: crate::units::uc_produce::FindPlacement,
+    pub class: UuClassView,
+    map: u64,
+}
+impl PlacementSearch {
+    pub(super) fn read(reader: &mut dyn PlacementReader, request: crate::units::uc_produce::FindPlacement) -> Self {
+        let map = reader.map_handle();
+        let class = if request.class != 0 {
+            UuClassView(reader.class_record_for(request.class).fields, request.class)
+        } else if request.unit != 0 {
+            reader.record(request.unit).class()
+        } else {
+            UuClassView(Default::default(), 0)
+        };
+        Self { request, class, map }
+    }
+}
+
 /// `EEFindPlacement` (0x243561): a free place for a unit (`obj`, or one of `class`) around (`x`, `y`), ring by ring
 /// up to `rings` (from the centre with `include_center`), on a terrain its class moves on, off the edge, reachable from
 /// the start's continent (or linked for a sea unit or `linked`), with a clear line back to the target (or the centre)
 /// when the rings have no corners, and a free spot ([`find_place_on_tile`]). `m` faces it from `point` (`face_point`)
 /// or south, on the ground, pitched and rolled with the terrain as the class does. Whether a place was found.
-#[allow(clippy::too_many_arguments)]
-pub fn find_placement<H: UuHost + ?Sized>(
-    h: &mut H,
-    point: [f32; 3],
-    obj: u64,
-    class: u64,
-    x: u32,
-    y: u32,
-    size: i32,
-    rings: i32,
-    corners: bool,
-    include_center: bool,
-    face_point: bool,
-    linked: bool,
-    m: &mut GeTransformation,
-    target: u64,
-) -> bool {
-    let map = h.map();
+pub(super) fn find_placement<H: UuHost + ?Sized>(h: &mut H, search: PlacementSearch, m: &mut GeTransformation) -> bool {
+    let PlacementSearch { request, class: cls, map } = search;
+    let crate::units::uc_produce::FindPlacement {
+        point,
+        unit: obj,
+        x,
+        y,
+        size,
+        rings,
+        flags: [corners, include_center, face_point, linked],
+        target,
+        ..
+    } = request;
+    let class_obj = cls.1;
     let mut kind = 0;
-    let class_obj = if class != 0 {
-        class
-    } else if obj != 0 {
-        UuView(h.unit(obj)).0.class_obj
-    } else {
-        0
-    };
-    let cls = UuClassView(h.class(class_obj).fields, class_obj);
     if class_obj != 0 {
         kind = h.passable_flags(class_obj, obj);
     }

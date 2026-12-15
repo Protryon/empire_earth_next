@@ -165,6 +165,12 @@ impl GroupHost for GameGroups {
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(world, world))
     }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool) -> go::AddedMember {
+        super::step::UnitStep::live(unit, |step| {
+            let member = go::GroupRecords::snapshot(step.world, unit);
+            step.append_member(group, &member, sort)
+        })
+    }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
     }
@@ -282,19 +288,8 @@ impl GroupHost for GameGroups {
             ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
         )
         .mFloatValue;
-        let values = self.inspect(|world, _| {
-            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-            crate::units::ag::compute_values(
-                cap,
-                members.iter().map(|&handle| {
-                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
-                    let Some(stats) = unit.stats() else { return [0.0; 4] };
-                    let f = &stats.upgrade().fields;
-                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
-                }),
-            )
-        });
-        go::with_fields_mut(group, |fields| fields.set_values(&values));
+        use super::player::PlayerMutation;
+        GroupSpeeds { group, cap }.apply();
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame(None), goal)
@@ -612,4 +607,29 @@ pub(crate) fn path_area_id_at(x: i32, y: i32) -> u16 {
 pub(crate) fn map_dimensions() -> (i64, i64) {
     let r = cm();
     (r.width as i64, r.height as i64)
+}
+
+struct GroupSpeeds {
+    group: u64,
+    cap: f32,
+}
+
+impl super::player::PlayerMutation for GroupSpeeds {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let Self { group, cap } = self;
+        let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+        let values = crate::units::ag::compute_values(
+            cap,
+            members.iter().map(|&handle| {
+                let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                let Some(stats) = unit.stats() else { return [0.0; 4] };
+                let f = &stats.upgrade().fields;
+                [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+            }),
+        );
+        if let Some(gr) = world.groups_mut().get_raw_mut(group) {
+            gr.fields.set_values(&values);
+        }
+    }
 }

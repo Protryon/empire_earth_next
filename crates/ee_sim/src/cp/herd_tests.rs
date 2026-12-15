@@ -22,6 +22,7 @@ enum Goal {
 #[derive(Default)]
 struct World {
     tries: usize,
+    vulnerable: Option<u64>,
     units: BTreeMap<u64, EeHerdUnit>,
     refs: BTreeMap<u64, i64>,
     /// the draws `RANDOM_LONG` hands out in turn (then the minimum)
@@ -225,8 +226,8 @@ impl HerdHost for World {
     fn flee(&mut self, u: u64) {
         self.fled.push(u)
     }
-    fn damage_factor(&mut self, _: i32, _: i32) -> f32 {
-        1.
+    fn can_damage(&mut self, unit: u64, _: i32) -> bool {
+        self.vulnerable == Some(unit)
     }
     fn clear_attacker(&mut self, u: u64) {
         self.units.get_mut(&u).unwrap().last_attacker = 0
@@ -493,7 +494,7 @@ fn a_hit_animal_flees_unless_a_predator_strikes_back() {
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x900, 50, 12, 10, 80);
-    w.units.get_mut(&0x900).unwrap().can_be_attacked = true;
+    w.vulnerable = Some(0x900);
     let mut f = herd_of(&mut w, &[0x100]);
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;
@@ -517,7 +518,7 @@ fn the_whole_herd_attacks_back_from_the_last() {
     w.unit(0x100, 11, 10, 10, 40);
     w.unit(0x200, 12, 10, 11, 40);
     w.unit(0x900, 50, 12, 10, 80);
-    w.units.get_mut(&0x900).unwrap().can_be_attacked = true;
+    w.vulnerable = Some(0x900);
     let mut f = herd_of(&mut w, &[0x100, 0x200]);
     w.units.get_mut(&0x100).unwrap().last_attacker = 0x900;
     w.units.get_mut(&0x100).unwrap().attack = 5;

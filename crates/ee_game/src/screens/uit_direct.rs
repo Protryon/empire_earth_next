@@ -424,8 +424,10 @@ pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
     !rec.o.mMedia.is_null()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
-pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
-    ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
+pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 {
+    rec.owner.map_or(0.0, |owner| {
+        owner.inspect(std::panic::Location::caller(), |world| world.unit_classes().damage_factor(a as i32, b as i32))
+    })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
     rec.o.mPicked.is_some()
@@ -467,32 +469,6 @@ fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) ->
     records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
 }
 
-pub(crate) fn uh_class_exists(index: i32) -> bool {
-    with_class_at(index as i64, false, |_| true)
-}
-pub(crate) fn uh_class_enabled(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsEnabled)
-}
-pub(crate) fn uh_class_placeable(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsPlayerPlaceable)
-}
-pub(crate) fn uh_class_category(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.category() as i32)
-}
-pub(crate) fn uh_class_type(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.unit_type() as i32)
-}
-/// `(int64_t)gUnitClassTable[(long)class]->mNameStringID`.
-pub(crate) fn sh_class_name_id(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mNameStringID as i64)
-}
-pub(crate) fn sh_class_epoch(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mEpoch as i64)
-}
-/// `(int64_t)mFamily` (an `unsigned long`).
-pub(crate) fn sh_class_family(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.family() as i64)
-}
 /// The unit's class turns (`mAngularAcceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: usize) -> bool {
     with_unit_class(unit, false, |c| c.unit_class().fields.mAngularAcceleration > 0.0)

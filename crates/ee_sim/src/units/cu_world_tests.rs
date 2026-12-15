@@ -751,3 +751,21 @@ fn effect_count_updates_follow_each_install_before_resuming_the_scan() {
         ]
     );
 }
+
+#[test]
+fn attached_graphics_use_distinct_empty_handles() {
+    use crate::world::effects::EffectHandle;
+    let mut unit = crate::world::Unit::new(true);
+    for (value, fire, other) in [
+        (0, None, Some(EffectHandle(0))),
+        (u32::MAX, Some(EffectHandle(u32::MAX)), None),
+        (17, Some(EffectHandle(17)), Some(EffectHandle(17))),
+    ] {
+        unit.complex.mHealEffect.mValue = value;
+        unit.complex.mConversionEffect.mValue = value;
+        unit.complex.mFireEffect.mValue = value;
+        assert_eq!(AttachedEffect::Heal.handle(&unit), other);
+        assert_eq!(AttachedEffect::Conversion.handle(&unit), other);
+        assert_eq!(AttachedEffect::Fire.handle(&unit), fire);
+    }
+}

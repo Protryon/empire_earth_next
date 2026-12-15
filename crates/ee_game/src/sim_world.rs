@@ -28,14 +28,25 @@ fn pool_off(value: Option<&[u8]>) -> bool {
 
 fn owned_world() -> WorldStore {
     // Install the renderer's cache before the world and AI share their session.
-    let mut world = World::with_models(ee_render::model_cache::cache().model_reader());
+    #[cfg(not(test))]
+    let effects = ee_sim::world::effects::Provider::new(&crate::gamecpp::fx_world::GameEffects);
+    #[cfg(test)]
+    let effects = Default::default();
+    let mut world = World::with_renderer(ee_render::model_cache::cache().model_reader(), effects);
     world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
                 .is_some_and(|v| v.as_encoded_bytes().first() == Some(&b'1')),
         );
-        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file));
+        let full_tags: Vec<_> = ee_sim::combat::capture_fold::TAGS
+            .into_iter()
+            .filter_map(|tag| {
+                let name = std::str::from_utf8(tag).expect("ASCII combat tag");
+                std::env::var_os(format!("EE_SIM_CAPTURE_{name}_FULL")).map(|_| u32::from_le_bytes(*tag))
+            })
+            .collect();
+        let result = std::fs::File::create(&path).and_then(|file| world.shared.recording.attach(file, &full_tags));
         if let Err(error) = result {
             eprintln!("Could not open simulation capture {path:?}: {error}");
         }
@@ -129,6 +140,24 @@ pub struct WorldCell {
 }
 
 impl WorldCell {
+    /// Build the publication from this owner's clock and the game's stable
+    /// record addresses. No arena borrow is needed during nested callbacks.
+    #[cfg(not(test))]
+    pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
+        use crate::gamecpp::global_objects::WorldM;
+        let object = crate::gamecpp::records::g_world();
+        ee_sim::world::view::PublishedWorld {
+            clock: self.shared.clock.clone(),
+            records: ee_sim::world::view::WorldRecords {
+                object,
+                rts: object + core::mem::offset_of!(WorldM, rts),
+                fields: object + core::mem::offset_of!(WorldM, fields),
+                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+            },
+        }
+    }
+
     fn new() -> Self {
         #[cfg(not(test))]
         let world = owned_world();
@@ -351,7 +380,16 @@ impl WorldScope {
     }
 
     fn new(guard: Option<AccessMode>) -> Self {
-        Self { token: ee_sim::world::WorldRead::begin(), _guard: guard }
+        use ee_sim::world::WorldRead;
+        #[cfg(not(test))]
+        let token = if ee_sim::world::game_hooks::is_installed() {
+            WorldRead::from_publication(&cell().publication())
+        } else {
+            WorldRead::unpublished()
+        };
+        #[cfg(test)]
+        let token = WorldRead::unpublished();
+        Self { token, _guard: guard }
     }
 
     pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {

@@ -618,17 +618,47 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
 }
 
 #[test]
+fn placement_uses_a_supplied_class_without_replacing_the_actor() {
+    let mut map = Mock::with_tiles(4, 4);
+    let unit = map.add(1, 1, 70, 1, |_| {});
+    let replacement = map.add(2, 1, 91, 1, |_| {}) + 1;
+    let selected = PlacementActor::read(&mut map, unit, replacement);
+    assert_eq!(selected.class.unit_type(), 91);
+    assert_eq!(selected.unit.unwrap().class().unit_type(), 70);
+    let fallback = PlacementActor::read(&mut map, unit, 0);
+    assert_eq!(fallback.class.unit_type(), 70);
+    let editor = PlacementActor::read(&mut map, 0, replacement);
+    assert!(editor.unit.is_none());
+    assert_eq!(editor.class.unit_type(), 91);
+}
+
+#[test]
 fn the_placement_turns_and_grounds_the_place_found() {
     let mut m = Mock::with_tiles(12, 12);
     let me = m.add(5, 5, 60, 1, |_| {});
     let mut t = GeTransformation::IDENTITY;
-    assert!(find_placement(&mut m, [0.0; 3], me, 0, 5, 5, 1, 2, true, false, false, false, &mut t, 0));
+    let mut request = crate::units::uc_produce::FindPlacement {
+        point: [0.0; 3],
+        unit: me,
+        class: 0,
+        x: 5,
+        y: 5,
+        size: 1,
+        rings: 2,
+        flags: [true, false, false, false],
+        target: 0,
+    };
+    let search = PlacementSearch::read(&mut m, request);
+    assert_eq!(search.class.unit_type(), 60);
+    assert!(find_placement(&mut m, search, &mut t));
     assert_eq!(t.m[2][3], 2.0);
     // south: the yaw pi
     assert!(t.m[0][0] < -0.99);
     // no ring and no centre: nothing
     let mut t = GeTransformation::IDENTITY;
-    assert!(!find_placement(&mut m, [0.0; 3], me, 0, 5, 5, 1, 0, true, false, false, false, &mut t, 0));
+    request.rings = 0;
+    let search = PlacementSearch::read(&mut m, request);
+    assert!(!find_placement(&mut m, search, &mut t));
     assert_eq!(t, GeTransformation::IDENTITY);
 }
 
@@ -806,13 +836,14 @@ fn a_resource_spot_prefers_the_units_path_area() {
     let me = m.add(9, 5, 101, 1, |_| {});
     let mine = m.add(7, 5, 102, 0, |_| {});
     let mut at = [0.0, 0.0, 0.0];
-    assert!(find_resource_spot(&mut m, me, mine, &mut at));
+    let resource = m.record(mine);
+    assert!(find_resource_spot(&mut m, me, mine, resource, &mut at));
     // the mine's own tile first (a small target), then its ring nearest the unit; the path area (x >= 8) first
     assert_eq!(at[0].floor(), 8.0);
     let mut at2 = [0.0; 3];
     assert!(find_next_free_tile(&mut m, me, mine, &mut at2));
     let mut at3 = [0.0; 3];
-    assert!(wall_spot(&mut m, me, mine, &mut at3));
+    assert!(wall_spot(&mut m, me, mine, resource, &mut at3));
     assert_eq!(at2, at3);
 }
 

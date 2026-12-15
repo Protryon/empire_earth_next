@@ -208,10 +208,19 @@ pub(crate) fn md_can_be_attacked(rec: &FormCallHead) -> bool {
 }
 /// `gUnitSetManager.Contains(mPicked->mComplexUnit->GetUnitClass()->GetUnitType(), mFirst->mStats->mWonderUnitSet)`.
 pub(crate) fn md_in_wonder_set(rec: &FormCallHead) -> bool {
-    let (picked, first) = (r::unit_handle_opt(rec.o.mPicked), r::unit_handle_opt(rec.o.mFirst));
-    let unit_type = r::uc(class_of(complex_of(picked))).mUnitType;
-    let set = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(first).mStats)).mWonderUnitSet;
-    ee_sim::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as u32)
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| {
+                let units = world.units();
+                let picked = units.get(rec.o.mPicked?)?;
+                let complex = units.get(picked.unit.mComplexUnit?)?;
+                let unit_type = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
+                let first = units.get(rec.o.mFirst?)?;
+                let set = world.upgrade(first.unit.mStats?.raw_u64())?.fields.mWonderUnitSet;
+                Some(ee_sim::app::unit_sets::contains_in(world, set as u32 as usize, unit_type as u32))
+            })
+        })
+        .unwrap_or(false)
 }
 pub(crate) fn md_send_load_garrison(rec: &FormCallHead) {
     let (picked, first) = (r::unit_handle_opt(rec.o.mPicked), r::unit_handle_opt(rec.o.mFirst));
@@ -242,10 +251,6 @@ pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) {
 }
 pub(crate) fn uh_send_load(unit_type: i32) {
     send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
-}
-/// `EEUnitClassCount()`.
-pub(crate) fn uh_class_count() -> i32 {
-    crate::tech_tree::objects::class_count() as i32
 }
 /// `gWorld.GetCurrentPlayer()->mPlayerID`.
 pub(crate) fn uh_local_player() -> i32 {
@@ -547,8 +552,9 @@ use crate::screens::unit_hack::UnitHack;
 use crate::screens::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
 
 pub(crate) fn mf_new_unit_hack(rec: &FormCallHead) {
-    let mut lists = UnitLists::default();
-    let units = UnitHack::new(&mut FormHost { c: &mut Ffi, lists: &mut lists });
+    let Some(owner) = rec.owner else { return };
+    let units = owner.inspect(std::panic::Location::caller(), |world| UnitHack::new(world.unit_classes()));
+    let lists = UnitLists::default();
     with_objects(form(rec) as usize, |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
 }
 

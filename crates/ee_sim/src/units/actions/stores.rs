@@ -121,17 +121,18 @@ impl ActionReads<'_> {
         self.note(ActionNote::DeathEffect, 0, 0);
         #[cfg(not(test))]
         {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            use crate::world::effects::{EffectPlace, EffectRequest};
             let unit = self.host.unit;
-            let graphic_effect = self.host.inspect_link(|w, _| {
+            let death = self.host.inspect_link(|w, _| {
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 if !u.is_complex() {
                     return None;
                 }
-                Some(crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1))
+                let graphic_effect = crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1);
+                Some((w.shared.effects, graphic_effect))
             });
-            if let Some(graphic_effect) = graphic_effect {
-                effects().create(&EffectRequest {
+            if let Some((effects, graphic_effect)) = death {
+                effects.create(&EffectRequest {
                     graphic_effect,
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 });

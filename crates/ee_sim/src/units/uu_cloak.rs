@@ -43,7 +43,7 @@ pub trait CkHost {
     fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
     fn set_cloak(&mut self, target: Self::Target, handle: u32);
     fn cloak(&mut self, unit: u64) -> (Self::Target, u32);
-    fn destroy(&mut self, handle: u32);
+    fn destroy(&mut self, target: &Self::Target, handle: u32);
 }
 
 /// `(long)` of a small float: a truncation
@@ -306,7 +306,7 @@ pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
     let (target, handle) = h.cloak(unit);
     if handle as i32 > 0 {
-        h.destroy(handle);
+        h.destroy(&target, handle);
         h.set_cloak(target, 0);
     }
 }
@@ -485,8 +485,8 @@ pub mod game {
                 (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
             })
         }
-        fn destroy(&mut self, handle: u32) {
-            host_fwd::destroy_effect(handle);
+        fn destroy(&mut self, target: &Self::Target, handle: u32) {
+            target.destroy(handle);
         }
     }
 
@@ -597,7 +597,7 @@ mod tests {
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
         cloak: u32,
         created: EffectCreated,
-        destroyed: Vec<u32>,
+        destroyed: Vec<(u64, u32)>,
     }
     impl CkHost for Mock {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
@@ -624,8 +624,8 @@ mod tests {
         fn cloak(&mut self, unit: u64) -> (u64, u32) {
             (unit, self.cloak)
         }
-        fn destroy(&mut self, handle: u32) {
-            self.destroyed.push(handle)
+        fn destroy(&mut self, target: &Self::Target, handle: u32) {
+            self.destroyed.push((*target, handle))
         }
     }
     fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {
@@ -748,6 +748,16 @@ mod tests {
         assert!(h.destroyed.is_empty());
     }
     #[test]
+    fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
+        let mut h = Mock { cloak: u32::MAX, ..Default::default() };
+        remove_cloak_effect(&mut h, 35);
+        assert_eq!(h.cloak, u32::MAX);
+        h.cloak = 8;
+        remove_cloak_effect(&mut h, 42);
+        assert_eq!(h.destroyed, [(42, 8)]);
+        assert_eq!(h.cloak, 0);
+    }
+    #[test]
     fn the_cloak_effect_is_kept_and_removed() {
         let mut h = Mock { created: EffectCreated { result: 0, handle: EffectHandle(5) }, ..Default::default() };
         add_cloak_effect(&mut h, 1);
@@ -757,7 +767,7 @@ mod tests {
         assert_eq!(h.cloak, 5);
         remove_cloak_effect(&mut h, 1);
         remove_cloak_effect(&mut h, 1);
-        assert_eq!(h.destroyed, [5]);
+        assert_eq!(h.destroyed, [(1, 5)]);
         assert_eq!(h.cloak, 0);
     }
 }

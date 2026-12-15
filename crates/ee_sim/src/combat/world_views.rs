@@ -1,6 +1,6 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
 #[cfg(not(test))]
-use crate::world::effects::{effects, EffectPlace, EffectRequest};
+use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
 #[cfg(not(test))]
 use ee_base::math::types::Ge3DPoint;
@@ -139,12 +139,15 @@ fn x_action(func: u32, unit: u64, target: u64, before: u32) {
 #[cfg(not(test))]
 pub(super) fn unit_sparks(unit: u64) {
     const CLASS_EFFECT_IMPACT_SPARKS: usize = 9;
-    let Some(graphic_effect) = read_world(|w| {
-        Some(UnitView::from_world_handle(w, unit)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS))
+    let Some((effects, graphic_effect)) = read_world(|w| {
+        Some((
+            w.shared.effects,
+            UnitView::from_world_handle(w, unit)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS),
+        ))
     }) else {
         return;
     };
-    effects().create(&EffectRequest {
+    effects.create(&EffectRequest {
         graphic_effect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
@@ -153,28 +156,36 @@ pub(super) fn unit_sparks(unit: u64) {
 #[cfg(not(test))]
 pub(super) fn terrain_sparks([x, y]: [i32; 2]) {
     const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
-    let Some((height, graphic_effect)) = read_world(|w| {
+    let Some((effects, height, graphic_effect)) = read_world(|w| {
         let height = w.map()?.tile(i64::from(x), i64::from(y))?.height();
-        Some((height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
+        Some((w.shared.effects, height, w.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64))
     }) else {
         return;
     };
     let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
-    effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+    effects.create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
 }
 
 #[cfg(not(test))]
 pub(super) fn special_effect(class: u64, from: u64, to: u64) {
     const CLASS_EFFECT_SPECIAL_ATTACK: usize = 18;
-    let Some(graphic_effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)) else { return };
-    effects().create(&EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
+    let Some((effects, graphic_effect)) = read_world(|w| {
+        Some((w.shared.effects, w.unit_classes().by_handle(class)?.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)))
+    }) else {
+        return;
+    };
+    effects.create(&EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
 }
 
 #[cfg(not(test))]
 pub(super) fn flash(class: u64, unit: u64) {
     const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
-    let Some(graphic_effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)) else { return };
-    effects().create(&EffectRequest {
+    let Some((effects, graphic_effect)) = read_world(|w| {
+        Some((w.shared.effects, w.unit_classes().by_handle(class)?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)))
+    }) else {
+        return;
+    };
+    effects.create(&EffectRequest {
         graphic_effect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
@@ -183,12 +194,17 @@ pub(super) fn flash(class: u64, unit: u64) {
 #[cfg(not(test))]
 pub(super) fn shot_effect(class: u64, unit: u64, target: u64, [x, y, z]: [f32; 3]) {
     const CLASS_EFFECT_SHOT: usize = 20;
-    let (graphic_effect, place) = if target == 0 {
-        let effect = read_class(class, |c| c.links.mShotEffect.raw() as u64).unwrap_or(0);
-        (effect, EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 })
-    } else {
-        let Some(effect) = read_class(class, |c| c.effect_handle(CLASS_EFFECT_SHOT)) else { return };
-        (effect, EffectPlace::BetweenUnits { from: unit, to: target })
+    let Some((effects, graphic_effect, place)) = read_world(|world| {
+        let class = world.unit_classes().by_handle(class);
+        let (graphic, place) = if target == 0 {
+            let effect = class.map_or(0, |c| c.links.mShotEffect.raw() as u64);
+            (effect, EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 })
+        } else {
+            (class?.effect_handle(CLASS_EFFECT_SHOT), EffectPlace::BetweenUnits { from: unit, to: target })
+        };
+        Some((world.shared.effects, graphic, place))
+    }) else {
+        return;
     };
-    effects().create(&EffectRequest { graphic_effect, place });
+    effects.create(&EffectRequest { graphic_effect, place });
 }

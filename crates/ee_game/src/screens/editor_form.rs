@@ -376,6 +376,8 @@ pub trait EditorFormHost: SeplHost {
 
 /// The editor form.
 pub struct EditorForm {
+    #[cfg(not(test))]
+    pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     /// Stable key of the world form that owns this editor.
     shell: usize,
@@ -390,8 +392,14 @@ pub struct EditorForm {
 }
 
 impl EditorForm {
-    pub fn new(shell: usize, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
+    pub(crate) fn new(
+        shell: usize,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
+        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> Self {
         EditorForm {
+            #[cfg(not(test))]
+            owner,
             shell,
             session,
             model: SharedEditorModel::default(),

@@ -243,9 +243,14 @@ impl crate::units::player::PlayerQuery for Visibility {
 }
 
 /// Preserve the manager's status and handle separately: a caller may use either one.
-pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> crate::world::effects::EffectCreated {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    effects().create(&EffectRequest {
+pub(crate) fn create_unit_effect(
+    provider: crate::world::effects::Provider,
+    unit: u64,
+    effect: u64,
+    keeps_unit: bool,
+) -> crate::world::effects::EffectCreated {
+    use crate::world::effects::{EffectPlace, EffectRequest};
+    provider.create(&EffectRequest {
         graphic_effect: effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
     })
@@ -307,12 +312,6 @@ pub(crate) fn world_float(row: u32) -> f32 {
     ee_data::tables::ee_data_world_entry(row).mFloatValue
 }
 use ee_data::world_constants::EEWorldConstant as W;
-
-/// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
-pub(crate) fn destroy_effect(handle: u32) {
-    use crate::world::effects::{effects, EffectHandle};
-    effects().destroy(EffectHandle(handle));
-}
 
 /// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
 pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
@@ -654,18 +653,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
         super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index).live(unit)
-    }
-    fn destroy_heal_effect(&mut self, unit: u64) {
-        let effect = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
-        destroy_effect(effect);
-    }
-    fn destroy_fire_effect(&mut self, unit: u64) {
-        let effect = with_unit(unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
-        destroy_effect(effect);
-    }
-    fn destroy_conversion_effect(&mut self, unit: u64) {
-        let effect = with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
-        destroy_effect(effect);
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32).raise(1);

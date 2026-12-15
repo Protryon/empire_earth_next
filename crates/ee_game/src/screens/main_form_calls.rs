@@ -647,7 +647,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             _ => 0,
         },
         EE_SCREENS_MF_OP_MD_DAMAGE => {
-            io.f[0] = c.md_damage(a, b);
+            io.f[0] = c.md_damage(rec, a, b);
             0
         }
         EE_SCREENS_MF_OP_MD_FIRST_FIELD => {

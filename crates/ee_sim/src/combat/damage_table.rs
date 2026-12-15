@@ -5,7 +5,6 @@
 //! Readers borrow their class table or copy the row they need before the next database load.
 
 use crate::combat::{damage_row, EeCombatDamageRowIn, DAMAGE_COLUMNS};
-use crate::world::unit_class::{ClassQuery, UnitClassTable};
 
 /// The base table (`gDamageTable`).
 pub const EE_COMBAT_DAMAGE_BASE: u32 = 0;
@@ -100,24 +99,6 @@ impl DamageTables {
     pub fn apply_in(self, world: &mut crate::World) -> Self {
         std::mem::replace(&mut world.unit_classes_mut().damage, self)
     }
-}
-
-struct DamageFactor {
-    family: i32,
-    ammo: i32,
-}
-
-impl ClassQuery for DamageFactor {
-    type Output = f32;
-
-    fn read(self, classes: &UnitClassTable) -> f32 {
-        classes.damage_factor(self.family, self.ammo)
-    }
-}
-
-/// `gDamageTable[row][column]` (the base table): 0 out of range or before a load.
-pub fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
-    DamageFactor { family: row, ammo: column }.query()
 }
 
 #[cfg(test)]

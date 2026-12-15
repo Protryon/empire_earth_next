@@ -472,15 +472,16 @@ fn a_submarine_dives_to_its_depth_above_the_seabed() {
     let mut w = World::new(8, 8);
     let sub = w.add(2, 3, 9, 1, |c| c.mCruiseAltitude = 1.5);
     // its disc of tiles (0.5 + 1 around (2.5, 3.5)); the highest mesh point under them
-    let ground = seabed_under(&mut w, sub, 2.5, 3.5);
+    let map = w.map();
+    let ground = seabed_under(&mut w, sub, map, 2.5, 3.5);
     assert!((ground - 0.9).abs() < 1e-6, "{ground}");
-    assert_eq!(seabed_depth(&mut w, sub, [2.5, 3.5, 0.5]), -0.4);
-    assert_eq!(seabed_depth(&mut w, sub, [2.5, 3.5, 1.0]), -1.5);
-    assert_eq!(adjust_dive_depth(&mut w, sub, [2.5, 3.5, 0.5]), -0.4);
-    assert_eq!(adjust_dive_depth(&mut w, sub, [2.5, 3.5, 1.0]), 0.995);
+    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 0.5]), -0.4);
+    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 1.0]), -1.5);
+    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 0.5]), -0.4);
+    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 1.0]), 0.995);
     // off the mesh: 0
     let edge = w.add(7, 7, 9, 1, |c| c.mCruiseAltitude = 1.0);
-    assert_eq!(seabed_under(&mut w, edge, 7.5, 7.5), 0.0);
+    assert_eq!(seabed_under(&mut w, edge, map, 7.5, 7.5), 0.0);
 }
 
 #[test]
@@ -509,8 +510,10 @@ fn the_radius_and_the_angle_from_north_follow_the_facing() {
     let ahead = w.add(4, 6, 1, 1, |_| {});
     let side = w.add(6, 4, 1, 1, |_| {});
     // facing north: a unit straight north sees it end on (the full radius); one to the side a tenth
-    assert_eq!(unit_radius(&mut w, a, ahead), 2.0);
-    assert_eq!(unit_radius(&mut w, a, side), 0.2);
+    let actor = w.record(a);
+    let transform = w.transform(actor.0.complex);
+    assert_eq!(unit_radius(&actor, w.record(ahead).0.location, transform), 2.0);
+    assert_eq!(unit_radius(&actor, w.record(side).0.location, transform), 0.2);
     assert_eq!(angle_from_north([0.0, 5.0, 0.0], [0.0, 0.0, 0.0]), 0.0);
     let east = angle_from_north([5.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
     assert!((east - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
@@ -618,14 +621,18 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut out);
+    let wall = WallClass::read(&mut w, class + 1);
+    assert_eq!(wall.record_type(), 0x60);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut again);
+    let wall = WallClass::read(&mut w, class + 1);
+    assert_eq!(wall.record_type(), 0x60);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }
@@ -650,13 +657,15 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut w = World::new(16, 16);
     let unit = w.add(2, 2, 1, 1, |_| {});
     let mut tile = [8, 10];
+    let record = w.record(unit);
+    let origin = [record.tile_x(), record.tile_y()];
     w.path = Some([8, 10]);
-    assert_eq!(path_length_to(&mut w, unit, &mut tile, 100, false), 10.0);
+    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 100, false), 10.0);
     assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
-    assert_eq!(path_length_to(&mut w, unit, &mut tile, 3, false), 10000.0);
+    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 3, false), 10000.0);
     assert_eq!(tile, [-1, -1]);
 }
 
@@ -718,19 +727,23 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
         c.mInnerCollisionSphere = 1.0;
     });
     let _ = flag;
+    let can_place = |w: &mut World, ty, at, position| {
+        let site = EditorSite::read(w, ty, position);
+        editor_can_place(w, 1, at, site)
+    };
     // into a transport under the mouse: only the edges count
     w.add(0, 10, 0x70, 1, |_| {});
-    assert!(editor_can_place(&mut w, 1, 0x70, [5.5, 5.5, 0.0], 5, 5));
-    assert!(!editor_can_place(&mut w, 1, 0x70, [0.5, 5.5, 0.0], 0, 5));
+    assert!(can_place(&mut w, 0x70, [5.5, 5.5, 0.0], [5, 5]));
+    assert!(!can_place(&mut w, 0x70, [0.5, 5.5, 0.0], [0, 5]));
     // a complex unit on open ground, then next to another unit
-    assert!(editor_can_place(&mut w, 1, 0x50, [5.5, 5.5, 0.0], 5, 5));
+    assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
     w.add(6, 5, 1, 2, |_| {});
-    assert!(editor_can_place(&mut w, 1, 0x50, [5.5, 5.5, 0.0], 5, 5));
-    assert!(!editor_can_place(&mut w, 1, 0x50, [6.0, 5.5, 0.0], 5, 5));
-    assert!(editor_can_place(&mut w, 1, 0x50, [9.5, 9.5, 0.0], 9, 9));
+    assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
+    assert!(!can_place(&mut w, 0x50, [6.0, 5.5, 0.0], [5, 5]));
+    assert!(can_place(&mut w, 0x50, [9.5, 9.5, 0.0], [9, 9]));
     // off the map: never; the type 0x167 on the map: anywhere but the edges
-    assert!(!editor_can_place(&mut w, 1, 0x50, [20.5, 5.5, 0.0], 20, 5));
-    assert!(editor_can_place(&mut w, 1, 0x167, [5.5, 5.5, 0.0], 5, 5));
+    assert!(!can_place(&mut w, 0x50, [20.5, 5.5, 0.0], [20, 5]));
+    assert!(can_place(&mut w, 0x167, [5.5, 5.5, 0.0], [5, 5]));
 }
 
 #[test]

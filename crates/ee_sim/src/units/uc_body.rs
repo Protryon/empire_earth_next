@@ -2,7 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest, Provider};
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
@@ -638,10 +638,10 @@ pub trait UcHost {
                 .graphic_effects
                 .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
                 as u64;
-            self.create_effect_at(EffectRequest {
-                graphic_effect,
-                place: EffectPlace::BetweenUnits { from: unit, to: unit },
-            });
+            self.create_effect_at(
+                model.assets.effects,
+                EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
+            );
         }
         #[cfg(test)]
         panic!("unexpected horse breath {unit} {state}")
@@ -958,8 +958,8 @@ pub trait UcHost {
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         #[cfg(not(test))]
         {
-            use crate::units::uc_host_fwd::{class_links, unit_effect};
-            unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
+            let trail = crate::units::uc_view::ClassEffect::trail(class)?;
+            crate::units::host_fwd::create_unit_effect(trail.provider, unit, trail.handle, false);
             Some(crate::units::uc_view::ClassEffect::trail(class)?.fields().mTime1 as i32)
         }
         #[cfg(test)]
@@ -988,12 +988,10 @@ pub trait UcHost {
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
         {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            if let Some(links) = crate::units::uc_host_fwd::class_links(class) {
-                effects().create(&EffectRequest {
-                    graphic_effect: links.mRippleEffect.raw() as u64,
-                    place: EffectPlace::Transformation(*at),
-                });
+            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) {
+                ripple
+                    .provider
+                    .create(&EffectRequest { graphic_effect: ripple.handle, place: EffectPlace::Transformation(*at) });
             }
         }
         #[cfg(test)]
@@ -1020,8 +1018,12 @@ pub trait UcHost {
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
         (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.spawn())
     }
-    fn muzzle_flash(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
+    fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
+        crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+            let flash = class?.links.mMuzzleFlashEffect.raw() as u64;
+            (flash != 0).then_some((world.shared.effects, flash))
+        })
+        .flatten()
     }
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack(false, unit, target, false)
@@ -1526,16 +1528,16 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected range query on {unit} for {target}");
     }
-    fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
-        let (graphic, effects) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+    fn healing_graphic(&self, unit: u64) -> Option<(Provider, u64, u32)> {
+        let (graphic, effects, provider) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
             let graphic = class?.links.mHealEffect.raw() as u64;
-            (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone()))
+            (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone(), world.shared.effects))
         })??;
         let fields = effects.active_fields(graphic).unwrap_or_default();
-        Some((graphic, fields.mKind as u32))
+        Some((provider, graphic, fields.mKind as u32))
     }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        crate::world::effects::effects().create(&request)
+    fn create_effect_at(&mut self, provider: Provider, request: EffectRequest<'static>) -> EffectCreated {
+        provider.create(&request)
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
         crate::units::rec::with_unit(unit, |u| EffectHandle(u.complex.mHealEffect.mValue)).unwrap_or_default()
@@ -1593,6 +1595,32 @@ pub trait UcHost {
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Current, input);
     }
+    /// A creation callback may have changed the class. Resolve its link and
+    /// the renderer belonging to that class in the same post-callback read.
+    fn attachment_profile(&mut self, class: u64) -> (Provider, crate::units::uc_create::ClassProfile) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_create::ClassProfile;
+            crate::units::unit_queries::UnitQueries { class, unit: 0 }.inspect_target(|target| {
+                let profile = target
+                    .dispatch()
+                    .map(|ctx| ClassProfile::from_class(ctx.class, ctx.world.unit_classes()))
+                    .unwrap_or_default();
+                (target.world.shared.effects, profile)
+            })
+        }
+        #[cfg(test)]
+        {
+            (Provider::default(), self.class_profile(class))
+        }
+    }
+    fn attach_effect(&mut self, unit: u64, provider: Provider, effect: u64, keep: bool) {
+        #[cfg(not(test))]
+        crate::units::host_fwd::create_unit_effect(provider, unit, effect, keep);
+        #[cfg(test)]
+        panic!("unexpected attachment {effect} on {unit} (keep={keep}, provider={provider:?})");
+    }
+
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
@@ -1629,7 +1657,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         return;
     }
     h.play_animation(unit, 3);
-    let Some((graphic_effect, kind)) = h.healing_graphic(unit) else { return };
+    let Some((provider, graphic_effect, kind)) = h.healing_graphic(unit) else { return };
     // Starting the animation can re-enter the simulation. Resolve the target again.
     let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
         Some(EffectPlace::BetweenUnits { from: unit, to: h.heal_target(goal) })
@@ -1639,7 +1667,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         None
     };
     let handle = if let Some(place) = place {
-        let created = h.create_effect_at(EffectRequest { graphic_effect, place });
+        let created = h.create_effect_at(provider, EffectRequest { graphic_effect, place });
         if created.result != 0 {
             return;
         }
@@ -1759,11 +1787,10 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.assign_unit_goal(created, goal);
     h.start_unit_action(created, ACTION_ADVANCE);
     h.unit_action_changed(created);
-    let flash = h.muzzle_flash(created);
-    if flash != 0 {
+    if let Some((provider, flash)) = h.muzzle_flash(created) {
         let [x, y, z] = point;
         let at = ee_base::math::types::Ge3DPoint { x, y, z };
-        h.create_effect_at(EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } });
+        h.create_effect_at(provider, EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } });
     }
 }
 

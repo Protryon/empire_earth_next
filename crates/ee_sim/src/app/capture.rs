@@ -90,9 +90,9 @@ impl std::fmt::Debug for Recording {
 impl Recording {
     /// Attach the game-provided writer once, before running the session.
     /// A second attachment cannot redirect an existing session's records.
-    pub fn attach(&self, file: File) -> std::io::Result<()> {
+    pub fn attach(&self, file: File, full_combat_tags: &[u32]) -> std::io::Result<()> {
         self.stream
-            .set(Mutex::new(CaptureStream::new(BufWriter::new(file))))
+            .set(Mutex::new(CaptureStream::new(BufWriter::new(file), full_combat_tags)))
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "capture already attached"))
     }
 }
@@ -109,7 +109,7 @@ struct CaptureStream<W> {
 }
 
 impl<W> CaptureStream<W> {
-    fn new(writer: W) -> Self {
+    fn new(writer: W, full_combat_tags: &[u32]) -> Self {
         Self {
             writer,
             filters: Default::default(),
@@ -118,7 +118,7 @@ impl<W> CaptureStream<W> {
             civ_manager_done: false,
             area_templates_done: false,
             economy: Default::default(),
-            combat: crate::combat::capture_fold::folders(),
+            combat: crate::combat::capture_fold::folders(full_combat_tags),
         }
     }
 
@@ -237,7 +237,7 @@ pub(crate) mod tests {
     fn recorded_on(label: &str, owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
         let name = format!("ee-sim-capture-{}-{:?}-{label}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
-        owner.attach(File::create_new(&path).unwrap()).unwrap();
+        owner.attach(File::create_new(&path).unwrap(), &[]).unwrap();
         run(&owner);
         owner.flush();
         drop(owner);
@@ -418,10 +418,10 @@ pub(crate) mod tests {
 
     #[test]
     fn decision_tables_are_emitted_once_per_recording_across_games() {
-        let mut recording = CaptureStream::new(Vec::<u8>::new());
+        let mut recording = CaptureStream::new(Vec::<u8>::new(), &[]);
         assert!(recording.claim_decision_tables());
         assert!(!recording.claim_decision_tables());
-        let mut next = CaptureStream::new(Vec::<u8>::new());
+        let mut next = CaptureStream::new(Vec::<u8>::new(), &[]);
         assert!(next.claim_decision_tables());
         assert!(!recording.claim_decision_tables());
     }

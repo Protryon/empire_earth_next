@@ -199,7 +199,7 @@ fn world(kind: i32) -> World {
     let kept = graphic as u64;
     World {
         session: ee_sim::world::game_hooks::test_shared(),
-        token: ee_sim::world::WorldRead::begin(),
+        token: ee_sim::world::WorldRead::unpublished(),
         unit_ids,
         unit_handles,
         _class: class,
