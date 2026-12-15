@@ -145,8 +145,12 @@ fn edit_fields<R>(body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
 }
 
 /// Resolve a followed unit using the same live-unit policy as the camera.
-pub(crate) fn unit(targets: &CameraTargets, slot: u32) -> P {
-    ee_sim::units::ffi::UnitLookup::Live.resolve(targets.unit(slot))
+pub(crate) fn unit(owner: &crate::sim_world::WorldCell, targets: &CameraTargets, slot: u32) -> P {
+    let id = targets.unit(slot);
+    if id == EE_APP_CAMERA_NO_UNIT {
+        return 0;
+    }
+    owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
 }
 
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
@@ -226,11 +230,20 @@ pub fn follow(unit: P, flag: bool, duration: f32, yaw: f32, pitch: f32) {
 
 /// Replace paired targets as one follow operation. Clearing A can
 /// release a unit, so resolve B again afterwards before clearing it.
-pub(crate) fn swap_unit(targets: &CameraTargets, old: P, new: P) {
+pub(crate) fn swap_unit(owner: &crate::sim_world::WorldCell, targets: &CameraTargets, old: P, new: P) {
     let mut host = CameraIoHost(targets);
-    let a = unit(targets, EE_APP_CAMERA_UNIT_A);
-    if unit(targets, EE_APP_CAMERA_UNIT_B) == old && a == old {
-        let id = unit_id(new);
+    let (a, b) = owner.inspect(std::panic::Location::caller(), |w| {
+        let resolve = |slot| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot));
+        (resolve(EE_APP_CAMERA_UNIT_A), resolve(EE_APP_CAMERA_UNIT_B))
+    });
+    if b == old && a == old {
+        let id = if new == 0 {
+            EE_APP_CAMERA_NO_UNIT
+        } else {
+            owner.inspect(std::panic::Location::caller(), |w| {
+                w.units().get_by_handle(new as u64).expect("replacement unit").rts.mUnitID
+            })
+        };
         host.apply(|c, h| {
             let (face, yaw, pitch) = (c.mIsFollowingUnitB, c.mTurnYaw, c.mTurnPitch);
             camera::follow(c, h, id, face, 1., yaw, pitch)
@@ -239,7 +252,7 @@ pub(crate) fn swap_unit(targets: &CameraTargets, old: P, new: P) {
         if a == old {
             camera::clear_unit_a(&mut host);
         }
-        if unit(targets, EE_APP_CAMERA_UNIT_B) == old {
+        if unit(owner, targets, EE_APP_CAMERA_UNIT_B) == old {
             host.apply(camera::clear_unit_b);
         }
     }

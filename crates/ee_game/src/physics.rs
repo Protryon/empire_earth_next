@@ -1149,7 +1149,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(&session.camera, 0) == 0
+        || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
     {
         crate::gamecpp::camera_host::update(&session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
@@ -1521,8 +1521,8 @@ fn queue_message(p: P, message: P) {
 
 /// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
 /// switch to it.
-fn swap_unit(view: WorldView<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
-    crate::gamecpp::camera_io::swap_unit(camera, old, new);
+fn swap_unit(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
+    crate::gamecpp::camera_io::swap_unit(frame.owner, camera, old, new);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
         &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
@@ -1534,7 +1534,7 @@ fn swap_unit(view: WorldView<'_>, camera: &ee_sim::world::camera_targets::Camera
             Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
         })
         .expect("live swap units");
-    scenario_replace_unit(view, old_id, new_id);
+    scenario_replace_unit(frame.world, old_id, new_id);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
 
@@ -1553,7 +1553,7 @@ fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_ta
             let _ = (swaps, frame);
         },
         |old, new| {
-            swap_unit(frame.world, camera, old, new);
+            swap_unit(frame, camera, old, new);
             ee_sim::units::cu_fwd_view::unit_dereference(old as u64);
             ee_sim::units::cu_fwd_view::unit_dereference(new as u64);
         },
