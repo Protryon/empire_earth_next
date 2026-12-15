@@ -473,19 +473,29 @@ pub(super) fn tech_available(player: u64, technology: i64) -> bool {
     available(node_of(player as usize, technology))
 }
 
-/// A missing technology leaves the caller's destination unchanged. A missing
-/// calamity record instead means the caster needs to be at the target.
+/// Both the command's range and the goal's class come from the caster's
+/// current player. A missing technology has no snapshot. A missing slot
+/// leaves the technology's index intact but requires reaching the target.
 #[cfg(not(test))]
-pub(super) fn calamity_origin_range(unit: u64, technology: i32) -> Option<([f32; 3], u32)> {
-    crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
-        let source = crate::units::rec::unit_in(world, handle)?;
-        let owner = world.player_handle(source.rts.mPlayer?);
-        if owner == 0 {
-            return None;
-        }
-        let (_, class) = TechnologyCalamity(technology).read(world, owner)?;
-        Some((super::uu_cases::unit_position_in(world, source), class.map_or(0, |c| c.range as u32)))
-    })?
+pub(super) struct Caster {
+    pub origin: [f32; 3],
+    pub index: u32,
+    pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
+}
+
+#[cfg(not(test))]
+impl Caster {
+    pub fn read(unit: u64, technology: i32) -> Option<Self> {
+        crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+            let source = rec::unit_in(world, handle)?;
+            let owner = world.player_handle(source.rts.mPlayer?);
+            if owner == 0 {
+                return None;
+            }
+            let (index, class) = TechnologyCalamity(technology).read(world, owner)?;
+            Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
+        })?
+    }
 }
 
 pub(super) fn space_wall_available(player: u64) -> bool {

@@ -526,12 +526,9 @@ pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 impl GoalSplitHost for FfiSplit<'_> {
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        use super::player::PlayerQuery;
-        let Some((index, class)) = super::rec::with_world_unit(unit, |world, _, caster| {
-            let player = super::rec::player_handle_in(world, caster.rts.mPlayer);
-            super::tech_cases::TechnologyCalamity(io.i[0] as i32).read(world, player)
-        })
-        .flatten() else {
+        let Some(super::tech_cases::Caster { index, class, .. }) =
+            super::tech_cases::Caster::read(unit, io.i[0] as i32)
+        else {
             return 0;
         };
         io.i[0] = i64::from(index);
