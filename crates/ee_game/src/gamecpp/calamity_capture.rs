@@ -585,6 +585,7 @@ pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32
 
 /// EECalamityCaptureUpdate: the class's Update of the calamity and, capturing, its CALW record.
 pub fn ee_gamecpp_capture_calamity_update(
+    owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     kl: *mut c_void,
     k: *mut c_void,
@@ -592,7 +593,7 @@ pub fn ee_gamecpp_capture_calamity_update(
 ) -> i32 {
     let (kl, k) = (kl as P, k as P);
     if !env.calamities.recording.active() {
-        return super::calamity_objects::run_class(env, kl, k, cc::Phase::Update { elapsed });
+        return super::calamity_objects::run_class(Some(owner), env, kl, k, cc::Phase::Update { elapsed });
     }
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -603,7 +604,7 @@ pub fn ee_gamecpp_capture_calamity_update(
         e.clear();
         e.collecting += 1;
     }
-    let result = super::calamity_objects::run_class(env, kl, k, cc::Phase::Update { elapsed });
+    let result = super::calamity_objects::run_class(Some(owner), env, kl, k, cc::Phase::Update { elapsed });
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
     r.i32(result as i32);
@@ -814,10 +815,10 @@ pub fn ee_gamecpp_capture_calamity_start(
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
-            super::calamity_objects::run_class(env, kl, k, cc::Phase::Stop);
+            super::calamity_objects::run_class(None, env, kl, k, cc::Phase::Stop);
             false
         } else {
-            super::calamity_objects::run_class(env, kl, k, cc::Phase::Start) != 0
+            super::calamity_objects::run_class(None, env, kl, k, cc::Phase::Start) != 0
         }
     };
     if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {

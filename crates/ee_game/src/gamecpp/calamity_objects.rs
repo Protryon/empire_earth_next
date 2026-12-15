@@ -591,7 +591,11 @@ pub fn calamity_destroy_classes(env: &ee_sim::world::environment::Environment) {
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
 /// ones that report 7 (done) stopped (CALT) and deleted.
-pub fn calamity_update_all(env: &ee_sim::world::environment::Environment, elapsed: f32) {
+pub fn calamity_update_all(
+    owner: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+    elapsed: f32,
+) {
     let index = &env.calamities;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
@@ -605,7 +609,7 @@ pub fn calamity_update_all(env: &ee_sim::world::environment::Environment, elapse
     while let Some(c) = index.active_handle(i) {
         let before = cal(c).mTimeAlive;
         let update =
-            cap::ee_gamecpp_capture_calamity_update(env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
+            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
         if index.recording.active() {
             // TEST ONLY (ee/EETechCapture.h)
             let mut r = cap::Record::default();
@@ -803,7 +807,13 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
 }
 
 /// Build the class parameters and sounds for this phase.
-pub fn run_class(env: &ee_sim::world::environment::Environment, kl: P, c: P, phase: cc::Phase) -> i32 {
+pub fn run_class(
+    update_owner: Option<&crate::sim_world::WorldCell>,
+    env: &ee_sim::world::environment::Environment,
+    kl: P,
+    c: P,
+    phase: cc::Phase,
+) -> i32 {
     let table = env.graphic_effects();
     let mut m = media(table, kl);
     if matches!(phase, cc::Phase::Update { .. }) {
@@ -817,7 +827,7 @@ pub fn run_class(env: &ee_sim::world::environment::Environment, kl: P, c: P, pha
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(env, phase, kl, c, &run.params, [sound, secondary])
+    super::calamity_io::class_run(update_owner, env, phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).

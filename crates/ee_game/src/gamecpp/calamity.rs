@@ -447,7 +447,31 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         v,
     );
     let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    ee_sim::tech::calamity_views::affected_tiles(areas, v, player)
+    let Some(owner) = run.update_owner else {
+        // Leprosy start displays the whole footprint. Only ApplyEffect
+        // (an update operation) runs immunity searches.
+        debug_assert!(player.is_none());
+        let map = super::map::world_map();
+        return v
+            .iter()
+            .copied()
+            .filter(|[x, y]| super::map::map_tile(map, i64::from(*x), i64::from(*y)) != 0)
+            .collect();
+    };
+    let Some((mut tiles, protected)) = owner.inspect(std::panic::Location::caller(), |world| {
+        let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
+        let map = world.map_by_handle(published as u64)?;
+        let tiles: Vec<_> =
+            v.iter().copied().filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some()).collect();
+        let protected = player.map(|p| areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), p, None));
+        Some((tiles, protected))
+    }) else {
+        return Vec::new();
+    };
+    if let Some(search) = protected {
+        tiles.retain(|[x, y]| search.find(ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none());
+    }
+    tiles
 }
 
 /// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's
@@ -976,6 +1000,7 @@ fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
 
 /// The run's objects.
 struct Run<'a> {
+    update_owner: Option<&'a crate::sim_world::WorldCell>,
     recording: &'a ee_sim::app::capture::Recording,
     random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
@@ -1551,6 +1576,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 /// The host of the classes' Rust runs (`EeCalamityHostFfi::call`, set by EECalamityUpdate.cpp's runs): the calamity
 /// as the Rust update has it for the world step, and back after it.
 pub fn calamity_call(
+    update_owner: Option<&crate::sim_world::WorldCell>,
     env: &ee_sim::world::environment::Environment,
     host: &mut super::calamity_io::CalHost,
     state: &mut EeCalamityState,
@@ -1558,6 +1584,7 @@ pub fn calamity_call(
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
     let r = Run {
+        update_owner,
         recording: &env.calamities.recording,
         random: &env.random,
         table: env.graphic_effects(),
