@@ -685,3 +685,48 @@ fn popping_targets_observes_stale_links_and_does_not_clear_the_shift_flag() {
     assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), None);
     assert!(world.units().get(key).unwrap().complex.mHasShiftQueuedBuild);
 }
+
+#[test]
+fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [-1, 4, 1, 2];
+    let first = world.register_upgrade(stats);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.unit.mStats = crate::ids::StatsHandle::from_raw(first as usize);
+    source.complex.mNumAreaEffects = 99;
+    let (id, unit) = world.units_mut().insert(source, true);
+    let mut slots = 0..4;
+    assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 0);
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [10, 11, 0, 9];
+    let replacement = world.register_upgrade(stats);
+    world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_raw(replacement as usize);
+    assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 1);
+    assert!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).is_none());
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 2);
+}
+
+#[test]
+fn effect_count_updates_follow_each_install_before_resuming_the_scan() {
+    let mut host = Mock::default().answer(Trace::StatsAreaTemplate, 0, 2, 8);
+    make_area_effects(&mut host, U);
+    assert_eq!(
+        host.ops(),
+        [
+            Trace::ClearGenerated,
+            Trace::SetResetEffectCount,
+            Trace::StatsAreaTemplate,
+            Trace::StatsAreaTemplate,
+            Trace::StatsAreaTemplate,
+            Trace::CreateAreaEffect,
+            Trace::AddGeneratedEffect,
+            Trace::EffectDereference,
+            Trace::SetCountEffect,
+            Trace::StatsAreaTemplate,
+        ]
+    );
+}

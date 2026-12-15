@@ -86,6 +86,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
+    #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
