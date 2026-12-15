@@ -37,10 +37,12 @@ impl ui_game::UiQueue for GameHost<'_> {
     }
 
     fn update_interface(&mut self) {
+        self.0.session.clock.set_presentation_ms(ee_base::time::ee_time_get());
         super::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session);
     }
 
     fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {
+        self.0.session.clock.set_presentation_ms(ee_base::time::ee_time_get());
         super::ui_thread_ffi::ee_screens_ui_message(self.0, message);
     }
 
@@ -59,6 +61,14 @@ impl UiHost for GameHost<'_> {
             self.0
                 .owner
                 .update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
+            return 0;
+        }
+        if op == ui_game::EE_SCREENS_UG_OP_CONTINENTS {
+            crate::gamecpp::app_direct::continents_clear(self.0.owner, crate::gamecpp::records::g_rts().mMap as usize);
+            crate::gamecpp::app_direct::continents_build_regions(
+                self.0.owner,
+                crate::gamecpp::records::g_rts().mMap as usize,
+            );
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_LAND_CONTINENTS {

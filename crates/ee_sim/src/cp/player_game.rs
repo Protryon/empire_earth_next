@@ -26,7 +26,6 @@ use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
 use crate::world::tech_view::NodeView;
-use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, RecordRead, UnitView, WorldView};
 
 use super::player_world as pw;
@@ -114,14 +113,7 @@ impl Cp {
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let Some(uid) = uid else { return false };
-        super::Owner::Player(self.me())
-            .read(|world, player| {
-                let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
-                let key = player.computer()?.objects.mUnitsState?;
-                Some(world.ai_units_states().get(key)?.held.contains(&id))
-            })
-            .flatten()
-            .unwrap_or(false)
+        super::Owner::Player(self.me()).read(|world, player| held_in(world, player, uid)).unwrap_or(false)
     }
     /// Resolve the published attacker and our current reflex settings together.
     /// Naval orders can run callbacks, so a later citizen response reads afresh.
@@ -218,12 +210,10 @@ fn class_of<R>(key: impl Into<UnitKey>, f: impl FnOnce(ClassView<'_>) -> R) -> O
     read_unit(key, |world, u| u.class_in(world).map(f))?
 }
 
-fn with_complex_mut(key: UnitKey, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    key.edit(|unit| {
-        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-            f(&mut unit.complex);
-        }
-    });
+fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids::UnitId) -> bool {
+    let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
+    let Some(key) = player.computer().and_then(|cp| cp.objects.mUnitsState) else { return false };
+    world.ai_units_states().get(key).is_some_and(|state| state.held.contains(&id))
 }
 
 fn land_building(key: impl Into<UnitKey>) -> bool {
@@ -379,14 +369,6 @@ pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
 pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -> bool {
     options.mResources == 4 && !options.mIsScenarioGame
-}
-
-/// `DetachUnitFromAI`: the unit marked detached, its AI state 290008.
-///
-/// # Safety
-/// `unit` is a live complex unit.
-pub fn ee_cp_pl_detach_unit(unit: u64) {
-    with_complex_mut(UnitKey::Handle(unit), ops::detach_unit);
 }
 
 /// `AddResource`: the player's, the trace's income line, the next engine's view.
@@ -562,7 +544,7 @@ pub fn ee_cp_pl_can_produce(
 
 fn on_unit(cp: &Cp, ev_kind: i32, unit: u64) {
     if unit != 0 {
-        crate::ai::units_bind::on_unit(cp.cp_handle(), ev_kind, unit);
+        crate::ai::units_bind::unit_notice(cp.cp_handle(), ev_kind, unit).apply();
     }
 }
 
@@ -947,8 +929,9 @@ fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
         let goal = crate::units::goal_calls::ee_units_goal_new_location(
             false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,
         );
-        crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
-        ee_cp_pl_detach_unit(unit);
+        let queued =
+            crate::units::goals::append_and_set_owner(unit, crate::units::goals::QueueEntry { index: 0, goal });
+        ops::ReturnToBase { unit, queued }.apply();
     }
 }
 
@@ -964,7 +947,7 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
     let uid = read_unit(unit, |_, u| u.unit_id()).flatten();
     let goals = || crate::units::goals::queue_len(unit, 0).unwrap_or(0);
     let cargo = || uid.and_then(|id| read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
-    let mut count = goals();
+    let count = goals();
     let class = uid.and_then(|id| class_of(id, |c| c.handle())).unwrap_or(0);
     if crate::units::uc_is::is_transport(class) && !cp.holds_id(uid) {
         transport_idle(&cp, unit, uid);
@@ -976,36 +959,32 @@ pub fn ee_cp_pl_unit_goal_done(player: u64, unit: u64) {
             pw::clear_goals(unit);
         }
     }
-    count = goals();
-    if count <= 1 {
-        on_unit(&cp, 5, unit); // idle
-    }
-    let leave_group = || {
-        if let Some(group) = uid.and_then(|id| read_unit(id, |_, u| u.active_group_id())).flatten() {
+    if goals() <= 1 {
+        if let Some(group) = (IdleUnit { player: cp.cp_handle(), unit, uid }).apply() {
             crate::units::group_obj::remove_unit(
                 &mut crate::units::group_host::GameGroups,
                 ptr_mut(group.to_raw()),
                 unit,
             );
         }
-    };
-    if cp.holds_id(uid) {
-        if count <= 1 {
-            leave_group();
-        }
-        return;
     }
-    if count <= 1 {
-        if let Some(id) = uid {
-            with_complex_mut(UnitKey::Id(id), |c| {
-                if c.mIsDetachedFromAI {
-                    c.mIsDetachedFromAI = false;
-                }
-            });
+}
+
+struct IdleUnit {
+    player: crate::ai::CpHandle,
+    unit: u64,
+    uid: Option<crate::ids::UnitId>,
+}
+
+impl PlayerMutation for IdleUnit {
+    type Output = Option<crate::ids::GroupId>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if self.unit != 0 {
+            crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
         }
-    }
-    if count <= 1 {
-        leave_group();
+        let id = self.uid?;
+        let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, id));
+        ops::finish_idle(world, id, held)
     }
 }
 

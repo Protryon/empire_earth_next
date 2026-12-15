@@ -170,10 +170,10 @@ pub fn is_next_to_area(r: &EeAStarCmRecord, x: i32, y: i32, id: u16) -> bool {
 }
 
 /// `RepairPathArea(tile)`.
-pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
+pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let q = Query::new(r, cap::Kind::RepairPathArea);
     q.tile(x as i64, y as i64);
-    crate::astar::cm_repair::repair_path_area(r, x, y);
+    crate::astar::cm_repair::repair_path_area(session, r, x, y);
     q.state(r);
 }
 

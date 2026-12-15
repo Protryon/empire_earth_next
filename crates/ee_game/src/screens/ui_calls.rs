@@ -149,11 +149,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             }
             0
         }
-        EE_SCREENS_UG_OP_CONTINENTS => {
-            c.continents_clear();
-            c.continents_build_regions();
-            0
-        }
         EE_SCREENS_UG_OP_PLAYER => {
             let p = a as u32;
             match b {

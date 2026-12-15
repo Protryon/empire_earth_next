@@ -1528,7 +1528,7 @@ fn ee_gamecpp_startup_delete_game_objects(
     areas: &ee_sim::tech::area_records::AreaRecords,
 ) {
     ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
-    super::app_direct::continents_shutdown();
+    super::app_direct::continents_shutdown(owner);
     super::delete_cheat_codes();
     super::delete_artificial_intelligence();
     super::delete_ui_manager();

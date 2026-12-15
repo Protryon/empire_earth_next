@@ -195,19 +195,34 @@ pub mod game {
             take_hit(&mut LiveUnit(previous), hit)
         }
         fn adjust_damage(&mut self, damage: i32) -> i32 {
-            let (complex, areas, trace) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
-                (
-                    u.as_handle(),
-                    world.shared.areas.clone(),
-                    crate::combat::captured::FormulaTrace::for_session(&world.shared),
-                )
-            })
-            .expect("live unit");
-            let value = areas.apply_modifiers(complex, crate::tech::area_records::Modifier::Damage(damage));
-            let (positive, negative) = rec::with_unit(rec::UnitKey::ComplexOf(self.0), |u| {
-                (u.complex.mPositiveMorale, u.complex.mNegativeMorale)
-            })
-            .unwrap_or_default();
+            use std::ops::ControlFlow::{Break, Continue};
+            let mut pass = crate::tech::area_records::ModifierPass::damage(damage);
+            let mut target = rec::UnitKey::ComplexOf(self.0);
+            let mut trace = None;
+            let (positive, negative) = loop {
+                let step = rec::with_world_unit(target, |world, _, unit| {
+                    trace.get_or_insert_with(|| crate::combat::captured::FormulaTrace::for_session(&world.shared));
+                    target = rec::UnitKey::Handle(unit.as_handle());
+                    if let Some(graphic) = pass.advance(world, unit) {
+                        return Continue(graphic);
+                    }
+                    // A graphic may have replaced the original target's complex link.
+                    // Read morale from the current link after the last callback.
+                    Break(
+                        rec::UnitKey::ComplexOf(self.0)
+                            .resolve(world)
+                            .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
+                            .unwrap_or_default(),
+                    )
+                })
+                .expect("live unit");
+                match step {
+                    Break(morale) => break morale,
+                    Continue(graphic) => graphic.show(),
+                }
+            };
+            let trace = trace.expect("damage pass visited its target");
+            let value = pass.value;
             let rules = &crate::tech::civ::rules().combat;
             trace.morale(&crate::combat::EeCombatMoraleIn {
                 value,

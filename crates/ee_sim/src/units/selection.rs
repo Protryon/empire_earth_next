@@ -234,18 +234,17 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let (last_group, last_time) = h.acknowledged(player);
     let g = active(h, player);
-    let change = h.inspect(|w, _| go::change_time_of(w, g as u64));
+    let (change, now) = h.inspect(|w, _| (go::change_time_of(w, g as u64), w.shared.clock.presentation_ms()));
     let mut group = last_group;
     if last_group == change {
         let delay = h.acknowledgement_delay();
-        if (h.time() as u32).wrapping_sub(last_time as u32) <= delay {
+        if now.wrapping_sub(last_time as u32) <= delay {
             return;
         }
     } else {
         group = change;
     }
-    let now = h.time();
-    h.set_acknowledged(player, group, now);
+    h.set_acknowledged(player, group, now as i32);
     h.play_sound(player, unit, Sound::Acknowledgement);
 }
 

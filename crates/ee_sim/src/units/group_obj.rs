@@ -410,8 +410,6 @@ pub trait GroupHost {
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
     fn clear_build_targets(&mut self, unit: u64);
-    /// `TMGetTime()`
-    fn time(&mut self) -> i32;
     /// `gUserInterface->PostMessage424Once()`
     fn post_selection(&mut self, owner: &SharedWorld);
     fn post_saved_group(&mut self, owner: &SharedWorld, index: i32);
@@ -847,8 +845,7 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
         GroupKind::Selected => {
             base_clear(h, g, true);
             show_selection_areas(h, g);
-            let now = h.time() as i32;
-            SelectionChange { group: raw_of(g), time: Some(now), ..Default::default() }.apply();
+            SelectionChange { group: raw_of(g), stamp: true, ..Default::default() }.apply();
         }
         GroupKind::Active => {
             let count = h.inspect(|world, _| len(world, g));
@@ -947,8 +944,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if let Some(owner) = h.selection_owner(player) {
                 h.post_selection(&owner);
             }
-            let now = h.time() as i32;
-            SelectionChange { group: raw_of(g), saved: Some(0), time: Some(now), ..Default::default() }.apply();
+            SelectionChange { group: raw_of(g), saved: Some(0), stamp: true, ..Default::default() }.apply();
         }
         GroupKind::Active => {
             h.reference_unit(unit);
@@ -1769,12 +1765,13 @@ struct SelectionChange {
     group: u64,
     sort: Option<bool>,
     saved: Option<u64>,
-    time: Option<i32>,
+    stamp: bool,
 }
 
 impl PlayerMutation for SelectionChange {
     type Output = ();
     fn apply_in(self, world: &mut World) {
+        let time = self.stamp.then(|| world.shared.clock.presentation_ms() as i32);
         let Some(gr) = world.groups_mut().get_raw_mut(self.group) else { return };
         if let Some(sort) = self.sort {
             gr.needs_sort = sort;
@@ -1782,7 +1779,7 @@ impl PlayerMutation for SelectionChange {
         if let Some(saved) = self.saved {
             gr.saved_group = saved;
         }
-        if let Some(time) = self.time {
+        if let Some(time) = time {
             gr.change_time = time;
         }
     }
@@ -1812,8 +1809,7 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
         let gr = group_in(world, other);
         (gr.needs_sort, gr.saved_group)
     });
-    let now = h.time() as i32;
-    SelectionChange { group: raw_of(g), sort: Some(sort), saved: Some(saved), time: Some(now) }.apply();
+    SelectionChange { group: raw_of(g), sort: Some(sort), saved: Some(saved), stamp: true }.apply();
 }
 
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
@@ -1824,8 +1820,7 @@ pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
         h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
     }
-    let now = h.time() as i32;
-    SelectionChange { group: raw_of(g), time: Some(now), ..Default::default() }.apply();
+    SelectionChange { group: raw_of(g), stamp: true, ..Default::default() }.apply();
 }
 
 /// `AddIfAbsent(unit, sort)`: a valid unit not selected yet added; the saved group forgotten.
@@ -1839,9 +1834,8 @@ pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.
 pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
     copy_units(h, g, group);
-    let now = h.time() as i32;
     let saved = if remember { raw_of(group) } else { 0 };
-    SelectionChange { group: raw_of(g), saved: Some(saved), time: Some(now), ..Default::default() }.apply();
+    SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true, ..Default::default() }.apply();
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.

@@ -300,6 +300,29 @@ order within each phase. It releases the queue lock before running them.
 Aborting a load discards both phases. Tests cover separate Worlds, callbacks
 that enqueue more work and a failed load followed by another restore.
 
+## Session ownership through round 50
+
+| Checkpoint | World sites in ee_sim | World sites in ee_game | Implicit SharedWorld sites across crates |
+| --- | ---: | ---: | ---: |
+| Windows fixes, `f6c1c3ece` | 112 | 13 | 397 |
+| Round 47, `524b01118` | 64 | 13 | 96 |
+| Round 48, `c10b9aa44` | 59 | 13 | 89 |
+| Round 49, `a451d2bca` | 57 | 13 | 88 |
+| Round 50, `99a1d5878` | 49 | 10 | 87 |
+
+The 49 simulation sites include 43 direct calls and six calls through thin
+wrappers. These are static counts from `tools/port/unsafe_census.py`.
+A single call in a generic player, unit or goal query can serve many
+callers. A caller that supplies an existing borrow no longer needs the
+registered World even if the generic query stays in the count.
+
+The remaining `HOOKS` registration can still read and mutate the World.
+Publication and renderer access have left that registration. The game
+chooses the startup inputs and the load destination retains its arena
+through restoration. Review the [input audit](sim-inputs.md) alongside
+the census. Passing a session to a function only helps isolation if its
+callees use that same session.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop

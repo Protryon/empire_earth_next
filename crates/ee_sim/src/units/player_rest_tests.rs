@@ -114,10 +114,6 @@ impl RestHost for World {
     fn register_area(&mut self, area: u64) {
         self.registered.push(area);
     }
-    fn on_town_hull(&self, _: u64, point: (i32, i32)) -> bool {
-        self.hull.contains(&point)
-    }
-
     fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
         out.add(b"RTSPlayer", 1);
     }
@@ -227,11 +223,17 @@ impl RestHost for World {
         self.observe(TownPatrol, town, 0, 0);
         (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
     }
-    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
-        self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
+        let group = candidate.group;
+        let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
             self.observe(TownPatrol, town, 0, 0);
             self.town_patrols.contains(&(town, group))
-        })
+        });
+        !owned
+            && self.points.clone().into_iter().any(|u| {
+                let tile = self.tile(u);
+                self.hull.contains(&tile)
+            })
     }
     fn set_town_patrol(&mut self, town: u64, group: u64) {
         self.observe(TownSetPatrol, town, group as i64, 0);
@@ -362,12 +364,6 @@ impl RestHost for World {
     }
     fn pg_dereference(&mut self, g: u64) {
         self.refs.push(('-', g));
-    }
-    fn pg_is_town_patrol(&mut self, g: u64) -> bool {
-        g != 0
-    }
-    fn pg_points(&mut self, _: u64) -> Vec<u64> {
-        self.points.clone()
     }
     fn footprint(&mut self, building: u64) -> Option<Footprint> {
         let (x, y) = self.tile(building);

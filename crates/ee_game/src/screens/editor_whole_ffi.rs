@@ -17,6 +17,7 @@ use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGat
 
 #[derive(Default)]
 struct Host<'a>(Option<crate::gamecpp::ghost_preview::PlacementOwner>, Option<&'a crate::sim_world::WorldCell>);
+
 impl Host<'_> {
     fn world(&self) -> Option<&crate::sim_world::WorldCell> {
         self.0.as_ref().map(|placement| placement.world).or(self.1)
@@ -74,6 +75,17 @@ impl SewHost for Host<'_> {
         editor_seax::random_map(&mut Seax(self.world()), players, local, style, epoch, size)
     }
     fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        use super::editor_whole::{EE_SCREENS_SEW_OP_CONTINENTS_BUILD, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR};
+        if matches!(op, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR | EE_SCREENS_SEW_OP_CONTINENTS_BUILD) {
+            let owner = self.1.expect("map creation runs in a world");
+            let map = crate::gamecpp::records::g_rts().mMap as usize;
+            if op == EE_SCREENS_SEW_OP_CONTINENTS_CLEAR {
+                crate::gamecpp::app_direct::continents_clear(owner, map);
+            } else {
+                crate::gamecpp::app_direct::continents_build_regions(owner, map);
+            }
+            return 0;
+        }
         if let Some(r) = editor_seax::sew(&mut Seax(self.world()), op, p, i, f) {
             return r;
         }
@@ -107,8 +119,8 @@ pub fn ee_screens_sew_begin(action: &SewActionRef) {
 }
 
 /// `Virtual4`.
-pub fn ee_screens_sew_run(action: &SewActionRef, owner: Option<&crate::sim_world::WorldCell>) {
-    action.with(|a| a.run(&mut Host(action.placement(), owner)));
+pub fn ee_screens_sew_run(action: &SewActionRef, owner: &crate::sim_world::WorldCell) {
+    action.with(|a| a.run(&mut Host(action.placement(), Some(owner))));
 }
 
 /// The `EESEARust`'s destructor.

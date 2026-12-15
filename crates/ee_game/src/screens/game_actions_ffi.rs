@@ -468,7 +468,9 @@ impl GaHost for ScreenWorld<'_> {
                 return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b))
             }
             GaEditorCall::PaintFree(paint) => sea::ee_screens_sea_paint_free(&paint),
-            GaEditorCall::WholeRun(action) => sew::ee_screens_sew_run(&action, self.owner),
+            GaEditorCall::WholeRun(action) => {
+                sew::ee_screens_sew_run(&action, self.owner.expect("editor action world"))
+            }
             GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(&action),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::screens::actions_ffi as actions;

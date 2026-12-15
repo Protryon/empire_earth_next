@@ -54,11 +54,24 @@ pub struct EeUnitsPhysicsSaved {
 /// worker has drained its messages, including the final shutdown tick.
 #[derive(Debug, Default)]
 pub struct SessionClock {
+    // Milliseconds supplied by the game for UI sound throttling and media retirement.
+    // This is not physics time and does not enter the save record.
+    presentation_ms: std::sync::atomic::AtomicU32,
     saved: std::sync::Mutex<EeUnitsPhysicsSaved>,
     running: std::sync::atomic::AtomicBool,
 }
 
 impl SessionClock {
+    /// Publish the timestamp carried by a new host input or physics tick.
+    /// Replays can supply recorded timestamps or keep the offline default of zero.
+    pub fn set_presentation_ms(&self, now: u32) {
+        self.presentation_ms.store(now, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn presentation_ms(&self) -> u32 {
+        self.presentation_ms.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn publish(&self) {
         self.running.store(true, std::sync::atomic::Ordering::Release);
     }

@@ -780,7 +780,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
     ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
     progress(18);
-    super::app_direct::continents_clear(map(w));
+    super::app_direct::continents_clear(owner, map(w));
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
@@ -886,7 +886,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     if let Some(block) = saved_regions {
         super::app_direct::continents_restore(owner, &block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
-        super::app_direct::continents_build_regions(map(w));
+        super::app_direct::continents_build_regions(owner, map(w));
     }
     super::app_direct::path_manager_call(2);
     progress(25);

@@ -135,11 +135,11 @@ fn tile_search_runs_until_done() {
     assert_eq!(host.short_runs, 1);
     assert!(!m.is_path_done(&mut host, unit(7)));
     assert_eq!(m.path_goal(&mut host, unit(7)), Some((5, 6)));
-    m.update(&mut host);
+    m.update(&mut host, &crate::astar::cm_passes::Fixture);
     // the second run is still running: the step limit grew from 0xf to 0x10, back in the queue
     let mach = m.node(m.paths[0]).path_machine;
     assert_eq!(host.machines[&mach].rev_limit, 0x10);
-    m.update(&mut host);
+    m.update(&mut host, &crate::astar::cm_passes::Fixture);
     assert!(m.paths.is_empty());
     // the short search's result and the tile search's: each snaps the unit's last waypoint
     assert_eq!(host.snaps, 2);
@@ -160,7 +160,7 @@ fn update_spends_32_steps() {
         m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, 0, false);
     }
     let first: Vec<u32> = m.paths.iter().copied().collect();
-    m.update(&mut host);
+    m.update(&mut host, &crate::astar::cm_passes::Fixture);
     // four runs of 10 steps: the first four moved to the back in order
     let after: Vec<u32> = m.paths.iter().copied().collect();
     assert_eq!(after, [first[4], first[0], first[1], first[2], first[3]]);
@@ -261,7 +261,7 @@ fn region_updates() {
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 501);
     host.time = 501;
-    m.update(&mut host);
+    m.update(&mut host, &crate::astar::cm_passes::Fixture);
     // the fake's rebuild answers 0: not done, again in 0.1 s
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 601);
@@ -428,7 +428,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
             let (run, release) =
                 if graph { (Event::GraphRun, Event::GraphRelease) } else { (Event::TileRun, Event::TileRelease) };
             host.cancel_on = Some((run, unit(7)));
-            m.update(&mut host);
+            m.update(&mut host, &crate::astar::cm_passes::Fixture);
             assert!(host.cancel_on.is_none());
             assert_eq!(m.queued(), [before[1]]);
             assert_eq!(host.count(release), 1);
@@ -621,7 +621,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
-    fn rebuild_regions(&mut self) -> bool {
+    fn rebuild_regions(&mut self, _: &dyn crate::world::game_hooks::GameWorld) -> bool {
         self.calls += 1;
         false
     }

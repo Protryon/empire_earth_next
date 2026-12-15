@@ -30,7 +30,7 @@ impl EeAStarCmRecord {
     /// `CreateContinentGrid`'s store: the grid's continent ids and adjacency into the record's grids (made before, of
     /// the map's tiles and the continent count squared), each neighbour pair onto its continent, the shore and ice shore
     /// lists, each continent's shore tiles.
-    pub fn apply_continent_grid(&mut self, grid: ContinentGrid) {
+    pub(super) fn apply_continent_grid(&mut self, areas: &mut objects::AreaTable, grid: ContinentGrid) {
         if let Some(g) = self.continent_ids.as_mut() {
             for (k, &id) in grid.ids.iter().enumerate() {
                 if let Some(v) = g.get_mut(k) {
@@ -48,7 +48,9 @@ impl EeAStarCmRecord {
         for pair in &grid.neighbors {
             let c = self.table_at(EeAStarCmTable::Continents, pair.id as usize);
             let other = self.table_at(EeAStarCmTable::Continents, pair.neighbor as usize);
-            objects::with_continent(c, |rec| rec.lists_mut().neighbors_mut().push(other));
+            if let Some(continent) = areas.continent_mut(c) {
+                continent.rec.lists_mut().neighbors_mut().push(other);
+            }
         }
         let shore: Vec<EeHullPoint> = grid.shore.iter().map(|&p| hull_point(p)).collect();
         let ice: Vec<EeHullPoint> = grid.ice_shore.iter().map(|&p| hull_point(p)).collect();
@@ -56,7 +58,9 @@ impl EeAStarCmRecord {
         self.tables_mut().shore[EeAStarCmShore::IceShore as usize] = ice;
         for s in &grid.continent_shore {
             let c = self.table_at(EeAStarCmTable::Continents, s.id as usize);
-            objects::with_continent(c, |rec| rec.lists_mut().add_shore_tile(hull_point(s.tile)));
+            if let Some(continent) = areas.continent_mut(c) {
+                continent.rec.lists_mut().add_shore_tile(hull_point(s.tile));
+            }
         }
     }
 }
@@ -64,20 +68,12 @@ impl EeAStarCmRecord {
 impl EeAStarCmRecord {
     /// `UpdateTileValues(water)`: every tile's terrain (and, for the land pass, its wood weight) to `tile_values`; the
     /// non-zero values into the tile value grid and the map tiles' AI values; the ice shore list emptied.
-    pub fn update_tile_values(&mut self, water: bool) {
+    pub(super) fn update_tile_values(&mut self, session: super::cm_passes::RegionOwner<'_>, water: bool) {
         let size = self.width as i64;
         let count = (size.max(0) * size.max(0)) as usize;
         let mut terrain = vec![0i32; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
-        for x in (0..size).rev() {
-            for y in (0..size).rev() {
-                let at = (x * size + y) as usize;
-                terrain[at] = cm_host::terrain(x as i32, y as i32) as i32;
-                if !water {
-                    weights[at] = cm_host::resource_weight(x as i32, y as i32) as i32;
-                }
-            }
-        }
+        session.inspect(|w| cm_host::tile_inputs(w, size, &mut terrain, &mut weights));
         let points = |list: &[EeHullPoint]| -> Vec<EePoint> {
             list.iter().map(|p| EePoint { x: p.x as i32, y: p.y as i32 }).collect()
         };
@@ -95,7 +91,7 @@ impl EeAStarCmRecord {
         };
         tile_values::update_tile_values(&world, &mut values, &mut bytes);
         let width = self.width;
-        crate::astar::world_view::write_world(|w| {
+        session.update(|w| {
             for x in (0..size).rev() {
                 for y in (0..size).rev() {
                     let at = (x * size + y) as usize;
@@ -175,7 +171,7 @@ mod tests {
     fn tile_values_of_an_empty_map() {
         let r = &mut EeAStarCmRecord::new();
         r.tables_mut().shore[EeAStarCmShore::IceShore as usize].push(EeHullPoint { x: 1, y: 1 });
-        r.update_tile_values(true);
+        r.update_tile_values(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), true);
         assert!(r.tables().shore[EeAStarCmShore::IceShore as usize].is_empty());
     }
 }

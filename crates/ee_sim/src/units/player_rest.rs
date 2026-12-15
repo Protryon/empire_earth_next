@@ -39,9 +39,14 @@ pub struct Footprint {
     pub recording: std::sync::Arc<crate::app::capture::Recording>,
 }
 
+/// A player's route considered for assignment to one particular town.
+pub struct PatrolCandidate {
+    pub town: u64,
+    pub group: u64,
+}
+
 pub trait RestHost {
     fn register_area(&mut self, area: u64);
-    fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool;
 
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
@@ -61,7 +66,7 @@ pub trait RestHost {
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
     fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
-    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool;
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
     fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
@@ -130,8 +135,6 @@ pub trait RestHost {
     /// patrol group `g` (patrol_group.rs): referenced, dereferenced, a town's patrol, its points
     fn pg_reference(&mut self, g: u64);
     fn pg_dereference(&mut self, g: u64);
-    fn pg_is_town_patrol(&mut self, g: u64) -> bool;
-    fn pg_points(&mut self, g: u64) -> Vec<u64>;
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: u64) -> Option<Footprint>;
     fn complex_of(&mut self, u: u64) -> u64;
@@ -324,6 +327,22 @@ impl crate::units::player::PlayerQuery for UnpatrolledTown {
     }
 }
 
+impl crate::units::player::PlayerQuery for PatrolCandidate {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(route) = world.patrol_groups().get_raw(self.group) else { return false };
+        if !route.is_town_patrol() || OwnsPatrol(self.group).read(world, player) {
+            return false;
+        }
+        let Some(town) = world.towns().get(self.town) else { return false };
+        let hull = town.area.area.hull_points();
+        route.points().iter().any(|&unit| {
+            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            hull.iter().any(|p| (p.x, p.y) == tile)
+        })
+    }
+}
+
 struct OwnsPatrol(u64);
 impl crate::units::player::PlayerQuery for OwnsPatrol {
     type Output = bool;
@@ -462,19 +481,10 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
     let groups = h.list_len(p, PlayerList::Patrols);
     for g in 0..groups {
         let group = h.list_at(p, PlayerList::Patrols, g);
-        if group == 0 || !h.pg_is_town_patrol(group) {
-            continue;
-        }
-        if h.owns_town_patrol(p, group) {
-            continue;
-        }
-        for point in h.pg_points(group) {
-            let tile = h.tile(point);
-            if h.on_town_hull(town, tile) {
-                h.set_town_patrol(town, group);
-                h.pg_reference(group);
-                return true;
-            }
+        if group != 0 && h.can_adopt_patrol(p, PatrolCandidate { town, group }) {
+            h.set_town_patrol(town, group);
+            h.pg_reference(group);
+            return true;
         }
     }
     false
@@ -899,7 +909,7 @@ pub mod game {
         }
     }
     use super::*;
-    use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
+    use crate::units::patrol_group::{game_dereference, reference};
     use std::ffi::c_void;
 
     use crate::tech::nodes::ActiveTree;
@@ -917,11 +927,6 @@ pub mod game {
         fn register_area(&mut self, area: u64) {
             crate::astar::cm_passes::register_player_area(area);
         }
-        fn on_town_hull(&self, town: u64, point: (i32, i32)) -> bool {
-            crate::astar::objects::with_area(town, |area, _| area.hull_points().iter().any(|p| (p.x, p.y) == point))
-                .unwrap_or(false)
-        }
-
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
                 crate::units::player_units::checksum(p, out)
@@ -998,9 +1003,9 @@ pub mod game {
             use crate::units::player::PlayerQuery;
             UnpatrolledTown(index).query(player)
         }
-        fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
+        fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
             use crate::units::player::PlayerQuery;
-            OwnsPatrol(group).query(player)
+            candidate.query(player)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
             crate::astar::objects::with_town_fields_mut(town, |t| {
@@ -1150,14 +1155,6 @@ pub mod game {
         }
         fn pg_dereference(&mut self, group: u64) {
             game_dereference(group)
-        }
-        fn pg_is_town_patrol(&mut self, group: u64) -> bool {
-            // SAFETY: the player's live patrol group
-            group_is_town_patrol(group)
-        }
-        fn pg_points(&mut self, group: u64) -> Vec<u64> {
-            // SAFETY: as above
-            group_points(group)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
             rec::with_unit_and_class(building, |world, unit, class| {

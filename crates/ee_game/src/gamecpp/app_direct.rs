@@ -51,15 +51,15 @@ pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u
     }
     ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
     let map = || owner.inspect(Location::caller(), |world| world.map().map_or(0, |map| map.as_handle()));
-    ee_sim::astar::cm_inline::clear_world(map());
-    ee_sim::astar::cm_inline::build_regions_world(map());
+    ee_sim::astar::cm_inline::clear_world(owner, map());
+    ee_sim::astar::cm_inline::build_regions_world(owner, map());
     owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
 }
 
 /// `gContinentManager.Clear(map)`.
-pub(crate) fn continents_clear(map: P) {
+pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
     // SAFETY: as above; the world's map
-    ee_sim::astar::cm_inline::clear_world(map as u64);
+    ee_sim::astar::cm_inline::clear_world(owner, map as u64);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -134,14 +134,14 @@ pub(crate) fn path_manager_call(what: i32) {
 }
 
 /// `gContinentManager.BuildRegions(map)`.
-pub(crate) fn continents_build_regions(map: P) {
+pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P) {
     // SAFETY: the game's continent manager; the world's map
-    ee_sim::astar::cm_inline::build_regions_world(map as u64);
+    ee_sim::astar::cm_inline::build_regions_world(owner, map as u64);
 }
 
 /// `EEAIContinentManager::Shutdown()`.
-pub(crate) fn continents_shutdown() {
-    continents().shutdown();
+pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
+    owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.

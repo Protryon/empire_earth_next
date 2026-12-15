@@ -463,8 +463,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 s.h.set_unload_transport(s.unit, goal);
             }
             goal = s.h.goal_clone(s.unit, goal);
-            s.h.queue_push_goal(s.unit, (goal, i));
-            s.h.goal_set_queue_owner(s.unit, (goal, i));
+            s.h.append_goal_copy(s.unit, crate::units::goals::QueueEntry { goal, index: i });
             j += 1;
         }
         i += 1;

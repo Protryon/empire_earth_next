@@ -119,6 +119,9 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
 fn shutdown_only_reaches_the_owners_session() {
     let first = World::new();
     let second = World::new();
+    first.shared.clock.set_presentation_ms(u32::MAX);
+    assert_eq!(second.shared.clock.presentation_ms(), 0);
+    assert_eq!(first.shared.clock.presentation_ms(), u32::MAX);
     let observer = first.shared.clone();
     assert!(!observer.shutting_down());
     first.shared.begin_shutdown();
