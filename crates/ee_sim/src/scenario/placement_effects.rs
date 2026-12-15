@@ -385,16 +385,16 @@ mod live {
     }
 
     fn initialize_aircraft(unit: u64, s: &mut EeScenarioRunState) {
-        let size = views::write_world(|w| {
+        let (size, transform) = views::write_world(|w| {
             let size = crate::world::WorldView::from_world(w).and_then(|v| v.map()).map_or(0., |map| map.size() as f32);
             let Some(uid) = views::unit_id_in(w, unit) else {
-                return size;
+                return (size, None);
             };
             let Some((_, cid)) = views::complex_of_id_in(w, uid) else {
-                return size;
+                return (size, None);
             };
             let Some(u) = w.units().get(uid) else {
-                return size;
+                return (size, None);
             };
             let fuel = u.unit.mStats.and_then(|h| w.upgrade(h.raw() as u64)).map(|stats| stats.fields.mFlightTime);
             let ammo = u.unit.mUnitClass.and_then(|id| w.class(id)).map(|k| k.fields.mAmmunition as u32);
@@ -406,10 +406,10 @@ mod live {
                     complex.complex.mAmmunition = value;
                 }
             }
-            size
+            (size, views::unit_transform(w, unit))
         });
         let heading = heading_to_center(size, s.mCreateLocation);
-        if let Some(t) = views::unit_transform(unit) {
+        if let Some(t) = transform {
             s.mCreateTransform = t;
         }
         s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
