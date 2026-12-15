@@ -128,6 +128,15 @@ impl super::CpHandle {
             .mUnitsState
     }
 
+    /// Resolve the player's generation in the same world as the queried unit.
+    pub(crate) fn units_in(self, world: &crate::World) -> Option<&UnitsState> {
+        world.ai_units_states().get(self.units_key(world)?)
+    }
+
+    pub(super) fn held_for_reflex(self, world: &crate::World, id: i32) -> bool {
+        self.units_in(world).is_some_and(|s| s.reflex_held && s.held.contains(&id))
+    }
+
     /// Install the arena entry and its key in the same exclusive world borrow.
     pub(super) fn ensure_units(self, world: &mut crate::World) -> UnitsStateId {
         if let Some(key) = self.units_key(world) {
@@ -150,6 +159,32 @@ impl super::CpHandle {
             .take()?;
         world.ai_units_states_mut().remove(key)
     }
+}
+
+/// Find the next active seat without caching references across a script.
+pub(super) fn next_seat(
+    world: &crate::World,
+    slots: &mut std::ops::Range<u8>,
+) -> Option<(super::CpHandle, UnitsStateId)> {
+    slots.find_map(|slot| {
+        let player = world.player(crate::ids::PlayerId::new(slot)?)?;
+        let cp = player.computer()?;
+        if cp.objects.mNextState.is_null() || !cp.fields.mActive {
+            return None;
+        }
+        let key = cp.objects.mUnitsState?;
+        world.ai_units_states().get(key)?;
+        Some((super::CpHandle(player.as_handle()), key))
+    })
+}
+
+fn remembered_alive(world: &crate::World, id: i32) -> bool {
+    if id <= 0 {
+        return false;
+    }
+    let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
+    crate::world::UnitView::from_world_handle(world, handle)
+        .is_some_and(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some())
 }
 
 impl UnitsStateId {
@@ -306,6 +341,23 @@ pub enum Layer {
 }
 
 impl UnitsState {
+    /// Expire mobile contacts or remove a visible empty site. A building
+    /// remains known until its tile is seen again, regardless of its age.
+    pub(super) fn forget(&mut self, world: &crate::World, now: i32, mut seen: impl FnMut(i32, i32) -> bool) {
+        let ttl = self.memory_ms;
+        self.memory.retain(|&id, r| {
+            if r.seen == now {
+                return true;
+            }
+            let visible = seen(r.x, r.y);
+            if r.building != 0 {
+                !visible
+            } else {
+                now - r.seen <= ttl && (!visible || remembered_alive(world, id))
+            }
+        });
+    }
+
     /// Sort by distance and then id. A negative limit returns every match.
     pub fn sort_results(&mut self, limit: i32) -> usize {
         self.sorted.sort();
@@ -912,13 +964,55 @@ mod tests {
         assert!(cp.units_key(&world).is_none());
         let key = cp.ensure_units(&mut world);
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
+        assert!(!cp.held_for_reflex(&world, 42));
+        world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
         world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), cp.0);
+        assert!(cp.held_for_reflex(&world, 42));
+        assert!(!cp.held_for_reflex(&world, 41));
         assert_eq!(cp.ensure_units(&mut world), key);
         assert!(cp.remove_units(&mut world).unwrap().held.contains(&42));
         assert!(cp.units_key(&world).is_none());
         assert!(cp.remove_units(&mut world).is_none());
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
+        assert!(!cp.held_for_reflex(&world, 42));
+    }
+
+    #[test]
+    fn micro_walk_checks_active_players_again_after_each_script() {
+        use crate::ai::CpHandle;
+        use crate::ids::PlayerId;
+        let mut world = crate::World::new();
+        let mut handles = Vec::new();
+        for i in 1..=4 {
+            let mut player = Box::new(crate::world::Player::new_computer());
+            let cp = player.computer_mut().unwrap();
+            cp.fields.mActive = i != 2;
+            cp.objects.mNextState = crate::cp::objects::CpNextStateHandle::from_raw(1);
+            let handle = CpHandle(player.as_handle());
+            world.set_player(PlayerId::new(i).unwrap(), player);
+            handles.push((handle, handle.ensure_units(&mut world)));
+        }
+        let mut slots = 1..5;
+        assert_eq!(next_seat(&world, &mut slots), Some(handles[0]));
+        world.player_mut(PlayerId::new(2).unwrap()).unwrap().computer_mut().unwrap().fields.mActive = true;
+        assert_eq!(next_seat(&world, &mut slots), Some(handles[1]));
+        world.ai_units_states_mut().remove(handles[2].1);
+        assert_eq!(next_seat(&world, &mut slots), Some(handles[3]));
+        assert!(next_seat(&world, &mut slots).is_none());
+    }
+
+    #[test]
+    fn memory_refresh_distinguishes_expired_hidden_and_fresh_contacts() {
+        let world = crate::World::new();
+        let mut state = UnitsState { memory_ms: 100, ..Default::default() };
+        for (id, x, seen, building) in
+            [(1, 1, 0, 1), (2, 2, 0, 1), (3, 1, 100, 0), (4, 1, 99, 0), (5, 2, 200, 0), (6, 2, 199, 0)]
+        {
+            state.memory.insert(id, Remembered { x, seen, building, ..Default::default() });
+        }
+        state.forget(&world, 200, |x, _| x == 2);
+        assert_eq!(state.memory.keys().copied().collect::<Vec<_>>(), [1, 3, 5]);
     }
 
     #[test]

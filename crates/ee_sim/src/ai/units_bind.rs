@@ -14,7 +14,7 @@ use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::units_command::{message, CommandExecutor, Execution, Message as EeAiUnitsMessage, Value as V};
-use crate::ai::units_events::{is_building, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
+use crate::ai::units_events::{is_building, Event, Notice, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -227,13 +227,6 @@ impl<'t> Game<'t> {
         self.world.player(0).map_or(0, |p| p.handle())
     }
 
-    fn player_slot(&self, p: i32) -> Option<PlayerView<'t>> {
-        if p < 0 || p as u64 >= self.world.num_players() {
-            return None;
-        }
-        self.world.player(p as usize)
-    }
-
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         other.handle() == self.me.handle() || self.me.enemy(other.id() as usize) == 0
@@ -244,7 +237,7 @@ impl<'t> Game<'t> {
     }
 
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 1 || self.me.sees_all()
+        tile_seen(&self.me, tile)
     }
 
     fn tile_explored(&self, tile: &TileView<'_>) -> bool {
@@ -449,11 +442,15 @@ fn centi(v: f32) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The state's work for the game
 
+fn tile_seen(me: &PlayerView<'_>, tile: &TileView<'_>) -> bool {
+    tile.visibility(me.id() as usize) > 1 || me.sees_all()
+}
+
 /// `EECPUnitsRemember`: what the player sees of its enemies (every game second)
-fn remember(world: &crate::World, g: &Game<'_>, s: &mut UnitsState, now: i32, n: u64) {
+fn remember(world: &crate::World, view: &WorldView<'_>, me: &PlayerView<'_>, s: &mut UnitsState, now: i32, n: u64) {
     for p in 1..n {
-        let Some(other) = g.world.player_in(world, p as usize) else { continue };
-        if other.handle() == g.me.handle() || g.is_ally(&other) {
+        let Some(other) = view.player_in(world, p as usize) else { continue };
+        if other.handle() == me.handle() || me.enemy(other.id() as usize) == 0 {
             continue;
         }
         for u in other.units_in(world) {
@@ -462,7 +459,7 @@ fn remember(world: &crate::World, g: &Game<'_>, s: &mut UnitsState, now: i32, n:
             if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) || u.tile_xy().0 == NO_TILE {
                 continue;
             }
-            if !u.tile_in(world).is_some_and(|t| g.tile_seen(&t)) {
+            if !u.tile_in(world).is_some_and(|t| tile_seen(me, &t)) {
                 continue;
             }
             let id = u.id() as i32;
@@ -482,78 +479,74 @@ fn remember(world: &crate::World, g: &Game<'_>, s: &mut UnitsState, now: i32, n:
     }
 }
 
-/// Forgetting mobile enemies can ask the host whether an id is alive.
-/// Run this between the visibility walk and danger rebuild, outside both borrows.
-fn forget(g: &Game<'_>, s: &mut UnitsState) {
-    let now = g.world.game_time() as i32;
-    let map = g.world.map();
-    let memory_ms = s.memory_ms;
-    let ids: Vec<(i32, Remembered)> = s.memory.iter().map(|(&k, &v)| (k, v)).collect();
-    for (id, r) in ids {
-        if r.seen == now {
-            continue;
-        }
-        let tile = if r.x >= 0 && r.y >= 0 { map.and_then(|m| m.tile(r.x as i64, r.y as i64)) } else { None };
-        let tile_seen = tile.is_some_and(|t| g.tile_seen(&t));
-        let forget =
-            if r.building != 0 { tile_seen } else { now - r.seen > memory_ms || (tile_seen && g.alive(id).is_none()) };
-        if forget {
-            s.memory.remove(&id);
-        }
-    }
+/// Check the runtime ID bucket in the same World used for the visibility pass.
+fn forget(world: &crate::World, view: &WorldView<'_>, me: &PlayerView<'_>, s: &mut UnitsState, now: i32) {
+    let map = view.map();
+    s.forget(world, now, |x, y| {
+        x >= 0 && y >= 0 && map.and_then(|m| m.tile(x as i64, y as i64)).is_some_and(|t| tile_seen(me, &t))
+    });
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(world: &crate::World, g: &Game<'_>, r: &Remembered, players: u64) -> Option<(i32, i32)> {
+fn upgrade_attack_range(
+    world: &crate::World,
+    view: &WorldView<'_>,
+    r: &Remembered,
+    players: u64,
+) -> Option<(i32, i32)> {
     world.unit_classes().handle_at(usize::try_from(r.unit_type).ok()?)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
     }
-    let owner = g.world.player_in(world, r.player as usize)?;
+    let owner = view.player_in(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type as usize)?;
-    let st = crate::ai::stats_view(g.t, h)?;
+    let st = StatsView::from_world_handle(world, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
 
 /// `EECPUnitsDangerBuild`: the threat layer from what the player sees and remembers and where its citizens were
 /// hurt, the lost layer, the influence layer
-fn danger_build(seat: StateRef, g: &Game<'_>, s: &mut UnitsState) {
-    let (w, h) = host_ops::map_size(g.world.map().is_some());
+fn danger_build(
+    world: &crate::World,
+    view: &WorldView<'_>,
+    me: &PlayerView<'_>,
+    s: &mut UnitsState,
+    size: (i32, i32),
+    now: i32,
+) {
+    let (w, h) = size;
     s.danger_begin(w, h);
-    let now = g.world.game_time() as i32;
-    let players = g.world.num_players();
-    seat.read(|world, _| {
-        let memory: Vec<_> = s
-            .memory
-            .values()
-            .filter_map(|r| {
-                let (attack, range) = upgrade_attack_range(world, g, r, players)?;
-                Some((*r, attack, range))
-            })
-            .collect();
-        for &(ref r, attack, range) in &memory {
-            s.danger_remembered(r, attack, range, now);
+    let players = view.num_players();
+    let memory: Vec<_> = s
+        .memory
+        .values()
+        .filter_map(|r| {
+            let (attack, range) = upgrade_attack_range(world, view, r, players)?;
+            Some((*r, attack, range))
+        })
+        .collect();
+    for &(ref r, attack, range) in &memory {
+        s.danger_remembered(r, attack, range, now);
+    }
+    s.danger_spots_and_lost(now);
+    for u in me.units_in(world) {
+        if !(u.hit_points() > 0)
+            || u.tile_xy().0 == NO_TILE
+            || u.tile_in(world).is_none()
+            || u.stats().is_none()
+            || projectile_class(u.class_in(world))
+        {
+            continue;
         }
-        s.danger_spots_and_lost(now);
-        for u in g.me.units_in(world) {
-            if !(u.hit_points() > 0)
-                || u.tile_xy().0 == NO_TILE
-                || u.tile_in(world).is_none()
-                || u.stats().is_none()
-                || projectile_class(u.class_in(world))
-            {
-                continue;
-            }
-            let v = strength(&u);
-            if v > 0 {
-                let (x, y) = u.tile_xy();
-                s.influence_add(x as i32, y as i32, v);
-            }
+        let v = strength(&u);
+        if v > 0 {
+            let (x, y) = u.tile_xy();
+            s.influence_add(x as i32, y as i32, v);
         }
-        for (r, attack, _) in memory {
-            s.influence_remembered(&r, attack, now);
-        }
-    });
+    }
+    for (r, attack, _) in memory {
+        s.influence_remembered(&r, attack, now);
+    }
 }
 
 /// `EECPUnitsTake`: the unit becomes the script's (out of the engine's attack and gatherer bookkeeping)
@@ -616,14 +609,7 @@ fn cell_open(cx: i32, cy: i32, sea: bool, area: u16) -> bool {
 // The C ABI of the state (the C++'s hooks and accessors)
 
 fn with_units_state<R>(me: CpHandle, f: impl FnOnce(&UnitsState) -> R) -> Option<R> {
-    crate::ai::ai_world(|w| w.ai_units_states().get(me.units_key(w)?).map(f))
-}
-
-fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
-    crate::ai::ai_world_mut(|w| {
-        let id = me.units_key(w)?;
-        w.ai_units_states_mut().get_mut(id).map(f)
-    })
+    crate::ai::ai_world(|w| me.units_in(w).map(f))
 }
 
 /// Frees `me`'s per-unit state if present.
@@ -631,11 +617,6 @@ pub(crate) fn free_state(me: CpHandle) {
     if let Some(mut st) = crate::ai::ai_world_mut(|w| me.remove_units(w)) {
         more::routes_clear(&mut st);
     }
-}
-
-/// `EECPUnitsHoldsID`.
-pub(crate) fn holds_id(me: CpHandle, id: i32) -> bool {
-    with_units_state(me, |s| s.held.contains(&id)).unwrap_or(false)
 }
 
 /// `EECPUnitsReflexOn` of a player: "held" (off by default), "naval_flee", "danger", "militia"; others true.
@@ -657,98 +638,107 @@ pub(crate) fn units_used(me: CpHandle) -> bool {
 
 /// Sets the micro step's timer.
 pub(crate) fn set_micro_next(me: CpHandle, v: i32) {
-    with_units_state_mut(me, |s| s.micro_next = v);
-}
-
-/// Resolve the seat at its turn, after any callbacks from earlier players.
-/// The common case reads the micro deadline and checks memory in one borrow.
-pub(super) fn player_tick(slot: u8, now: i32) -> Option<(CpHandle, i32)> {
-    let (me, key, micro, refresh) = crate::ai::ai_world_mut(|world| {
-        let player = world.player(crate::ids::PlayerId::new(slot)?)?;
-        let cp = player.computer()?;
-        if cp.objects.mNextState.is_null() || !cp.fields.mActive {
-            return None;
-        }
-        let me = CpHandle(player.as_handle());
-        let key = cp.objects.mUnitsState?;
-        let state = world.ai_units_states_mut().get_mut(key)?;
-        let micro = state.micro_next;
-        let refresh = (now >= state.memory_next).then(|| {
-            state.memory_next = now + 1000;
-            std::mem::take(state)
-        });
-        Some((me, key, micro, refresh))
-    })?;
-    // A separate borrow for each walk leaves the host queries in between free to re-enter.
-    if let Some(mut state) = refresh {
-        crate::ai::ai_world_read(|t| {
-            if let Some(g) = BindingWorld::new(t, me).game() {
-                let seat = StateRef(key);
-                let players = g.world.num_players().min(64);
-                let now = g.world.game_time() as i32;
-                seat.read(|world, _| remember(world, &g, &mut state, now, players));
-                forget(&g, &mut state);
-                danger_build(seat, &g, &mut state);
-            }
-        });
-        crate::ai::ai_world_mut(|world| {
-            *world.ai_units_states_mut().get_mut(key)? = state;
-            Some(())
-        })?;
-    }
-    Some((me, micro))
-}
-
-/// Read the game clock and external player slots before taking the World
-/// borrow. The notification then resolves all linked units and updates the
-/// receiving state without leaving the arena or re-entering the game.
-fn notify(me: CpHandle, unit: u64, notice: Notice) {
-    let input = crate::ai::ai_world_read(|t| {
-        let source = BindingWorld::new(t, me);
-        if matches!(notice, Notice::Status(_)) {
-            return Some((notice, 0, source.time()));
-        }
-        let g = source.game()?;
-        let mut notice = notice;
-        if let Notice::Damage { attacker_player, amount, lost } = &mut notice {
-            // An animal's or ally's hit is not a trade, but is still an event.
-            if *attacker_player > 0 && g.player_slot(*attacker_player).is_some_and(|p| !g.is_ally(&p)) {
-                *lost = *amount;
+    // Lua may have replaced the state since its turn began.
+    crate::ai::ai_world_mut(|world| {
+        if let Some(key) = me.units_key(world) {
+            if let Some(s) = world.ai_units_states_mut().get_mut(key) {
+                s.micro_next = v;
             }
         }
-        Some((notice, g.gaia(), source.time()))
     });
-    if let Some((notice, gaia, now)) = input {
-        crate::ai::ai_world_mut(|world| {
-            if let Some(id) = world.units().id_of_handle(unit) {
-                notice.record(world, me, id, gaia, now);
-            }
-        });
+}
+
+/// Scan only up to the next call into Lua. Inactive and not-yet-due
+/// players need no separate World access. Keep no player or state reference
+/// across calls, since a script can affect subsequent seats.
+pub(super) struct MicroScan {
+    slots: Option<std::ops::Range<u8>>,
+    size: (i32, i32),
+}
+
+impl MicroScan {
+    pub(super) fn new() -> Self {
+        // The continent grid dimensions do not change within a physics tick.
+        Self { slots: None, size: host_ops::map_size(true) }
     }
+
+    pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<(CpHandle, i32, bool)> {
+        let slots = self.slots.get_or_insert_with(|| {
+            let count = WorldView::from_world(world).map_or(0, |view| view.num_players());
+            1..count.min(64) as u8
+        });
+        loop {
+            let (me, key) = next_seat(world, slots)?;
+            let state = world.ai_units_states_mut().get_mut(key)?;
+            let micro = state.micro_next;
+            if now >= state.memory_next {
+                state.memory_next = now + 1000;
+                let mut state = std::mem::take(state);
+                if let (Some(view), Some(player)) =
+                    (WorldView::from_world(world), PlayerView::from_world_handle(world, me.0))
+                {
+                    let players = view.num_players().min(64);
+                    let time = view.game_time() as i32;
+                    remember(world, &view, &player, &mut state, time, players);
+                    forget(world, &view, &player, &mut state, time);
+                    let size = if view.map().is_some() { self.size } else { (0, 0) };
+                    danger_build(world, &view, &player, &mut state, size, time);
+                }
+                *world.ai_units_states_mut().get_mut(key)? = state;
+            }
+            if let Some((deadline, due)) = micro_step(micro, now) {
+                return Some((me, deadline, due));
+            }
+        }
+    }
+}
+
+/// Resolve IDs and alliances against the same World that receives the event.
+/// The published slots can differ from the installed players during loading.
+fn notify(me: CpHandle, mut event: Event) {
+    crate::ai::ai_world_mut(|world| {
+        let view = WorldView::from_world(world);
+        let now = view.map_or(0, |w| w.game_time() as i32);
+        let gaia = match &mut event {
+            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } => 0,
+            Event::Unit(_, notice) => {
+                let Some(view) = view else { return };
+                if let Notice::Damage { attacker_player, amount, lost } = notice {
+                    let Some(owner) = PlayerView::from_world_handle(world, me.0) else { return };
+                    if *attacker_player > 0
+                        && (*attacker_player as u64) < view.num_players()
+                        && view
+                            .player(*attacker_player as usize)
+                            .is_some_and(|p| p.handle() != owner.handle() && owner.enemy(p.id() as usize) != 0)
+                    {
+                        *lost = *amount;
+                    }
+                }
+                view.player(0).map_or(0, |p| p.handle())
+            }
+        };
+        event.record(world, me, gaia, now);
+    });
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
 pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
-    notify(me, unit, Notice::Damage { attacker_player, amount, lost: 0 });
+    notify(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 }));
 }
 
 /// `EECPUnitsOnDealt`: records damage dealt by `me` to an enemy `victim`.
 pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
-    notify(CpHandle(me), victim, Notice::Dealt(amount));
+    notify(CpHandle(me), Event::Unit(victim, Notice::Dealt(amount)));
 }
 
 /// Placed, completed (buildings only) and idle (held only).
 pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    notify(me, unit, Notice::Status(ev_kind));
+    notify(me, Event::Unit(unit, Notice::Status(ev_kind)));
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
 pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    let now = crate::ai::next_game::now() as i32;
-    with_units_state_mut(me, |state| {
-        let (x, y) = if ev_kind == EV_FLARE { (x, y) } else { (-1, 0) };
-        state.event_add(ev_kind, 0, player, x, y, now);
-    });
+    notify(me, Event::Player { kind: ev_kind, player, x, y });
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
@@ -758,7 +748,7 @@ pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
 pub(crate) fn on_taken(me: CpHandle, unit: u64) {
-    notify(me, unit, Notice::Taken);
+    notify(me, Event::Unit(unit, Notice::Taken));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1609,7 +1599,9 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
         return None;
     }
     if s.with(|st| st.danger_w <= 0) {
-        s.with_taken(|st| danger_build(s, g, st));
+        let size = host_ops::map_size(g.world.map().is_some());
+        let now = g.world.game_time() as i32;
+        s.with_taken(|st| s.read(|world, _| danger_build(world, &g.world, &g.me, st, size, now)));
     }
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }

@@ -651,15 +651,18 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
     }
 }
 
-/// Read the RTS slot order before borrowing the simulation. The checksum and its
-/// diagnostic dump use the same player data, including the optional town tile.
+/// The published RTS slots determine checksum order. Read them alongside
+/// the corresponding player records so the dump and hash see the same data.
 fn sync_state(dump: Option<&mut Vec<u8>>) -> u32 {
-    crate::ai::ai_world_read(|t| {
-        let Some(world) = WorldView::global(t) else { return 0 };
-        let rts = world.rts();
-        let slots = rts.get().mPlayers;
+    if !crate::world::game_hooks::is_installed() {
+        return 0;
+    }
+    crate::ai::ai_world(|w| {
+        let Some(view) = WorldView::from_world(w) else { return 0 };
+        let rts = view.rts();
+        let slots = &rts.get().mPlayers;
         let n = (rts.get().mNumPlayers as usize).min(slots.len());
-        crate::ai::ai_world(|w| crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump))
+        crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump)
     })
 }
 

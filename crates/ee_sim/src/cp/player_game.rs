@@ -140,15 +140,22 @@ impl Cp {
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let Some(uid) = uid else { return false };
-        let id = read_unit(uid, |_, u| u.id()).unwrap_or(0);
-        crate::ai::units_bind::holds_id(self.cp_handle(), id as i32)
+        pw::Owner::Player(self.me())
+            .read(|world, player| {
+                let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
+                let key = player.computer()?.objects.mUnitsState?;
+                Some(world.ai_units_states().get(key)?.held.contains(&id))
+            })
+            .flatten()
+            .unwrap_or(false)
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
-        if unit == 0 || self.units_state().is_none() {
-            return false;
-        }
-        read_unit(unit, |_, u| u.id()).is_some_and(|id| crate::ai::units_bind::holds_id(self.cp_handle(), id as i32))
+        unit != 0
+            && read_unit(unit, |world, u| {
+                self.cp_handle().units_in(world).is_some_and(|s| s.held.contains(&(u.id() as i32)))
+            })
+            .unwrap_or(false)
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)
