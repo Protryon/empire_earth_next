@@ -820,6 +820,68 @@ pub(crate) struct AreaRuntime {
     pub(crate) time: Option<i32>,
 }
 
+impl AreaRuntime {
+    fn read(world: &crate::World, timed: bool) -> Self {
+        crate::world::WorldView::from_world(world).map_or_else(Self::default, |view| {
+            let fields = view.fields().get();
+            Self {
+                transition: (fields.mLoadingSavedGame, fields.mClearing),
+                time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
+            }
+        })
+    }
+}
+
+/// A player tick already owns the roster read. Keep that generation through
+/// the callback and merge only the fields that the update itself changed.
+pub(crate) struct ScheduledHerd {
+    id: AreaId,
+    handle: u64,
+    before: EeHerdFields,
+    runtime: AreaRuntime,
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl ScheduledHerd {
+    pub(crate) fn inspect(
+        world: &crate::World,
+        handle: u64,
+        time: Option<u32>,
+    ) -> Option<crate::units::player_tick::HerdTick<Self>> {
+        let (id, fields) = EeHerdFields::lookup(world, handle)?;
+        let due = time.is_some_and(|time| fields.mNextUpdateTime <= time && fields.mIsActive);
+        Some(crate::units::player_tick::HerdTick {
+            due: due.then(|| Self {
+                id,
+                handle,
+                before: fields.clone(),
+                runtime: AreaRuntime::read(world, true),
+                shared: world.shared.clone(),
+            }),
+            ended_members: (!due && fields.mState == 0xb).then(|| {
+                fields
+                    .mLists
+                    .units
+                    .iter()
+                    .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+                    .collect()
+            }),
+        })
+    }
+
+    pub(crate) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    ) {
+        let mut after = self.before.clone();
+        body(self.handle, &mut after, self.runtime, self.shared);
+        if after != self.before {
+            owner.update(|world| EeHerdFields::merge(world, self.id, &self.before, after));
+        }
+    }
+}
+
 pub(crate) enum AreaEdit<F: PlayerArea> {
     Create(F::Init),
     Update(u64),
@@ -848,13 +910,7 @@ impl<F: PlayerArea> AreaEdit<F> {
                 Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
             };
             let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
-            let runtime = crate::world::WorldView::from_world(world).map_or_else(AreaRuntime::default, |view| {
-                let fields = view.fields().get();
-                AreaRuntime {
-                    transition: (fields.mLoadingSavedGame, fields.mClearing),
-                    time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
-                }
-            });
+            let runtime = AreaRuntime::read(world, timed);
             (h, before, runtime, inputs(world))
         });
         let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
@@ -989,6 +1045,58 @@ mod tests {
                 assert_eq!(world.areas().handle_of(id), None);
             });
         }
+    }
+
+    #[test]
+    fn scheduled_herd_uses_the_supplied_owner_and_rejects_recycled_slots() {
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("no outstanding herd borrow"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("no outstanding herd borrow"));
+            }
+        }
+        let cell = Owner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
+        let h = owner.update(|world| {
+            let (_, h) = world.areas_mut().alloc_herd(9);
+            let herd = world.areas_mut().herd_fields_mut(h).unwrap();
+            herd.mNextUpdateTime = 15;
+            herd.mIsActive = true;
+            h
+        });
+        let pending = |time| owner.inspect(|w| ScheduledHerd::inspect(w, h, time).unwrap().due);
+        assert!(pending(Some(14)).is_none());
+        assert!(pending(None).is_none());
+        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, assets| {
+            assert_eq!(handle, h);
+            assert_eq!(runtime.time, None);
+            fields.mBirthTimer = 4000;
+            owner.update(|world| {
+                assert!(std::sync::Arc::ptr_eq(&assets, &world.shared));
+                world.areas_mut().herd_fields_mut(h).unwrap().mNumYoung = 1;
+            });
+        });
+        let read = |handle| {
+            owner.inspect(|w| {
+                let fields = w.areas().herd_fields(handle).unwrap();
+                (fields.mBirthTimer, fields.mNumYoung)
+            })
+        };
+        assert_eq!(read(h), (4000, 1));
+        let mut replacement = 0;
+        pending(Some(15)).unwrap().run(owner, |_, fields, _, _| {
+            fields.mBirthTimer = 999;
+            replacement = owner.update(|w| {
+                w.areas_mut().remove_herd(h).unwrap();
+                let (_, next) = w.areas_mut().alloc_herd(9);
+                w.areas_mut().herd_fields_mut(next).unwrap().mBirthTimer = 55;
+                next
+            });
+        });
+        assert_eq!(read(replacement).0, 55);
     }
 
     #[test]

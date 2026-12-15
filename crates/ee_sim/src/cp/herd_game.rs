@@ -9,18 +9,18 @@ use super::herd_world::Game;
 use crate::astar::objects::AreaEdit;
 use crate::units::player_save::SaveCtx;
 
-fn edit_herd<T, R>(tick: T, edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game<T>>) -> R) -> (u64, R) {
+fn edit_herd<R>(edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> (u64, R) {
     edit.run_with(
         |world| world.shared.clone(),
         |herd, fields, runtime, assets| {
-            let mut game = Game { tick, herd, runtime, assets };
+            let mut game = Game { tick: (), herd, runtime, assets };
             (herd, body(&mut Herd::new(&mut game, fields)))
         },
     )
 }
 
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
-    edit_herd((), AreaEdit::Update(h), body).1
+    edit_herd(AreaEdit::Update(h), body).1
 }
 
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
@@ -28,7 +28,7 @@ const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default() -> u64 {
-    edit_herd((), AreaEdit::Create(AREA_KIND_HERD), |x| {
+    edit_herd(AreaEdit::Create(AREA_KIND_HERD), |x| {
         x.reset_handles();
         x.clear();
     })
@@ -37,7 +37,7 @@ pub fn new_default() -> u64 {
 
 /// `new EEHerd(player, animal, id)`: its handle.
 pub fn new_herd(player: u64, animal: i32, id: u16) -> u64 {
-    edit_herd((), AreaEdit::Create(AREA_KIND_HERD), |x| x.construct(player, animal, id)).0
+    edit_herd(AreaEdit::Create(AREA_KIND_HERD), |x| x.construct(player, animal, id)).0
 }
 
 /// `delete` of a herd (0: nothing): `Clear`, then the area's hull and tile set.
@@ -45,7 +45,7 @@ pub fn delete_herd(h: u64) {
     if h == 0 {
         return;
     }
-    edit_herd((), AreaEdit::Delete(h), |x| x.clear());
+    edit_herd(AreaEdit::Delete(h), |x| x.clear());
 }
 
 /// The unit's herd's `AttackBack(unit, true)` (`inAll`) or `HandleUnitHit(unit)` (ActionChanged's; was the update
@@ -64,7 +64,7 @@ pub fn unit_herd_act(unit: u64, attack_back: bool) {
 
 /// `AddUnit`.
 pub(crate) fn add_unit(herd: u64, unit: u64) -> bool {
-    edit_herd((), AreaEdit::TimedUpdate(herd), |h| h.add_unit(unit)).1
+    edit_herd(AreaEdit::TimedUpdate(herd), |h| h.add_unit(unit)).1
 }
 
 /// `RemoveUnit`.
@@ -83,8 +83,15 @@ pub(crate) fn can_take(herd: u64, unit: u64, check_range: bool) -> bool {
 }
 
 /// `Update`.
-pub(crate) fn update(owner: &dyn crate::world::game_hooks::GameWorld, herd: u64, time: u32) {
-    edit_herd(owner, AreaEdit::TimedUpdate(herd), |h| h.update(time));
+pub(crate) fn update(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    step: crate::astar::objects::ScheduledHerd,
+    time: u32,
+) {
+    step.run(owner, |herd, fields, runtime, assets| {
+        let mut game = Game { tick: owner, herd, runtime, assets };
+        Herd::new(&mut game, fields).update(time);
+    });
 }
 
 /// `Create` (the area's override) over `tiles`.
