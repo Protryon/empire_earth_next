@@ -787,7 +787,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
         let player = crate::units::rec::unit_player_handle(unit);
         use crate::units::tile_sight_host as ts;
-        ts::with_game(|game| {
+        ts::with_player(player, |game| {
             ts::circle(
                 game,
                 crate::app::sight_capture::Sight::CircleMove,

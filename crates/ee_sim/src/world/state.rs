@@ -372,7 +372,7 @@ impl World {
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
     pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
         player.ai_session = Some(self.ai_session.clone());
-        player.ai_world = self.published_rts.clone();
+        player.published_rts = self.published_rts.clone();
         self.staging_players[id.index()] = 0;
         self.players[id.index()].replace(player)
     }
@@ -387,7 +387,7 @@ impl World {
     /// stable transitional handle address.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
         player.ai_session = Some(self.ai_session.clone());
-        player.ai_world = self.published_rts.clone();
+        player.published_rts = self.published_rts.clone();
         let handle = player.as_handle();
         self.unplaced_players.push(player);
         handle

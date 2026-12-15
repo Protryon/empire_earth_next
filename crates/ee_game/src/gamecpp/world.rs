@@ -1065,7 +1065,7 @@ fn world_create_players(w: P, st: P) {
             let _ = dock;
         }
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
-            super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
+            ee_sim::units::tile_sight_host::fog_seen(pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;

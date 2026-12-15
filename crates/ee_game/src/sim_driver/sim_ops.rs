@@ -162,11 +162,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::MapFogSeen => {
-            gc::map::ee_gamecpp_map_sight_pass(
-                gc::map::world_map() as *mut core::ffi::c_void,
-                0,
-                p as *mut core::ffi::c_void,
-            );
+            ee_sim::units::tile_sight_host::fog_seen(p as u64);
             0
         }
         // the state dump's (dump.rs)

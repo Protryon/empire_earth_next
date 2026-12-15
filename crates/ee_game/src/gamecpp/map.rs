@@ -337,24 +337,19 @@ pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation
     slope(map as P, t, SlopeAxis::Pitch)
 }
 
-/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
-/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
-/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
-pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_void) {
-    // kSightFogSeen, kSightExploreUnseen, kSightPrepareSave (ee/EESightCapture.h; EEMap.cpp checks them)
+/// Prepare the same published map used for visibility, then remove players
+/// from the doppelganger manager in slot order within the original capture.
+pub fn prepare_save() {
     use ee_sim::app::sight_capture::Sight;
-    const KINDS: [Sight; 3] = [Sight::FogSeen, Sight::ExploreUnseen, Sight::PrepareSave];
-    ee_sim::app::sight_capture::whole(KINDS[pass as usize], player as u64, || {
-        ee_sim::units::tile_sight_host::map_sight(KINDS[pass as usize], player as u64);
-        if pass == 2 {
-            for i in 1..rts(map as P).mU19561C as usize {
-                let player = crate::gamecpp::records::g_player(i);
-                ee_sim::units::dm_body::unregister_player(
-                    &mut ee_sim::units::dm_body::game::Game::default(),
-                    player as u64,
-                );
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let world = scope.view().expect("save world");
+        ee_sim::app::sight_capture::whole(Sight::PrepareSave, 0, || {
+            ee_sim::units::tile_sight_host::prepare_save(world);
+            for i in 1..world.map().expect("save map").player_count() as usize {
+                let player = world.player(i).map_or(0, |p| p.handle());
+                ee_sim::units::dm_body::unregister_player(&mut ee_sim::units::dm_body::game::Game::default(), player);
             }
-        }
+        });
     });
 }
 
