@@ -883,18 +883,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let model = unit_model_state(unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
-    fn activate(&mut self, unit: u64) {
-        crate::app::active_ffi::queue_unit(unit, true);
-    }
-    fn activate_unit(&mut self, _unit: u64, cargo: u64) {
-        crate::app::active_ffi::queue_unit(cargo, true);
-    }
-    fn deactivate_unit(&mut self, _unit: u64, cargo: u64) {
-        crate::app::active_ffi::queue_unit(cargo, false);
-    }
-    fn deactivate_this(&mut self, unit: u64) {
-        crate::app::active_ffi::queue_unit(unit, false);
-    }
     fn has_insurance(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_INSURANCE)
     }

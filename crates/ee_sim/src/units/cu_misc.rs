@@ -59,9 +59,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         }
         #[cfg(test)]
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition);
-        h.part_set_away(part);
-        h.deactivate_unit(unit, part);
-        part = h.read_peer(unit, part, Query::NextPart) as u64;
+        part = h.suspend_part(unit, part);
     }
     if h.read_record(unit, Query::IdleOffMap) != 0 {
         h.start_action(unit, ACTION_IDLE);
@@ -362,6 +360,23 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
 /// `LinkPart(previous)`: the unit unlinked from its previous part and linked after `previous` (both references
 /// counted).
 pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
+    unlink_previous(h, unit);
+    #[cfg(not(test))]
+    crate::units::step::UnitStep::live(unit, |mut step| attach_part(&mut step, previous));
+    #[cfg(test)]
+    {
+        h.write_record(unit, Change::Link(Link::PreviousPart, previous));
+        if previous != 0 {
+            h.reference_other(unit, previous);
+            h.write_record(unit, Change::PreviousNext(true));
+            h.reference_other(unit, unit);
+        }
+    }
+}
+
+/// An old link may invoke the last dereference, so complete all releases
+/// before borrowing the roster to install its replacement.
+pub(super) fn unlink_previous<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let old = h.read_record(unit, Query::PreviousPart) as u64;
     if old != 0 {
         let next = h.read_record(unit, Query::PreviousNext) as u64;
@@ -371,13 +386,17 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
         h.write_record(unit, Change::PreviousNext(false));
         h.dereference(unit, old);
     }
-    h.write_record(unit, Change::Link(Link::PreviousPart, previous));
-    if previous == 0 {
-        return;
+}
+
+pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous: u64) {
+    step.change(Change::Link(Link::PreviousPart, previous));
+    if previous != 0 {
+        if let Some(id) = step.world.units().id_of_handle(previous) {
+            step.world.units_mut().add_holder(id);
+        }
+        step.change(Change::PreviousNext(true));
+        step.retain();
     }
-    h.reference_other(unit, previous);
-    h.write_record(unit, Change::PreviousNext(true));
-    h.reference_other(unit, unit);
 }
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,

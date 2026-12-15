@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 
 use crate::units::ffi::UnitIds;
 use crate::units::order::UpdateOrder;
-use crate::world::game_hooks::with_world_mut;
 
 /// Unit lists tracked by the tick and persisted in save order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -162,11 +161,8 @@ pub fn start_placed(world: &mut crate::World) {
     }
 }
 
-/// The lists and the stepped list an operation works on (the process's: [`Lists::world`]; a borrowed [`crate::World`]:
-/// [`Lists::in_world`]; or a test's own).
+/// Active lists use the caller's session or an already borrowed World.
 pub enum Lists<'a> {
-    /// The simulation world's lists (`World::active_lists` and `World::update_order`).
-    World,
     /// A sequence of short borrows from the game session, separated by callbacks.
     Session(&'a dyn crate::world::game_hooks::GameWorld),
     /// Borrowed directly from an already-locked [`crate::World`].
@@ -213,14 +209,9 @@ impl<'a> Lists<'a> {
         self.with_lists(|lists, _, _| lists.swaps.clear());
     }
 
-    pub fn world() -> Lists<'static> {
-        Lists::World
-    }
-
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::World => with_world_mut(|world| world.with_active_lists(f)),
             Lists::Session(owner) => owner.update(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),

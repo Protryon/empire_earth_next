@@ -194,8 +194,9 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn update_camouflage_command(&mut self, unit: u64) {
         self.record(Trace::UpdateCamouflageCommand, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn link_part_to(&mut self, unit: u64, part: u64) {
+    fn relink_inactive_part(&mut self, unit: u64, part: u64) {
         self.record(Trace::LinkPartTo, unit, part, 0, 0, &mut [0.0; 4]);
+        self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
     }
     fn add_build_target_unit(&mut self, unit: u64, target: u64) {
         self.record(Trace::AddBuildTargetUnit, unit, target, 0, 0, &mut [0.0; 4]);
@@ -801,18 +802,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
 
     fn model(&mut self, unit: u64) -> super::AnimationModel {
         super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
-    }
-    fn activate(&mut self, unit: u64) {
-        self.record(Trace::Activate, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn activate_unit(&mut self, unit: u64, cargo: u64) {
-        self.record(Trace::ActivateUnit, unit, cargo, 0, 0, &mut [0.0; 4]);
-    }
-    fn deactivate_unit(&mut self, unit: u64, cargo: u64) {
-        self.record(Trace::DeactivateUnit, unit, cargo, 0, 0, &mut [0.0; 4]);
-    }
-    fn deactivate_this(&mut self, unit: u64) {
-        self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0

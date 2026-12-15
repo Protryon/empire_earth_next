@@ -198,7 +198,7 @@ use super::player_lists::PlayerList::Killed;
 /// outside the borrow, and the next batch sees any changes it made.
 #[derive(Debug, PartialEq)]
 enum Action {
-    SightOn(u64),
+    SightOn { unit: u64, complex: Option<UnitId> },
     BeginKills,
     Killing { id: UnitId, unit: u64, next: Option<UnitId> },
     Next(usize),
@@ -228,7 +228,7 @@ impl super::player_native::PlayerMutation for RosterStep {
 impl Action {
     // Sight callbacks can change the saved ID. Read it here, after the
     // callback, and retain the arena generation before publishing its links.
-    fn attach(w: &mut World, player: u64, unit: u64) -> Self {
+    fn attach(w: &mut World, player: u64, unit: u64, complex: Option<UnitId>) -> Self {
         let owner = w.player_by_handle(player).expect("unit owner").rts.mPlayerID;
         let id = w.units().id_of_handle(unit).expect("new unit");
         w.units_mut().add_holder(id);
@@ -240,6 +240,12 @@ impl Action {
         }
         super::us_fill::insert(w, unit, Some((owner, player)));
         insert(w, player, unit, SavedUnitId::new(registered));
+        // The complex part was selected before sight. Its activation depends
+        // on the live placement and ID after sight and roster registration.
+        let complex = w.units().handle_of_opt(complex);
+        if complex != 0 && super::player_views::unit_info(w, complex).starts_active() {
+            crate::app::active_ffi::queue_unit_in(w, complex, true);
+        }
         Self::Done
     }
 
@@ -261,7 +267,7 @@ impl Action {
 
     fn advance(self, w: &mut World, player: u64) -> Self {
         match self {
-            Self::SightOn(unit) => Self::attach(w, player, unit),
+            Self::SightOn { unit, complex } => Self::attach(w, player, unit, complex),
             Self::BeginKills => {
                 let first = w.player_by_handle(player).expect("unit owner").objects.mFirstUnit.raw();
                 let id = w.units().id_of_handle(first as u64);
@@ -328,7 +334,7 @@ impl Action {
         loop {
             match self {
                 Self::Killing { unit, .. } => super::unit_calls::game::kill(unit, false, false, false),
-                Self::SightOn(unit) => shims::sight_on_here(unit as usize),
+                Self::SightOn { unit, .. } => shims::sight_on_here(unit as usize),
                 Self::Removing { unit, sight, .. } => {
                     if sight {
                         shims::sight_off_here(unit as usize);
@@ -363,10 +369,11 @@ struct RegisterUnit {
 }
 
 impl super::player::PlayerMutation for RegisterUnit {
-    type Output = (u64, Action);
+    type Output = Action;
     fn apply_in(self, w: &mut World) -> Self::Output {
         let Self { player, unit, keep_id } = self;
         let info = super::player_views::unit_info(w, unit);
+        let complex = w.units().id_of_handle(info.complex);
         let owner = w.player_by_handle_mut(player).expect("unit owner");
         owner.saved.mPopulationCount = owner.saved.mPopulationCount.wrapping_add(info.population);
         if !keep_id {
@@ -376,19 +383,17 @@ impl super::player::PlayerMutation for RegisterUnit {
             let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
             u.mUnitID = id;
             if u.mTileNode.is_some() {
-                return (info.complex, Action::SightOn(unit));
+                return Action::SightOn { unit, complex };
             }
         }
-        (info.complex, Action::attach(w, player, unit))
+        Action::attach(w, player, unit, complex)
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) -> u64 {
+pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) {
     use super::player::PlayerMutation;
-    let (complex, next) = RegisterUnit { player, unit, keep_id }.apply();
-    next.resume(player);
-    complex
+    RegisterUnit { player, unit, keep_id }.apply().resume(player);
 }
 
 #[cfg(not(test))]
@@ -488,7 +493,7 @@ mod tests {
             let record = w.units_mut().get_mut(key).unwrap();
             record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             record.unit.mUnitClass = Some(class);
-            assert_eq!(RegisterUnit { player: p, unit, keep_id: unit == c }.apply_in(&mut w), (0, Done));
+            assert_eq!(RegisterUnit { player: p, unit, keep_id: unit == c }.apply_in(&mut w), Done);
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
@@ -544,14 +549,19 @@ mod tests {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mComplexUnit = Some(id);
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
-        let (complex, next) = RegisterUnit { player, unit, keep_id: false }.apply_in(&mut w);
-        assert_eq!(complex, unit);
-        assert_eq!(next, SightOn(unit));
+        let next = RegisterUnit { player, unit, keep_id: false }.apply_in(&mut w);
+        assert_eq!(next, SightOn { unit, complex: Some(id) });
         assert_eq!(w.units().get(id).unwrap().rts.mUnitID, 0x0200_0007);
         assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 0);
         // The callback runs here with the arena unlocked.
-        w.units_mut().get_mut(id).unwrap().rts.mUnitID = 0x0200_0009;
+        let class = crate::ids::ClassId::new(4);
+        w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        let u = w.units_mut().get_mut(id).unwrap();
+        u.unit.mUnitClass = Some(class);
+        u.rts.mTileX = 4;
+        u.rts.mUnitID = 0x0200_0009;
         assert_eq!(next.advance(&mut w, player), Done);
+        assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [0x0200_0009]);
         assert_eq!(w.unit_store.object_of(0x0200_0009), Some(unit));
         assert_eq!(w.unit_store.object_of(0x0200_0007), None);
         assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 1);

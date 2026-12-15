@@ -750,13 +750,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
                 h.set_unit_transformation(unit, cargo, &t);
             }
         }
-        if h.read_peer(unit, cargo, Query::PreviousPart) == 0 {
-            if long(h.read_peer(unit, cargo, Query::TileX)) != -10000 {
-                h.activate_unit(unit, cargo);
-            } else {
-                h.deactivate_unit(unit, cargo);
-            }
-        }
+        h.unloaded_activity(unit, cargo);
     }
     let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
     if h.read_peer(unit, cargo, Query::IsHuman) == 0 && citizen(category) {
