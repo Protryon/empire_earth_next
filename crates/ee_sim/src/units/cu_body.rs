@@ -289,7 +289,6 @@ pub trait UnitActions {
     fn unit_stats_reset(&mut self, other: u64, series: i64);
     fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
-    fn random_between(&mut self, min: f32, max: f32) -> f32;
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
