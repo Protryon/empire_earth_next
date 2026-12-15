@@ -3,6 +3,7 @@
 use crate::geom::graphic_store::GraphicLibrary;
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
 pub const KINDS: usize = 0x48;
@@ -53,6 +54,8 @@ struct Rows {
 
 #[derive(Default)]
 pub struct GraphicEffects {
+    detail: AtomicU32,
+    capture_depth: AtomicU32,
     rows: RwLock<Rows>,
     by_kind: RwLock<Vec<Vec<usize>>>,
     ids: Mutex<BTreeSet<u32>>,
@@ -65,6 +68,33 @@ impl std::fmt::Debug for GraphicEffects {
 }
 
 impl GraphicEffects {
+    /// Applies to existing effects as well as rows loaded after the change.
+    pub fn set_detail(&self, level: u32) {
+        self.detail.store(level, Ordering::Relaxed);
+    }
+
+    pub fn detail(&self) -> u32 {
+        if self.capture_depth.load(Ordering::Relaxed) != 0 {
+            0xff
+        } else {
+            self.detail.load(Ordering::Relaxed)
+        }
+    }
+
+    /// Exercise every detail level during the effects sweep. Leave the actual
+    /// preference untouched, including changes published while the sweep runs.
+    pub fn with_capture_detail(&self, run: impl FnOnce()) {
+        struct Restore<'a>(&'a AtomicU32);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        self.capture_depth.fetch_add(1, Ordering::Relaxed);
+        let _restore = Restore(&self.capture_depth);
+        run();
+    }
+
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
         self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
     }
@@ -202,4 +232,24 @@ impl GraphicEffects {
             self.visit(next, loading, apply);
         }
     }
+}
+
+#[test]
+fn capture_restores_the_latest_detail_for_its_own_catalog() {
+    let left = GraphicEffects::default();
+    let right = GraphicEffects::default();
+    assert_eq!(left.detail(), 0);
+    left.set_detail(2);
+    right.set_detail(1);
+    left.with_capture_detail(|| {
+        assert_eq!(left.detail(), 0xff);
+        assert_eq!(right.detail(), 1);
+    });
+    assert_eq!(left.detail(), 2);
+    left.with_capture_detail(|| {
+        left.set_detail(0);
+        assert_eq!(left.detail(), 0xff);
+    });
+    assert_eq!(left.detail(), 0);
+    assert_eq!(right.detail(), 1);
 }

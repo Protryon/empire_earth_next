@@ -128,8 +128,6 @@ pub struct GameHooks {
     pub records: super::view::PublishedWorld,
     /// `gPhysics->mRandom.Generate()`.
     pub physics_generate: fn() -> f32,
-    /// `gEffectDetail` preference value.
-    pub effect_detail: fn() -> u32,
 }
 
 // This registration still exposes the active game and is tracked as a
@@ -364,11 +362,6 @@ pub fn is_world_units_head(link: u64) -> bool {
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
 pub fn physics_generate() -> f32 {
     hooks().map_or(0.0, |h| (h.physics_generate)())
-}
-
-/// `gEffectDetail` preference value (0 if unregistered).
-pub fn effect_detail() -> u32 {
-    hooks().map_or(0, |h| (h.effect_detail)())
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
