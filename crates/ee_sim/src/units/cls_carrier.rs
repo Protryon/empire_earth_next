@@ -232,9 +232,9 @@ pub fn is_away_from_goal<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> bool 
 fn with_cx_mut<H: CarrierHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    mut f: impl FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
+    f: impl FnOnce(&mut crate::units::unit_fields::EeUnitsComplexUnitFields),
 ) {
-    h.edit_cx(unit, &mut f);
+    h.edit_cx(unit, f);
 }
 
 /// Sets the physics order (`SetCurrentPhysicsOrder`: stored when it differs).

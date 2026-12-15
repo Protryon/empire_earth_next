@@ -49,7 +49,7 @@ impl CarrierHost for ClsGame {
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
-        crate::units::cls_move::MoveHost::edit_cx(self, unit, &mut |cx| cx.mOrientation = o);
+        crate::units::cls_move::MoveHost::edit_cx(self, unit, |cx| cx.mOrientation = o);
     }
     fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32) {
         crate::units::unit_queries::UnitQueries { unit, class }.inspect_link(|world, _| {
