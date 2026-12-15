@@ -116,9 +116,9 @@ pub(crate) fn with_world_unit<R>(
     crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))
 }
 
-/// Resolves `unit` once by handle and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
+/// Resolves `unit` once by key and runs `f` with `(&World, &Unit, Option<&UnitClass>)`.
 pub(crate) fn with_unit_and_class<R>(
-    unit: u64,
+    unit: impl Into<UnitKey>,
     f: impl FnOnce(&crate::world::World, &Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
     with_world_unit(unit, |w, _, u| f(w, u, u.unit.mUnitClass.and_then(|cid| w.class(cid))))
