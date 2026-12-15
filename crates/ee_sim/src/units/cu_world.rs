@@ -102,8 +102,7 @@ pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         break;
     }
     if s.h.read_record(s.unit, Query::PreviousPart) as u64 == old {
-        s.h.link_part_to(s.unit, new);
-        s.h.deactivate_this(s.unit);
+        s.h.relink_inactive_part(s.unit, new);
     }
 }
 

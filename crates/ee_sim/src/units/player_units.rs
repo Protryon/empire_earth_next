@@ -82,10 +82,17 @@ impl Capacity {
         trunc_long(value as f32 / old as f32 * new as f32)
     }
 }
+impl EeUnitsPlayerUnit {
+    pub(super) fn starts_active(&self) -> bool {
+        (!self.inactive || self.hit_points <= 0) && self.first_part && self.tile_x != OFF_MAP
+    }
+}
+
 /// Side effects performed at the original points in the unit bookkeeping walks.
 pub trait UnitChanges {
     #[cfg(test)]
     fn register(&mut self, unit: u64, keep: bool);
+    #[cfg(test)]
     fn activate(&mut self, unit: u64);
     fn placed(&mut self, unit: u64);
     fn reset_deaths(&mut self, unit: u64);
@@ -132,9 +139,6 @@ impl super::player::PlayerQuery for LostUnit {
 }
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
-    fn activate(&mut self, unit: u64) {
-        crate::app::active_ffi::queue_unit(unit, true);
-    }
     fn placed(&mut self, unit: u64) {
         super::player_kind::unit_placed(self.player as u64, unit);
     }
@@ -941,10 +945,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// first one allows the settlement or town center and no further capitol) and the dead units' statistic.
     pub fn add_unit(&mut self, x: u64, keep_id: bool) {
         #[cfg(not(test))]
-        let complex = {
+        {
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
-            super::player_roster::add_unit(*player, x, keep_id)
-        };
+            super::player_roster::add_unit(*player, x, keep_id);
+        }
         #[cfg(test)]
         let complex = {
             let u = self.unit(x);
@@ -952,11 +956,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().register(x, keep_id);
             u.complex
         };
-        if complex != 0 {
-            let c = self.unit(complex);
-            if (!c.inactive || c.hit_points <= 0) && c.first_part && c.tile_x != OFF_MAP {
-                self.h.changes().activate(complex);
-            }
+        #[cfg(test)]
+        if complex != 0 && self.unit(complex).starts_active() {
+            self.h.changes().activate(complex);
         }
         let tech = self.unit(x).technology;
         let node = self.h.node(tech);

@@ -133,7 +133,7 @@ pub trait UnitProperties {
     fn release_conversion_effect(&mut self, unit: u64);
     fn update_camouflage(&mut self, unit: u64, action: i64);
     fn update_camouflage_command(&mut self, unit: u64);
-    fn link_part_to(&mut self, unit: u64, part: u64);
+    fn relink_inactive_part(&mut self, unit: u64, part: u64);
     fn add_build_target_unit(&mut self, unit: u64, target: u64);
     fn release_cargo(&mut self, unit: u64, cargo: u64);
     fn take_off_map(&mut self, unit: u64, other: u64);
@@ -332,10 +332,6 @@ pub trait UnitActions {
     fn camouflage_set(&mut self, unit: u64) -> u64;
 
     fn model(&mut self, unit: u64) -> AnimationModel;
-    fn activate(&mut self, unit: u64);
-    fn activate_unit(&mut self, unit: u64, cargo: u64);
-    fn deactivate_unit(&mut self, unit: u64, cargo: u64);
-    fn deactivate_this(&mut self, unit: u64);
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
@@ -559,6 +555,67 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
+    /// Inactive classes still step while dying. Resolve replacement state
+    /// under the same borrow as the activation, before statistics callbacks.
+    fn death_activity(&mut self, unit: u64) -> Option<i32> {
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::live(unit, |step| {
+                if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
+                    crate::app::active_ffi::queue_unit_in(step.world, unit, true);
+                }
+                DeathSwap(None).resolve(step.world, unit)
+            })
+        }
+        #[cfg(test)]
+        {
+            if self.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
+                self.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
+            }
+            self.read_record(unit, DeathSwap(None))
+        }
+    }
+
+    /// Placement can reenter the unit code. Only the first cargo part
+    /// changes its step membership, using its post-placement tile.
+    fn unloaded_activity(&mut self, _unit: u64, cargo: u64) {
+        #[cfg(not(test))]
+        super::step::UnitStep::live(cargo, |step| {
+            if Query::PreviousPart.get(step.world, cargo) == 0 {
+                let on_map = Query::TileX.get(step.world, cargo) as i32 != -10000;
+                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
+            }
+        });
+        #[cfg(test)]
+        if self.read_peer(_unit, cargo, Query::PreviousPart) == 0 {
+            use crate::units::cu_records::Trace;
+            let event = if self.read_peer(_unit, cargo, Query::TileX) as i32 != -10000 {
+                Trace::ActivateUnit
+            } else {
+                Trace::DeactivateUnit
+            };
+            self.record(event, _unit, cargo, 0, 0, &mut [0.; 4]);
+        }
+    }
+
+    /// The move away must finish before deactivating this part and
+    /// following the next link, which can change during the move.
+    fn suspend_part(&mut self, _unit: u64, part: u64) -> u64 {
+        self.part_set_away(part);
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::live(part, |step| {
+                crate::app::active_ffi::queue_unit_in(step.world, part, false);
+                Query::NextPart.get(step.world, part) as u64
+            })
+        }
+        #[cfg(test)]
+        {
+            self.record(crate::units::cu_records::Trace::DeactivateUnit, _unit, part, 0, 0, &mut [0.; 4]);
+            self.read_peer(_unit, part, Query::NextPart) as u64
+        }
+    }
+
     fn read_record<Q: RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
         #[cfg(not(test))]
         {
@@ -876,11 +933,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             }
         }
     }
-    if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
-        h.activate(unit);
-    }
     let mut refund = true;
-    if let Some(state) = h.read_record(unit, DeathSwap(None)) {
+    if let Some(state) = h.death_activity(unit) {
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
