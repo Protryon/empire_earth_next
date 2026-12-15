@@ -103,6 +103,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.held = c.mHeldUnits.len() as i64;
     r.holder = w.units().handle_of_opt(c.mHolder);
     r.herd = u.herd_handle();
+    r.herd_animal = w.areas().herd_fields(r.herd).map(|h| h.mAnimal);
     r.player = u.player_in(w).map_or(0, |p| p.handle());
     r.last_attacker = w.units().handle_of_opt(c.mLastAttacker);
     r.model = stats.map_or(0, |s| s.model_handle());
@@ -213,20 +214,18 @@ pub mod game {
         fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
             ee_data::db_tables::animals().fields(animal).unwrap_or_default()
         }
-        fn with_other_fields(&mut self, herd: u64, f: &mut dyn FnMut(&EeHerdFields)) {
-            objects::with_herd_fields(herd, |fields| f(fields));
-        }
         fn unit(&mut self, u: u64) -> EeHerdUnit {
             let mut r = EeHerdUnit::default();
             crate::cp::read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]) {
+        fn resolve_members(&mut self, members: HerdMembers<'_>) {
             // During reload a serialized ID may still refer to a shadowed unit.
             crate::cp::cp_world(|w| {
-                for (&id, handle) in ids.iter().zip(handles) {
-                    *handle = crate::units::ffi::resolve_unit_in(w, id).map_or(0, |unit| unit.as_handle());
-                }
+                members.fill(
+                    |herd| &w.areas().herd_fields(herd).expect("live herd fields").mLists.units,
+                    |id| crate::units::ffi::resolve_unit_in(w, id).map_or(0, |unit| unit.as_handle()),
+                )
             });
         }
         fn reference(&mut self, u: u64) {
@@ -385,11 +384,24 @@ pub mod game {
         fn birth(&mut self, parent: u64, animal: u64) {
             birth(parent, animal, self.runtime.time.unwrap_or(0) as u32)
         }
-        fn player_herds(&mut self, player: u64) -> Vec<u64> {
+        fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
             Owner::Installed(player)
-                .read(|_, owner| {
+                .read(|world, owner| {
                     let p = crate::world::PlayerView::from_player(owner);
-                    (0..p.herds_len()).rev().map(|i| p.herd_handle(i)).collect()
+                    (0..p.herds_len())
+                        .rev()
+                        .map(|i| p.herd_handle(i))
+                        .filter(|&h| h != self.herd)
+                        .map(|handle| {
+                            let herd = world.areas().herd_fields(handle).expect("live herd fields");
+                            Candidate {
+                                handle,
+                                animal_id: herd.mAnimalID,
+                                animal: herd.mAnimal,
+                                continent: herd.mContinent,
+                            }
+                        })
+                        .collect()
                 })
                 .unwrap_or_default()
         }

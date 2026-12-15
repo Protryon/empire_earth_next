@@ -102,7 +102,6 @@ struct World {
     moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
-    herd_units: Vec<u64>,
 }
 
 impl World {
@@ -409,9 +408,6 @@ impl RestHost for World {
     fn block_ring(&mut self, _: i32, _: i32, _: i32, tiles: &mut Vec<[i32; 2]>) {
         self.refs.push(('b', 0));
         tiles.clone_from(&self.ring);
-    }
-    fn herd_units(&mut self, _: u64) -> Vec<u64> {
-        self.herd_units.clone()
     }
     fn movable(&mut self, u: u64) -> bool {
         u != 0x66
@@ -726,8 +722,8 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 
 #[test]
 fn a_herd_dies_from_its_last_unit_and_the_dump_lists_what_is_there() {
-    let mut w = World { herd_units: vec![0x41, 0x42], ..Default::default() };
-    kill_herd_units(&mut w, 0x30, false);
+    let mut w = World::default();
+    kill_herd_units(&mut w, &[0x41, 0x42], false);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
     let mut w = World { upgrades: vec![0, 0x90, 0], ..Default::default() };
