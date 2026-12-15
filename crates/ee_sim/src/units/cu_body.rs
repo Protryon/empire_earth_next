@@ -451,7 +451,16 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn cancel_paths(&mut self, _unit: u64) {}
 
     fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
-        crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
+        let list = crate::tech::area_effect::UnitEffectList::Affecting;
+        #[cfg(not(test))]
+        {
+            self.read_record(unit, list)
+        }
+        #[cfg(test)]
+        {
+            super::player_units::UnitQuery::Unit(unit)
+                .read(|w, handle| crate::tech::area_records::AreaLinks::capture(w, handle, list))?
+        }
     }
 
     #[cfg(test)]

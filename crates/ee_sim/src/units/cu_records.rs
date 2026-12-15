@@ -276,6 +276,28 @@ pub enum FloatField {
     ConversionResistance,
 }
 
+#[cfg(not(test))]
+impl RecordQuery for crate::tech::area_effect::UnitEffectList {
+    type Value = Option<crate::tech::area_records::AreaLinks>;
+    fn resolve(self, world: &World, unit: u64) -> Self::Value {
+        crate::tech::area_records::AreaLinks::capture(world, unit, self)
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct AreaChecksum(pub crate::tech::area_effect::UnitEffectList, pub usize);
+
+#[cfg(not(test))]
+impl RecordQuery for AreaChecksum {
+    type Value = i32;
+    fn resolve(self, world: &World, unit: u64) -> i32 {
+        let u = rec::unit_in(world, unit).expect("live effect owner");
+        let handle = self.0.get(&u.complex).items()[self.1];
+        crate::tech::area_records::AreaRecords::checksum_in(world, handle)
+    }
+}
+
 impl RecordQuery for FloatField {
     type Value = f32;
     fn resolve(self, world: &World, unit: u64) -> f32 {
