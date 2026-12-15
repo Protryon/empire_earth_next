@@ -117,7 +117,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::ShowDialogMessage => {
-            crate::physics::show_dialog();
+            crate::sim_world::WorldScope::with_current(|scope| {
+                crate::physics::show_dialog(scope.view().expect("live scenario world"))
+            });
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)

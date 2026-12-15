@@ -20,6 +20,15 @@ const MOVEMENT_LAND: u8 = 2;
 const MOVEMENT_SEA: u8 = 4;
 const MOVEMENT_SPACE: u8 = 8;
 
+/// The editor can be constructed without a live world. Never retain a manager
+/// across a callback that may replace it.
+#[cfg(not(test))]
+pub(super) fn current_manager() -> Option<ee_sim::ids::ScenarioManagerId> {
+    super::hud_views::dispatch(|screen| {
+        ee_sim::ids::ScenarioManagerId::from_raw(screen.live?.fields().get().mScenarioManager as usize as u64)
+    })
+}
+
 /// The editor asks about one enemy at a time. Borrow the table only for that op.
 pub(crate) struct PlayerFacts<'a> {
     id: u32,
