@@ -1423,6 +1423,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
 /// effect's result.
 #[cfg(not(test))]
 pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+    view: Option<crate::world::WorldView<'_>>,
     tree: crate::ids::TechTreeId,
     event: i32,
     id: i32,
@@ -1431,9 +1432,8 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     let (actor, first) = crate::tech::store::with(|store, world| {
         (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None))
     });
-    let token = super::world_views::token();
     let mut host = EeScenarioEvGame::<Game> {
-        scene: super::world_views::ScenarioContext::new(&token),
+        scene: super::world_views::ScenarioContext { view },
         game: std::marker::PhantomData,
         unit_steps: Default::default(),
     };

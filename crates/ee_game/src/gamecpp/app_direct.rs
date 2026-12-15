@@ -151,16 +151,6 @@ pub(crate) fn continents_shutdown() {
     continents().shutdown();
 }
 
-/// `gWorld.mScenarioManager->Prepare()`.
-pub(crate) fn scenario_prepare() {
-    #[cfg(test)]
-    unreachable!("no game in the tests");
-    #[cfg(not(test))]
-    ee_sim::scenario::entry::prepare_manager::<crate::gamecpp::scenario_host::Game>(
-        ee_sim::ids::ScenarioManagerId::from_raw(rec::g_fields().mScenarioManager as u64).expect("live manager"),
-    );
-}
-
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
 pub(crate) fn set_game_speed(w: P, speed: f32) {
     rec::world_rts(w).mGameSpeed = speed;

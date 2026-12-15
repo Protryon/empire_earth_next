@@ -13,7 +13,7 @@ use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::unit_change::*;
 use crate::unit_ids::EEUnitActionID::kActionGatherResource;
 use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
-use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 /// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
@@ -123,11 +123,6 @@ pub(super) fn mutate_complex(source: impl Into<ScenarioUnit>, f: impl FnOnce(&mu
 pub(super) fn put_rec<T, V: Copy>(record: crate::world::view::Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V {
     // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
     f(unsafe { crate::world::unit_arrays::mut_at(record.ptr() as usize) })
-}
-
-/// Begins a read token for the simulation thread's world views.
-pub(crate) fn token() -> WorldRead {
-    WorldRead::begin()
 }
 
 pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
@@ -526,9 +521,6 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
-    pub fn new(token: &'w WorldRead) -> Self {
-        Self { view: token.view() }
-    }
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
         crate::ids::ScenarioManagerId::from_raw(self.view?.fields().get().mScenarioManager as usize as u64)
     }
@@ -547,7 +539,7 @@ impl<'w> ScenarioContext<'w> {
 }
 
 pub fn in_cinematic() -> bool {
-    ScenarioContext::new(&token()).cinematic()
+    read_world(|world| WorldView::from_world(world).is_some_and(|view| view.in_cinematic()))
 }
 
 #[cfg(not(test))]
