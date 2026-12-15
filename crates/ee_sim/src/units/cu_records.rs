@@ -523,8 +523,16 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    /// Remove the slot, credit its weight and return whether a reference
+    /// besides the transport remains before notifying the selected player.
+    UnloadCargo {
+        cargo: u64,
+        index: usize,
+    },
     RestoreBehavior,
-    ResetLinks { has_class: bool },
+    ResetLinks {
+        has_class: bool,
+    },
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -581,7 +589,6 @@ pub enum Field {
     NewTurrets(usize),
     ResetTurret(usize),
     RemoveHeld(usize),
-    RemoveCargo(usize),
     RemoveTarget(usize),
     RemoveProduction(usize),
     PrependProduction(EeUnitsProductionEntry),
@@ -598,10 +605,25 @@ impl Change {
     }
 
     pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
-        let Some(id) = rec::unit_id_in(world, handle) else { return false };
+        let retained = |cargo| {
+            rec::unit_id_in(world, cargo).and_then(|id| world.units().holders(id)).is_some_and(|count| count > 1)
+        };
+        let Some(id) = rec::unit_id_in(world, handle) else {
+            return matches!(self, Self::UnloadCargo { cargo, .. } if retained(cargo));
+        };
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::UnloadCargo { cargo, index } => {
+                let keep = retained(cargo);
+                let weight = Query::Class(ClassField::Weight).get(world, cargo) as i32;
+                if let Some(unit) = world.units_mut().get_mut(id) {
+                    let cx = &mut unit.complex;
+                    cx.mCargo.remove(index);
+                    cx.mCargoRoom = cx.mCargoRoom.wrapping_add(weight);
+                }
+                return keep;
+            }
             Self::RestoreBehavior | Self::ResetLinks { .. } => {
                 let Some(unit) = world.units().get(id) else {
                     return false;
@@ -755,9 +777,6 @@ impl Field {
             Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
-            }
-            Self::RemoveCargo(value) => {
-                cx.mCargo.remove(value);
             }
             Self::RemoveTarget(value) => {
                 cx.mCitizenBuildQueue.remove(value);
@@ -1038,7 +1057,7 @@ mod recording {
         DisbandEffect,
         TeleportInEffect,
         ReferenceUnit,
-        UnitReferenceCount,
+        UnloadCargo,
         SightOnHere,
         PartSightOff,
         PartSightOn,
@@ -1187,7 +1206,6 @@ mod recording {
         SetNewTurrets,
         SetResetTurret,
         SetRemoveHeld,
-        SetRemoveCargo,
         SetRemoveTarget,
         SetRemoveProduction,
         SetPrependProduction,
@@ -1362,6 +1380,7 @@ mod recording {
     impl Change {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64, i64) {
             let (key, a, b, c) = match self {
+                Self::UnloadCargo { cargo, index } => (Trace::UnloadCargo, cargo, index as i64, 0),
                 Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
@@ -1420,7 +1439,6 @@ mod recording {
                     Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
                     Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
                     Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
-                    Field::RemoveCargo(x) => (Trace::SetRemoveCargo, 0, x as i64, 0),
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
                     Field::PrependProduction(x) => {
@@ -1456,6 +1474,34 @@ mod tests {
         assert!(!remove().apply(&mut world, 0));
         assert!(remove().apply(&mut world, source));
         assert!(!remove().apply(&mut world, source));
+    }
+
+    #[test]
+    fn unload_credits_live_weight_and_checks_holders_before_release() {
+        let mut w = World::new();
+        let class = crate::ids::ClassId::new(1);
+        let mut item = crate::world::UnitClass::new();
+        item.fields.mWeight = 2;
+        w.unit_classes_mut().insert(class, item);
+        let mut cargo = Box::new(Unit::new(true));
+        cargo.unit.mUnitClass = Some(class);
+        let (pid, peer) = w.units_mut().insert(cargo, true);
+        let mut transport = Box::new(Unit::new(true));
+        transport.complex.mCargoRoom = 1;
+        transport.complex.mCargo = vec![Some(pid), None, Some(pid)];
+        let (id, holder) = w.units_mut().insert(transport, true);
+        let unload = |index| Change::UnloadCargo { cargo: peer, index };
+        w.units_mut().set_holders(pid, 2);
+        assert!(unload(2).apply(&mut w, holder));
+        let cx = &w.units().get(id).unwrap().complex;
+        assert_eq!(cx.mCargo, [Some(pid), None]);
+        assert_eq!(cx.mCargoRoom, 3);
+        w.units_mut().set_holders(pid, 1);
+        w.units_mut().get_mut(id).unwrap().complex.mCargoRoom = i32::MAX;
+        assert!(!unload(0).apply(&mut w, holder));
+        let cx = &w.units().get(id).unwrap().complex;
+        assert_eq!(cx.mCargo, [None]);
+        assert_eq!(cx.mCargoRoom, i32::MIN + 1);
     }
 
     #[test]

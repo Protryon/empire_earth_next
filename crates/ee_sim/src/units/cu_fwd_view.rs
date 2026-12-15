@@ -14,7 +14,7 @@ use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_units, with_units_mut};
+use crate::units::rec::{with_unit, with_units_mut};
 use crate::units::uc_body::UnitEdit;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
@@ -30,11 +30,6 @@ fn with_unit_id_mut<R>(
         let id = units.id_of_handle(unit)?;
         Some(f(units, id))
     })
-}
-
-/// `mReferenceCount` of a unit (arena holder count).
-pub(crate) fn reference_count(unit: u64) -> u32 {
-    with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
@@ -552,9 +547,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
-    }
-    fn unit_reference_count(&mut self, _unit: u64, cargo: u64) -> u32 {
-        reference_count(cargo)
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight_here(unit, true);

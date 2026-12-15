@@ -169,14 +169,13 @@ fn garrison_and_kill_cargo_count_the_dead() {
 
 #[test]
 fn release_and_replace_cargo() {
-    let mut h = Mock::default()
-        .answer(Trace::Read(Query::CargoCount), 0, 2)
-        .sequence(Trace::Read(Query::Cargo(0)), 0, &[8, 9, 9])
-        .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 2)
-        .answer(Trace::Read(Query::CargoRoom), 0, 1);
+    let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
+        Trace::Read(Query::Cargo(0)),
+        0,
+        &[8, 9, 9],
+    );
     release_cargo(&mut h, 1, 9);
-    assert!(h.log.contains(&(Trace::SetRemoveCargo, 0, 0, 0)));
-    assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 3, 0)));
+    assert!(h.log.contains(&(Trace::UnloadCargo, 9, 0, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::PeerLink(Link::Container)));
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 1)
@@ -220,7 +219,7 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::TileX), 9, 4)
-        .answer(Trace::UnitReferenceCount, 9, 2);
+        .answer(Trace::UnloadCargo, 9, 1);
     let m = [[0.0f32; 4]; 4];
     assert_eq!(unload_cargo_at(&mut h, 1, 0, &m), 9);
     assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));

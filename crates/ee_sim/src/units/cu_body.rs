@@ -209,7 +209,6 @@ pub trait UnitServices {
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);

@@ -566,9 +566,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32 {
-        self.record(Trace::UnitReferenceCount, unit, cargo, 0, 0, &mut [0.0; 4]) as u32
-    }
     fn sight_on_here(&mut self, unit: u64) {
         self.record(Trace::SightOnHere, unit, 0, 0, 0, &mut [0.0; 4]);
     }
