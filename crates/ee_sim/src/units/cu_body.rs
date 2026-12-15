@@ -233,8 +233,8 @@ pub trait UnitServices {
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
-    fn disband_effect(&mut self, unit: u64);
-    fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
@@ -1270,11 +1270,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         let value = total.wrapping_add(resource.wrapping_sub(old_resources[i]));
         h.set_refund_total(player, (i as i64, i64::from(value)));
     }
-    let player = h.unit_player(unit);
-    if player != h.current_player_handle(unit) {
-        return;
-    }
-    h.disband_effect(unit);
+    let Some(player) = h.show_local_refund(unit) else { return };
     for resource in 2..7i64 {
         let k = (resource - 2) as usize;
         let value = h.refund_total(player, resource - 2);
