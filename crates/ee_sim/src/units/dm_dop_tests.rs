@@ -140,7 +140,7 @@ fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
 #[test]
 fn initialize_sets_player_unit_media_reference_tile_in_order() {
     let mut r = Rec::default();
-    initialize(&mut r, D, 0x200, 0x300, 0x400);
+    assert!(!initialize(&mut r, D, 0x200, 0x300, 0x400));
     assert_eq!(
         r.log,
         [
@@ -157,7 +157,7 @@ fn initialize_copy_takes_the_other_ones_unit_and_tile() {
     r.other.unit = 0x200;
     r.other.tile = 0x400;
     r.image.complex = true;
-    initialize_copy(&mut r, D, 0x500, 0x300);
+    assert!(initialize_copy(&mut r, D, 0x500, 0x300));
     assert_eq!(
         r.log,
         [
@@ -219,22 +219,24 @@ fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let mut r = Rec::default();
     r.image.valid_id = Some(42);
     r.image.complex = true;
-    assert_eq!(save(&mut r, D, 0x900), 0);
+    assert_eq!(save(&mut r, D, 0x900), Ok(true));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
     r.flag_status = 3;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), 3);
+    assert_eq!(save(&mut r, D, 0x900), Err(3));
     assert_eq!(r.log, [Bind(0x900), Flag(true)]);
     r.image.valid_id = None;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), 0);
+    assert_eq!(save(&mut r, D, 0x900), Ok(true));
     assert_eq!(r.log, [Bind(0x900)]);
+    r.image.complex = false;
+    assert_eq!(save(&mut r, D, 0x900), Ok(false));
 }
 #[test]
 fn failed_file_binding_propagates_without_touching_the_record() {
     let mut r = Rec::default();
     assert_eq!(load(&mut r, D, 0).0, 9);
-    assert_eq!(save(&mut r, D, 0), 9);
+    assert_eq!(save(&mut r, D, 0), Err(9));
     assert_eq!(r.log, [Bind(0), Bind(0)]);
 }
 

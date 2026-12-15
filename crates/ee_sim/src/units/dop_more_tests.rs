@@ -26,16 +26,29 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
     release_model(dop, record.mModel, |_| panic!("already cleared"));
 }
 #[test]
+fn simple_images_do_not_consume_a_model_index() {
+    let dop = view();
+    with_doppelganger_mut(dop, |d| {
+        d.base.mIsComplex = false;
+        d.complex.mModel = GraphicObjectHandle::from_raw(33);
+    });
+    assert_eq!(take_saved_model(dop), None);
+    assert_eq!(with_doppelganger(dop, |d| d.complex.mModel.raw()), Some(33));
+}
+
+#[test]
 fn only_a_repaired_and_loaded_model_is_placed() {
     let dop = view();
     for (repair, load) in [(false, true), (true, false), (true, true)] {
         with_doppelganger_mut(dop, |d| {
+            d.base.mIsComplex = true;
             d.complex.mModel = GraphicObjectHandle::from_raw(33);
             d.complex.mTileY = 5;
             d.complex.mFrame = 24;
         });
         let placed = restore_model(
             dop,
+            take_saved_model(dop).unwrap(),
             || {
                 assert_eq!(with_doppelganger(dop, |d| d.complex.mModel.is_null()), Some(true));
                 repair

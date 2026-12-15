@@ -221,7 +221,7 @@ fn finish_fractions(world: &mut World, unit: u64, legacy: bool) -> Option<Founda
 
 pub(super) enum RecordEdit {
     Unit(UnitEdit),
-    PackAmount { source: u64, resource: bool },
+    PackAmount(u64),
     CopyView(u64),
     FinishFractions { legacy: bool },
     LauncherClass(u32),
@@ -244,13 +244,17 @@ impl RecordEdit {
                     edit.apply(u);
                 }
             }
-            Self::PackAmount { source, resource } => {
-                let u = rec::unit_in(world, source);
-                let amount = if resource {
-                    u.map_or(0, |v| v.unit.mResourceAmount) | i32::MIN
-                } else {
-                    u.map_or(0, |v| v.unit.mHitPoints)
-                };
+            Self::PackAmount(source) => {
+                let amount = rec::unit_in(world, source).map_or(0, |u| {
+                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                    if class.is_some_and(|c| {
+                        c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32
+                    }) {
+                        u.unit.mResourceAmount | i32::MIN
+                    } else {
+                        u.unit.mHitPoints
+                    }
+                });
                 if let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) {
                     d.complex.mPackedHitPoints = amount;
                 }
@@ -442,14 +446,20 @@ mod tests {
         let (_, source) = w.units_mut().insert(u, false);
         let id = w.register_doppelganger(Default::default());
         let h = id.to_raw();
-        RecordEdit::PackAmount { source, resource: true }.apply(&mut w, h);
+        let cid = crate::ids::ClassId::new(3);
+        let mut cls = crate::world::unit_class::UnitClass::new();
+        cls.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
+        w.unit_classes_mut().insert(cid, cls);
+        rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = Some(cid);
+        RecordEdit::PackAmount(source).apply(&mut w, h);
         let model = GraphicObjectHandle::from_raw(37);
         assert_eq!(observe(&mut w, h, source, model, Appearance::Complex(source)), Some(model));
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
         assert_eq!(d.mModel.raw(), 37);
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
-        RecordEdit::PackAmount { source, resource: false }.apply(&mut w, h);
+        rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = None;
+        RecordEdit::PackAmount(source).apply(&mut w, h);
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
         (rts.mTileX, rts.mTileY) = (-10000, 8);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
