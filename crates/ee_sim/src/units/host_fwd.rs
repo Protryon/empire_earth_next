@@ -104,28 +104,10 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
 /// looks up `player->mUnitClassUpgrades[unit_type]` (if in bounds) and calls `EEUnitClassUpgrade::Media`.
 pub fn player_class_media(player: u64, unit_type: i32, media_op: crate::units::upgrade_media::Request) {
-    let idx = unit_type as u32 as usize;
-    let upg = crate::units::player_upgrades::at(player, idx);
-    if upg != 0 {
-        crate::units::upgrade_media::game::player_media(upg, player, media_op);
-    }
+    crate::units::upgrade_media::game::player_slot(player, unit_type as u32 as usize, media_op);
 }
 
-/// Resolve the player, class and corresponding upgrade before calling the media host.
-fn unit_class_media(unit: u64, media_op: crate::units::upgrade_media::Request) {
-    let Some((player, upgrade)) = with_unit_and_class(unit, |w, u, cls| {
-        let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-        let ty = cls.map_or(0, |c| c.fields.mUnitType as usize);
-        let upgrade = w.player_by_handle(player)?.objects.upgrades.get(ty).copied()?;
-        Some((player, upgrade))
-    })
-    .flatten() else {
-        return;
-    };
-    if upgrade != 0 {
-        crate::units::upgrade_media::game::player_media(upgrade, player, media_op);
-    }
-}
+use crate::units::upgrade_media::game::unit_class_media;
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
 pub(crate) fn is_space_map() -> bool {

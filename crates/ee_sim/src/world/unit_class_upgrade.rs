@@ -124,16 +124,6 @@ pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade, &crate::Wo
     crate::world::game_hooks::with_world(|w| w.upgrade(handle).map(|u| f(u, w)))
 }
 
-/// Mutate the upgrade with read-only access to the disjoint class table.
-/// A media-only edit never needs to follow the upgrade's links.
-#[track_caller]
-pub fn with_upgrade_mut<R>(handle: u64, f: impl FnOnce(&mut UnitClassUpgrade, &UnitClassTable) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.upgrade_and_class_table_mut(handle).map(|(u, table)| f(u, table)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -67,6 +67,115 @@ pub enum UpgradeChange {
     Cost(f32),
 }
 
+use crate::units::player::{PlayerMutation, PlayerQuery};
+use crate::units::player_units::Roster;
+
+struct ClassStats(crate::ids::ClassId);
+
+impl PlayerQuery for ClassStats {
+    type Output = Option<EeTechCivStats>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        // Check the requested slot first. For the base values, follow the
+        // upgrade's actual class link, which can differ during replacement.
+        world.class(self.0)?;
+        let handle = *world.player_by_handle(player)?.objects.upgrades.get(self.0.index())?;
+        let upgrade = world.upgrade(handle)?;
+        let cl = &world.class(upgrade.class_id()?)?.fields;
+        let up = &upgrade.fields;
+        Some(EeTechCivStats {
+            up_attack: up.mAttack,
+            up_reload_time: up.mReloadTime as i64,
+            up_armor: up.mArmor,
+            up_range: up.mRange,
+            up_line_of_sight: up.mLineOfSight,
+            up_max_velocity: up.mMaxVelocity,
+            up_flight_time: up.mFlightTime as i64,
+            up_area_effect: up.mAreaEffect,
+            up_gather_times: up.mGatherTimes.map(i64::from),
+            up_build_time_scale: up.mBuildTimeScale,
+            up_repair_rate: up.mRepairRate as i64,
+            up_area_effect_scale: up.mAreaEffectScale,
+            up_cost_scale: up.mCostScale,
+            class_attack: cl.mAttack as i64,
+            class_reload_time: cl.mReloadTime as i64,
+            class_armor: cl.mArmor.map(i64::from),
+            class_range: cl.mRange,
+            class_line_of_sight: cl.mLineOfSight,
+            class_max_velocity: cl.mMaxVelocity,
+            class_flight_time: cl.mFlightTime as i64,
+            class_area_effect: cl.mAreaEffect,
+            class_gather_times: cl.mGatherTimes.map(i64::from),
+            class_repair_rate: cl.mRepairRate as i64,
+            class_area_effect_scale: cl.mAreaEffectScale,
+            class_category: cl.mCategory as i32 as i64,
+        })
+    }
+}
+
+impl EeTechCivStats {
+    pub fn for_player(player: Roster, unit: i64) -> Option<Self> {
+        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
+    }
+}
+
+struct WriteStat {
+    player: Roster,
+    index: usize,
+    change: UpgradeChange,
+}
+
+impl PlayerMutation for WriteStat {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let player = self.player.resolve(world);
+        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.index)) else {
+            return;
+        };
+        let Some((upgrade, table)) = world.upgrade_and_class_table_mut(handle) else {
+            return;
+        };
+        let up = &mut upgrade.fields;
+        match self.change {
+            UpgradeChange::Attack(v) => up.mAttack = v,
+            UpgradeChange::ReloadTime(v) => up.mReloadTime = v as i32,
+            UpgradeChange::Armor(v) => up.mArmor = v,
+            UpgradeChange::LineOfSight(v) => up.mLineOfSight = v,
+            UpgradeChange::FlightTime(v) => up.mFlightTime = v as i32,
+            UpgradeChange::AreaEffect(v) => up.mAreaEffect = v,
+            UpgradeChange::GatherTimes(v) => up.mGatherTimes = v.map(|x| x as i32),
+            UpgradeChange::BuildTime(v) => up.mBuildTimeScale = v,
+            UpgradeChange::RepairRate(v) => up.mRepairRate = v as i32,
+            UpgradeChange::AreaEffectScale(v) => up.mAreaEffectScale = v,
+            UpgradeChange::Cost(v) => up.mCostScale = v,
+            UpgradeChange::Range(v) => {
+                let (class, projectile) = upgrade.linked_classes(table);
+                if let Some(class) = class {
+                    crate::units::improve::ee_units_upgrade_set_range(
+                        &mut upgrade.fields,
+                        &class.fields,
+                        projectile.map(|c| &c.fields),
+                        v,
+                    );
+                }
+            }
+            UpgradeChange::Speed(v) => {
+                if let Some(class) = upgrade.class_id().and_then(|id| table.get(id)) {
+                    crate::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
+                }
+            }
+        }
+    }
+}
+
+impl UpgradeChange {
+    /// Re-resolve the published player and slot after any intervening sight
+    /// or media work. GetUpgrade takes a signed 32-bit index.
+    pub fn write(self, player: Roster, unit: i64) {
+        WriteStat { player, index: unit as i32 as usize, change: self }.apply();
+    }
+}
+
 pub trait CivHost {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange);
@@ -391,5 +500,77 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod class_upgrade_tests {
+    use super::*;
+    use crate::ids::ClassId;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+
+    fn fixture() -> (crate::World, u64, u64) {
+        let mut w = crate::World::new();
+        // Slot 7's upgrade is linked to class 1, not the requested slot.
+        w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());
+        let mut class = UnitClass::new();
+        class.fields.mCategory = 5;
+        class.fields.mGatherTimes[1] = 9;
+        class.fields.mMaxVelocity = 2.0;
+        class.fields.mAcceleration = 3.0;
+        class.links.mProjectileClass = Some(ClassId::new(2));
+        w.unit_classes_mut().insert(ClassId::new(1), class);
+        let mut projectile = UnitClass::new();
+        projectile.fields.mAcceleration = 4.0;
+        w.unit_classes_mut().insert(ClassId::new(2), projectile);
+        let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(1)));
+        upgrade.fields.mAttack = 3.0;
+        upgrade.fields.mArmor[2] = 4.0;
+        let handle = w.register_upgrade(upgrade);
+        let mut player = Box::new(Player::new());
+        player.objects.upgrades = vec![0; 8];
+        player.objects.upgrades[7] = handle;
+        let player = w.register_unplaced_player(player);
+        (w, player, handle)
+    }
+
+    #[test]
+    fn a_class_reads_its_upgrade_and_the_linked_base() {
+        let (w, player, _) = fixture();
+        let stats = ClassStats(ClassId::new(7)).read(&w, player).unwrap();
+        assert_eq!((stats.up_attack, stats.class_category), (3.0, 5));
+        assert_eq!((stats.up_armor[2], stats.class_gather_times[1]), (4.0, 9));
+    }
+
+    #[test]
+    fn a_class_without_an_upgrade_or_an_unlisted_class_returns_nothing() {
+        let (mut w, player, handle) = fixture();
+        assert_eq!(ClassStats(ClassId::new(1)).read(&w, player), None);
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[6] = handle;
+        assert_eq!(ClassStats(ClassId::new(6)).read(&w, player), None);
+        drop(w.remove_upgrade(handle));
+        assert_eq!(ClassStats(ClassId::new(7)).read(&w, player), None);
+    }
+
+    #[test]
+    fn a_stat_change_only_writes_the_current_upgrade() {
+        let (mut w, player, handle) = fixture();
+        let write = |change| WriteStat { player: Roster::Player(player), index: 7, change };
+        let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
+        let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
+        replacement.fields.mAttack = 7.;
+        let new = w.register_upgrade(replacement);
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new;
+        update.apply_in(&mut w);
+        let up = &w.upgrade(new).unwrap().fields;
+        assert_eq!((up.mGatherTimes[6], up.mGatherTimes[5]), (12, 0));
+        assert_eq!(up.mAttack, 7.);
+        assert_eq!(w.upgrade(handle).unwrap().fields.mGatherTimes[6], 0);
+        write(UpgradeChange::Speed(4.0)).apply_in(&mut w);
+        write(UpgradeChange::Range(8.0)).apply_in(&mut w);
+        let up = &w.upgrade(new).unwrap().fields;
+        assert_eq!(up.mAcceleration, 6.0);
+        assert_eq!(up.mRange, 8.0);
+        assert!(up.mLaunchSpeed > 0.0);
     }
 }

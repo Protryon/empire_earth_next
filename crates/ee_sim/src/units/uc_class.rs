@@ -183,7 +183,6 @@ impl ClassRow {
         for (i, tech) in self.technologies().enumerate() {
             class.set_research(i, tech)
         }
-        class.is_media_loaded = false;
     }
 
     fn fill_input(
