@@ -15,9 +15,6 @@ static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mu
 fn current_manager() -> *mut EeGfxEffectManager {
     CURRENT.load(Ordering::Relaxed)
 }
-fn no_capture(_: EeGfxCaptureOp<'_>) -> u32 {
-    0
-}
 fn player_zero(_: *mut c_void) -> u32 {
     0
 }
@@ -44,7 +41,6 @@ fn world_once() {
                 target: unused(),
                 ground: unused(),
             },
-            capture: no_capture,
             memory_file: unused(),
             memory_file_data: unused(),
             memory_file_rewind: unused(),
@@ -111,4 +107,10 @@ fn the_sweeps_cases_are_the_captures() {
     assert_eq!((c[0], c[11], c[69]), ((0x18, 0, 0, false), (0x43, 3, 0x18, false), (0x0f, 0, 0x10, false)));
     assert_eq!(c.iter().filter(|x| x.3).count(), 5, "the armed unit's");
     assert!(c.iter().all(|x| x.1 <= 6), "the C++ entry numbers");
+}
+
+#[test]
+fn capture_preserves_header_endianness_and_appends_save_bytes() {
+    assert_eq!(capture_payload(&[EFMU, EFST, 0x7856_3412], &[0, 0xff]), b"EFMUEFST\x12\x34\x56\x78\0\xff");
+    assert_eq!(capture_payload(&[EFST], &[]), b"EFST");
 }
