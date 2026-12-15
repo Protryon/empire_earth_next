@@ -455,6 +455,7 @@ impl Driver {
         self.done.notify_all();
     }
 
+    #[cfg(not(test))]
     pub(crate) fn observes_ticks(&self) -> bool {
         self.observe_ticks.load(std::sync::atomic::Ordering::Acquire)
     }

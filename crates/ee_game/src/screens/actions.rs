@@ -4,7 +4,7 @@
 //! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
 
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::world::camera_targets::CameraTargets;
+use ee_sim::world::game_hooks::SharedWorld;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -81,8 +81,8 @@ enum Pending {
 /// The action's calls and the locks.
 pub trait ActionHost {
     fn lobby(&mut self, action: LobbyTransition);
-    fn minimap(&mut self, action: MinimapAction);
-    fn run(&mut self, action: Action, camera: &CameraTargets);
+    fn minimap(&mut self, action: MinimapAction, session: &SharedWorld);
+    fn run(&mut self, action: Action, session: &SharedWorld);
     fn call(&mut self, op: u32, action: Action) -> u32;
 }
 
@@ -154,7 +154,7 @@ impl Actions {
     /// `ProcessActions`: when actions wait, under the locks, each run in turn; one not undoable released; an undoable
     /// one clears the redo list and goes on the undo list (released instead when it is the undo list's last action
     /// already), the oldest released past 100.
-    pub fn process<H: ActionHost + ?Sized>(&self, h: &mut H, session: &ee_sim::world::game_hooks::SharedWorld) {
+    pub fn process<H: ActionHost + ?Sized>(&self, h: &mut H, session: &SharedWorld) {
         if len(&self.queue) == 0 {
             return;
         }
@@ -172,11 +172,11 @@ impl Actions {
                     continue;
                 }
                 Pending::Minimap(action) => {
-                    h.minimap(action);
+                    h.minimap(action, session);
                     continue;
                 }
             };
-            h.run(action.id(), &session.camera);
+            h.run(action.id(), session);
             if h.call(EE_SCREENS_ACTION_UNDOABLE, action.id()) == 0 {
                 action.release(h);
                 continue;
@@ -207,9 +207,9 @@ impl Actions {
     }
 
     /// `Redo`: the last undone action run again onto the undo list; `EE_SCREENS_ACTION_NONE` when there is none.
-    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H, camera: &CameraTargets) -> i32 {
+    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H, session: &SharedWorld) -> i32 {
         let Some(action) = pop_back(&self.redo) else { return EE_SCREENS_ACTION_NONE };
-        h.run(action.id(), camera);
+        h.run(action.id(), session);
         push_back(&self.undo, action);
         0
     }

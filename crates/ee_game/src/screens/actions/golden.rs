@@ -24,10 +24,10 @@ impl ActionHost for Replay<'_> {
     fn lobby(&mut self, _: LobbyTransition) {
         panic!("unexpected lobby transition in the toolkit replay");
     }
-    fn minimap(&mut self, _: MinimapAction) {
+    fn minimap(&mut self, _: MinimapAction, _: &SharedWorld) {
         panic!("unexpected HUD event in the toolkit replay");
     }
-    fn run(&mut self, action: Action, _: &CameraTargets) {
+    fn run(&mut self, action: Action, _: &SharedWorld) {
         self.call(EE_SCREENS_ACTION_RUN, action);
     }
     fn call(&mut self, op: u32, action: Action) -> u32 {
@@ -101,10 +101,10 @@ impl ActionHost for Record {
     fn lobby(&mut self, action: LobbyTransition) {
         self.2.push((self.0.len(), action));
     }
-    fn minimap(&mut self, action: MinimapAction) {
+    fn minimap(&mut self, action: MinimapAction, _: &SharedWorld) {
         self.1.push((self.0.len(), action));
     }
-    fn run(&mut self, action: Action, _: &CameraTargets) {
+    fn run(&mut self, action: Action, _: &SharedWorld) {
         self.call(EE_SCREENS_ACTION_RUN, action);
     }
     fn call(&mut self, op: u32, action: Action) -> u32 {
@@ -231,10 +231,10 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         fn lobby(&mut self, _: LobbyTransition) {
             unreachable!()
         }
-        fn minimap(&mut self, _: MinimapAction) {
+        fn minimap(&mut self, _: MinimapAction, _: &SharedWorld) {
             unreachable!()
         }
-        fn run(&mut self, action: Action, _: &CameraTargets) {
+        fn run(&mut self, action: Action, _: &SharedWorld) {
             self.call(EE_SCREENS_ACTION_RUN, action);
         }
         fn call(&mut self, op: u32, action: Action) -> u32 {
