@@ -66,20 +66,26 @@ impl AtcHost for World {
             add_airport(control, self, airport);
         }
     }
-    fn set_clearance(&mut self, unit: Unit, value: bool) {
-        self.unit(unit).clearance = value;
-    }
-    fn clearance(&mut self, unit: Unit) -> bool {
-        self.unit(unit).clearance
+    fn set_clearance(&mut self, unit: Unit, requested: bool) -> bool {
+        if requested && self.hit_points(unit) <= 0 {
+            return false;
+        }
+        self.unit(unit).clearance = requested;
+        requested
     }
     fn hit_points(&mut self, unit: Unit) -> i32 {
         self.unit(unit).hp as i32
     }
-    fn cargo_room(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).cargo_room as i32
-    }
-    fn in_cargo(&mut self, airport: Unit, plane: Unit) -> bool {
-        self.unit(airport).cargo.contains(&plane)
+    fn slot_room(&mut self, control: AtcRef, index: usize) -> i32 {
+        control.with(|a| {
+            let slot = &a.slots[index];
+            let airport = &self.units[&(slot.airport_ptr() as usize)];
+            slot.room(
+                airport.cargo_room as i32,
+                |p| airport.cargo.contains(&p),
+                |p| self.units[&(p as usize)].weight as i32,
+            )
+        })
     }
     fn family(&mut self, unit: Unit) -> i64 {
         self.unit(unit).family
