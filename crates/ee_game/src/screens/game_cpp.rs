@@ -1153,7 +1153,6 @@ shims! {
     fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
     fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
     fn mg_world_unit(id: u32) -> usize = uit_world::mg_world_unit;
-    fn mg_player_unit(id: u32) -> usize = ui15a_direct::mg_player_unit;
     fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ui15a_direct::mg_verify;
     fn mg_time_left(unit: usize, queue: i64) -> i64 = ui14a_direct::mg_time_left;

@@ -157,6 +157,15 @@ fn current_handle(t: &WorldScope) -> u64 {
     current(t).map_or(0, |p| p.handle())
 }
 
+/// Resolve the saved player-local ID and its arena generation in one read.
+pub(super) fn local_unit(t: &WorldScope, id: u32) -> Option<(u64, ee_sim::ids::UnitId)> {
+    let player = current_handle(t);
+    t.owner?.inspect(std::panic::Location::caller(), |world| {
+        let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
+        Some((handle, world.units().id_of_handle(handle)?))
+    })
+}
+
 /// Snapshot the local selection before picking can re-enter the HUD.
 pub(crate) fn cursor_selection(t: &WorldScope) -> Option<super::hud_direct::EeScreensCursorRead<'_>> {
     let player = current(t)?;
@@ -235,6 +244,7 @@ pub(crate) fn unit_id(handle: i64) -> i64 {
 pub(crate) fn main_group(t: &WorldScope, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     let complex = || unit(t, a).and_then(|u| u.complex_unit());
     Some(match op {
+        EE_SCREENS_MGR_OP_PLAYER_UNIT => local_unit(t, a as u32).map_or(0, |(handle, _)| handle as i64),
         EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
         EE_SCREENS_MGR_OP_SELECTED_COUNT => group(t).map_or(0, |g| g.len() as i64),
         EE_SCREENS_MGR_OP_SELECTED_UNIT => group(t).map_or(0, |g| g.unit_handle(a as usize) as i64),

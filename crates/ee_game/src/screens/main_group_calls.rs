@@ -28,7 +28,6 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
 pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: i64) -> i64 {
     match op {
         EE_SCREENS_MGR_OP_WORLD_UNIT => return c.mg_world_unit(a as u32) as i64,
-        EE_SCREENS_MGR_OP_PLAYER_UNIT => return c.mg_player_unit(a as u32) as i64,
         EE_SCREENS_MGR_OP_CLOAK => {
             if a == 0 {
                 c.mg_remove_cloak(b as usize)
