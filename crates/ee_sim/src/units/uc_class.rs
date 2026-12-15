@@ -271,7 +271,7 @@ impl Pending<'_> {
                 return Some(self);
             };
             self.links.mAIScript =
-                crate::units::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+                crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();
