@@ -93,9 +93,8 @@ impl Query {
         if h == 0 {
             self.i(-1);
             self.i(-1);
-        } else if let Some((serial, area_type)) = crate::astar::objects::with_area(h, |a, _| (a.serial, a.area_type)) {
-            self.i(serial as i64);
-            self.i(area_type as i64);
+        } else {
+            crate::astar::world_view::read_world(|world| self.area_in(world, h));
         }
     }
     pub(super) fn area_in(&self, world: &crate::World, h: u64) {
@@ -105,9 +104,11 @@ impl Query {
         if h == 0 {
             self.i(-1);
             self.i(-1);
-        } else if let Some(base) = crate::astar::objects::area_ref_in(world.areas(), world.towns(), h) {
-            self.i(i64::from(base.area.serial));
-            self.i(i64::from(base.area.area_type));
+        } else if let Some((serial, area_type)) =
+            crate::astar::objects::inspect_area_in(world, h, |a, _| (a.serial, a.area_type))
+        {
+            self.i(i64::from(serial));
+            self.i(i64::from(area_type));
         }
     }
     pub fn shorts(&self, v: &[u16]) {
@@ -122,10 +123,26 @@ impl Query {
             self.tile(x as i64, y as i64);
         }
     }
-    pub fn areas(&self, v: &[u64]) {
+    pub(super) fn areas_in(&self, world: &crate::World, v: &[u64]) {
+        if !self.on() {
+            return;
+        }
         self.i(v.len() as i64);
         for &h in v {
-            self.area(h);
+            self.area_in(world, h);
+        }
+    }
+    pub fn areas(&self, v: &[u64]) {
+        if !self.on() {
+            return;
+        }
+        crate::astar::world_view::read_world(|world| self.areas_in(world, v));
+    }
+    pub(super) fn state_in(&self, world: &crate::World, r: &EeAStarCmRecord) {
+        if self.on() {
+            let d = cm_io::capture_digest_in(world, r);
+            self.i(d as i64);
+            self.i((d >> 32) as i64);
         }
     }
     /// A change's end: the state's digest (CNTR's).

@@ -99,10 +99,10 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64
     q.i(id as i64);
     q.i(clear as i64);
     q.i(out.len() as i64);
-    for h in cm_query::choke_points(r, id) {
-        out.push(h);
-    }
-    q.areas(out);
+    crate::astar::world_view::read_world(|world| {
+        out.extend(cm_query::choke_points_in(world, r, id));
+        q.areas_in(world, out);
+    });
 }
 
 /// `AreConnected(first, second, flags)`.
@@ -178,7 +178,9 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
     let q = Query::new(r, cap::Kind::RepairPathArea);
     q.tile(x as i64, y as i64);
     crate::astar::cm_repair::repair_path_area(session, r, x, y);
-    q.state(r);
+    if q.on() {
+        session.inspect(|world| q.state_in(world, r));
+    }
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.

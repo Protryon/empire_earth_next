@@ -284,7 +284,10 @@ pub fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
         reachable = first == second;
         let neighbor = first != 0
             && second != 0
-            && crate::astar::objects::with_sub(first, |s, _| s.lists.neighbors.contains(&second)).unwrap_or(false);
+            && crate::astar::world_view::read_world(|world| {
+                crate::astar::objects::inspect_sub_in(world, first, |s, _| s.lists.neighbors.contains(&second))
+                    .unwrap_or(false)
+            });
         if !reachable && neighbor {
             reachable = crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags);
         }

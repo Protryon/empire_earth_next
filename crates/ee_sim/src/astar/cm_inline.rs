@@ -389,11 +389,14 @@ mod tests {
     #[test]
     fn specialized_areas_can_draw_from_their_base_without_recursion() {
         use crate::astar::objects;
+        let owner = crate::astar::cm_passes::Fixture;
         let town = objects::new_town_storage(0);
         let herd = objects::new_herd(9);
         for h in [town, herd] {
-            objects::with_area(h, |_, tiles| tiles.set.create(&[EePoint { x: 6, y: 11 }]));
-            let picked = sample_point(&crate::astar::cm_passes::Fixture, h);
+            RegionOwner(&owner).update(|w| {
+                objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 6, y: 11 }])).unwrap();
+            });
+            let picked = sample_point(&owner, h);
             assert_eq!((picked.mX, picked.mY), (6, 11));
         }
         objects::delete_town_storage(town);
@@ -402,13 +405,15 @@ mod tests {
 
     #[test]
     fn random_draw_can_reenter_and_free_the_source_area() {
+        let owner = crate::astar::cm_passes::Fixture;
         let h = crate::astar::objects::new_object(EeAStarCmTable::RectangleAreas);
-        crate::astar::objects::with_area(h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }]));
+        RegionOwner(&owner).update(|w| {
+            crate::astar::objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }])).unwrap();
+        });
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
         };
-        let owner = crate::astar::cm_passes::Fixture;
         let random = RegionOwner(&owner).inspect(|w| w.shared.random.clone());
         let draws = Arc::new(AtomicUsize::new(0));
         let observed = draws.clone();

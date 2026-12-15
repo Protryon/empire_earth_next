@@ -2100,10 +2100,16 @@ impl PathManager {
             None => &[],
         };
         let _ = writeln!(s, "{P} Path SubSectors: {}", subs.len());
-        for k in (1..subs.len()).rev() {
-            if let Some((id, loc)) = crate::astar::objects::with_sub(subs[k], |sub, _| (sub.id, sub.location)) {
-                let _ = writeln!(s, "{P} PathSubSector[{id}] with center point: {},{}", loc.x, loc.y);
-            }
+        if subs.len() > 1 {
+            crate::astar::world_view::read_world(|world| {
+                for k in (1..subs.len()).rev() {
+                    if let Some((id, loc)) =
+                        crate::astar::objects::inspect_sub_in(world, subs[k], |sub, _| (sub.id, sub.location))
+                    {
+                        let _ = writeln!(s, "{P} PathSubSector[{id}] with center point: {},{}", loc.x, loc.y);
+                    }
+                }
+            });
         }
         let queued = self.queued();
         for q in 0..2u32 {

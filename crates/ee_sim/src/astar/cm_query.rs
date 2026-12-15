@@ -62,19 +62,32 @@ pub fn choke_point_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     })
 }
 
-/// `GetChokePoints(id)`: continent `id`'s choke points (from its last), or every one (from the last) for id 0.
-pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
+/// `GetChokePoints(id)` in `world`: continent `id`'s choke points (from its last), or every one (from the last) for id 0.
+pub fn choke_points_in(world: &crate::World, r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
     let c = r.table_at(EeAStarCmTable::Continents, id as usize);
     if c != 0 {
-        let ids: Vec<i32> =
-            objects::with_continent(c, |rec| rec.lists().map_or(Vec::new(), |l| l.choke_points().to_vec()))
-                .unwrap_or_default();
+        let ids: Vec<i32> = objects::inspect_continent_in(world, c, |rec| {
+            rec.lists().map_or(Vec::new(), |l| l.choke_points().to_vec())
+        })
+        .unwrap_or_default();
         ids.iter().rev().map(|&i| r.table_at(EeAStarCmTable::ChokePoints, i as usize)).filter(|&h| h != 0).collect()
     } else if id == 0 {
         r.tables().tables[EeAStarCmTable::ChokePoints as usize].iter().rev().copied().filter(|&h| h != 0).collect()
     } else {
         Vec::new()
     }
+}
+
+/// `GetChokePoints(id)`: continent `id`'s choke points (from its last), or every one (from the last) for id 0.
+pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
+    if r.table_at(EeAStarCmTable::Continents, id as usize) == 0 {
+        return if id == 0 {
+            r.tables().tables[EeAStarCmTable::ChokePoints as usize].iter().rev().copied().filter(|&h| h != 0).collect()
+        } else {
+            Vec::new()
+        };
+    }
+    crate::astar::world_view::read_world(|world| choke_points_in(world, r, id))
 }
 
 /// `GetForestAt(tile)` / `GetHillAt(tile)` in `world`: the tile's continent's forest (hill) that contains it.
@@ -250,8 +263,8 @@ pub(super) fn are_connected(areas: &objects::AreaTable, first: u64, second: u64,
     a != 0 && a == count(second)
 }
 
-/// `GetLargestContinent(kind)`: the id of the largest continent of that category, 0 if none.
-pub fn largest_continent(r: &EeAStarCmRecord, kind: i8) -> u16 {
+/// `GetLargestContinent(kind)` in `world`: the id of the largest continent of that category, 0 if none.
+pub fn largest_continent_in(world: &crate::World, r: &EeAStarCmRecord, category: i8) -> u16 {
     let continents = &r.tables().tables[EeAStarCmTable::Continents as usize];
     let sizes: Vec<EeContinentSize> = continents
         .iter()
@@ -259,15 +272,23 @@ pub fn largest_continent(r: &EeAStarCmRecord, kind: i8) -> u16 {
             if c == 0 {
                 EeContinentSize::default()
             } else {
-                let category = objects::with_continent(c, |rec| rec.category).unwrap_or(0);
-                EeContinentSize { present: true, category, size: cm_io::area_tile_count(c) }
+                let cat = objects::inspect_continent_in(world, c, |rec| rec.category).unwrap_or(0);
+                EeContinentSize { present: true, category: cat, size: cm_io::area_tile_count_in(world, c) }
             }
         })
         .collect();
-    match queries::largest_continent(&sizes, kind) {
+    match queries::largest_continent(&sizes, category) {
         -1 => 0,
-        best => objects::with_continent(continents[best as usize], |rec| rec.id).unwrap_or(0),
+        best => objects::inspect_continent_in(world, continents[best as usize], |rec| rec.id).unwrap_or(0),
     }
+}
+
+/// `GetLargestContinent(kind)`: the id of the largest continent of that category, 0 if none.
+pub fn largest_continent(r: &EeAStarCmRecord, kind: i8) -> u16 {
+    if r.tables().tables[EeAStarCmTable::Continents as usize].iter().all(|&c| c == 0) {
+        return 0;
+    }
+    crate::astar::world_view::read_world(|world| largest_continent_in(world, r, kind))
 }
 
 fn random_of(list: &[u64], draw: impl FnOnce() -> f32) -> u64 {
@@ -280,33 +301,54 @@ fn random_of(list: &[u64], draw: impl FnOnce() -> f32) -> u64 {
     list.get(k as usize).copied().unwrap_or(0)
 }
 
-/// `GetRandomArea(kind, random, continent)`: one of the serial table's areas of that type whose hull center is on
-/// that continent (any for 0).
-pub fn random_area(r: &EeAStarCmRecord, kind: i32, continent: u16, random: &ee_base::random::RandomStream) -> u64 {
+pub(crate) fn matching_areas_in(world: &crate::World, r: &EeAStarCmRecord, area_type: i32, continent: u16) -> Vec<u64> {
     let mut list = Vec::new();
     for a in &r.tables().areas {
-        let Some((area_type, center)) = objects::with_area(a.area, |rec, _| (rec.area_type, rec.hull_center)) else {
+        let Some((found_type, center)) =
+            objects::inspect_area_in(world, a.area, |rec, _| (rec.area_type, rec.hull_center))
+        else {
             continue;
         };
-        if area_type == kind && (continent == 0 || r.continent_id_at(center.x, center.y) == continent) {
+        let center_pt = crate::astar::continent_grid::EePoint { x: center.x, y: center.y };
+        if found_type == area_type && (continent == 0 || r.continent_id_at_in(world, center_pt) == continent) {
             list.push(a.area);
         }
     }
+    list
+}
+
+/// `GetRandomArea(kind, random, continent)`: one of the serial table's areas of that type whose hull center is on
+/// that continent (any for 0).
+pub fn random_area(r: &EeAStarCmRecord, kind: i32, continent: u16, random: &ee_base::random::RandomStream) -> u64 {
+    let list = if r.tables().areas.is_empty() {
+        Vec::new()
+    } else {
+        crate::astar::world_view::read_world(|world| matching_areas_in(world, r, kind, continent))
+    };
     random_of(&list, || random.generate())
+}
+
+pub(crate) fn matching_continents_in(world: &crate::World, r: &EeAStarCmRecord, category: u8) -> Vec<u64> {
+    let mut list = Vec::new();
+    for &c in r.tables().tables[EeAStarCmTable::Continents as usize].iter().rev() {
+        let Some(cat) = objects::inspect_continent_in(world, c, |rec| rec.category) else {
+            continue;
+        };
+        if (category == CATEGORY_NONE && cat != CATEGORY_MAP_EDGE) || cat == category {
+            list.push(c);
+        }
+    }
+    list
 }
 
 /// `GetRandomContinent(kind, random)`: one of the continents (from the last) of that category (any but the map
 /// edge for none).
 pub fn random_continent(r: &EeAStarCmRecord, kind: u8, random: &ee_base::random::RandomStream) -> u64 {
-    let mut list = Vec::new();
-    for &c in r.tables().tables[EeAStarCmTable::Continents as usize].iter().rev() {
-        let Some(category) = objects::with_continent(c, |rec| rec.category) else {
-            continue;
-        };
-        if (kind == CATEGORY_NONE && category != CATEGORY_MAP_EDGE) || category == kind {
-            list.push(c);
-        }
-    }
+    let list = if r.tables().tables[EeAStarCmTable::Continents as usize].iter().all(|&c| c == 0) {
+        Vec::new()
+    } else {
+        crate::astar::world_view::read_world(|world| matching_continents_in(world, r, kind))
+    };
     random_of(&list, || random.generate())
 }
 
