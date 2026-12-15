@@ -1939,15 +1939,11 @@ shims! {
     fn civf_text_clear() = str_direct::civf_text_clear;
     // EEAreaEffect.cpp's host (area_effect_host.rs)
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
-    fn aeh_tech_node(player: i32, t: usize) -> usize = civ_direct::aeh_tech_node;
-    fn aeh_node_kind(node: usize) -> i64 = civ_direct::aeh_node_kind;
-    fn aeh_player(index: i32) -> usize = civ_direct::aeh_player;
-    fn aeh_allied(player: usize, other: usize) -> bool = ae_direct::aeh_allied;
-    fn aeh_enemy(player: usize, other: usize) -> bool = civ_direct::aeh_enemy;
+    fn aeh_tech_kind(player: i32, t: usize) -> i64 = civ_direct::aeh_tech_kind;
+    fn aeh_relation(player: i32, other: i32) -> i32 = civ_direct::aeh_relation;
     fn aeh_built(t: usize) -> bool = civ_direct::aeh_built;
     fn aeh_repairable(t: usize) -> bool = ae_direct::aeh_repairable;
-    fn aeh_position_x(t: usize) -> f32 = civ_direct::aeh_position_x;
-    fn aeh_position_y(t: usize) -> f32 = civ_direct::aeh_position_y;
+    fn aeh_position(t: usize, out: &mut [f32; 3]) = civ_direct::aeh_position;
     fn aeh_tile_x(v: i32) = ae_direct::aeh_tile_x;
     fn aeh_tile_y(v: i32) = ae_direct::aeh_tile_y;
     fn aeh_continent() -> i32 = ae_direct::aeh_continent;
@@ -2106,9 +2102,6 @@ shims! {
     fn aem_template_at(manager: usize, index: usize) -> usize = ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = ae_direct::aem_templates_clear;
     fn ael_replace(list: EffectList, kept: EeAreaEffectList) = ae_direct::ael_replace;
-    fn aec_num_players() -> u64 = civ_direct::aec_num_players;
-    fn aec_player(index: u64) -> usize = civ_direct::aec_player;
-    fn aec_first_unit(player: usize) -> usize = civ_direct::aec_first_unit;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
