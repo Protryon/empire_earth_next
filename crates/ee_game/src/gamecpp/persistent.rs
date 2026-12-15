@@ -276,7 +276,7 @@ pub(super) fn register_type(tag: i64) {
         PS_TAG_SEED => || LoadItem::Ready(new_seed(0)),
         PS_TAG_CAMERA => || LoadItem::Ready(new_camera(Ge3DPoint::default())),
         PS_TAG_WORLD => || LoadItem::Ready(new_world(None, None)),
-        PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(false)),
+        PS_TAG_PLAYERS => || LoadItem::Ready(super::persist_parts::new_players(None)),
         PS_TAG_CALAMITIES => || LoadItem::Ready(super::persist_parts::new_calamities()),
         PS_TAG_CHECKSUM => || LoadItem::Ready(new_checksum(true)),
         PS_TAG_MULTIPLAYER => || LoadItem::Ready(new_multiplayer()),
@@ -401,7 +401,7 @@ fn persistent_io(
         PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
         PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file as P)),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
-        PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
+        PS_TAG_PLAYERS => ee_gamecpp_pph_load(destination.expect("load destination").owner, p, major, minor, file),
         PS_TAG_WORLD if save => {
             let areas = super::records::ref_of(p.cast::<WorldChunk>()).areas.clone();
             ee_gamecpp_pwh_save(p, major, minor, file, areas)

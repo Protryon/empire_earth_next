@@ -102,7 +102,7 @@ pub fn build_chunks() -> Vec<P> {
         super::persistent::new_object_chunk(PS_TAG_ENVIRONMENT, super::records::g_fields().mEnvironmentManager as P);
     super::persistent::chunk_unown(environment);
     list.push(environment);
-    list.push(super::persist_parts::new_players(true));
+    list.push(super::persist_parts::new_players(Some(ui.owner)));
     let areas = (manager != 0)
         .then(|| {
             let effects =

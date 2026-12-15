@@ -3036,9 +3036,10 @@ pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_
 /// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (nothing without a
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
-pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
-    let Some((bytes, held, events, memory, trades, check)) = crate::cp::Owner::Player(me.0)
-        .read(|world, player| {
+pub fn units_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) {
+    let mut snapshot = None;
+    owner.read(std::panic::Location::caller(), &mut |world| {
+        snapshot = world.player_by_handle(me.0).and_then(|player| {
             let s = player.computer()?.objects.units_state(world)?;
             Some((
                 s.save(),
@@ -3048,9 +3049,9 @@ pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
                 s.trades.len(),
                 player.ai_session().inputs().save_check,
             ))
-        })
-        .flatten()
-    else {
+        });
+    });
+    let Some((bytes, held, events, memory, trades, check)) = snapshot else {
         return;
     };
     out.extend_from_slice(&bytes);
@@ -3076,11 +3077,11 @@ pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
 
 /// `EECPUnitsLoad`: the per-unit state from its bytes (made when missing; empty: none) -> false when they are not
 /// a block.
-pub fn units_load(me: CpHandle, bytes: &[u8]) -> bool {
+pub fn units_load(world: &mut crate::World, me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
-    LoadUnits(me, bytes).apply()
+    LoadUnits(me, bytes).apply_in(world)
 }
 
 // the rest of the bindings (lane A round 2)

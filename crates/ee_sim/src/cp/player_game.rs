@@ -1493,16 +1493,41 @@ impl save::Sections for SaveCtx {
     }
 }
 
+/// Reacquire the player from the chunk's owner before each file phase.
+/// The player callbacks between phases may have changed its fields.
+fn file_player(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp {
+    let mut ctx = None;
+    owner.read(std::panic::Location::caller(), &mut |world| {
+        ctx = world.player_by_handle(player).and_then(|p| context_in(world, p));
+    });
+    let mut ctx = ctx.expect("registered computer player");
+    ctx.capture = ctx.session.shared.recording.active();
+    Cp { ctx }
+}
+
+fn file_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> (u32, EeCpFields) {
+    let mut snapshot = None;
+    owner.read(std::panic::Location::caller(), &mut |world| {
+        let p = world.player_by_handle(player).expect("registered player");
+        snapshot = Some((clock(world), p.computer().expect("computer player").fields.clone()));
+    });
+    snapshot.expect("player file snapshot")
+}
+
 /// `Save`: the player's, then ee_sim::cp::save's block.
-pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
-    let cp = Cp::of(player);
+pub fn ee_cp_pl_save(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    major: u32,
+    minor: u32,
+    file: u64,
+) -> i32 {
+    let cp = file_player(owner, player);
     let r = crate::units::player_save::player_save(
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
     );
-    let (now, snapshot) = super::Owner::Player(player)
-        .read(|world, p| (clock(world), p.computer().expect("computer player").fields.clone()))
-        .expect("registered player");
+    let (now, snapshot) = file_snapshot(owner, player);
     let mut stream = Stream(file as usize);
     let mut c = SaveCtx { cp, file, major, minor };
     let mut sf = SaveFile::new(&mut stream);
@@ -1512,13 +1537,14 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
 pub fn ee_cp_pl_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     major: u32,
     minor: u32,
     file: u64,
     game: impl crate::tech::nodes::TechGame + 'static,
 ) -> i32 {
-    let cp = Cp::of(player);
+    let cp = file_player(owner, player);
     let r = crate::units::player_save::player_load(
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
@@ -1530,9 +1556,14 @@ pub fn ee_cp_pl_load(
     let mut sf = SaveFile::new(&mut stream);
     // File operations call the live placement and centre handlers. Never borrow
     // the world across them, and retain their changes even on a partial load.
-    let mut snapshot = c.cp.ctx.read_fields(Clone::clone);
+    let (_, mut snapshot) = file_snapshot(owner, player);
     let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
-    save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) }.apply().enqueue();
+    let mut change = Some(save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) });
+    let mut pending = None;
+    owner.write(std::panic::Location::caller(), &mut |world| {
+        pending = Some(change.take().expect("one player load").apply_in(world));
+    });
+    pending.expect("loaded player").enqueue();
     r
 }
 
