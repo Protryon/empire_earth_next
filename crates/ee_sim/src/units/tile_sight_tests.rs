@@ -91,7 +91,19 @@ fn the_rings_are_the_ceiling_distances() {
     assert_eq!(r[1], vec![(-1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (1.0, 0.0)]);
     // ring 2: distance in (1, 2]: the diagonals and the axis points at 2
     assert_eq!(r[2].len(), 8);
-    let total: usize = r.iter().map(Vec::len).sum();
+    for (radius, offsets) in r.iter().enumerate() {
+        let mut expected = Vec::new();
+        for x in -32i32..=32 {
+            for y in -32i32..=32 {
+                let distance = f64::from(x * x + y * y).sqrt() as f32;
+                if distance.ceil() as usize == radius {
+                    expected.push((x as f32, y as f32));
+                }
+            }
+        }
+        assert_eq!(*offsets, expected, "radius {radius}");
+    }
+    let total: usize = r.iter().map(|ring| ring.len()).sum();
     let within = (-32i32..=32).flat_map(|x| (-32i32..=32).map(move |y| (x, y))).filter(|&(x, y)| x * x + y * y <= 1024);
     assert_eq!(total, within.count());
 }
