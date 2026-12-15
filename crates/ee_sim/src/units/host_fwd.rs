@@ -39,8 +39,6 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
     crate::units::goal_obj::with_world_read(f)
 }
 
-pub(super) use crate::units::rec::with_world_unit;
-
 pub(crate) use crate::units::rec::with_class_ref as with_class;
 pub(crate) use crate::units::rec::with_unit_and_class;
 

@@ -236,6 +236,38 @@ pub struct Rates {
     pub inverse_accel: f32,
 }
 
+/// Sample speed, group limits and class modifiers together for a movement decision.
+/// A callback may change the active group before the next decision.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MotionSample {
+    pub speed: f32,
+    pub linear: Rates,
+    pub angular: Rates,
+    pub pitches: bool,
+    pub rolls: bool,
+    pub max_roll: f32,
+    pub slope_penalty: f32,
+}
+
+impl MotionSample {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: Option<&crate::world::UnitClass>,
+    ) -> Self {
+        let rates = crate::units::pm_flight::rates_in(world, unit);
+        Self {
+            speed: unit.complex.mVelocity,
+            linear: rates.linear,
+            angular: rates.angular,
+            pitches: class.is_some_and(|class| class.fields.mPitchesWithTerrain),
+            rolls: class.is_some_and(|class| class.fields.mRollsWithTerrain),
+            max_roll: class.map_or(0., |class| class.fields.mMaxRoll),
+            slope_penalty: class.map_or(0., |class| class.fields.mSlopeSpeedPenalty),
+        }
+    }
+}
+
 impl CollisionMotion {
     pub(super) fn from_unit(w: &crate::World, u: &crate::world::Unit, cls: Option<&crate::world::UnitClass>) -> Self {
         let cx = &u.complex;
@@ -340,22 +372,7 @@ pub trait PmHost {
     fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
     fn set_orientation(&mut self, obj: u64, o: GeOrientation);
-    /// `GetMaxVelocity()`, `GetAcceleration()`, `GetInverseAcceleration()`, `GetAngularAcceleration()`,
-    /// `GetMaxAngularVelocity()`, `GetInverseAngularAcceleration()` (the active group's when the unit is in one)
-    fn max_velocity(&mut self, obj: u64) -> f32;
-    fn acceleration(&mut self, obj: u64) -> f32;
-    fn inverse_acceleration(&mut self, obj: u64) -> f32;
-    fn angular_acceleration(&mut self, obj: u64) -> f32;
-    fn max_angular_velocity(&mut self, obj: u64) -> f32;
-    fn inverse_angular_acceleration(&mut self, obj: u64) -> f32;
-    /// Rates used together for one turn or pitch decision.
-    fn turn_rates(&mut self, obj: u64) -> Rates {
-        Rates {
-            accel: self.angular_acceleration(obj),
-            max: self.max_angular_velocity(obj),
-            inverse_accel: self.inverse_angular_acceleration(obj),
-        }
-    }
+    fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
         let rate = self.angular_velocity(obj).yaw;
@@ -372,7 +389,7 @@ pub trait PmHost {
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
     fn turn_input(&mut self, obj: u64, facing: bool) -> EeUnitsTurnIn {
-        let Rates { accel, max, inverse_accel } = self.turn_rates(obj);
+        let Rates { accel, max, inverse_accel } = self.motion(obj).angular;
         let rate = self.angular_velocity(obj).yaw;
         let class = self.class(obj);
         EeUnitsTurnIn {
@@ -388,16 +405,14 @@ pub trait PmHost {
     }
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
-        let class = self.class(obj);
-        let mut speed = 0.;
-        self.with_cx(obj, &mut |cx| speed = cx.mVelocity);
+        let motion = self.motion(obj);
         let mut i = EeUnitsSpeedIn {
-            speed,
-            max_speed: self.max_velocity(obj),
-            accel: self.acceleration(obj),
-            inverse_accel: self.inverse_acceleration(obj),
+            speed: motion.speed,
+            max_speed: motion.linear.max,
+            accel: motion.linear.accel,
+            inverse_accel: motion.linear.inverse_accel,
             yaw_rate: self.angular_velocity(obj).yaw,
-            slope_penalty: if helicopter { 0. } else { class.slope_penalty },
+            slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
             waypoints: self.waypoint_count(obj),
             ..Default::default()
         };
@@ -475,7 +490,7 @@ pub trait PmHost {
             input.immune_until = cx.mPushImmuneUntil;
         });
         input.location = self.location(obj);
-        input.max_velocity = self.max_velocity(obj);
+        input.max_velocity = self.motion(obj).linear.max;
         input.melee = self.class(obj).is_melee != 0;
         input.goal_kind = self.goal_kind(obj);
         input
@@ -1025,10 +1040,8 @@ pub(crate) fn accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, 
         return crate::units::pm_ground::sea_animal_accelerate(c, k, u, distance, turn);
     }
     let (speed, max_speed, accel, mode) = if matches!(k, Kind::Airplane | Kind::AirAnimal) {
-        let speed = rd!(c, u, mVelocity);
-        let max_speed = c.h.max_velocity(u.obj);
-        let accel = c.h.acceleration(u.obj);
-        (speed, max_speed, accel, speed_mode(c, k, u, distance, turn))
+        let sample = c.h.motion(u.obj);
+        (sample.speed, sample.linear.max, sample.linear.accel, speed_mode(c, k, u, distance, turn))
     } else {
         let helicopter = k == Kind::Helicopter;
         let input = c.h.speed_input(u.obj, helicopter);
@@ -1164,7 +1177,7 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
         let class = c.h.class(u.obj);
         Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. }
     } else {
-        c.h.turn_rates(u.obj)
+        c.h.motion(u.obj).angular
     };
     EeUnitsPitchIn {
         tick_seconds: c.t.tick_seconds,
@@ -1398,7 +1411,7 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::uni
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
     let mut stopped = false;
-    let max = c.h.max_velocity(u.obj);
+    let max = c.h.motion(u.obj).linear.max;
     let p = push_step(c, u, max);
     if p.moving != 0 {
         let ty = floor(p.y);
@@ -1654,7 +1667,7 @@ fn push_moving_base(
                 }
             }
             let speed_next = slow + 0.5;
-            let max = c.h.max_velocity(u.obj);
+            let max = c.h.motion(u.obj).linear.max;
             let dx = line.direction.x;
             let dx = max * (speed_next - t) * dx * sign;
             let dir_y = line.direction.y;
@@ -1784,7 +1797,8 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
     } else {
         nudge_stationary(c, o);
     }
-    if rd!(c, o, mVelocity) == 0.0 && (other_radius > radius || c.h.max_velocity(o.obj) == 0.0) {
+    let sample = c.h.motion(o.obj);
+    if sample.speed == 0.0 && (other_radius > radius || sample.linear.max == 0.0) {
         write_cx(c, u, |cx| {
             cx.mPushVelocityX -= move_x + move_x;
             cx.mPushVelocityY -= move_y + move_y;
