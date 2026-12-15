@@ -72,13 +72,16 @@ pub struct WorldRead {
 pub enum PlayerSlots {
     Published,
     Installed,
+    /// All arena slots, even before a matching RTS roster is published.
+    AllInstalled,
 }
 
 /// A diagnostic projection of ordered player chains. Copy the needed data
 /// here and run model access, game callbacks or save operations afterwards.
 pub trait PlayerUnitScan {
     /// Return false to stop before the first player, e.g. on a missing map.
-    fn begin(&mut self, _world: &WorldView<'_>) -> bool {
+    /// An all-installed scan can run before the RTS world is published.
+    fn begin(&mut self, _arena: &crate::World, _published: Option<&WorldView<'_>>) -> bool {
         true
     }
 
@@ -89,17 +92,24 @@ impl PlayerSlots {
     pub(super) fn scan_in<'a>(
         self,
         arena: &'a crate::World,
-        world: &WorldView<'a>,
+        published: Option<&WorldView<'a>>,
         first: usize,
         scan: &mut impl PlayerUnitScan,
     ) -> bool {
-        if !scan.begin(world) {
+        let end = match (self, published) {
+            (Self::AllInstalled, _) => EE_WORLD_PLAYER_SLOTS,
+            (_, Some(world)) => world.num_players() as usize,
+            (_, None) => return false,
+        };
+        if !scan.begin(arena, published) {
             return false;
         }
-        for slot in first..world.num_players() as usize {
+        for slot in first..end {
             let player = match self {
-                Self::Published => world.player(slot),
-                Self::Installed => world.player_in(arena, slot),
+                Self::Published => published.and_then(|p| p.player(slot)),
+                Self::Installed | Self::AllInstalled => {
+                    crate::ids::PlayerId::from_index(slot).and_then(|id| PlayerView::from_world(arena, id))
+                }
             };
             if let Some(player) = player {
                 scan.player(arena, slot, player.units_in(arena));
@@ -115,8 +125,8 @@ impl WorldRead {
     /// empty unit chains, which delimit players in capture output.
     pub fn scan_player_units(&self, slots: PlayerSlots, first: usize, scan: &mut impl PlayerUnitScan) -> bool {
         self.inspect(|arena| {
-            let world = WorldView::from_world(arena)?;
-            Some(slots.scan_in(arena, &world, first, scan))
+            let world = WorldView::from_world(arena);
+            Some(slots.scan_in(arena, world.as_ref(), first, scan))
         })
         .unwrap_or(false)
     }
