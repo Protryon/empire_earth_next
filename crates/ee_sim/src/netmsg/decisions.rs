@@ -9,6 +9,7 @@
 
 use crate::app::capture;
 use crate::netmsg::execute::{ffi::*, trade_price};
+use crate::units::player::PlayerQuery;
 use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
@@ -233,25 +234,36 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
     players
 }
 
-/// The five-minute sweep samples decisions, box selection, group fill and dry commands
-/// together. Retain the recorder for that world, but release the simulation
-/// borrow before emitting any records.
-pub fn capture_unit_sweeps(rates: &[f32; 7]) {
-    let Some((owner, players, selection, commands)) = crate::world::game_hooks::with_world_mut(|w| {
+struct UnitSweep {
+    owner: std::sync::Arc<capture::Recording>,
+    players: Vec<PlayerDecisions>,
+    selection: Vec<(u32, Vec<u8>)>,
+    commands: Option<crate::units::group_sweep::GroupSweep>,
+}
+
+struct PlayerSweeps;
+impl PlayerQuery for PlayerSweeps {
+    type Output = Option<UnitSweep>;
+
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
         if !w.recording.active() {
             return None;
         }
-        let (players, selection, commands) = if let Some(view) = WorldView::from_world(w) {
-            let players = player_decisions(w, view);
-            let selection = crate::units::pick_sweep::SelectionInputs::read(w, view);
-            let selection = selection.records(w);
-            let commands = WorldView::from_world(w).map(|view| crate::units::group_sweep::GroupSweep::read(w, view));
-            (players, selection, commands)
-        } else {
-            (Vec::new(), Vec::new(), None)
-        };
-        Some((w.recording.clone(), players, selection, commands))
-    }) else {
+        let mut sweep =
+            UnitSweep { owner: w.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
+        if let Some(view) = WorldView::from_world(w) {
+            sweep.players = player_decisions(w, view);
+            sweep.selection = crate::units::pick_sweep::SelectionInputs::read(w, view).records(w);
+            sweep.commands = Some(crate::units::group_sweep::GroupSweep::read(w, view));
+        }
+        Some(sweep)
+    }
+}
+
+/// The five-minute sweep samples decisions, box selection, group fill and dry commands
+/// against one roster snapshot. Release the borrow before emitting any records.
+pub fn capture_unit_sweeps(rates: &[f32; 7]) {
+    let Some(UnitSweep { owner, players, selection, commands }) = PlayerSweeps.query(0) else {
         return;
     };
     let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
