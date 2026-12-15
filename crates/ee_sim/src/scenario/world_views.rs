@@ -509,13 +509,18 @@ pub(super) fn read_from(
 pub(crate) struct ScenarioContext<'w> {
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
+    pub recording: Option<&'w crate::app::capture::Recording>,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     fn from(view: WorldView<'w>) -> Self {
-        Self { view: Some(view), random: None }
+        Self { view: Some(view), ..Default::default() }
     }
 }
 impl<'w> ScenarioContext<'w> {
+    pub fn capturing(self) -> bool {
+        self.recording.is_some_and(crate::app::capture::Recording::active)
+    }
+
     pub fn seed(self) -> u32 {
         self.random.map_or(0, ee_base::random::RandomStream::seed)
     }
@@ -844,7 +849,7 @@ fn scenario_draws_only_advance_the_selected_session() {
     let a = crate::World::new();
     let b = crate::World::new();
     let expected = ee_base::random::RandomStream::default();
-    let ctx = ScenarioContext { view: None, random: Some(&a.shared.random) };
+    let ctx = ScenarioContext { view: None, random: Some(&a.shared.random), recording: Some(&a.shared.recording) };
     let before = b.shared.random.seed();
     assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));
     assert_eq!(a.shared.random.seed(), expected.seed());

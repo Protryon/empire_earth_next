@@ -1,4 +1,5 @@
 use super::ShotHost;
+use crate::combat::captured::FormulaTrace;
 use crate::units::{uc_mock::Mock, ucs_impact::ImpactReads};
 
 #[derive(Debug, PartialEq)]
@@ -116,18 +117,18 @@ impl ImpactReads for Mock {
     fn bomb(&mut self, _: u64) -> bool {
         false
     }
-    fn position(&mut self, _: u64) -> [f32; 3] {
-        self.shots.position
+    fn position(&mut self, _: u64) -> ([f32; 3], FormulaTrace) {
+        (self.shots.position, Default::default())
     }
-    fn location(&mut self, _: u64) -> [f32; 3] {
+    fn location(&mut self, _: u64) -> ([f32; 3], FormulaTrace) {
         self.shots.events.push(Event::Location);
-        self.shots.position
+        (self.shots.position, Default::default())
     }
-    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool) {
-        let at = self.position(unit);
+    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
+        let (at, trace) = self.position(unit);
         let xy = [ee_base::math::um::floor(at[0]) as i32, ee_base::math::um::floor(at[1]) as i32];
         self.shots.events.push(Event::Tile(xy));
-        (at, self.shots.has_tile)
+        (at, self.shots.has_tile, trace)
     }
     fn shell_hole(&mut self, _: u64) -> bool {
         false

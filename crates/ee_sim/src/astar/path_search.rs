@@ -427,7 +427,18 @@ impl PathSearch {
     /// `Run()` with the capture's record (ASRN); returns `mFound`.
     pub fn run(&mut self, world: &mut dyn TileWorld) -> bool {
         let size = world.map_size(self.map);
-        let mut cap = CaptureRun::begin();
+        let fresh = !self.m.found;
+        if fresh {
+            self.m.num_runs = 0;
+            self.m.map_width = size;
+            self.m.map_height = size;
+            self.m.revs = 0;
+            self.st.init_begin(size, size);
+            self.st.prepare_grid(size, size, if self.bounded { GridKind::Bounded } else { GridKind::Hashed }, false);
+            self.st.alloc_tables();
+            self.attach(world, self.map);
+        }
+        let mut cap = CaptureRun::begin(&self.view_cb.as_ref().expect("the goal's view").view.notes);
         let g = self.goal();
         if cap.on() {
             cap.i32(self.machine_type);
@@ -442,16 +453,7 @@ impl PathSearch {
             cap.i32(g.max_revs);
             cap.i32(size);
         }
-        let fresh = !self.m.found;
         if fresh {
-            self.m.num_runs = 0;
-            self.m.map_width = size;
-            self.m.map_height = size;
-            self.m.revs = 0;
-            self.st.init_begin(size, size);
-            self.st.prepare_grid(size, size, if self.bounded { GridKind::Bounded } else { GridKind::Hashed }, false);
-            self.st.alloc_tables();
-            self.attach(world, self.map);
             self.prepare(world);
         }
         let cb = self.view_cb.as_ref().expect("the goal's view");
@@ -485,7 +487,7 @@ impl PathSearch {
             cap.i32(g.goal.y);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN);
+        cap.commit(TAG_TILE_RUN, &cb.view.notes);
         self.m.found
     }
 

@@ -56,15 +56,18 @@ impl UcRestRust for Mock {
         self.rest.height_at = Some(self.log.len());
         4.5
     }
-    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> ElevationSite {
+    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
-        ElevationSite {
-            category: self.class_profile(class).category as u32,
-            target_category: 11,
-            launcher: (7, 6.),
-            high_bonus: 1.5,
-            ..Default::default()
-        }
+        (
+            ElevationSite {
+                category: self.class_profile(class).category as u32,
+                target_category: 11,
+                launcher: (7, 6.),
+                high_bonus: 1.5,
+                ..Default::default()
+            },
+            Default::default(),
+        )
     }
     fn elevation_launcher(&mut self, unit: u64, _: u32) -> bool {
         if self.rest.applies {
@@ -79,7 +82,7 @@ impl UcRestRust for Mock {
         self.rest.elevation_rows.push(row);
         row as f32
     }
-    fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
+    fn capture_elevation(&mut self, _: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
         self.rest.captures.push(*input);
         1.25
     }

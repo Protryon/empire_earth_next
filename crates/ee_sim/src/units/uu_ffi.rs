@@ -31,8 +31,15 @@ fn foot_of(unit: u64) -> (i64, i64, i64) {
 }
 
 /// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
-pub(crate) fn square_ring(x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    let n = Note::begin(if square { 20 } else { 19 });
+pub(crate) fn square_ring(
+    recording: Option<&crate::app::capture::Recording>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    let n = Note::for_recording(if square { 20 } else { 19 }, recording);
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -43,8 +50,13 @@ pub(crate) fn square_ring(x: i32, y: i32, width: i32, height: i32, square: bool)
 }
 
 /// `EEGetSquareRingTiles` (33).
-pub(crate) fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    let n = Note::begin(33);
+pub(crate) fn square_ring_tiles(
+    recording: Option<&crate::app::capture::Recording>,
+    x: i32,
+    y: i32,
+    radius: i32,
+) -> Vec<Tile> {
+    let n = Note::for_recording(33, recording);
     n.i(x.into()).i(y.into()).i(radius.into());
     let tiles = uu_tiles::square_ring_tiles(x, y, radius);
     n.t(&tiles);
@@ -148,8 +160,16 @@ pub fn block_ring(
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
-pub(crate) fn ring_corners(corners: i32, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    let n = Note::begin(if square { 25 } else { 24 });
+pub(crate) fn ring_corners(
+    recording: Option<&crate::app::capture::Recording>,
+    corners: i32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    let n = Note::for_recording(if square { 25 } else { 24 }, recording);
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -168,27 +188,28 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
     tiles
 }
 
-/// `EEGetUnitsOn` (`which` 0, 42: appended to `io`), `EEGetUnitsOnTiles` (1, not noted); the number found (all of
-/// `io` for 1).
+/// These read-only utility searches cannot call out or alter the existing
+/// prefix. Capture the inputs and result together after releasing the roster.
 ///
 /// `EEGetUnitsOn` (42). Record the appended count and return the source
 /// session's stream for callers that permute the result after capture.
 pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> std::sync::Arc<ee_base::random::RandomStream> {
-    let n = Note::begin(42);
-    n.t(tiles).us(units);
-    let (count, random) =
-        super::uu_cases::read_records(|reader| (uu::units_on_in(reader, tiles, units), reader.0.shared.random.clone()));
-    n.i(count.into()).us(units);
-    random
+    let before = units.len();
+    let (count, shared) =
+        super::uu_cases::read_records(|reader| (uu::units_on_in(reader, tiles, units), reader.0.shared.clone()));
+    let n = Note::for_recording(42, Some(&shared.recording));
+    n.t(tiles).appended(units, before, count);
+    shared.random.clone()
 }
 
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
 pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
-    let n = Note::begin(41);
-    n.i(x.into()).i(y.into());
     let mut units = Vec::new();
-    let count = uu::units_on(&mut Game, &[[x, y]], &mut units);
-    n.i(count.into()).us(&units);
+    let (count, recording) = super::uu_cases::read_records(|reader| {
+        (uu::units_on_in(reader, &[[x, y]], &mut units), reader.0.shared.recording.clone())
+    });
+    let n = Note::for_recording(41, Some(&recording));
+    n.i(x.into()).i(y.into()).i(count.into()).us(&units);
     (count, units)
 }
 
@@ -211,31 +232,41 @@ pub fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &
 
 /// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `units`; their number.
 pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut Vec<u64>) -> i32 {
-    let n = Note::begin(43);
-    n.t(tiles).i(unit_type.into()).us(units);
-    let count = uu::units_of_type_on_tiles(&mut Game, tiles, None, unit_type, units);
-    n.i(count.into()).us(units);
+    let before = units.len();
+    let (count, recording) = super::uu_cases::read_records(|reader| {
+        (uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units), reader.0.shared.recording.clone())
+    });
+    let n = Note::for_recording(43, Some(&recording));
+    n.t(tiles).i(unit_type.into()).appended(units, before, count);
     count
 }
 
 /// `EEGetTileUnitOfType` (39).
 pub fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
-    let n = Note::begin(39);
-    n.i(x.into()).i(y.into()).i(unit_type.into());
-    let r = uu::tile_unit_of_type(&mut Game, [x, y], unit_type, None);
-    n.u(r);
+    let (r, recording) = super::uu_cases::read_records(|reader| {
+        (uu::tile_unit_of_type_in(reader, [x, y], unit_type, None), reader.0.shared.recording.clone())
+    });
+    let n = Note::for_recording(39, Some(&recording));
+    n.i(x.into()).i(y.into()).i(unit_type.into()).u(r);
     r
 }
 
-/// `EEGetPlayerUnitsOfType` (40) (appended to `io`); their number.
-///
-/// # Safety
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
 pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
-    let n = Note::begin(40);
-    n.i(unit_type.into()).i(index.into()).us(units);
-    let count = uu::player_units_of_type(&mut Game, unit_type, index, units);
-    n.i(count.into()).us(units);
+    let before = units.len();
+    let (count, recording) = super::uu_cases::read_records(|reader| {
+        let world = reader.0;
+        let handles = crate::world::WorldView::from_world(world)
+            .and_then(|view| view.player(index as usize))
+            .into_iter()
+            .flat_map(|p| p.units_in(world))
+            .map(|unit| unit.handle())
+            .filter(|&handle| handle != 0);
+        let count = uu::player_units_of_type_in(reader, handles, unit_type, units);
+        (count, world.shared.recording.clone())
+    });
+    let n = Note::for_recording(40, Some(&recording));
+    n.i(unit_type.into()).i(index.into()).appended(units, before, count);
     count
 }
 

@@ -29,7 +29,7 @@ impl UnitStep<'_> {
     // Fetch both inputs before releasing the world for graphics and the RNG.
     fn animation_source(mut self) -> (u64, usize) {
         self.note_action(ActionNote::PauseAnimation);
-        crate::units::update_views::UnitStore::Pause.apply_in(self.world, self.handle, None);
+        crate::units::update_views::UnitStore::Pause.apply_in(self.world, self.handle);
         self.note_action(ActionNote::RandomAnimationTime);
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
             return (0, 0);
@@ -62,7 +62,9 @@ impl ActionReads<'_> {
         #[cfg(test)]
         self.host.log.push((tag, a, b));
         #[cfg(not(test))]
-        crate::units::notes::action(tag as i32, a, b);
+        if self.capture {
+            crate::units::notes::with(|d, _| d.notes.action(tag as i32, a, b));
+        }
     }
     pub(super) fn unit_died(&mut self) {
         self.note(ActionNote::UnitDied, 0, 0);

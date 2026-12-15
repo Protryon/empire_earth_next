@@ -109,6 +109,11 @@ pub struct Record {
 }
 
 impl Record {
+    /// Build just the bytes when the surrounding capture supplies the sink.
+    pub(crate) fn payload(tag: u32) -> Self {
+        Self { tag, data: Vec::new(), owner: None }
+    }
+
     pub fn new(tag: u32) -> Record {
         Self { tag, data: Vec::new(), owner: capture::active_recording() }
     }

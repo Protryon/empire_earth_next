@@ -147,8 +147,14 @@ pub(crate) struct Scope {
     args: [f32; 5],
 }
 
-pub fn whole(kind: Sight, player: u64, run: impl FnOnce()) {
-    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(run)
+/// Clone only the live writer. A sight operation can reenter map code.
+pub fn map_recording(view: Option<WorldView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
+    let display = view?.map()?.as_map().sight_display.as_ref()?;
+    display.recording.active().then(|| display.recording.clone())
+}
+
+pub fn whole(owner: Option<&capture::Recording>, kind: Sight, player: u64, run: impl FnOnce()) {
+    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(owner, run)
 }
 
 /// Captures refer to the active map only once the game publishes it.
@@ -168,8 +174,8 @@ impl Scope {
     pub(crate) fn circle(kind: Sight, player: u64, args: [f32; 5]) -> Self {
         Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
     }
-    pub(crate) fn run(self, run: impl FnOnce()) {
-        let Some(owner) = capture::active_recording() else { return run() };
+    pub(crate) fn run(self, owner: Option<&capture::Recording>, run: impl FnOnce()) {
+        let Some(owner) = owner.filter(|r| r.active()) else { return run() };
         let outer = owner.sight.enter();
         run();
         let maps = matches!(self.kind, MapAdd | MapRemove);
@@ -179,6 +185,9 @@ impl Scope {
         // The published map may be absent during loading. Resolve both the map
         // and its tile under one owner, then release it before calling the writer.
         let Some((map_record, sight)) = MapSource::Active(0).read(|world, map| {
+            if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
+                return (None, None);
+            }
             let Some(map) = published_map(WorldView::from_world(world), map) else { return (None, None) };
             let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID as u32);
             let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));

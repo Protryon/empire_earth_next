@@ -771,11 +771,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, environment, random) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, session) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.environment.clone(), world.shared.random.clone())
+        (regions, world.ai_session().clone(), world.shared.clone())
     });
+    let environment = &session.environment;
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
@@ -864,29 +865,34 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         super::map::map_set_player_count(map(w), num_players(w) as u32);
     }
     if sf(st).mRevealMap == true {
-        ee_sim::app::sight_capture::whole(ee_sim::app::sight_capture::Sight::Reveal, 0, || {
-            let mut y: i32 = 0;
-            while (y as i64) < map_size(map(w)) as i64 {
-                let mut x: i32 = 0;
-                while (x as i64) < map_size(map(w)) as i64 {
-                    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-                    if tile == 0 {
+        ee_sim::app::sight_capture::whole(
+            Some(&session.recording),
+            ee_sim::app::sight_capture::Sight::Reveal,
+            0,
+            || {
+                let mut y: i32 = 0;
+                while (y as i64) < map_size(map(w)) as i64 {
+                    let mut x: i32 = 0;
+                    while (x as i64) < map_size(map(w)) as i64 {
+                        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+                        if tile == 0 {
+                            x += 1;
+                            continue;
+                        }
+                        super::app_direct::mesh_reference_tile(x, y, false);
+                        super::app_direct::mesh_reference_tile(x, y, true);
+                        for p in 1..num_players(w) {
+                            use ee_sim::units::tile_sight_host as ts;
+                            let pl = player(w, p) as u64;
+                            ts::player_sight(pl, tile as u64, [x, y], false, true);
+                            ts::player_sight(pl, tile as u64, [x, y], false, false);
+                        }
                         x += 1;
-                        continue;
                     }
-                    super::app_direct::mesh_reference_tile(x, y, false);
-                    super::app_direct::mesh_reference_tile(x, y, true);
-                    for p in 1..num_players(w) {
-                        use ee_sim::units::tile_sight_host as ts;
-                        let pl = player(w, p) as u64;
-                        ts::player_sight(pl, tile as u64, [x, y], false, true);
-                        ts::player_sight(pl, tile as u64, [x, y], false, false);
-                    }
-                    x += 1;
+                    y += 1;
                 }
-                y += 1;
-            }
-        });
+            },
+        );
     }
     super::minimap::ee_gamecpp_minimap_redraw_all();
     super::minimap::ee_gamecpp_minimap_redraw();
@@ -913,7 +919,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     if let Some(list) = helper.calamities() {
         let v = super::records::state_mut(st);
         let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
-        super::calamity_objects::calamity_restore(&environment, major, minor, list);
+        super::calamity_objects::calamity_restore(environment, major, minor, list);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
@@ -946,7 +952,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
         }
     }
-    super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|physics| {
+    session.clock.update(|physics| {
         physics.mGameStarted = true;
         physics.mAutoSaveClock = 0;
     });
@@ -989,7 +995,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    direct::prepare_and_apply_pending(&random);
+    direct::prepare_and_apply_pending(&session);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1499,20 +1505,20 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    pub fn prepare_and_apply_pending(random: &ee_base::random::RandomStream) {
+    pub fn prepare_and_apply_pending(shared: &ee_sim::world::game_hooks::SharedWorld) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
             ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
                 view,
-                random,
+                shared,
                 !crate::screens::ui_objects::in_scenario_editor(),
             );
         });
         #[cfg(test)]
         {
-            let _ = random;
+            let _ = shared;
             panic!("no scenario manager in the tests")
         }
     }

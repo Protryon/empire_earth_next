@@ -180,6 +180,26 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
 }
 
 #[test]
+fn a_decision_retains_its_recording_when_the_player_changes_worlds() {
+    use std::sync::Arc;
+
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let player = Box::new(crate::world::Player::new());
+    assert!(player.recording().is_none());
+    let handle = first.register_unplaced_player(player);
+    let owner = first.player_by_handle(handle).unwrap().recording().unwrap().clone();
+    assert!(Arc::ptr_eq(&owner, &first.shared.recording));
+    first.install_player_from_handle(slot, handle);
+    assert!(Arc::ptr_eq(&owner, first.player(slot).unwrap().recording().unwrap()));
+    second.set_player(slot, first.take_player(slot).unwrap());
+    let next = second.player(slot).unwrap().recording().unwrap();
+    assert!(Arc::ptr_eq(next, &second.shared.recording));
+    assert!(!Arc::ptr_eq(next, &owner));
+}
+
+#[test]
 fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
     with_player(|p| {
         let mut first = Econ { on: true, ..Default::default() };

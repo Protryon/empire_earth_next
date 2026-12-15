@@ -252,7 +252,7 @@ pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, u
         }
     } else {
         yaw = t.orientation().yaw;
-        let points = h.weapon_points(unit);
+        let (points, _) = h.weapon_points(unit);
         let cargo = h.find_passenger(unit, cargo_id);
         if cargo != 0 {
             if points.is_some() {

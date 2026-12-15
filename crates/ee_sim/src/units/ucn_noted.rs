@@ -5,7 +5,7 @@
 
 use crate::combat::cg_query::CaptureScope;
 use crate::units::rec::unit_view;
-use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
+use crate::units::ucbd_note::{Note, NoteWorld};
 use crate::world::RecordRead;
 
 /// The views a note reads.
@@ -55,11 +55,11 @@ impl NoteWorld for W {
 }
 
 fn note(kind: u32) -> Note {
-    Note::begin(&mut UcbdGame, kind)
+    Note::capture(kind)
 }
 
 fn done(n: Note) {
-    n.end(&mut UcbdGame);
+    n.commit();
 }
 
 use crate::units::uck_kinds as k;

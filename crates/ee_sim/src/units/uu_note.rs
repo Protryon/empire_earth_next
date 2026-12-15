@@ -31,16 +31,6 @@ fn enabled() -> bool {
     crate::app::capture::ee_app_capture_active()
 }
 
-#[cfg(not(test))]
-fn ticks() -> u32 {
-    crate::units::uu_cases::views::ticks()
-}
-
-#[cfg(not(test))]
-fn publish(tick: u32, calls: u32, digest: u64) {
-    crate::app::capture::commit(UUTL, &record(tick, calls, digest as u32, (digest >> 32) as u32));
-}
-
 /// The UUTL record's payload: its four words, little-endian (as `EESimCaptureRecord::U32` wrote them).
 fn record(a: u32, b: u32, c: u32, d: u32) -> Vec<u8> {
     [a, b, c, d].iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -57,18 +47,12 @@ fn the_record_is_four_little_endian_words_under_uutl() {
 #[derive(Debug, Default)]
 pub(super) struct TestHost {
     active: bool,
-    tick: u32,
     records: Vec<[u32; 4]>,
 }
 
 #[cfg(test)]
 fn enabled() -> bool {
     notes::with(|d, _| d.utility_host.active)
-}
-
-#[cfg(test)]
-fn ticks() -> u32 {
-    notes::with(|d, _| d.utility_host.tick)
 }
 
 #[cfg(test)]
@@ -91,14 +75,24 @@ pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
 /// A suppressed sound calculation still owns a scope so its nested calls stay silent.
 pub(crate) struct Note {
     on: bool,
-    scope: Option<Active<128>>,
+    scope: Option<(Active<128>, std::sync::Arc<crate::world::game_hooks::SharedWorld>)>,
 }
 
 impl Note {
     pub(crate) fn begin(kind: u32) -> Note {
+        Self::for_recording(kind, None)
+    }
+
+    /// Retain the starting simulation until the utility returns. A nested
+    /// operation can re-enter gameplay before the tick boundary is observed.
+    pub(super) fn for_recording(kind: u32, recording: Option<&crate::app::capture::Recording>) -> Self {
+        // Legacy hosts lacking a session retain their original capture gate.
+        let capturing = recording.map_or_else(enabled, crate::app::capture::Recording::active);
         let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = if enabled() {
-            notes::with(|d, _| d.utilities.get_or_insert_with(Default::default).enter(record))
+        let scope = if capturing {
+            notes::with(|d, shared| {
+                d.utilities.get_or_insert_with(Default::default).enter(record).map(|scope| (scope, shared.clone()))
+            })
         } else {
             None
         };
@@ -113,7 +107,7 @@ impl Note {
     /// A word (a C++ `long`'s low 32 bits).
     pub(crate) fn i(&self, value: i64) -> &Self {
         if self.on {
-            self.scope.as_ref().expect("recording utility").push(value as u32);
+            self.scope.as_ref().expect("recording utility").0.push(value as u32);
         }
         self
     }
@@ -169,6 +163,32 @@ impl Note {
         }
         self
     }
+    /// For append-only searches, encode the original prefix, returned
+    /// count and complete output in their original word order. Resolve each
+    /// handle once, releasing the world before writing to the note.
+    pub(super) fn appended(&self, units: &[u64], before: usize, count: i32) {
+        if !self.on {
+            return;
+        }
+        #[cfg(not(test))]
+        let ids = super::uu_cases::read_records(|reader| {
+            units
+                .iter()
+                .map(|&u| super::rec::unit_in(reader.0, u).map_or(-2, |record| i64::from(record.rts.mUnitID)))
+                .collect::<Vec<_>>()
+        });
+        #[cfg(test)]
+        let ids = units.iter().map(|&u| unit_id(u)).collect::<Vec<_>>();
+        self.i(before as i64);
+        for &id in &ids[..before] {
+            self.i(id);
+        }
+        self.i(count.into()).i(ids.len() as i64);
+        for id in ids {
+            self.i(id);
+        }
+    }
+
     /// A player by id (-2: none).
     pub(crate) fn pl(&self, player: u64) -> &Self {
         if self.on {
@@ -204,10 +224,14 @@ impl Drop for Note {
         if !self.on {
             return;
         }
-        let tick = ticks();
-        let output = self.scope.take().expect("recording utility").finish(tick, &[]);
+        let (scope, owner) = self.scope.take().expect("recording utility");
+        let tick = owner.clock.snapshot().map_or(0, |clock| clock.mNumTicksDone);
+        let output = scope.finish(tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
+            #[cfg(test)]
             publish(previous, calls, digest);
+            #[cfg(not(test))]
+            owner.recording.commit(UUTL, &record(previous, calls, digest as u32, (digest >> 32) as u32));
         }
         if let Some(counts) = output.counts {
             let mut line = format!("EE-UU-COUNT {tick}");
@@ -298,15 +322,34 @@ mod tests {
     }
 
     fn reset(active: bool, tick: u32) {
-        notes::with(|d, _| d.utility_host = TestHost { active, tick, records: Vec::new() });
+        notes::with(|d, _| d.utility_host = TestHost { active, records: Vec::new() });
+        set_tick(tick);
     }
 
     fn set_tick(tick: u32) {
-        notes::with(|d, _| d.utility_host.tick = tick);
+        let clock = notes::with(|_, shared| shared.clock.clone());
+        clock.update(|data| data.mNumTicksDone = tick);
+        clock.publish();
     }
 
     fn records() -> Vec<[u32; 4]> {
         notes::with(|d, _| d.utility_host.records.clone())
+    }
+
+    #[test]
+    fn append_notes_preserve_existing_units_and_missing_ids() {
+        reset(true, 101);
+        let start = records().len();
+        {
+            let n = Note::begin(40);
+            n.i(6).i(2).appended(&[42, 0, 4, 42], 2, 2);
+        }
+        set_tick(102);
+        drop(Note::begin(40));
+        let digest = fnv(&[40, 6, 2, 2, 42, (-2i32) as u32, 2, 4, 42, (-2i32) as u32, 4, 42]);
+        assert!(records().len() > start);
+        assert_eq!(records().last(), Some(&[101, 1, digest as u32, (digest >> 32) as u32]));
+        reset(false, 103);
     }
 
     #[test]

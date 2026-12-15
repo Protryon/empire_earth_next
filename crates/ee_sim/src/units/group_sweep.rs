@@ -805,7 +805,7 @@ impl GroupSweep {
                     "EE-GROUP-COMMAND: body {} player {} selection {} target {}: {} dry host mismatches",
                     c.body, index, c.selection, c.target, mismatches
                 );
-                crate::app::capture::ee_app_capture_flush();
+                owner.flush();
                 std::process::exit(3);
             }
         });

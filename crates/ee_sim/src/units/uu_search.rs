@@ -630,8 +630,13 @@ pub mod game {
                     crate::combat::cg_query::cgq_near_old_screen(candidate, target, range)
                 }
                 Some(TargetScreen::Melee { unit, range }) => {
-                    let hp = crate::units::rec::with_unit(candidate, |u| u.unit.mHitPoints).unwrap_or(0);
-                    crate::combat::screen::ee_units_melee_screen(unit, candidate, hp, range)
+                    let (hp, owner) = crate::combat::world_views::read_world(|w| {
+                        (
+                            crate::units::rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints),
+                            w.shared.recording.clone(),
+                        )
+                    });
+                    crate::combat::screen::ee_units_melee_screen(&owner, unit, candidate, hp, range)
                 }
                 None => false,
             }

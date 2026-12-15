@@ -49,7 +49,7 @@ impl Default for SharedWorld {
         let areas = environment.areas.clone();
         Self {
             random: environment.random.clone(),
-            recording: Default::default(),
+            recording: environment.calamities.recording.clone(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),

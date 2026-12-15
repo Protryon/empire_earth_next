@@ -836,9 +836,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         });
     }
     fn start_fanaticism(&mut self, unit: u64) {
-        let time = crate::units::goals::game_time_now();
-        let until = time.wrapping_add(world_long(W::kWorldFanaticism as u32));
+        let duration = world_long(W::kWorldFanaticism as u32);
         UnitStep::live(unit, |step| {
+            let time = step.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+            let until = time.wrapping_add(duration);
             UnitEdit::Cloaked(until).apply_in(step.world, unit);
         });
     }
