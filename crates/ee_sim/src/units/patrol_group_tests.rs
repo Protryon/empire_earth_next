@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::world::game_hooks::{with_world, with_world_mut};
 
 const G: u64 = 0x1000;
 
@@ -60,7 +61,7 @@ impl Mock {
         PatrolSave {
             fields: self.fields(group),
             ids: self.points(group).into_iter().map(|u| self.ids[&u]).collect(),
-            next_id: current_id(),
+            next_id: with_world(|w| w.patrol_groups().next_id),
         }
     }
 }
@@ -337,8 +338,8 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
     let mut m = Mock::new();
     for expected in 0..2 {
-        let handle = new_group();
-        assert_eq!(group_id(handle), expected);
+        let handle = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+        assert_eq!(with_world(|w| w.patrol_groups().get_raw(handle).unwrap().id()), expected);
         assert!(dereference(handle, &mut m));
     }
     let p = m.with_points(&[(0, 0), (5, 0)]);
@@ -362,9 +363,9 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     l.file[6] = 40;
     assert_eq!(load(G, 0, 254, &mut l), 0);
     assert_eq!(l.fields(G), GroupFields { id: 9, is_loop: true, is_town_patrol: true });
-    assert_eq!(current_id(), 40);
-    let next = new_group();
-    assert_eq!(group_id(next), 40);
+    assert_eq!(with_world(|w| w.patrol_groups().next_id), 40);
+    let next = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(next).unwrap().id()), 40);
     assert!(dereference(next, &mut m));
     assert_eq!(l.points[&G], vec![u64::from(l.ids[&a]), u64::from(l.ids[&b])]);
     assert_eq!(repair_pointers(G, &mut l), 0);
@@ -401,7 +402,7 @@ struct ObjectHost(Mock);
 
 impl PatrolGroupHost for ObjectHost {
     fn points(&mut self, group: u64) -> Vec<u64> {
-        group_points(group)
+        with_world(|w| w.patrol_groups().get_raw(group).unwrap().points.clone())
     }
     fn set_points(&mut self, group: u64, points: &[u64]) {
         set_group_points(group, points)
@@ -416,7 +417,7 @@ impl PatrolGroupHost for ObjectHost {
         SetPoints { group, points: Some(points), close: true }.apply();
     }
     fn fields(&mut self, group: u64) -> GroupFields {
-        group_fields(group)
+        with_world(|w| w.patrol_groups().get_raw(group).unwrap().fields)
     }
     fn make_loop(&mut self, group: u64) {
         SetPoints { group, points: None, close: true }.apply();
@@ -439,9 +440,9 @@ impl PatrolGroupHost for ObjectHost {
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
         if let Some(route) = self.0.release_during_detach.take() {
             assert_eq!(group, 0);
-            assert_eq!(group_points(route), [unit]);
+            assert_eq!(with_world(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
             assert!(!dereference(route, self));
-            assert_eq!(group_points(route), [unit]);
+            assert_eq!(with_world(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
         }
         self.0.set_patrol_group(unit, group)
     }
@@ -480,12 +481,12 @@ impl PatrolGroupHost for ObjectHost {
 #[test]
 fn the_group_object_counts_references_and_kills_its_points_last() {
     let mut host = ObjectHost(Mock::new());
-    let group = new_group();
-    let f = group_fields(group);
+    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+    let f = with_world(|w| w.patrol_groups().get_raw(group).unwrap().fields);
     assert!(!f.is_loop && !f.is_town_patrol);
     add_point(group, 3.5, 4.5, 1, &mut host);
     add_point(group, 6.5, 7.5, 1, &mut host);
-    assert_eq!(group_points(group).len(), 2);
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
     reference(group);
     assert!(!dereference(group, &mut host));
     let log_before = host.0.log.len();
@@ -497,7 +498,7 @@ fn the_group_object_counts_references_and_kills_its_points_last() {
 #[test]
 fn a_reference_given_back_during_the_body_wraps() {
     let mut host = ObjectHost(Mock::new());
-    let group = new_group();
+    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
     reference(group);
     let point = host.0.unit(3, 4);
     set_group_points(group, &[point]);
@@ -505,26 +506,26 @@ fn a_reference_given_back_during_the_body_wraps() {
     assert!(!dereference(group, &mut host));
     assert!(dereference(group, &mut host));
     assert!(host.0.release_during_detach.is_none());
-    assert!(try_group(group, |_, _| ()).is_none());
+    assert!(with_world(|w| w.patrol_groups().get_raw(group).is_none()));
 }
 
 #[test]
 fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let group = new_group();
+    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
     let mut host = ObjectHost(Mock::new());
     host.0.file = vec![22, 0, 1, 1, 65];
     host.0.fail_read_at = Some(4);
     assert_eq!(load(group, 0, 254, &mut host), 5);
-    assert_eq!(current_id(), 1);
-    assert_eq!(group_id(group), 22);
-    assert!(group_is_town_patrol(group));
+    assert_eq!(with_world(|w| w.patrol_groups().next_id), 1);
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().id()), 22);
+    assert!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
     for (saved, expected) in [(65, 65), (3, 65)] {
         let mut loader = ObjectHost(Mock::new());
         loader.0.file = vec![23, 0, 0, 0, saved];
         assert_eq!(load(group, 0, 254, &mut loader), 0);
-        assert_eq!(current_id(), expected);
-        assert!(!group_is_town_patrol(group));
+        assert_eq!(with_world(|w| w.patrol_groups().next_id), expected);
+        assert!(!with_world(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
     }
     assert!(dereference(group, &mut host));
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
@@ -559,10 +560,25 @@ fn closest_world_point_keeps_the_first_equal_distance() {
 }
 
 #[test]
+fn insertion_uses_the_order_after_creation_and_returns_only_requested_snapshots() {
+    let mut world = crate::World::new();
+    let group = new_group_in(world.patrol_groups_mut());
+    let route = world.patrol_groups_mut().get_raw_mut(group).unwrap();
+    route.fields.is_loop = true;
+    route.points = vec![9, 12, 15];
+    let snapshot = InsertPoint { group, after: 12, unit: 13, editing: true }.apply_in(&mut world).unwrap();
+    assert_eq!(snapshot.points, [9, 12, 13, 15]);
+    assert!(snapshot.fields.is_loop);
+    assert!(InsertPoint { group, after: 0, unit: 21, editing: false }.apply_in(&mut world).is_none());
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().points(), [9, 12, 13, 15, 21]);
+    assert_eq!(snapshot.points, [9, 12, 13, 15]);
+}
+
+#[test]
 fn only_the_selected_patrol_is_retained() {
     let mut host = ObjectHost(Mock::new());
-    let first = new_group();
-    let other = new_group();
+    let first = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+    let other = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
     assert_eq!(reference_matching(|_| None), None);
     let chosen = reference_matching(|w| {
         assert!(w.patrol_groups().get_raw(first).is_some());
@@ -578,16 +594,16 @@ fn only_the_selected_patrol_is_retained() {
 fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
     let mut host = ObjectHost(Mock::new());
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let first = new_group();
+    let first = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, true));
-    let last = new_group();
-    assert_eq!(group_id(first), 0);
-    assert_eq!(group_id(last), 1);
+    let last = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(first).unwrap().id()), 0);
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(last).unwrap().id()), 1);
     assert!(dereference(first, &mut host));
     assert!(dereference(last, &mut host));
     crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let incoming = new_group();
-    assert_eq!(group_id(incoming), 0);
+    let incoming = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(with_world(|w| w.patrol_groups().get_raw(incoming).unwrap().id()), 0);
     assert!(dereference(incoming, &mut host));
 }
 

@@ -39,6 +39,12 @@ pub struct Footprint {
     pub recording: std::sync::Arc<crate::app::capture::Recording>,
 }
 
+/// A player's route considered for assignment to one particular town.
+pub struct PatrolCandidate {
+    pub town: u64,
+    pub group: u64,
+}
+
 pub trait RestHost {
     fn register_area(&mut self, area: u64);
 
@@ -60,7 +66,7 @@ pub trait RestHost {
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
     fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
-    fn can_adopt_patrol(&mut self, player: u64, town: u64, group: u64) -> bool;
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
     fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
@@ -321,6 +327,22 @@ impl crate::units::player::PlayerQuery for UnpatrolledTown {
     }
 }
 
+impl crate::units::player::PlayerQuery for PatrolCandidate {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(route) = world.patrol_groups().get_raw(self.group) else { return false };
+        if !route.is_town_patrol() || OwnsPatrol(self.group).read(world, player) {
+            return false;
+        }
+        let Some(town) = world.towns().get(self.town) else { return false };
+        let hull = town.area.area.hull_points();
+        route.points().iter().any(|&unit| {
+            let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            hull.iter().any(|p| (p.x, p.y) == tile)
+        })
+    }
+}
+
 struct OwnsPatrol(u64);
 impl crate::units::player::PlayerQuery for OwnsPatrol {
     type Output = bool;
@@ -459,7 +481,7 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
     let groups = h.list_len(p, PlayerList::Patrols);
     for g in 0..groups {
         let group = h.list_at(p, PlayerList::Patrols, g);
-        if group != 0 && h.can_adopt_patrol(p, town, group) {
+        if group != 0 && h.can_adopt_patrol(p, PatrolCandidate { town, group }) {
             h.set_town_patrol(town, group);
             h.pg_reference(group);
             return true;
@@ -981,28 +1003,9 @@ pub mod game {
             use crate::units::player::PlayerQuery;
             UnpatrolledTown(index).query(player)
         }
-        fn can_adopt_patrol(&mut self, player: u64, town: u64, group: u64) -> bool {
+        fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
             use crate::units::player::PlayerQuery;
-            struct Candidate {
-                town: u64,
-                group: u64,
-            }
-            impl PlayerQuery for Candidate {
-                type Output = bool;
-                fn read(self, world: &crate::World, player: u64) -> bool {
-                    let Some(route) = world.patrol_groups().get_raw(self.group) else { return false };
-                    if !route.is_town_patrol() || OwnsPatrol(self.group).read(world, player) {
-                        return false;
-                    }
-                    let Some(town) = world.towns().get(self.town) else { return false };
-                    let hull = town.area.area.hull_points();
-                    route.points().iter().any(|&unit| {
-                        let tile = world.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
-                        hull.iter().any(|p| (p.x, p.y) == tile)
-                    })
-                }
-            }
-            Candidate { town, group }.query(player)
+            candidate.query(player)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
             crate::astar::objects::with_town_fields_mut(town, |t| {
