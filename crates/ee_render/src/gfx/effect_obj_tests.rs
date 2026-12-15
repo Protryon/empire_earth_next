@@ -182,7 +182,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     // SAFETY: the last test's regions
     unsafe { ee_gfx_effect_regions_free(old) };
     let g = TestEffect::new(
-        &ee_sim::world::game_hooks::shared().graphic_effects,
+        &ee_sim::world::game_hooks::test_shared().graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
         0,
     );
@@ -332,7 +332,7 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
@@ -419,7 +419,7 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 #[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, kind::TRACER_BEAM);
@@ -520,7 +520,7 @@ fn file(b: &mut Bytes) -> EeGfxEffectFile {
 #[test]
 fn a_2d_effect_saves_and_loads_its_parts() {
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
@@ -577,7 +577,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 #[test]
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     let f = ee_gfx_effect_new();
@@ -614,7 +614,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 #[test]
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);

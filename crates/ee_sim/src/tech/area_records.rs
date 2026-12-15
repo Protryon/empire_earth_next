@@ -921,7 +921,8 @@ mod tests {
                 },
             });
             let handle = AreaEffectHandle::from_raw(effect).unwrap();
-            crate::world::game_hooks::with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
+            crate::world::game_hooks::with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit))
+                .unwrap();
             handle
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);

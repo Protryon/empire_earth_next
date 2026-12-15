@@ -62,12 +62,11 @@ impl Default for SharedWorld {
     }
 }
 
-/// The game binds its owning cell once. Reads of shared resources and
-/// recording streams must remain available during an arena borrow.
+/// The game binds its owning cell once. Capture writes must remain
+/// available during an arena borrow.
 pub trait GameWorld: Sync {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
-    fn shared(&self) -> Arc<SharedWorld>;
     fn recording(&self) -> Arc<Recording>;
 }
 
@@ -138,22 +137,12 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// Retrieve only the independent records of this simulation.
-#[track_caller]
-pub fn shared() -> Arc<SharedWorld> {
-    if let Some(game) = hooks() {
-        return game.world.shared();
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(WorldAccess::shared)
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
-    }
+/// Only the test fixture has an implicit resource owner. Live clients pass
+/// their own session or borrow the specific resource from their World.
+#[cfg(any(test, feature = "test-world"))]
+pub fn test_shared() -> Arc<SharedWorld> {
+    TEST_WORLD.with(WorldAccess::shared)
 }
-
 
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
