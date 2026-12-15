@@ -63,17 +63,17 @@ pub(super) struct TestHost {
 
 #[cfg(test)]
 fn enabled() -> bool {
-    notes::with(|d| d.utility_host.active)
+    notes::with(|d, _| d.utility_host.active)
 }
 
 #[cfg(test)]
 fn ticks() -> u32 {
-    notes::with(|d| d.utility_host.tick)
+    notes::with(|d, _| d.utility_host.tick)
 }
 
 #[cfg(test)]
 fn publish(tick: u32, calls: u32, digest: u64) {
-    notes::with(|d| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
+    notes::with(|d, _| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
 }
 
 /// UUTL hashes the output point even if a failed search leaves it unchanged.
@@ -81,7 +81,7 @@ fn publish(tick: u32, calls: u32, digest: u64) {
 /// record notes, so it must run with a local point and no outstanding borrow.
 pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
     // An in-flight search belongs to the original world even if a callback clears it.
-    let history = notes::with(|d| d.gather_spot.get_or_insert_with(Default::default).clone());
+    let history = notes::with(|d, _| d.gather_spot.get_or_insert_with(Default::default).clone());
     let mut point = *history.lock().unwrap_or_else(|e| e.into_inner());
     let found = search(&mut point);
     *history.lock().unwrap_or_else(|e| e.into_inner()) = point;
@@ -98,7 +98,7 @@ impl Note {
     pub(crate) fn begin(kind: u32) -> Note {
         let record = kind != KIND_SOUND_PARAMETERS;
         let scope = if enabled() {
-            notes::with(|d| d.utilities.get_or_insert_with(Default::default).enter(record))
+            notes::with(|d, _| d.utilities.get_or_insert_with(Default::default).enter(record))
         } else {
             None
         };
@@ -222,7 +222,7 @@ impl Drop for Note {
 /// A write made by a utility body, in the order it occurred.
 pub(crate) fn event(a: i64, b: i64, c: i64) {
     if enabled() {
-        if let Some(stream) = notes::with(|d| d.utilities.clone()) {
+        if let Some(stream) = notes::with(|d, _| d.utilities.clone()) {
             stream.event(&[a as u32, b as u32, c as u32]);
         }
     }
@@ -298,15 +298,15 @@ mod tests {
     }
 
     fn reset(active: bool, tick: u32) {
-        notes::with(|d| d.utility_host = TestHost { active, tick, records: Vec::new() });
+        notes::with(|d, _| d.utility_host = TestHost { active, tick, records: Vec::new() });
     }
 
     fn set_tick(tick: u32) {
-        notes::with(|d| d.utility_host.tick = tick);
+        notes::with(|d, _| d.utility_host.tick = tick);
     }
 
     fn records() -> Vec<[u32; 4]> {
-        notes::with(|d| d.utility_host.records.clone())
+        notes::with(|d, _| d.utility_host.records.clone())
     }
 
     #[test]
@@ -341,7 +341,7 @@ mod tests {
     fn a_search_in_flight_does_not_overwrite_a_fresh_world() {
         assert!(gather_spot(|point| {
             *point = [42.0; 3];
-            notes::with(|d| *d = Default::default());
+            notes::with(|d, _| *d = Default::default());
             true
         }));
         assert!(!gather_spot(|point| {

@@ -750,7 +750,7 @@ shims! {
     fn civ_request_new() -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
-    fn message_execute(message: usize) = crate::lle::nemsg::execute;
+    fn civ_request_execute(message: usize) = crate::gamecpp::message::civ_upgrades_requested;
     fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
     fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
@@ -1799,7 +1799,6 @@ shims! {
     fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
-    fn cbh_message_execute(message: usize) = civ_direct2::cbh_message_execute;
     fn cbh_message_release(message: usize) = civ_direct2::cbh_message_release;
     fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
@@ -1914,7 +1913,6 @@ shims! {
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
     fn civf_send(message: usize) = civ_direct2::civf_send;
-    fn civf_execute(message: usize) = civ_direct2::civf_execute;
     fn civf_release(message: usize) = civ_direct2::civf_release;
     fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_chat_type() = civ_direct2::civf_chat_type;

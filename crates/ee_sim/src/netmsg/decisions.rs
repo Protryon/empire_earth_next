@@ -197,8 +197,8 @@ impl Decisions<'_> {
 }
 
 /// One decision record emitted by MsgHost::decision.
-pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
-    if let Some(owner) = capture::active_recording() {
+pub fn capture_decision(owner: &capture::Recording, kind: u32, values: &[i64]) {
+    if owner.active() {
         owner.commit(NMDC, &payload(kind, values));
     }
 }

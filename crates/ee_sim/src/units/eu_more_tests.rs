@@ -94,9 +94,9 @@ impl Forest for Fixture {
             1
         }
     }
-    fn due_forest(&self, _: u64) -> Option<u64> {
+    fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
         assert!(!self.rock);
-        self.due.then_some(40)
+        self.due.then(|| Regrowth::capture(&self.world, unit, 40))
     }
     fn citizen(&self, by: u64) -> bool {
         by == 7
@@ -108,10 +108,9 @@ impl Forest for Fixture {
     fn regrow(&mut self, site: &Regrowth, r: i32, c: i32) {
         assert_eq!(site.forest, 40);
         assert_eq!(site.tile, (0, 0));
+        self.world.shared.clock.update(|tick| tick.mGameTime = i32::MAX);
+        self.world.shared.clock.publish();
         self.log.push(Regrow(r, c))
-    }
-    fn time(&self) -> i32 {
-        i32::MAX
     }
     fn renew(&mut self, _: u64, next: u32) {
         self.log.push(Renew(next))

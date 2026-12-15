@@ -237,7 +237,7 @@ mod tests {
         one.rts.mPlayerID = 1;
         let mut two = Player::new();
         two.rts.mPlayerID = 2;
-        let ai = &world.ai_session.game_log;
+        let ai = &world.ai_session.shared.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("ee-log-{}-{now}.txt", std::process::id()));
