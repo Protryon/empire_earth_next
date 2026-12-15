@@ -19,6 +19,7 @@ struct World {
     upgrades: Vec<UpgradeRow>,
     scale: i32,
     metallurgy: bool,
+    iron_after_gold_debit: Option<i32>,
     extra: i32,
     limit: i32,
     heroes: i32,
@@ -143,6 +144,11 @@ impl PlayerHost for World {
     }
     fn take(&mut self, resource: i32, amount: i32) {
         self.saved.borrow_mut().mResourceCaps[resource as usize] -= amount;
+        if resource == GOLD {
+            if let Some(iron) = self.iron_after_gold_debit.take() {
+                self.saved.borrow_mut().mResourceCaps[IRON as usize] = iron;
+            }
+        }
         self.log.push(format!("take {resource} {amount}"));
     }
     fn add(&mut self, resource: i32, amount: i32) {
@@ -486,4 +492,16 @@ fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
     assert_eq!(slot.get(&world).unwrap().raw_id(), 7);
     slot.get_mut(&mut world).unwrap().rts.mPlayerID = 3;
     assert_eq!(handle.get(&world).unwrap().raw_id(), 3);
+}
+
+#[test]
+fn equal_metals_debit_gold_first_and_refresh_iron_after_the_callback() {
+    let mut run = Run::new(World { iron_after_gold_debit: Some(12), ..World::default() });
+    run.caps([0, 0, 0, 0, 0, 20, 20]);
+    run.p(|p| {
+        let metals = p.saved_ref(Metals::read);
+        p.take_gold_and_iron(30, metals);
+    });
+    assert_eq!(run.w.log, ["take 5 10", "take 6 12"]);
+    assert_eq!(run.w.saved.borrow().mResourceCaps, [0, 0, 0, 0, 0, 10, 0]);
 }
