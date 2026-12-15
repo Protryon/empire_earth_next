@@ -115,9 +115,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn reset_economy(&mut self, player: u64);
     fn last_unit(&mut self, player: u64) -> u64;
     fn complex_of(&mut self, unit: u64) -> u64;
-    fn initialize_lists(&mut self, player: u64);
-    fn destroy_lists(&mut self, player: u64);
-    fn clear_controllers(&mut self, player: u64);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     fn reset_record(&mut self, player: u64);
@@ -420,7 +417,8 @@ fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
 
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
 /// the air traffic, the upgrades, the areas, the containers, the effects and the Rust objects released.
-pub fn destroy<H: PlayerBodyHost>(h: &mut H, p: u64) {
+#[cfg(not(test))]
+fn release_resources<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     h.clear_events(p, false);
     go::release_others(h, p);
@@ -446,7 +444,6 @@ pub fn destroy<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.list_clear(p, PlayerList::Wonders, true);
     h.list_clear(p, PlayerList::Sites, true);
     unload_player_effects(h, p);
-    h.destroy_lists(p);
 }
 
 /// `Clear()`: the doppelgangers, the running groups, the selection and hot-key groups, the viewed unit, the events,
@@ -822,18 +819,54 @@ pub fn next_complex_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) -> u64
     result
 }
 
-/// The constructors' members (`named`: `EEPlayer(name, id)`, which binds the tech tree to player id `id` after
-/// `Reset`).
-pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: u32) {
-    h.set_viewed(p, 0);
-    h.set_selected_viewed(p, 0);
-    h.initialize_lists(p);
-    reset(h, p);
-    if named {
-        h.tech_set_index(p, id);
-        h.tech_set_player(p);
+/// The two controller types supported by player construction.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NewKind {
+    Human,
+    Computer,
+}
+
+fn prepare_controller(pl: &mut crate::world::Player, kind: NewKind) {
+    use super::player_objects::{ComputerPlayerHandle, HumanPlayerHandle};
+    pl.objects.mComputerPlayer = ComputerPlayerHandle::NONE;
+    pl.objects.mHumanPlayer = HumanPlayerHandle::NONE;
+    if kind == NewKind::Human {
+        pl.kind.mKind = super::player_kind::EeUnitsPlayerKindTag::Human;
+        pl.names.mHumanName.assign_str("");
+        pl.objects.mHumanPlayer = HumanPlayerHandle::from_raw(pl.as_handle() as usize);
     }
-    h.clear_controllers(p);
+}
+
+/// The viewed-unit fields, list containers and group queues belong to the
+/// allocation before it becomes visible, including during reset callbacks.
+struct RegisterPlayer(Box<crate::world::Player>);
+
+impl RegisterPlayer {
+    fn install(self, w: &mut crate::World) -> u64 {
+        let mut player = self.0;
+        player.objects.mViewedUnit = super::player_objects::RtsUnitHandle::NONE;
+        player.objects.mSelectedViewedUnit = super::player_objects::RtsUnitHandle::NONE;
+        reset_queues(&mut player);
+        player.lists = Some(Box::default());
+        player.group_lists = Some(go::EeUnitsPlayerGroups::default());
+        w.register_unplaced_player(player)
+    }
+}
+
+struct RetirePlayer(u64);
+
+impl RetirePlayer {
+    fn detach(self, w: &mut crate::World) -> Option<Box<crate::world::Player>> {
+        let mut player = super::us_fill::detach_player(w, self.0 as usize)?;
+        reset_queues(&mut player);
+        Some(player)
+    }
+}
+
+fn reset_queues(p: &mut crate::world::Player) {
+    p.fields.mQueued.map.clear();
+    p.fields.mWonderState.counts.clear();
+    p.fields.mWonderState.powers.clear();
 }
 
 #[cfg(not(test))]
@@ -848,10 +881,51 @@ pub mod game {
         player_upgrades, rec, unit_calls as vc, upgrade_media,
     };
 
-    fn reset_queues(p: &mut crate::world::Player) {
-        p.fields.mQueued.map.clear();
-        p.fields.mWonderState.counts.clear();
-        p.fields.mWonderState.powers.clear();
+    impl PlayerMutation for RegisterPlayer {
+        type Output = u64;
+        fn apply_in(self, w: &mut crate::World) -> u64 {
+            self.install(w)
+        }
+    }
+    impl PlayerMutation for RetirePlayer {
+        type Output = Option<Box<crate::world::Player>>;
+        fn apply_in(self, w: &mut crate::World) -> Self::Output {
+            self.detach(w)
+        }
+    }
+
+    /// Register before group creation. The original named constructor
+    /// binds the technology tree to the player only after Reset.
+    pub fn construct(
+        player: Box<crate::world::Player>,
+        kind: NewKind,
+        id: Option<u32>,
+        services: &'static dyn player::PlayerServices,
+    ) -> u64 {
+        let p = RegisterPlayer(player).apply();
+        player::ee_units_player_set_host(services);
+        let h = &mut GameGroups;
+        reset(h, p);
+        if let Some(id) = id {
+            h.tech_set_index(p, id);
+            h.tech_set_player(p);
+        }
+        with_player_mut(p, |pl| prepare_controller(pl, kind)).expect("registered player");
+        if kind == NewKind::Computer {
+            crate::cp::player_game::ee_cp_pl_construct(p);
+        }
+        p
+    }
+
+    /// Release gameplay objects while the player is still registered.
+    /// The detached allocation owns its remaining lists, so dropping them
+    /// and shutting down game-side alerts cannot reenter a borrowed World.
+    pub fn destroy(p: u64) -> Option<Box<crate::world::Player>> {
+        release_resources(&mut GameGroups, p);
+        let mut pl = RetirePlayer(p).apply()?;
+        pl.lists = None;
+        pl.group_lists = None;
+        Some(pl)
     }
 
     // Return only stable IDs to tree operations, which may call back into the player.
@@ -1331,33 +1405,6 @@ pub mod game {
         fn complex_of(&mut self, unit: u64) -> u64 {
             rec::complex_handle(unit)
         }
-        fn initialize_lists(&mut self, player: u64) {
-            let displaced = with_player_mut(player, |pl| {
-                reset_queues(pl);
-                player_lists::alloc_for_player_in(pl)
-            })
-            .expect("constructing lists requires a registered player");
-            drop(displaced);
-            let groups = with_player_mut(player, |p| p.group_lists.replace(go::EeUnitsPlayerGroups::default()))
-                .expect("constructing groups requires a registered player");
-            drop(groups);
-        }
-        fn destroy_lists(&mut self, player: u64) {
-            // Release detached lists after the World borrow. Group destructors can re-enter.
-            let displaced = with_player_mut(player, |pl| {
-                reset_queues(pl);
-                player_lists::free_for_player_in(pl)
-            });
-            drop(displaced);
-            let groups = with_player_mut(player, |p| p.group_lists.take());
-            drop(groups);
-        }
-        fn clear_controllers(&mut self, player: u64) {
-            with_player_mut(player, |pl| {
-                pl.objects.mComputerPlayer = po::ComputerPlayerHandle::NONE;
-                pl.objects.mHumanPlayer = po::HumanPlayerHandle::NONE;
-            });
-        }
         fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
             crate::units::cu_world::replace_units(&mut crate::units::cu_body::game::Game::default(), unit, swaps);
         }
@@ -1406,6 +1453,32 @@ pub mod game {
 mod selection_transaction_tests {
     use super::*;
     use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn owners_are_fully_registered_until_their_final_detach() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let mut old = Box::new(crate::world::Player::new());
+        old.rts.mPlayerID = 1;
+        let installed = old.as_handle();
+        world.set_player(slot, old);
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 1;
+        let p = RegisterPlayer(player).install(&mut world);
+        let pl = world.player_by_handle_mut(p).unwrap();
+        prepare_controller(pl, NewKind::Human);
+        assert_eq!(pl.objects.mHumanPlayer.raw(), p as usize);
+        prepare_controller(pl, NewKind::Computer);
+        assert_eq!(pl.objects.mHumanPlayer.raw(), 0);
+        pl.group_lists.as_mut().unwrap().running.push(9);
+        pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(7);
+        let retired = RetirePlayer(p).detach(&mut world).unwrap();
+        assert_eq!(retired.as_handle(), p);
+        assert!(world.player_by_handle(p).is_none());
+        assert_eq!(world.player_handle(slot), installed);
+        assert_eq!(retired.group_lists.as_ref().unwrap().running, [9]);
+        assert_eq!(retired.lists.as_ref().unwrap()[PlayerList::Pending], [7]);
+    }
+
     #[test]
     fn a_network_selection_holds_the_original_view_and_keeps_the_updated_network_group() {
         let mut world = crate::World::new();

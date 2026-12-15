@@ -1212,15 +1212,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body complex_of {:#x} 0 0", unit));
         self.answer("complex_of") as u64
     }
-    fn initialize_lists(&mut self, _player: u64) {
-        self.log.push("body queued_new 0x0 0 0".to_owned());
-    }
-    fn destroy_lists(&mut self, _player: u64) {
-        self.log.push("body queued_free 0x0 0 0".to_owned());
-    }
-    fn clear_controllers(&mut self, _player: u64) {
-        self.log.push("body computer_clear 0x0 0 0".to_owned());
-    }
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
     }
