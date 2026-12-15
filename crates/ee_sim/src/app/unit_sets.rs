@@ -4,6 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
+use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
 use std::collections::BTreeSet;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -153,12 +154,12 @@ pub(crate) struct UnitSetTable {
 
 /// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
-fn family_of_in(w: &crate::World, t: u32) -> Option<u32> {
-    u16::try_from(t).ok().and_then(|i| w.class(crate::ids::ClassId::new(i))).map(|c| c.fields.mFamily)
+fn family_of_in(classes: &UnitClassTable, t: u32) -> Option<u32> {
+    u16::try_from(t).ok().and_then(|i| classes.get(crate::ids::ClassId::new(i))).map(|c| c.fields.mFamily)
 }
 
 #[cfg(test)]
-fn family_of_in(_w: &crate::World, t: u32) -> Option<u32> {
+fn family_of_in(_classes: &UnitClassTable, t: u32) -> Option<u32> {
     // the tests' classes: unit type t of family t / 10
     Some(t / 10)
 }
@@ -181,13 +182,17 @@ pub fn ee_unit_sets_record_size() -> usize {
 
 /// Clear all sets before loading a replacement table.
 pub fn clear_in(w: &mut crate::World) {
-    w.unit_sets.sets.clear();
-    w.unit_sets.links.clear();
+    let table = &mut w.unit_classes_mut().unit_sets;
+    table.sets.clear();
+    table.links.clear();
 }
 
 fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
-    let families = w.unit_classes().damage.rows() as u32;
-    let t = &mut w.unit_sets;
+    let classes = w.unit_classes_mut();
+    append(&mut classes.unit_sets, r, classes.damage.rows() as u32);
+}
+
+fn append(t: &mut UnitSetTable, r: &DbUnitSet, families: u32) {
     if r.mID > 0 {
         let mut set = EeUnitSet::from_record(r, families);
         set.index = t.sets.len();
@@ -206,29 +211,43 @@ pub fn load_record_in(w: &mut crate::World, bytes: &[u8]) {
 
 /// Resolve included and excluded sets only after all slots exist.
 pub fn link_in(w: &mut crate::World) {
-    let links = std::mem::take(&mut w.unit_sets.links);
-    link(&mut w.unit_sets.sets, &links);
+    let table = &mut w.unit_classes_mut().unit_sets;
+    let links = std::mem::take(&mut table.links);
+    link(&mut table.sets, &links);
+}
+
+struct ReplaceSets<'a>(&'a [DbUnitSet]);
+
+impl CatalogUpdate for ReplaceSets<'_> {
+    type Output = UnitSetTable;
+
+    fn apply_in(self, world: &mut crate::World) -> UnitSetTable {
+        let classes = world.unit_classes_mut();
+        let families = classes.damage.rows() as u32;
+        let mut table = UnitSetTable::default();
+        table.sets.reserve(self.0.len());
+        table.links.reserve(self.0.len());
+        for record in self.0 {
+            append(&mut table, record, families);
+        }
+        link(&mut table.sets, &std::mem::take(&mut table.links));
+        std::mem::replace(&mut classes.unit_sets, table)
+    }
 }
 
 /// Publish a complete table in a single borrow. File reads have already finished.
 pub fn replace_records(records: &[DbUnitSet]) {
-    crate::world::game_hooks::with_world_mut(|world| {
-        clear_in(world);
-        for record in records {
-            load_db_record_in(world, record);
-        }
-        link_in(world);
-    });
+    drop(ReplaceSets(records).apply());
 }
 
 /// Number of slots in the supplied world, including unused records.
 pub fn count_in(w: &crate::World) -> usize {
-    w.unit_sets.sets.len()
+    w.unit_classes().unit_sets.sets.len()
 }
 
 /// A live slot has an ID of index + 1, never the set address. Zero denotes no set.
 pub fn set_handle_in(w: &crate::World, index: usize) -> u64 {
-    match w.unit_sets.sets.get(index) {
+    match w.unit_classes().unit_sets.sets.get(index) {
         Some(Some(_)) => index as u64 + 1,
         _ => 0,
     }
@@ -261,38 +280,89 @@ pub fn set_name_in(w: &crate::World, index: usize) -> Option<Vec<u8>> {
 
 /// Display names and the original database slot numbers. Keep holes and
 /// hidden rows out of the editor without renumbering subsequent sets.
+struct EditorSets;
+impl ClassQuery for EditorSets {
+    type Output = Vec<(u32, Vec<u8>)>;
+    fn read(self, classes: &UnitClassTable) -> Self::Output {
+        classes
+            .unit_sets
+            .sets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let set = row.as_ref()?;
+                if !set.show_in_editor {
+                    return None;
+                }
+                let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
+                Some((index as u32, name.to_vec()))
+            })
+            .collect()
+    }
+}
+
 pub fn editor_sets_in(w: &crate::World) -> Vec<(u32, Vec<u8>)> {
-    w.unit_sets
-        .sets
-        .iter()
-        .enumerate()
-        .filter_map(|(index, row)| {
-            let set = row.as_ref()?;
-            if !set.show_in_editor {
-                return None;
-            }
-            let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
-            Some((index as u32, name.to_vec()))
-        })
-        .collect()
+    EditorSets.read(w.unit_classes())
 }
 
 pub fn editor_sets() -> Vec<(u32, Vec<u8>)> {
-    crate::world::game_hooks::with_world(editor_sets_in)
+    EditorSets.query()
 }
 
 fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
-    w.unit_sets.sets.get(index).and_then(|s| s.as_deref())
+    w.unit_classes().unit_sets.sets.get(index).and_then(|s| s.as_deref())
+}
+
+/// Class creation derives several flags from the same class family.
+impl UnitClassTable {
+    pub(crate) fn set_membership(&self, unit_type: u32) -> impl Fn(usize) -> bool + '_ {
+        let family = family_of_in(self, unit_type);
+        move |index| contains(&self.unit_sets.sets, index, unit_type, &|_| family)
+    }
+}
+
+/// Each linked set tests the same family. Resolve it once per queried type.
+struct Membership {
+    index: usize,
+    unit_type: u32,
+}
+
+impl ClassQuery for Membership {
+    type Output = bool;
+    fn read(self, classes: &UnitClassTable) -> bool {
+        classes.set_membership(self.unit_type)(self.index)
+    }
+}
+
+struct Variant<'a> {
+    sets: &'a [i32; 10],
+    unit_type: u32,
+}
+
+impl ClassQuery for Variant<'_> {
+    type Output = Option<usize>;
+    fn read(self, classes: &UnitClassTable) -> Self::Output {
+        let member = classes.set_membership(self.unit_type);
+        self.sets.iter().position(|&index| index > 0 && member(index as usize))
+    }
+}
+
+/// The first enabled set wins, even when its multiplier is zero.
+pub fn variant_factor(unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
+    if !sets.iter().any(|&id| id > 0) {
+        return 0.0;
+    }
+    Variant { sets, unit_type }.query().map_or(0.0, |i| factors[i])
 }
 
 /// [`ee_unit_sets_contains`] operating directly on `w`.
 pub fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
-    contains(&w.unit_sets.sets, index, unit_type, &|t| family_of_in(w, t))
+    Membership { index, unit_type }.read(w.unit_classes())
 }
 
 /// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
 pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
-    crate::world::game_hooks::with_world(|w| contains_in(w, index, unit_type))
+    Membership { index, unit_type }.query()
 }
 
 /// Whether the set has no families or types (also true for an unused slot).
@@ -353,6 +423,63 @@ mod tests {
         assert_eq!(sets[1].as_ref().unwrap().name, b"set\0");
         assert!(sets[4].as_ref().unwrap().is_empty());
         assert_eq!(sets[4].as_ref().unwrap().excluded, 0, "a link past the table is none");
+    }
+
+    #[test]
+    fn replacing_sets_and_reallocating_class_slots_are_independent() {
+        let mut world = crate::World::new();
+        load_db_record_in(&mut world, &record(1, &[], &[12], 0, 0));
+        world.unit_classes_mut().assign_slots(19);
+        assert!(contains_in(&world, 0, 12));
+        world.clear_unit_classes();
+        assert_eq!(count_in(&world), 1);
+        assert_eq!(count_in(&crate::World::new()), 0);
+        let id = crate::ids::ClassId::new(12);
+        let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+        clear_in(&mut world);
+        assert!(!contains_in(&world, 0, 12));
+        assert_eq!(world.class(id).unwrap().as_handle(), handle);
+    }
+
+    #[test]
+    fn replacing_linked_sets_does_not_reset_the_damage_table_or_class_slots() {
+        use crate::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(12);
+        let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+        let rows = [[100; DAMAGE_COLUMNS]; 2];
+        DamageTables::build(&rows, 0.01, 0.5, 2.0).apply_in(&mut world);
+        let records = [record(1, &[], &[], 1, 0), record(2, &[], &[12], 0, 0)];
+        ReplaceSets(&records).apply_in(&mut world);
+        assert!(contains_in(&world, 0, 12));
+        assert_eq!(world.unit_classes().damage_factor(1, 0), 1.0);
+        assert!(!contains_in(&world, 0, 14));
+        DamageTables::default().apply_in(&mut world);
+        assert!(contains_in(&world, 0, 12));
+        let old = ReplaceSets(&[]).apply_in(&mut world);
+        assert_eq!(old.sets.len(), 2);
+        assert!(old.links.is_empty());
+        assert_eq!(count_in(&world), 0);
+        assert_eq!(world.class(id).unwrap().as_handle(), handle);
+    }
+
+    #[test]
+    fn variant_ignores_disabled_slots_and_uses_the_first_matching_factor() {
+        replace_records(&[
+            record(1, &[], &[12], 0, 0),
+            record(2, &[], &[14], 0, 0),
+            record(3, &[], &[12], 0, 0),
+            record(4, &[], &[12], 0, 0),
+        ]);
+        let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
+        let mut factors = [9.0; 10];
+        factors[4] = -0.0;
+        assert_eq!(variant_factor(12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        factors[4] = 1.75;
+        assert_eq!(variant_factor(12, &sets, &factors), 1.75);
+        assert_eq!(variant_factor(13, &sets, &factors), 0.0);
+        assert_eq!(variant_factor(14, &sets, &factors), 9.0);
+        replace_records(&[]);
     }
 
     #[test]

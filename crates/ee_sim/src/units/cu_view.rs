@@ -486,9 +486,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::unit_queues(unit).len()
     }
-    fn hold_peer(&mut self, unit: u64, other: u64) {
-        crate::units::cu_world::set_holder(&mut crate::units::cu_body::game::Game::default(), other, unit);
-    }
     fn create_death_unit(&mut self, unit: u64) {
         crate::units::uc_body::create_death_unit(
             &mut crate::units::uc_body::game::Game::default(),

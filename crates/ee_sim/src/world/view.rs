@@ -1456,6 +1456,16 @@ impl<'t> WorldView<'t> {
     pub fn clearing(&self) -> bool {
         self.fields().get().mClearing
     }
+    /// Read the manager installed on this world while the view is live.
+    pub fn weather_enabled(&self) -> bool {
+        use super::heads::EnvironmentManagerHead;
+        let manager = self.fields().get().mEnvironmentManager;
+        if manager.is_null() {
+            return false;
+        }
+        let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
+        Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
+    }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
         let p = crate::world::game_hooks::physics_saved() as usize;

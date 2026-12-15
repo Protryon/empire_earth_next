@@ -1462,14 +1462,16 @@ fn box_unit(call: &BoxCallHead) -> usize {
     r::unit_handle_opt(call.o.mUnit)
 }
 
-/// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
-fn upgrade_name(upgrade: usize) -> Vec<u8> {
-    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u, _| u.name().bytes_vec()).unwrap_or_default()
+/// Resolve the generation-checked unit and its live upgrade together.
+fn box_upgrade_name(call: &BoxCallHead) -> Option<Vec<u8>> {
+    r::read_unit(r::UnitKey::Id(call.o.mUnit?), |world, unit| {
+        let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
+        Some(upgrade.name().bytes_vec())
+    })
 }
 
 pub(crate) fn sb_name_empty_fill(call: &BoxCallHead) -> bool {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_unit(call)).mStats);
-    upgrade_name(stats).is_empty()
+    box_upgrade_name(call).is_none_or(|name| name.is_empty())
 }
 
 pub(crate) fn sb_name_empty(call: &BoxCallHead) -> bool {
@@ -1477,8 +1479,7 @@ pub(crate) fn sb_name_empty(call: &BoxCallHead) -> bool {
 }
 
 pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead) {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_unit(call)).mStats);
-    let name = upgrade_name(stats);
+    let name = box_upgrade_name(call).unwrap_or_default();
     call.text.assign_bytes(&name);
 }
 
@@ -1518,17 +1519,23 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
     crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32) as usize
 }
 
+/// Follow the current player's published slot, including a staged player
+/// during a load. A missing class or stale upgrade has no display name.
+fn class_upgrade_name(key: ee_sim::units::rec::ClassRef) -> Option<Vec<u8>> {
+    ee_sim::units::rec::with_class_ref(key, |class, world| {
+        let handle = ee_sim::world::WorldView::from_world(world)?.current_player()?.handle();
+        let player = world.player_by_handle(handle)?;
+        let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+        Some(world.upgrade(upgrade)?.name().bytes_vec())
+    })?
+}
+
 pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
-    let unit_type = r::uc(class).mUnitType as u32;
-    let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    !upgrade_name(upgrade).is_empty()
+    class_upgrade_name(ee_sim::units::rec::ClassRef::Handle(class as u64)).is_some_and(|name| !name.is_empty())
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64) {
-    let uc = r::uc_at(class as usize);
-    let unit_type = r::uc(uc).mUnitType as u32;
-    let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    let name = upgrade_name(upgrade);
+    let name = ee_sim::units::rec::ClassRef::at(class as usize).and_then(class_upgrade_name).unwrap_or_default();
     call.text.assign_bytes(&name);
 }
 

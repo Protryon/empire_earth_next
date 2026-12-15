@@ -388,7 +388,6 @@ pub trait PathUnits {
     fn pending_path(&mut self, unit: u64) -> (Tile, bool);
     fn count_request(&mut self, unit: u64) -> bool;
     fn path_done(&mut self, unit: u64);
-    fn capture_facts(&mut self, unit: u64) -> (u32, (f32, f32));
 }
 impl PathUnits for PathServices {
     fn path_unit_id(&mut self, unit: u64) -> u32 {
@@ -556,17 +555,6 @@ impl PathUnits for PathServices {
         #[cfg(test)]
         {
             let _ = unit;
-        }
-    }
-    fn capture_facts(&mut self, unit: u64) -> (u32, (f32, f32)) {
-        #[cfg(not(test))]
-        {
-            crate::astar::pm_apply::capture_facts(unit)
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-            Default::default()
         }
     }
 }

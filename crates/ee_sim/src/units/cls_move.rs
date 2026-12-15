@@ -52,6 +52,19 @@ pub mod k {
 }
 use k::*;
 
+/// The speed and turn rate must come from the same movement group.
+#[derive(Debug, PartialEq)]
+pub struct PathStride {
+    step: f32,
+    height: f32,
+}
+
+impl PathStride {
+    pub(super) fn new(linear: f32, angular: f32, height: f32) -> Self {
+        Self { step: linear * 2.0 / angular, height }
+    }
+}
+
 /// Motion records for one generation. Test the current tile and collision
 /// state before updating them, without retaining any fields over a callback.
 pub struct Motion<'a> {
@@ -119,8 +132,7 @@ pub trait MoveHost {
     fn pursuer_of(&mut self, unit: u64) -> u64;
     fn direction_to(&mut self, from: u64, to: u64) -> i32;
     fn line_of_sight(&mut self, unit: u64) -> f32;
-    fn max_velocity(&mut self, unit: u64) -> f32;
-    fn max_angular_velocity(&mut self, unit: u64) -> f32;
+    fn path_stride(&mut self, unit: u64) -> PathStride;
     fn random_1_2(&mut self) -> i32;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
@@ -521,8 +533,7 @@ pub fn add_waypoint_at<H: MoveHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f3
 /// `EEUnitClass::PathToward(unit, from, to, snap)`: waypoints along the line at turning-radius steps and cruise
 /// altitude (a near point: one waypoint).
 pub fn path_toward<H: MoveHost + ?Sized>(h: &mut H, unit: u64, from: Ge3DPoint, to: Ge3DPoint, snap: bool) {
-    let step = h.max_velocity(unit) * 2.0 / h.max_angular_velocity(unit);
-    let height = h.unit_class_fields(unit).mCruiseAltitude;
+    let PathStride { step, height } = h.path_stride(unit);
     let direction = GeVector::new(to.x - from.x, to.y - from.y, 0.0);
     if direction.magnitude_squared() > MV_NEAR * MV_NEAR {
         let mut points = Vec::new();

@@ -40,11 +40,11 @@ impl Media {
 #[cfg(not(test))]
 pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: bool) -> u64 {
     use super::{ghost_body::Placement, player_rest, upgrade_media};
-    use crate::app::ghosts::MediaStep;
+    use crate::app::ghosts::{GhostMedia, MediaStep};
     if class.handle == 0 {
         return 0;
     }
-    let (id, initial) =
+    let GhostMedia { id, placement: initial, owner } =
         MediaStep::Create { kind: class.kind as u32 as usize, player }.begin().expect("newly registered placement");
     let g = id.to_raw();
     match Media::load(initial.free_camera, no_media) {
@@ -54,7 +54,7 @@ pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: 
                 upgrade_media::game::player_media(upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             }
         }
-        Media::Queued => crate::world::game_hooks::shared().preload.post_media(
+        Media::Queued => owner.preload.post_media(
             crate::world::preload::MediaPost::LoadClass,
             initial.player_id.unwrap_or(0) as i32,
             class.kind as i32,
@@ -65,7 +65,7 @@ pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: 
 }
 
 #[cfg(not(test))]
-pub(crate) fn destroy(p: super::ghost_body::Placement) {
+pub(crate) fn destroy(p: super::ghost_body::Placement, preload: &crate::world::preload::PreloadQueue) {
     use super::upgrade_media;
     let shutdown = !p.no_media && !p.free_camera && ee_base::util::system::ee_util_shutdown_in_progress();
     match Media::unload(p.free_camera, p.no_media, shutdown) {
@@ -75,7 +75,7 @@ pub(crate) fn destroy(p: super::ghost_body::Placement) {
             }
         }
         Media::Queued => {
-            crate::world::game_hooks::shared().preload.post_media(
+            preload.post_media(
                 crate::world::preload::MediaPost::UnloadClass,
                 p.player_id.unwrap_or(0) as i32,
                 p.class.kind as i32,

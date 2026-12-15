@@ -415,16 +415,10 @@ pub enum EditTarget {
     EditorUnit(u32),
 }
 
-impl From<u64> for EditTarget {
-    fn from(unit: u64) -> Self {
-        Self::Direct(unit)
-    }
-}
-
 impl EditTarget {
     /// Update the model and mirror its translation to the owning store entry.
     pub fn set_transform(self, matrix: [[f32; 4]; 4]) -> Option<()> {
-        apply_unit_edit(self, UnitEdit::Transform(matrix))
+        self.edit(&mut crate::units::eu_more::Game, UnitEdit::Transform(matrix))
     }
 
     fn resolve(self, world: &crate::World) -> Option<u64> {
@@ -434,15 +428,14 @@ impl EditTarget {
         };
         world.units().handle_of(parent.unit.mComplexUnit?)
     }
-}
 
-/// Resolve links and edit the target under the same World borrow.
-pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Option<()> {
-    let target = unit.into();
-    if matches!(target, EditTarget::Direct(0)) {
-        return None;
+    /// Resolve editor links against the same arena as the model write.
+    pub(super) fn edit(self, records: &mut impl crate::units::eu_more::UnitRecords, edit: UnitEdit) -> Option<()> {
+        if matches!(self, Self::Direct(0)) {
+            return None;
+        }
+        records.records(|world| edit.apply_in(world, self.resolve(world)?))
     }
-    crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
 /// A dying unit's owner launches the spawn at its container, or at itself.
@@ -546,11 +539,12 @@ pub trait UcHost {
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared()
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            model
+                .assets
                 .graphics
                 .part(
-                    model,
+                    model.handle,
                     state as u8 as usize,
                     crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
                 )
@@ -717,12 +711,12 @@ pub trait UcHost {
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            let graphics = &crate::world::game_hooks::shared().graphics;
-            (0..graphics.turret_count(model))
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let graphics = &model.assets.graphics;
+            (0..graphics.turret_count(model.handle))
                 .map(|index| {
                     let mut part = crate::units::turret::EeUnitsTurretPart::default();
-                    if let Some(geometry) = graphics.turret(model, index) {
+                    if let Some(geometry) = graphics.turret(model.handle, index) {
                         part.position = geometry.position;
                         part.transform = geometry.transform;
                     }
@@ -957,7 +951,7 @@ pub trait UcHost {
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        super::uc_create::DeathSite::inspect(class, unit, |site| site.spawn())
+        super::rec::ClassUnit::inspect(class, unit, |site| site.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
@@ -966,14 +960,14 @@ pub trait UcHost {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        use crate::units::uc_create::DeathSite;
-        DeathSite::inspect(class, unit, |site| site.remains())
+        use crate::units::rec::ClassUnit;
+        ClassUnit::inspect(class, unit, |site| site.remains())
     }
     fn place_death_class(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            use crate::units::uc_create::DeathSite;
-            if let Some((death, owner, tile)) = DeathSite::inspect(class, unit, |site| site.immediate()) {
+            use crate::units::rec::ClassUnit;
+            if let Some((death, owner, tile)) = ClassUnit::inspect(class, unit, |site| site.immediate()) {
                 crate::units::uck_dispatch::game::create_unit(death, 0, tile, owner, false);
             }
         }
@@ -1055,10 +1049,10 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected allocation {class} {player} {placement:?}")
     }
+    #[cfg(not(test))]
+    fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
+    #[cfg(test)]
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
-        #[cfg(not(test))]
-        event.apply(class);
-        #[cfg(test)]
         panic!("unexpected creation event {class} {event:?}");
     }
     fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
@@ -1369,7 +1363,8 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            crate::world::game_hooks::shared()
+            model
+                .assets
                 .graphics
                 .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
                 .sounds
@@ -1377,29 +1372,31 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected model sounds on {unit}: {state:?}");
     }
-    fn sample_id(&self, sound: u64) -> u32 {
-        crate::world::game_hooks::shared().sounds.record(sound as usize).map_or(0, |r| r.snapshot().1)
+    fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
+        #[cfg(not(test))]
+        {
+            use crate::units::cu_records::RecordQuery;
+            crate::units::audio::PlaybackSource.live(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected playback source for {unit}")
     }
-    fn unit_sound(&self, unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
-        crate::units::rec::with_unit(unit, |u| u.complex.mSound).flatten()
+    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
+        catalog.record(sound as usize).map_or(0, |r| r.snapshot().1)
     }
     fn sound_active(&self, unit: u64) -> bool {
-        self.unit_sound(unit)
-            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
-            .is_some_and(|n| n.instance() != u32::MAX)
+        self.unit_audio(unit).voice().is_some_and(|n| n.instance() != u32::MAX)
     }
-    fn playing_sample(&mut self, unit: u64) -> u32 {
-        self.unit_sound(unit)
-            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
-            .map_or(u32::MAX, |n| n.sample())
+    fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
+        audio.voice().map_or(u32::MAX, |n| n.sample())
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        if let Some(n) = self.unit_sound(unit).and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)) {
+        if let Some(n) = self.unit_audio(unit).voice() {
             n.parameters(params);
         }
     }
-    fn stop_unit_sound(&mut self, unit: u64, id: crate::ids::SoundInstanceHandle) {
-        if let Some(n) = crate::world::game_hooks::shared().sounds.voice(id) {
+    fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
+        if let Some(n) = audio.voice() {
             n.stop(!n.looping());
         }
         #[cfg(not(test))]
@@ -1407,33 +1404,35 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected sound stop on {unit}");
     }
-    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3]) {
+    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
         #[cfg(not(test))]
         {
             // SetSound retains its own reference before we release the temporary one.
-            let shared = crate::world::game_hooks::shared();
-            let id = shared.sounds.referenced(sound as usize, params);
+            let id = catalog.referenced(sound as usize, params);
             crate::units::cu_small::set_sound(
                 &mut crate::units::cu_body::game::Game::default(),
                 unit,
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
             if let Some(id) = id {
-                shared.sounds.release(id);
+                catalog.release(id);
             }
         }
         #[cfg(test)]
-        panic!("unexpected playback on {unit}: {sound} {params:?}");
+        {
+            let _ = catalog;
+            panic!("unexpected playback on {unit}: {sound} {params:?}");
+        }
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (location, scale, model, frame, built) = crate::units::rec::with_unit(unit, |u| {
-            let m = &u.physical_model;
-            (m.location, m.scale, m.model, m.frame, m.built_volumes)
-        })
-        .expect("live sound unit");
-        let shared = crate::world::game_hooks::shared();
+        let (location, scale, model, frame, built, shared) =
+            crate::units::rec::with_unit_and_class(unit, |world, u, _| {
+                let m = &u.physical_model;
+                (m.location, m.scale, m.model, m.frame, m.built_volumes, world.shared.clone())
+            })
+            .expect("live sound unit");
         let (viewport, ortho) = shared.camera.projection();
         match built {
             Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
@@ -1460,11 +1459,11 @@ pub trait UcHost {
         panic!("unexpected range query on {unit} for {target}");
     }
     fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
-        let graphic = crate::units::rec::with_unit_class(unit, |_, c| c.links.mHealEffect.raw() as u64)?;
-        if graphic == 0 {
-            return None;
-        }
-        let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
+        let (graphic, effects) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+            let graphic = class?.links.mHealEffect.raw() as u64;
+            (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone()))
+        })??;
+        let fields = effects.active_fields(graphic).unwrap_or_default();
         Some((graphic, fields.mKind as u32))
     }
     fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
@@ -1484,8 +1483,8 @@ pub trait UcHost {
     fn refresh_active_group(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            if crate::units::player_units::UnitQuery::Unit(unit).locally_selected() {
-                crate::world::game_hooks::shared().ui.reset_panel();
+            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit).selected_panel_owner() {
+                owner.ui.reset_panel();
             }
         }
         #[cfg(test)]
@@ -1537,9 +1536,7 @@ pub trait UcHost {
         crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Installed(map), location, axis)
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
-        apply_unit_edit(unit, edit);
-    }
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit);
 
     /// Owned unit list for building and gate queries.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
@@ -1661,8 +1658,11 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
-    let sample = h.playing_sample(unit);
-    if let Some(sound) = h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(s) == sample) {
+    let audio = h.unit_audio(unit);
+    let sample = h.playing_sample(&audio);
+    if let Some(sound) =
+        h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample)
+    {
         let params = h.sound_parameters(UnitSound { class, unit, sound });
         h.adjust_sound(unit, params);
     }
@@ -1706,11 +1706,20 @@ pub(crate) mod game {
 
     #[derive(Default)]
     pub(crate) struct Game {
+        pub(crate) records: crate::units::eu_more::Game,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
         pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     impl UcHost for Game {
+        fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
+            event.apply(&mut self.records, class);
+        }
+
+        fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+            EditTarget::Direct(unit).edit(&mut self.records, edit);
+        }
+
         fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
             let (frame, state, paused) = crate::units::rec::with_unit(unit, |u| {
                 (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused)
@@ -1723,7 +1732,7 @@ pub(crate) mod game {
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
+            let part = model.assets.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),

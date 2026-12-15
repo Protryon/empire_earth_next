@@ -1094,13 +1094,16 @@ fn search<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scal
 pub mod game {
     use super::*;
 
+    use crate::units::eu_more::UnitRecords;
+
     pub(in crate::units) struct Game<C> {
+        lifecycle: crate::units::eu_more::Game,
         commands: C,
     }
 
     impl<C> Game<C> {
         pub(in crate::units) fn new(commands: C) -> Self {
-            Self { commands }
+            Self { commands, lifecycle: crate::units::eu_more::Game }
         }
     }
 
@@ -1210,12 +1213,12 @@ pub mod game {
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
                     .map_or(0, |p| p.handle());
-                grant.sender(&step, viewer)
+                grant.sender(&step, viewer).map(|sender| (sender, step.world.shared.clone()))
             });
-            if let Some((colour, name)) = sender {
+            if let Some(((colour, name), assets)) = sender {
                 let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
                 let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
-                crate::world::game_hooks::shared().ui.post_chat(message);
+                assets.ui.post_chat(message);
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {
@@ -1390,7 +1393,8 @@ pub mod game {
             };
             let created = host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), false);
             if !created.handle.is_none() {
-                uc_body::apply_unit_edit(unit, uc_body::UnitEdit::FireEffect(created.handle.0));
+                uc_body::EditTarget::Direct(unit)
+                    .edit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 
@@ -1438,9 +1442,9 @@ pub mod game {
         }
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            UnitEdit::ClearCollisionCount.apply(unit);
+            self.lifecycle.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
             cu_world::set_blocking_unit(&mut cu_body::game::Game::default(), unit, 0);
-            UnitEdit::ClearCollisionState.apply(unit);
+            self.lifecycle.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::ee_units_waypoints_drop(unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
@@ -1505,7 +1509,8 @@ pub mod game {
             Some(crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z))
         }
         fn set_height(&mut self, unit: u64, height: f32) {
-            crate::units::eu_more::record::UnitEdit::Height(height).apply(unit);
+            self.lifecycle
+                .records(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
         }
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
@@ -1654,7 +1659,8 @@ pub mod game {
             if update_tiles {
                 crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
             } else {
-                crate::units::uc_body::EditTarget::Direct(unit).set_transform(*matrix);
+                use crate::units::uc_body::{EditTarget, UnitEdit};
+                EditTarget::Direct(unit).edit(&mut self.lifecycle, UnitEdit::Transform(*matrix));
             }
         }
 

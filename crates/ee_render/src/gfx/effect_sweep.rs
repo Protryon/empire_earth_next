@@ -15,9 +15,10 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::EffectScope;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
@@ -165,7 +166,7 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(token: &WorldRead) {
+pub fn ee_gfx_effects_sweep(token: EffectScope<'_>) {
     let w = mgr::mworld();
     let m = (w.current)();
     if m.is_null() {
@@ -176,7 +177,7 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
     (w.capture)(EeGfxCaptureOp::Exclusive(true));
     let graphic = obj::world().unit_graphic;
     let mut scan = SweepUnits::default();
-    assert!(token.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
+    assert!(token.world.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
@@ -225,7 +226,7 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
 
 /// One case's creation, steps, save, copy, destruction and record.
 fn sweep_case(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     m: *mut EeGfxEffectManager,
     kind: i32,
     entry: Entry,

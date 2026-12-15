@@ -411,13 +411,20 @@ pub mod game {
             self.face(piece, WallFacing::Turned(direction as u32));
         }
         fn link_parts(&mut self, a: u64, b: u64) {
-            cu_misc::link_part(&mut Game::default(), rec::complex_handle(a), rec::complex_handle(b));
+            // Resolve both generations before link_part can release an old part.
+            let (piece, previous) =
+                crate::units::unit_queries::UnitQueries { unit: a, class: 0 }.inspect_link(|world, first| {
+                    let piece = world.units().handle_of_opt(first.and_then(|u| u.unit.mComplexUnit));
+                    let previous = rec::UnitKey::ComplexOf(b).resolve(world).map_or(0, |(_, u)| u.as_handle());
+                    (piece, previous)
+                });
+            cu_misc::link_part(&mut Game::default(), piece, previous);
         }
         fn start(&mut self, piece: u64, action: u32) {
             cu_body::start_action(&mut Game::default(), rec::complex_handle(piece), i64::from(action as i32));
         }
         fn post(&mut self, piece: u64) -> [f32; 3] {
-            unit_geom::position_of(rec::complex_handle(piece))
+            unit_geom::position_of(rec::UnitKey::ComplexOf(piece))
         }
         fn height(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)

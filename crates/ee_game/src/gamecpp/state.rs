@@ -305,7 +305,7 @@ pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
                 let rust =
                     *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(m as usize, 0);
                 crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::ffi_manager::ee_gfx_manager_repair(scope.token(), rust)
+                    ee_render::gfx::ffi_manager::ee_gfx_manager_repair(scope.effects(), rust)
                 });
             }
             Restorable::Environment(m) => {
@@ -315,7 +315,7 @@ pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                ee_sim::units::dop_calls::repair_pointers(r.to_raw());
+                ee_sim::units::dop_calls::repair_pointers(r.to_raw(), &shared);
             }
         }
         i += 1;

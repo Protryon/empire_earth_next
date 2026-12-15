@@ -720,3 +720,20 @@ fn player_view_validates_staged_slots_before_install() {
     world.install_player_from_handle(slot, addr);
     assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().handle(), addr);
 }
+
+#[test]
+fn weather_uses_only_the_manager_installed_on_each_world() {
+    use super::heads::EnvironmentManagerHead;
+    let mut rain = EnvironmentManagerHead { fields: Default::default() };
+    rain.fields.mIsEnabled = true;
+    let mut dry = EnvironmentManagerHead { fields: Default::default() };
+    dry.fields.mIsEnabled = false;
+    let mut first = FakeWorld::default();
+    let mut second = FakeWorld::default();
+    assert!(!WorldView::fixture(&first).weather_enabled());
+    first.fields.mEnvironmentManager = std::ptr::from_mut(&mut rain).cast();
+    second.fields.mEnvironmentManager = std::ptr::from_mut(&mut dry).cast();
+    assert!(WorldView::fixture(&first).weather_enabled());
+    assert!(!WorldView::fixture(&second).weather_enabled());
+    assert!(WorldView::fixture(&first).weather_enabled());
+}

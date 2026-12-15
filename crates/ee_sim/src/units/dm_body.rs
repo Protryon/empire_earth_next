@@ -451,10 +451,7 @@ pub mod game {
             NewImage::Saved(complex).commit(0).id
         }
         fn queue_repair(&mut self, image: u64, tile: u64) {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
-                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
-                self.update(image, Links { tile: Some(tile), ..Default::default() });
-            }
+            QueueImage { tile }.commit(image);
         }
         fn land_building(&self, unit: u64) -> bool {
             crate::units::cls_dispatch::class_is_land_building(crate::units::rec::unit_class_handle(unit))
@@ -518,7 +515,7 @@ pub mod game {
     }
     use crate::units::{
         dm_dop::{ImageRecord, LinkedImage, Links},
-        dop_records::{NewImage, RecordUpdate, RetireImage},
+        dop_records::{NewImage, QueueImage, RecordUpdate, RetireImage},
     };
     impl ImageRecord for Game {
         fn write_flag(&mut self, flag: bool) -> i64 {

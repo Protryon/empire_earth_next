@@ -221,8 +221,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        if let Some(id) = h.unit_sound(unit) {
-            h.stop_unit_sound(unit, id);
+        let audio = h.unit_audio(unit);
+        if audio.current.is_some() {
+            h.stop_unit_sound(unit, &audio);
         }
     }
     if o.idle_pick {
@@ -251,19 +252,16 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     if sound == 0 {
         return steps;
     }
-    let instance = h.unit_sound(unit);
-    let same = h.sample_id(sound) == h.playing_sample(unit);
-    if !same {
-        if let Some(id) = instance {
-            h.stop_unit_sound(unit, id);
-        }
+    let audio = h.unit_audio(unit);
+    let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
+    if !same && audio.current.is_some() {
+        h.stop_unit_sound(unit, &audio);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
-    if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
-    {
+    if same && audio.voice().is_some_and(|n| n.looping()) {
         h.adjust_sound(unit, params);
     } else {
-        h.play_animation_sound(unit, sound, params);
+        h.play_animation_sound(unit, sound, params, &audio.catalog);
     }
     steps
 }

@@ -10,7 +10,9 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+#[cfg(not(test))]
 use ee_render::gfx::sim_effects::RenderEffects;
+#[cfg(not(test))]
 use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectRequest};
 use std::ffi::c_void;
 
@@ -54,11 +56,13 @@ use super::P;
 
 /// The simulation asks for effects synchronously on the current game
 /// thread. Creation may call back into the simulation between unit reads.
+#[cfg(not(test))]
 pub(crate) struct GameEffects;
 
+#[cfg(not(test))]
 impl ee_sim::world::effects::Effects for GameEffects {
     fn create(&self, request: &EffectRequest) -> EffectCreated {
-        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.token(), request))
+        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.effects(), request))
     }
     fn destroy(&self, handle: EffectHandle) {
         RenderEffects::destroy(handle)
@@ -123,16 +127,16 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
+                        ee_gfx_manager_save(scope.effects(), m, f, major, minor)
                     }) as i32
                 } else {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_load(scope.token(), m, f, major, minor)
+                        ee_gfx_manager_load(scope.effects(), m, f, major, minor)
                     }) as i32
                 }
             }
             FwCmd::ManagerCreate(m, a, handle) => {
-                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
+                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.effects(), m, a, handle))
                     as i32
             }
         }
@@ -146,12 +150,13 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn unit_damaged(u: u64) {
-    let (cls, cx) = super::records::read_unit(super::records::UnitKey::Handle(u as P), |world, unit| {
-        let cls = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.as_handle());
-        Some((cls, world.units().handle_of_opt(unit.unit.mComplexUnit)))
+    let roll = super::records::read_unit(super::records::UnitKey::Handle(u as P), |world, unit| {
+        Some(ee_sim::units::cls_status::DamageRoll::prepare(world, unit))
     })
     .expect("live effect unit");
-    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
+    if let Some(roll) = roll {
+        roll.apply();
+    }
 }
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame

@@ -115,15 +115,6 @@ impl UnitClassUpgrade {
     }
 }
 
-/// Resolve the upgrade and any referenced records inside the same shared borrow.
-#[track_caller]
-pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade, &crate::World) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.upgrade(handle).map(|u| f(u, w)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +131,27 @@ mod tests {
         let rec = upg.stats_record();
         assert_eq!(rec.max_hit_points, 250);
         assert_eq!(rec.can_fire_over_walls, 1);
+    }
+
+    #[test]
+    fn linked_classes_follow_the_owners_live_projectile_slot() {
+        let mut w = World::new();
+        let id = ClassId::new(3);
+        let projectile = ClassId::new(8);
+        let mut class = UnitClass::new();
+        class.links.mProjectileClass = Some(projectile);
+        w.unit_classes_mut().insert(id, class);
+        let h = w.register_upgrade(UnitClassUpgrade::new(Some(id)));
+        let acceleration = |w: &World| w.upgrade(h)?.linked_classes(w.unit_classes()).1.map(|p| p.fields.mAcceleration);
+        assert_eq!(acceleration(&w), None);
+        for expected in [3.25, -1.125] {
+            let mut current = UnitClass::new();
+            current.fields.mAcceleration = expected;
+            w.unit_classes_mut().insert(projectile, current);
+            assert_eq!(acceleration(&w), Some(expected));
+        }
+        drop(w.remove_upgrade(h));
+        assert_eq!(acceleration(&w), None);
     }
 
     #[test]

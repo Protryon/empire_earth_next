@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
@@ -42,12 +43,12 @@ impl ClassProfile {
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         super::rec::with_class_ref(class, Self::from_class)
     }
-    fn from_class(record: &crate::world::UnitClass, world: &crate::World) -> Self {
+    fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;
         Self {
             handle: record.as_handle(),
             land_building: k.mIsLandBuildingClass,
-            projectile: record.links.mProjectileClass.and_then(|id| world.class(id)).map_or(0, |k| k.as_handle()),
+            projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map_or(0, |k| k.as_handle()),
             complex: k.mIsComplex,
             category: i64::from(k.mCategory),
             family: i64::from(k.mFamily),
@@ -98,18 +99,20 @@ pub enum CreationEvent {
 }
 
 /// Publish the unlisted record before releasing the temporary creation reference.
-fn count_unit(world: &mut crate::World, class: u64, unlisted: Option<u64>) {
-    if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
-        c.fields.mNumUnits += 1;
-    }
-    if let Some(unit) = unlisted {
-        crate::units::us_fill::insert(world, unit, None);
-    }
+fn count_unit(records: &mut impl UnitRecords, class: u64, unlisted: Option<u64>) {
+    records.records(|world| {
+        if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
+            c.fields.mNumUnits += 1;
+        }
+        if let Some(unit) = unlisted {
+            crate::units::us_fill::insert(world, unit, None);
+        }
+    });
 }
 
 #[cfg(not(test))]
 impl CreationEvent {
-    pub(super) fn apply(self, class: u64) {
+    pub(super) fn apply(self, records: &mut impl UnitRecords, class: u64) {
         use crate::units::{
             cu_fwd_view, uc_host_fwd,
             uck_dispatch::game::{simple_unit_created, unit_created},
@@ -154,9 +157,7 @@ impl CreationEvent {
             Self::Attach { unit, effect, keep } => {
                 uc_host_fwd::unit_effect(unit, effect, keep);
             }
-            Self::Count { unlisted } => crate::world::game_hooks::with_world_mut(|world| {
-                count_unit(world, class, unlisted);
-            }),
+            Self::Count { unlisted } => count_unit(records, class, unlisted),
             Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
         }
     }
@@ -528,24 +529,9 @@ pub struct RemainsSite {
     pub human: bool,
 }
 
-/// Resolve the source class and dying unit once for each placement.
-/// The remains search and the immediate death spawn occur independently
-/// and can replace the records before the next placement.
-pub(super) struct DeathSite<'w> {
-    world: &'w crate::World,
-    class: &'w crate::world::UnitClass,
-    unit: Option<&'w crate::world::Unit>,
-}
-
-impl<'w> DeathSite<'w> {
-    fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
-        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: world.units().get_by_handle(unit) })
-    }
-
-    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(DeathSite<'_>) -> Option<R>) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| read(DeathSite::resolve(world, class, unit)?))
-    }
-
+/// Placement can replace records. Each spawn consults its current
+/// source unit, class and owner before the next placement runs.
+impl super::rec::ClassUnit<'_> {
     pub(super) fn spawn(self) -> Option<DeathSpawn> {
         let class = self.world.class(self.class.links.mDeathSpawnClass?)?.as_handle();
         let owner = self
@@ -929,17 +915,13 @@ pub mod game {
     impl UcCreateRust for Game {
         fn weapon_points(&mut self, unit: u64) -> Option<usize> {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
-                model.handle,
-                model.animation,
-                crate::geom::graphic::Tags::Weapon,
-            );
+            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
             self.tags = part.points;
             part.tag_count.map(|_| self.tags.len())
         }
         fn turret_part(&mut self, unit: u64) -> Option<u32> {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
+            let part = model.assets.graphics.part(
                 model.handle,
                 model.animation,
                 crate::geom::graphic::Tags::WeaponWithTurrets,
@@ -959,8 +941,8 @@ pub mod game {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
             let tag = *self.tags.get(index)?;
-            let frame = crate::units::host_fwd::unit_frame(unit);
-            Some(crate::world::game_hooks::shared().models.tag_chain(tag, frame))
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            Some(model.assets.models.tag_chain(tag, model.frame))
         }
     }
 
