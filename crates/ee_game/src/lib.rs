@@ -141,7 +141,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
-        driver.prepare_recording();
+        driver.prepare_recording(&session.shared);
     }
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]

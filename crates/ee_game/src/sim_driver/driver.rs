@@ -1489,7 +1489,10 @@ impl Driver {
     /// The driver starts before the game installs its World. Apply the hold to
     /// the registered recording before any startup activity can emit a record.
     #[cfg(not(test))]
-    pub(crate) fn prepare_recording(&self) {
+    pub(crate) fn prepare_recording(&self, shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+        if let Some((ms, path)) = &self.process.rng_trace {
+            super::stdio::rng_trace(shared, *ms, path);
+        }
         let hold = {
             let o = self.opt();
             o.effect_sweep || o.group_sweep
@@ -1520,9 +1523,6 @@ impl Driver {
         }
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
-        }
-        if let Some((ms, path)) = &self.process.rng_trace {
-            self.game.rng_trace(*ms, path);
         }
         let ports = if o.port_offset >= 0 {
             format!("{}/{}", 33334 + o.port_offset, 33335 + o.port_offset)
