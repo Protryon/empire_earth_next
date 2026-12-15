@@ -746,7 +746,9 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        self.host.tile_units(x, y)
+        // Snapshot only the current tile. A hit can change later tiles in the walk.
+        self.read_records(|w| w.map()?.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
+            .unwrap_or_else(|| self.host.tile_units(x, y))
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
@@ -776,7 +778,14 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         radius: f32,
         friendly: bool,
     ) {
-        self.host.capture_area(unit, target, victims, tile, radius, friendly);
+        // The attack's first record read bound the trace to its session. Take the
+        // post-hit snapshot only when recording, then release the world before CBXA.
+        if let Some(owner) = self.trace.as_ref().and_then(|trace| trace.recording()) {
+            let snapshot = self.read_records(|w| super::world_views::AreaSnapshot::read(w, unit, target, victims));
+            snapshot.commit(owner, [unit, target], tile, radius, friendly);
+        } else {
+            self.host.capture_area(unit, target, victims, tile, radius, friendly);
+        }
     }
 }
 
@@ -1291,32 +1300,6 @@ impl WorldHost for EeCombatWorldHost<'_> {
             }
         }
         crate::combat::world_views::write_unit(unit, |u| edit(&mut u.complex.mIgnoredTargets));
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        if !crate::world::game_hooks::is_installed() {
-            return Vec::new();
-        }
-        crate::combat::world_views::read_world(|w| {
-            w.map()
-                .and_then(|m| m.tile(i64::from(x), i64::from(y)))
-                .map(crate::world::Tile::unit_snapshot)
-                .unwrap_or_default()
-        })
-    }
-
-    fn capture_area(
-        &mut self,
-        unit: EeCombatHandle,
-        target: EeCombatHandle,
-        victims: &[u64],
-        tile: [i32; 2],
-        radius: f32,
-        friendly: bool,
-    ) {
-        if crate::world::game_hooks::is_installed() {
-            crate::combat::world_views::area_capture(unit, target, victims, tile, radius, friendly);
-        }
     }
 }
 

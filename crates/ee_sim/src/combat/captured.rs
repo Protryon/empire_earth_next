@@ -327,6 +327,10 @@ impl FormulaTrace {
         Self(session.recording.active().then(|| session.recording.clone()))
     }
 
+    pub(super) fn recording(&self) -> Option<std::sync::Arc<capture::Recording>> {
+        self.0.clone()
+    }
+
     pub(super) fn record_bytes(&self, tag: u32, input: &[u8], output: &[u8]) {
         if let Some(owner) = &self.0 {
             owner.commit(tag, &payload(input, &[], output));

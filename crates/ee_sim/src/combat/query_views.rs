@@ -126,6 +126,8 @@ macro_rules! fixture_value {
 
 query_reads! {
     stored {
+        GameTime game_time() -> u32 |w| game_time(w);
+        MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
         ActiveGoalKind active_goal_kind(object:u64) -> u32 |w| class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)));
         Id unit_id(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
         TileX tile_x(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
@@ -188,11 +190,9 @@ query_reads! {
         ContactX contact_x(object:u64) -> f32;
         ContactY contact_y(object:u64) -> f32;
         ContactZ contact_z(object:u64) -> f32;
-        GameTime game_time() -> u32;
         TileSize tile_size(object:u64) -> i32;
         IgnoredCount ignored_count(object:u64) -> u32;
         ClassMaxVelocity class_max_velocity(object:u64) -> f32;
-        MapSize map_size() -> i32;
         DistanceSquared distance_squared(object:u64) -> f32;
         TargetsEnemies targets_enemies(object:u64) -> bool;
         MovesFreely moves_freely(object:u64) -> bool;
@@ -217,9 +217,6 @@ fn class_value<T>(
     complex: bool,
     f: impl FnOnce(crate::world::UnitView<'_>, crate::world::view::ClassView<'_>) -> T,
 ) -> Option<T> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
     let u = crate::world::UnitView::from_world_handle(w, object)?;
     if !u.is_unit() || (complex && !u.is_complex()) {
         return None;
@@ -229,14 +226,26 @@ fn class_value<T>(
 }
 
 fn game_time(w: &crate::World) -> Option<u32> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
     Some(crate::world::WorldView::from_world(w)?.game_time() as u32)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_arena_supplies_class_without_registration() {
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(1);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mMaxVelocity = 4.25;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        assert_eq!(super::class_value(&world, handle, true, |_, c| c.unit_class().fields.mMaxVelocity), Some(4.25));
+        assert!(super::class_value(&crate::World::new(), handle, true, |_, _| ()).is_none());
+    }
+
     #[test]
     fn absent_world_has_no_class_or_clock() {
         let w = crate::World::new();
@@ -408,10 +417,6 @@ mod live {
         read_world(|w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[2]))
     }
 
-    pub(super) fn game_time(_: &Host<'_>) -> u32 {
-        read_world(super::game_time).unwrap_or_default()
-    }
-
     pub(super) fn tile_size(_: &Host<'_>, object: u64) -> i32 {
         read_world(|w| super::class_value(w, object, false, |_, c| c.tile_size() as i32)).unwrap_or_default()
     }
@@ -423,13 +428,6 @@ mod live {
     pub(super) fn class_max_velocity(_: &Host<'_>, object: u64) -> f32 {
         read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mMaxVelocity))
             .unwrap_or_default()
-    }
-
-    pub(super) fn map_size(_: &Host<'_>) -> i32 {
-        if !crate::world::game_hooks::is_installed() {
-            return 0;
-        }
-        read_world(|w| w.map().map_or(0, |map| map.size() as i32))
     }
 
     pub(super) fn distance_squared(h: &Host<'_>, object: u64) -> f32 {
