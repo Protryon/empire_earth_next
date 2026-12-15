@@ -152,16 +152,17 @@ pub(crate) mod game {
         if result != 0 {
             return result;
         }
-        let mut fields = linked.complex.unwrap_or_default();
+        let Some(mut fields) = linked.complex else { return 0 };
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
         with_doppelganger_mut(dop, |d| d.complex = fields);
         i64::from(status)
     }
-    pub(crate) fn save(dop: u64, mut file: CppFile) -> i64 {
-        let result = dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64);
-        if result != 0 {
-            return result;
+    pub fn save(dop: u64, mut file: CppFile) -> i64 {
+        match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
+            Err(status) => return status,
+            Ok(false) => return 0,
+            Ok(true) => {}
         }
         let fields = with_doppelganger(dop, |d| d.complex).unwrap_or_default();
         ee_data::value_codecs::transform_save(&fields.mTransformation, file);
@@ -169,20 +170,19 @@ pub(crate) mod game {
         i64::from(write_tail(&mut file, &fields, media))
     }
 
-    pub(crate) fn initialize_copy(dop: u64, other: u64, player: u64) {
-        dm_dop::initialize_copy(&mut Game::default(), dop, other, player);
-        RecordEdit::CopyView(other).commit(dop);
+    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
+        if dm_dop::initialize_copy(&mut Game::default(), dop, other, player) {
+            RecordEdit::CopyView(other).commit(dop);
+        }
     }
 
     pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64) {
         let complex = rec::complex_handle(unit);
-        dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile);
+        if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
+            return;
+        }
         // Publish the amount before the model lookup, which can re-enter the game.
-        let resource = rec::with_unit_class(unit, |_, c| {
-            c.fields.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryResource as u32
-        })
-        .unwrap_or(false);
-        RecordEdit::PackAmount { source: unit, resource }.commit(dop);
+        RecordEdit::PackAmount(unit).commit(dop);
         let model = if complex != 0 && crate::units::cu_fwd_view::is_foundation(complex) != 0 {
             crate::units::uu_body::player_class_graphic(
                 &mut crate::units::uu_body::game::host(),
