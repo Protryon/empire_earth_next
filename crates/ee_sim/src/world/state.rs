@@ -582,7 +582,8 @@ impl World {
 
     /// Installs an owned [`Map`] in this world, returning its stable transitional handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
-    pub fn install_map(&mut self, map: Box<Map>) -> u64 {
+    pub fn install_map(&mut self, mut map: Box<Map>) -> u64 {
+        map.sight_display = Some(crate::app::minimap::SightDisplay::new(self));
         let handle = map.as_handle();
         self.maps.push(map);
         handle

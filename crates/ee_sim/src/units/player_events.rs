@@ -558,14 +558,16 @@ impl EventHost for LiveEvents<'_> {
     fn sight(&mut self, e: &EeUnitsPlayerEvent, show: bool) {
         // Determine visibility before applying sight. No World borrow may
         // survive the callbacks below.
-        let (shared, _tile) = Audience::Shared([e.x, e.y]).query(self.player);
+        let (shared, _tile, _display) = Audience::Shared([e.x, e.y]).query(self.player);
         #[cfg(not(test))]
         if let Some(tile) = _tile {
             crate::units::tile_sight_host::player_sight(self.player, tile, [e.x, e.y], true, show);
         }
         if shared {
             #[cfg(not(test))]
-            crate::app::minimap::live::count_cell(e.x, e.y, show);
+            if let Some(display) = _display {
+                crate::app::minimap::live::count_cell(&display, e.x, e.y, show);
+            }
             self.alerts.tile(e.x, e.y, show);
         }
     }
@@ -599,18 +601,18 @@ enum Audience {
 /// Sight and sound callbacks can re-enter the game. Sample the current viewer,
 /// diplomacy and the published tile together, releasing the guard before sight.
 impl PlayerQuery for Audience {
-    type Output = (bool, Option<u64>);
+    type Output = (bool, Option<u64>, Option<crate::app::minimap::SightDisplay>);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let view = crate::world::WorldView::from_world(world);
         let local = view.and_then(|w| w.current_player()).map(|p| p.handle());
         match self {
-            Audience::Owner => (local.unwrap_or(0) == player, None),
+            Audience::Owner => (local.unwrap_or(0) == player, None, None),
             Audience::Shared([x, y]) => {
                 let shared = local.is_some_and(|owner| owner == player || allied_sight(world, owner, player));
                 // No world means no sight call. A published world without a tile
                 // still emits the capture for a null tile.
                 let tile = view.map(|w| w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle()));
-                (shared, tile)
+                (shared, tile, shared.then(|| crate::app::minimap::SightDisplay::new(world)))
             }
         }
     }

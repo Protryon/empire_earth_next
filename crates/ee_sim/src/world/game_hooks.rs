@@ -25,8 +25,8 @@ pub struct SharedWorld {
     pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
-    pub camera: super::camera_targets::CameraTargets,
-    pub minimap: crate::app::minimap_state::MiniMap,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
