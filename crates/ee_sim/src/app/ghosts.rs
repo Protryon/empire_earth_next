@@ -164,7 +164,7 @@ impl MediaStep {
     fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
         let mut id = match self {
             Self::Create { kind, player } => {
-                let mut obj = crate::units::obj_fields::GhostObj::default();
+                let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
                 obj.reset();
                 obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
                 obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
@@ -180,6 +180,10 @@ impl MediaStep {
         // A destructor can reenter, remove a ghost, or append another one.
         // A newly registered ghost is always live and is not yet on the list.
         loop {
+            if !w.ghost(id).is_some_and(|ghost| ghost.preview_owned) {
+                id = pop_in(w)?;
+                continue;
+            }
             if let Some(p) = Placement::read(w, id.to_raw()) {
                 return Some(GhostMedia { id, placement: p, owner: Arc::clone(&w.shared) });
             }
@@ -197,7 +201,7 @@ impl MediaStep {
 
 /// Clear placement ghosts in reverse order. The count check precedes the
 /// recursive lock, and each removal releases its world borrow before callbacks.
-/// A hostless fixture only drops the list, without invoking game media operations.
+/// Borrowed fixture records leave the list without media callbacks or deletion.
 pub fn clear() {
     let Some(owner) = inspect(GhostKey::Index(0), |list| (list.count != 0).then(|| Arc::clone(&list.world.shared)))
     else {
@@ -209,12 +213,10 @@ pub fn clear() {
         (MediaStep::DestroyNext { finished: destroyed.take() }).begin()
     {
         #[cfg(not(test))]
-        if crate::world::game_hooks::is_installed() {
-            crate::units::ghost_more::destroy(placement, &owner.preload);
-            destroyed = Some(id);
-        }
+        crate::units::ghost_more::destroy(placement, &owner.preload);
         #[cfg(test)]
-        let _ = (id, placement, owner);
+        let _ = (placement, owner);
+        destroyed = Some(id);
     }
 }
 
@@ -290,6 +292,23 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_mixed_preview_does_not_delete_borrowed_ghosts() {
+        let (owned, borrowed) = with_world_mut(|world| {
+            let owned = MediaStep::Create { kind: 0, player: 0 }.prepare(world).unwrap().id;
+            let borrowed = world.register_ghost(Default::default());
+            push_in(world, owned);
+            push_in(world, borrowed);
+            (owned, borrowed)
+        });
+        clear();
+        with_world_mut(|world| {
+            assert_eq!(count_in(world), 0);
+            assert!(world.ghost(owned).is_none());
+            assert!(world.remove_ghost(borrowed).is_some());
+        });
+    }
+
+    #[test]
     fn creation_captures_the_staged_owner_before_publication() {
         let mut w = crate::World::new();
         let mut owner = Box::new(crate::world::Player::new());
@@ -316,8 +335,8 @@ mod tests {
     #[test]
     fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
         let mut w = crate::World::new();
-        let first = w.register_ghost(Default::default());
-        let last = w.register_ghost(Default::default());
+        let first = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
+        let last = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
         push_in(&mut w, first);
         push_in(&mut w, last);
         push_in(&mut w, last);
@@ -328,7 +347,7 @@ mod tests {
         let (removed, snapshot) = next_live(&mut w, None).unwrap();
         assert_eq!(removed, last);
         assert!(w.remove_ghost(last).is_some());
-        let extra = w.register_ghost(Default::default());
+        let extra = MediaStep::Create { kind: 0, player: 0 }.prepare(&mut w).unwrap().id;
         push_in(&mut w, extra);
         assert!(snapshot.no_media);
         assert!(!w.ghost(extra).unwrap().fields.mNoMedia);

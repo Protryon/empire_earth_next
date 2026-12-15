@@ -172,13 +172,20 @@ impl DoppelgangerObj {
 /// Rust-owned `EEGhostUnit` (its record, then its transformation).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GhostObj {
+    /// Created by the placement preview. A fixture can lend an independent
+    /// ghost to the draw list without transferring its media or lifetime.
+    pub(crate) preview_owned: bool,
     pub fields: EeUnitsGhostFields,
     pub transformation: ee_base::math::types::GeTransformation,
 }
 
 impl Default for GhostObj {
     fn default() -> Self {
-        Self { fields: EeUnitsGhostFields::default(), transformation: ee_base::math::types::GeTransformation::IDENTITY }
+        Self {
+            preview_owned: false,
+            fields: EeUnitsGhostFields::default(),
+            transformation: ee_base::math::types::GeTransformation::IDENTITY,
+        }
     }
 }
 
