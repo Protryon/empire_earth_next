@@ -81,13 +81,12 @@ pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
 }
 
-/// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
+/// `mUnitClass->FindAction(key)`
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script =
-        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript.raw() as u64))
-            .flatten()
-            .unwrap_or(0);
-    crate::units::script::ee_units_script_find(script, key)
+    crate::units::host_fwd::with_unit_and_class(unit, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, key))
+    })
+    .unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
