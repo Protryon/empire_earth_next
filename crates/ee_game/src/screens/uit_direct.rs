@@ -298,10 +298,11 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
     { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.player().fields.mJITManufacturing)
 }
 
-pub(crate) fn world_options_set_load_type(load_type: i32) {
-    if WorldView::global(&token()).is_some() {
-        crate::gamecpp::global_objects::with_world_options(|options| options.fields_mut().mLoadType = load_type as u32);
-    }
+pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
+    let published = WorldView::global(&token()).is_some();
+    crate::gamecpp::global_objects::with_world_options(|options| {
+        options.select_default_scenario(published, name.bytes())
+    });
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
 pub(crate) fn um_clear_multiplayer() {
