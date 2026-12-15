@@ -214,10 +214,6 @@ pub mod game {
         };
         crate::scenario::store::with_manager(mid, |mgr| mgr.lists.list(list).clone()).unwrap_or_default()
     }
-    fn active() -> bool {
-        crate::app::capture::ee_app_capture_active()
-    }
-
     fn save_version() -> EeScenarioCapVersion {
         let (major, minor) = crate::save_versions::CURRENT;
         version(major, minor)
@@ -327,7 +323,7 @@ pub mod game {
             store::with_manager_mut(self.manager, |mgr| elements::clear_wide(&mut mgr.data.mLastChatText));
         }
         fn capture(&mut self, human: bool) {
-            if crate::app::capture_record::active() {
+            if self.scene.capturing() {
                 cap::ee_scenario_cap_update::<G>(
                     self.scene,
                     core::ptr::without_provenance_mut(self.manager.to_raw() as usize),
@@ -563,7 +559,7 @@ pub mod game {
         }
         if op == ScenarioRead::CaptureSeed {
             // the capture's seed (-1 outside a capture)
-            return if active() { scene.seed() as i64 } else { -1 };
+            return if scene.capturing() { scene.seed() as i64 } else { -1 };
         }
         let hctx = ctx.host_mut();
         crate::scenario::host_native::read::<G>(scene, hctx, op)
@@ -645,7 +641,7 @@ pub mod game {
             .expect("live condition");
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
-        captured(active(), &mut || scene.seed(), &mut run, &mut |r, s| {
+        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |r, s| {
             cap::ee_scenario_cap_condition::<G>(scene, c, r, s)
         })
     }
@@ -679,7 +675,7 @@ pub mod game {
             let mut t = crate::scenario::objeval::ObjectTable { host: host::<G>(&mut ctx, scene), object: elem_id(o) };
             crate::scenario::objeval::evaluate(&mut t, include_dead)
         };
-        if !active() {
+        if !scene.capturing() {
             return run();
         }
         let before = cap::ee_scenario_cap_object_begin::<G>(scene, o);
@@ -710,7 +706,7 @@ pub mod game {
         try_random: bool,
     ) -> bool {
         let mut location = [*x, *y];
-        let r = if !active() {
+        let r = if !scene.capturing() {
             find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random)
         } else {
             let s = scene.seed();
@@ -740,7 +736,7 @@ pub mod game {
         let result =
             placement::find_placement(&mut h, &obj_fields, record.as_ref(), unit_type as u32, random, location);
         if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
-            if !active() {
+            if !scene.capturing() {
                 return find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
             }
             let s = scene.seed();
@@ -815,13 +811,13 @@ pub mod game {
         random: bool,
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if active() { scene.seed() } else { 0 };
+        let s = if scene.capturing() { scene.seed() } else { 0 };
         let id = unit_id(unit);
         {
             let mut h = crate::scenario::host_native::LiveChange::<G>::new(scene, unit);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
-        if active() {
+        if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after = if id >= 0 { v::read_saved_unit(id, |_, unit| unit) } else { 0 };
             cap::ee_scenario_cap_unit_change::<G>(
@@ -848,7 +844,7 @@ pub mod game {
             let mut h = host::<G>(&mut ctx, scene);
             trigger_members::evaluate_trigger(&mut h, elem_id(t), time, world);
         };
-        if !active() {
+        if !scene.capturing() {
             run();
             return;
         }
@@ -873,7 +869,7 @@ pub mod game {
             let mut h = host::<G>(&mut ctx, scene);
             crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
         };
-        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
+        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_player_attribute::<G>(scene, player, attribute, mode, amount, s, save_version())
         });
     }
@@ -884,7 +880,7 @@ pub mod game {
             let fields = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields).expect("live effect");
             with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &fields, cinematic));
         };
-        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
+        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_effect::<G>(scene, e, cinematic, s, save_version())
         });
     }
@@ -919,7 +915,7 @@ pub mod game {
         else {
             return;
         };
-        let capture = active();
+        let capture = scene.capturing();
         let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
         let expanded = crate::scenario::tokens::expand_tokens(&mut host::<G>(&mut ctx, scene), &kept);
@@ -944,10 +940,10 @@ pub mod game {
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
     pub fn ee_scenario_en_manager_load(m: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
         // `Reset()`
-        reset_manager(mgr_id(m));
+        let recording = reset_manager(mgr_id(m));
         let r = manager_io(m, file, major, minor, false);
-        if active() {
-            cap::ee_scenario_cap_saved(m, 0, r as i32, version(major, minor));
+        if recording.active() {
+            cap::ee_scenario_cap_saved(&recording, m, 0, r as i32, version(major, minor));
         }
         r as i32
     }
@@ -998,9 +994,10 @@ pub mod game {
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
         view: crate::world::WorldView<'_>,
-        random: &ee_base::random::RandomStream,
+        shared: &crate::world::game_hooks::SharedWorld,
     ) {
-        let scene = v::ScenarioContext { view: Some(view), random: Some(random) };
+        let scene =
+            v::ScenarioContext { view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) };
         let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), scene);
         crate::scenario::round::update(&mut host);
     }
@@ -1010,22 +1007,26 @@ pub mod game {
         crate::scenario::world_views::write_world(|world| world.scenario_mut().add_pending_copy(mid, effect));
     }
 
-    pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
+    pub fn reset_manager(mid: crate::ids::ScenarioManagerId) -> std::sync::Arc<crate::app::capture::Recording> {
         crate::scenario::store::with_manager_mut(mid, |mgr| {
             crate::scenario::manager::reset(&mut mgr.fields, &mut mgr.timed);
         });
         lists::reset(&mut LiveLists::new(mid));
-        crate::scenario::store::with_manager_mut(mid, |mgr| {
-            mgr.lists.list_mut(lists::ScenarioElementKind::Pending).clear();
-        });
+        v::write_world(|world| {
+            if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
+                mgr.lists.list_mut(lists::ScenarioElementKind::Pending).clear();
+            }
+            world.shared.recording.clone()
+        })
     }
 
     pub fn prepare_and_apply_pending<G: ScenarioGame>(
         view: crate::world::WorldView<'_>,
-        random: &ee_base::random::RandomStream,
+        shared: &crate::world::game_hooks::SharedWorld,
         prepare: bool,
     ) {
-        let scene = v::ScenarioContext { view: Some(view), random: Some(random) };
+        let scene =
+            v::ScenarioContext { view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) };
         if prepare {
             prepare_manager::<G>(scene);
         }
@@ -1051,7 +1052,7 @@ pub mod game {
     ) -> i32 {
         let mut stream = stream.as_file_mut();
         let file = stream.as_spec_mut();
-        let scene = v::ScenarioContext { view, random: None };
+        let scene = v::ScenarioContext { view, ..Default::default() };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
         let mut doc = crate::scenario::text_file::Document::<F> {
             scene,
@@ -1116,7 +1117,7 @@ pub mod game {
             let record = with_area_fields(a, |f| f.record());
             area::contains_unit(&mut h, &record)
         };
-        if active() {
+        if scene.capturing() {
             let id = unit_id(unit as u64);
             cap::ee_scenario_cap_area::<G>(scene, a, 0, id, 0, [result as i32, 0], 0);
         }
@@ -1137,7 +1138,7 @@ pub mod game {
             let record = with_area_fields(a, |f| f.record());
             area::contains_tile(&mut h, &record, x as i32, y as i32)
         };
-        if active() {
+        if scene.capturing() {
             cap::ee_scenario_cap_area::<G>(scene, a, 1, x, y, [result as i32, 0], 0);
         }
         result
@@ -1156,7 +1157,7 @@ pub mod game {
             });
             (tile.0 as i32, tile.1 as i32)
         };
-        if active() {
+        if scene.capturing() {
             cap::ee_scenario_cap_area::<G>(scene, a, 2, 0, 0, [x, y], 0);
         }
         (x, y)
@@ -1192,7 +1193,7 @@ pub mod game {
                 .map(|(x, y)| EeScenarioAreaPoint { mX: x as i32, mY: y as i32 })
                 .collect::<Vec<_>>()
         });
-        let capturing = active();
+        let capturing = scene.capturing();
         let (tiles_xy, time, hash) = with_area(a, |area| {
             if let Some(tiles) = rebuilt {
                 area.mTiles.with(|v| v.extend_from_slice(&tiles));
@@ -1206,7 +1207,7 @@ pub mod game {
             };
             (tiles_xy, area.mFields.mTilesTime as i32, hash)
         });
-        if active() {
+        if scene.capturing() {
             cap::ee_scenario_cap_area::<G>(scene, a, 3, time, 0, [tiles_xy.len() as i32, 0], hash);
         }
         tiles_xy

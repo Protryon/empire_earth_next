@@ -97,9 +97,7 @@ pub trait CaptureWorld {
     }
 
     /// Deliver the complete record to this world's capture stream.
-    fn commit(&mut self, record: Record) {
-        record.commit();
-    }
+    fn commit(&mut self, record: Record);
 
     /// The capture counters are borrowed only while adjusting them. The
     /// actual reads and saves can call back into the simulation.
@@ -194,7 +192,7 @@ struct R<'w, W: CaptureWorld> {
 
 impl<'w, W: CaptureWorld> R<'w, W> {
     fn new(w: &'w mut W, name: &[u8; 4]) -> Self {
-        R { w, r: Record::new(tag(name)) }
+        R { w, r: Record::payload(tag(name)) }
     }
     fn text(&mut self, query: CaptureText) -> u64 {
         match self.w.text_bytes(query) {

@@ -123,6 +123,7 @@ fn update_for(k: u64) -> Update {
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
 struct ClassUpdate {
+    #[cfg(not(test))]
     capture: bool,
     // Keep the correct registry across host callbacks. The active flag
     // itself is sampled later at the building's camouflage step.
@@ -135,6 +136,7 @@ struct ClassUpdate {
 impl ClassUpdate {
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
+            #[cfg(not(test))]
             capture: world.shared.recording.active(),
             calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
