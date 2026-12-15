@@ -236,6 +236,25 @@ pub struct PassengerTransfer {
 }
 
 impl super::step::UnitStep<'_> {
+    /// Check the live object kinds and copy the first field before the animation
+    /// callbacks. A simple source still reaches the base copy via its RTS handle.
+    pub(super) fn begin_copy(self, source: u64) -> Option<u64> {
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let dst = self.world.units().get(self.key?)?;
+        if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        if !super::rec::unit_in(self.world, source)
+            .is_some_and(|src| src.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+        {
+            return Some(0);
+        }
+        if source != self.handle {
+            CopyStep::ProjectileStart.apply_in(self.world, [self.handle, source]);
+        }
+        Some(source)
+    }
+
     pub(super) fn copy_movement(self, other: u64) -> PassengerTransfer {
         if self.handle != other && other != 0 && self.key.is_some() {
             CopyStep::Movement.apply_in(self.world, [self.handle, other]);
@@ -249,17 +268,18 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
-/// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
+/// cargo, links). Returns false for a base-only destination, before any callback.
 pub fn copy_from<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    other: u64,
     rts: u64,
-    transfer_passengers: impl FnOnce(&mut H, PassengerTransfer),
-) {
+    transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
+) -> bool {
+    let Some(other) = h.begin_copy(unit, rts) else {
+        return false;
+    };
     let s = &mut S { h, unit };
     let pair = [unit, other];
-    s.h.copy_step(pair, CopyStep::ProjectileStart);
     s.h.copy_animation_frame(s.unit, other);
     s.h.copy_animation(s.unit, other);
     let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
@@ -292,7 +312,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
-    transfer_passengers(s.h, owners);
+    transfer_passengers(s.h, other, owners);
     s.h.take_over_load(s.unit, other);
     let mut i = 0;
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
@@ -331,6 +351,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.h.refresh_goals(s.unit);
     s.h.unit_copy_from(s.unit, rts);
+    true
 }
 
 /// Human replacements drop harass and cautious. A missing table row
