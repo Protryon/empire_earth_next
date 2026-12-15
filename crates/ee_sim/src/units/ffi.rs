@@ -77,7 +77,14 @@ pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
 
 /// During reload, old holders release the oldest live unit, not the incoming generation.
 pub fn ee_units_world_clearing(on: bool) {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_ids.clearing = on);
+    crate::world::game_hooks::with_world_mut(|w| {
+        if !on {
+            // All outgoing unit callbacks, including the active queues' final
+            // releases, have finished. Publish both changes together.
+            w.patrol_groups_mut().reset_ids();
+        }
+        w.unit_ids.clearing = on;
+    });
 }
 
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
