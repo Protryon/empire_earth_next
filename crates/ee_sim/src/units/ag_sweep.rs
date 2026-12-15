@@ -38,7 +38,6 @@ pub trait GroupCapture {
     fn move_goal(&mut self, point: [f32; 3], yaw: f32) -> u64;
     fn move_together(&mut self, goal: u64, together: bool);
     fn goal_location(&mut self, goal: u64) -> [f32; 3];
-    fn pending_count(&mut self, player: u64) -> u32;
     fn random(&mut self) -> i32;
 }
 pub trait ActiveGroups: GroupCapture {
@@ -80,13 +79,14 @@ const TYPE_NAVY_YARD: u64 = 0x41;
 
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
-struct Sweep<'h> {
+struct Sweep<'h, G> {
+    groups: &'h G,
     h: &'h mut dyn ActiveGroups,
     player: u64,
     case: i64,
 }
 
-impl Sweep<'_> {
+impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     /// A new active group of the player: the units that live and are valid added, formation kind `formation` set
     fn group(&mut self, units: &[u64], formation: i64) -> u64 {
         let g = self.h.create_group(self.player);
@@ -115,7 +115,11 @@ impl Sweep<'_> {
     fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]]) {
         let case = self.case;
         self.case += 1;
-        record_call(self.h, case, self.player, g, units, probes);
+        let mut r = capture_record::Record::new(TAG);
+        r.i32(case as i32);
+        self.groups.inspect(|world, _| record_group(&mut r, world, self.player, g, probes));
+        record_call(self.h, &mut r, g, units);
+        r.commit();
     }
 }
 
@@ -204,7 +208,7 @@ pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn Activ
             let resource = if resources.is_empty() { 0 } else { resources[p % resources.len()] };
             let storage = buildings.first().copied().unwrap_or(mobile[0]);
             let (tx, ty) = view(target).tile_xy();
-            let mut s = Sweep { h: &mut *h, player, case: 0 };
+            let mut s = Sweep { groups, h: &mut *h, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
@@ -344,42 +348,42 @@ fn probe_answers(world: &crate::World, group: &crate::world::Group, probes: &[[f
     answers
 }
 
-/// The AGPL record: the group as left, every unit's goal, queues, command, formation place and group, one draw.
-// `c_ulong`/`c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
+/// The group and its owner's pending count are recorded before any per-unit goal calls.
+fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g: u64, probes: &[[f32; 3]]) {
+    let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id());
+    r.u32(pid);
+    let group = w.groups().get_raw(g);
+    r.u32(group.map_or(0, |group| probe_answers(w, group, probes)));
+    let members = group.map_or(&[][..], |gr| gr.units.as_slice());
+    r.u32(members.len() as u32);
+    for &m in members {
+        r.u32(UnitView::from_world_handle(w, m).map_or(0, |v| v.id()));
+    }
+    let fields = group.map(|gr| gr.fields).unwrap_or_default();
+    for v in fields.values() {
+        r.f32(v);
+    }
+    r.u32(u32::from(fields.mMovesTogether));
+    let lists = w.player_by_handle(player).and_then(|p| p.group_lists.as_ref()).expect("live player for group lists");
+    r.u32(lists.pending.len() as u32);
+}
+
+/// Finish the record with each unit's goals, command, formation place and group, then one draw.
 #[allow(clippy::unnecessary_cast)]
-fn record_call(h: &mut dyn GroupCapture, case: i64, player: u64, g: u64, units: &[u64], probes: &[[f32; 3]]) {
-    let mut r = capture_record::Record::new(TAG);
-    r.i32(case as i32);
-    crate::world::game_hooks::with_world(|w| {
-        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id());
-        r.u32(pid);
-        let group = w.groups().get_raw(g);
-        r.u32(group.map_or(0, |group| probe_answers(w, group, probes)));
-        let members = group.map_or(&[][..], |gr| gr.units.as_slice());
-        r.u32(members.len() as u32);
-        for &m in members {
-            r.u32(UnitView::from_world_handle(w, m).map_or(0, |v| v.id()));
-        }
-        let fields = group.map(|gr| gr.fields).unwrap_or_default();
-        for v in fields.values() {
-            r.f32(v);
-        }
-        r.u32(u32::from(fields.mMovesTogether));
-    });
+fn record_call(h: &mut dyn GroupCapture, r: &mut capture_record::Record, g: u64, units: &[u64]) {
     crate::units::goal_obj::with_world_read(|t| {
-        r.u32(h.pending_count(player));
         for &u in units {
             let Some(v) = view(t, u) else { continue };
             r.u32(v.id());
             r.i32(v.hit_points() as i32);
-            record_goal(h, &mut r, v.goal_handle());
+            record_goal(h, r, v.goal_handle());
             let queues = v.goal_queues();
             r.u32(queues.len() as u32);
             for qi in 0..queues.len() {
                 let goals = queue_goals(v.handle(), qi);
                 r.u32(goals.len() as u32);
                 for goal in goals {
-                    record_goal(h, &mut r, goal);
+                    record_goal(h, r, goal);
                 }
             }
             let c = v.complex_fields();
@@ -392,7 +396,6 @@ fn record_call(h: &mut dyn GroupCapture, case: i64, player: u64, g: u64, units: 
         }
     });
     r.i32(h.random());
-    r.commit();
 }
 
 /// A goal queue's goals in order.

@@ -88,9 +88,6 @@ impl GroupCapture for Game {
         goals::ee_units_goal_point(GoalAction::Location, goal, 0, &mut point, true);
         point
     }
-    fn pending_count(&mut self, player: u64) -> u32 {
-        crate::units::group_host::with_lists(player, |groups| groups.pending.len() as u32)
-    }
     fn random(&mut self) -> i32 {
         crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i32
     }
