@@ -31,20 +31,22 @@ pub trait CuMoreHost: CuHost {
         self.set_unit_transformation(unit, unit, &transform.m);
     }
     fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool);
-    /// `EESimCaptureRecord::Active()`
-    fn capture_active(&mut self) -> bool;
-    /// a record's commit
-    fn commit(&mut self, r: &Record);
 }
 
 /// `QueueResearch(technology, front)`: the queue's body; a capture records TQRS (the player, unit, class type,
-/// technology, front flag and the queue's size before and after).
-pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: i32, front: bool) {
-    if !h.capture_active() {
+/// technology, front flag and the queue's size before and after). The caller commits the returned record.
+pub fn queue_research<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i32,
+    front: bool,
+    owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
+) -> Option<Record> {
+    let Some(owner) = owner else {
         h.queue_uncaptured(unit, technology, front);
-        return;
-    }
-    let mut r = Record::new(TQRS);
+        return None;
+    };
+    let mut r = Record::for_recording(TQRS, owner);
     r.i32(h.read_record(unit, Query::PlayerId) as i32);
     r.i32(h.read_record(unit, Query::UnitId) as i32);
     r.i32(h.read_record(unit, Query::Class(ClassField::UnitType)) as i32);
@@ -53,7 +55,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: 
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
     h.queue_uncaptured(unit, technology, front);
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
-    h.commit(&r);
+    Some(r)
 }
 
 /// `ResizeTurretAngles(count)`: a new array of `count` zeros (none for 0).
@@ -228,12 +230,6 @@ pub mod game {
 
         fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
             crate::units::cu_cargo::queue_research(&mut Game::default(), unit, i64::from(technology), front);
-        }
-        fn capture_active(&mut self) -> bool {
-            crate::app::capture_record::active()
-        }
-        fn commit(&mut self, r: &Record) {
-            r.commit();
         }
     }
 
