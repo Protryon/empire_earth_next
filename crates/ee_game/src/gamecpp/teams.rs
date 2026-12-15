@@ -147,16 +147,6 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
 
 // ---- the main game form's team reads (were EEUIFMainGame.cpp's shims: screens main_form_calls.rs)
 
-/// Read the winning player and seconds remaining for the team's wonder victory.
-pub fn ee_screenscpp_team_wonder_countdown(team: u32, value: &mut u32) -> usize {
-    crate::civilization::ee_gamecpp_wonder_countdown(team as usize, value) as usize
-}
-
-/// `gWorld.GetNumTeams()`.
-pub fn ee_screenscpp_mf_num_teams() -> i64 {
-    teams::snapshot().teams.len() as i64
-}
-
 /// `gWorld.mTeams.size() > 0`.
 pub fn ee_screenscpp_mf_has_teams() -> bool {
     !teams::snapshot().teams.is_empty()
