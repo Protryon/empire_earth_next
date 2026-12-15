@@ -503,6 +503,7 @@ impl PlayerTick {
             (player, view.expect("player view"))
         });
         super::tick::run_ordered_units(
+            owner,
             first.into_iter().chain(later),
             |(player, initial_view)| update_player(&mut LivePlayer { owner, player, tick: self, initial_view }),
             step,
