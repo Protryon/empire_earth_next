@@ -278,11 +278,11 @@ impl Stream for EeScenarioStream<'_> {
     }
     fn entry_count(&mut self, slot: TriggerList) -> u32 {
         let t = self.element_id();
-        store::with(|s| s.entry_count(t, slot)) as u32
+        super::world_views::read_world(|w| w.scenario().entry_count(t, slot)) as u32
     }
     fn entry_at(&mut self, slot: TriggerList, index: u32) -> EeScenarioEntry {
         let t = self.element_id();
-        store::with(|s| s.trigger_entry(t, slot, index as usize))
+        super::world_views::read_world(|w| w.scenario().trigger_entry(t, slot, index as usize))
     }
     fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let t = self.element_id();
@@ -294,20 +294,23 @@ impl Stream for EeScenarioStream<'_> {
         let result = record_io(kind, id, self.file, self.major, self.minor, false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
-        let keep = result == 0
-            && match kind {
-                ScenarioElementKind::Conditions => !store::with_condition(id, |c| {
-                    c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && c.mFields.mObjectIndex == 0
-                })
-                .unwrap_or(false),
-                ScenarioElementKind::Pending => !store::with(store::ScenarioStore::loading_scenario),
-                _ => true,
-            };
-        if keep {
-            store::with_manager_mut(self.manager_id(), |mgr| mgr.lists.list_mut(kind).push(id));
-        } else {
-            store::remove_element(id);
-        }
+        store::with_mut(|s| {
+            let keep = result == 0
+                && match kind {
+                    ScenarioElementKind::Conditions => !s.element(id).and_then(|e| e.as_condition()).is_some_and(|c| {
+                        c.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && c.mFields.mObjectIndex == 0
+                    }),
+                    ScenarioElementKind::Pending => !s.loading_scenario(),
+                    _ => true,
+                };
+            if keep {
+                if let Some(manager) = s.manager_mut(self.manager_id()) {
+                    manager.lists.list_mut(kind).push(id);
+                }
+            } else {
+                s.remove_element(id);
+            }
+        });
         result
     }
     fn element_save(&mut self, kind: ScenarioElementKind, index: u32) -> i32 {
@@ -751,7 +754,8 @@ mod tests {
                 if kind == Triggers {
                     let mid = s.manager_id();
                     let loaded = store::with_manager(mid, |m| m.lists.list(kind)[0]).unwrap();
-                    store::with(|store| {
+                    crate::scenario::world_views::read_world(|world| {
+                        let store = world.scenario();
                         use super::super::trigger_members::TriggerList;
                         assert_eq!(
                             store.trigger_entry(loaded, TriggerList::Conditions, 0),
