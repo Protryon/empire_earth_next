@@ -98,7 +98,7 @@ pub fn ee_screens_gate_clear_ghosts(
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     crate::screens::ui14a_direct::pl_gate_unhighlight(player, wall_type);
-    let _ghosts = session.ghost_units.lock();
+    let _ghosts = session.ghost_units.section.lock();
     crate::screens::cpp_direct::world_clear_ghosts();
 }
 

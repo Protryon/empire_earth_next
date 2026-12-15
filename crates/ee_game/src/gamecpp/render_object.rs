@@ -1277,8 +1277,8 @@ fn fill_doppelganger_unit(
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records(session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut record = EeGfxListGhost::default();
-    let _guard = session.ghost_units.lock();
-    for obj in ee_sim::app::ghosts::draw_records() {
+    let _guard = session.ghost_units.section.lock();
+    for obj in ee_sim::app::ghosts::draw_records(&session.ghost_units) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
         let upgrade = super::records::player_upgrade(g.mPlayer.raw(), obj.class.kind as u32);

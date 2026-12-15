@@ -588,11 +588,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 })
             })
         }
-        O::GhostsChanged => {
-            let _guard = gc::WorldReadGuard::acquire();
-            ee_sim::app::ghosts::set_changed(true);
-            0
-        }
         O::GhostLocationToTile | O::GhostSetFarmSlot => {
             if p == 0 {
                 return Some(0);

@@ -459,12 +459,12 @@ pub mod game {
     }
 
     pub struct Preview<'a, C> {
-        pub(crate) section: &'a std::sync::Arc<ee_base::ts::safe::OwnedSection>,
+        pub(crate) preview: &'a crate::app::ghosts::GhostPreview,
         pub(crate) queries: C,
     }
     impl<'a, C> Preview<'a, C> {
-        pub fn new(queries: C, section: &'a std::sync::Arc<ee_base::ts::safe::OwnedSection>) -> Self {
-            Self { queries, section }
+        pub fn new(queries: C, preview: &'a crate::app::ghosts::GhostPreview) -> Self {
+            Self { queries, preview }
         }
     }
 }

@@ -651,7 +651,7 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
 pub(crate) fn sc_mg_clear_ghosts(form: usize) {
     let Some(state) = super::world_form::get_by_key(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
-    let _ghosts = hud.session.ghost_units.lock();
+    let _ghosts = hud.session.ghost_units.section.lock();
     super::cpp_direct::world_clear_ghosts();
 }
 

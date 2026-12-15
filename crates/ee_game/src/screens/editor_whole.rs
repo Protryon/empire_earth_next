@@ -280,11 +280,11 @@ pub enum SewKind {
 pub struct SewActionRef(std::sync::Arc<std::sync::Mutex<PostedAction>>);
 
 // Pick-up posts work that may run after the tab has been replaced. Retain
-// only its placement section, without retaining the editor or the world.
+// only its placement preview, without retaining the editor or the world.
 #[derive(Default)]
 struct PostedAction {
     value: Option<SewAction>,
-    section: Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
 }
 
 impl SewActionRef {
@@ -297,12 +297,12 @@ impl SewActionRef {
         Self(Default::default())
     }
 
-    pub(crate) fn retain_placement(&self, section: &std::sync::Arc<ee_base::ts::safe::OwnedSection>) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).section = Some(section.clone());
+    pub(crate) fn retain_placement(&self, preview: &std::sync::Arc<ee_sim::app::ghosts::GhostPreview>) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).preview = Some(preview.clone());
     }
 
-    pub(crate) fn placement(&self) -> Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).section.clone()
+    pub(crate) fn placement(&self) -> Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).preview.clone()
     }
 
     /// Takes the inner `SewAction` out while running `f` so re-entrant callbacks never deadlock.
@@ -332,10 +332,10 @@ fn posted_move_retains_the_section_after_pickup_returns() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     action.with(|_| action.retain_placement(&session.ghost_units)).unwrap();
     drop(action);
-    let section = queued.placement().unwrap();
-    assert!(std::sync::Arc::ptr_eq(&section, &session.ghost_units));
+    let preview = queued.placement().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&preview, &session.ghost_units));
     drop(session);
-    let _guard = section.lock();
+    let _guard = preview.section.lock();
 }
 
 impl core::fmt::Debug for SewActionRef {

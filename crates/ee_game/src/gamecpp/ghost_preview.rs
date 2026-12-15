@@ -77,10 +77,8 @@ pub(crate) fn preview_gate_at(
 
 /// Wall construction and the headless editor only require footprint queries.
 /// Building this host must not read the viewport or the mouse.
-pub(crate) fn footprint(
-    section: &std::sync::Arc<ee_base::ts::safe::OwnedSection>,
-) -> impl ee_sim::units::ghost_body::GhostHost + '_ {
-    Preview::new(Cursor(Ge2DPoint::default()), section)
+pub(crate) fn footprint(preview: &ee_sim::app::ghosts::GhostPreview) -> impl ee_sim::units::ghost_body::GhostHost + '_ {
+    Preview::new(Cursor(Ge2DPoint::default()), preview)
 }
 
 pub(crate) fn fill_ghost_square(session: &ee_sim::world::game_hooks::SharedWorld, ghost: u64) {

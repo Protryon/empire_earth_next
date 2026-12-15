@@ -35,8 +35,7 @@ pub enum EeSimDriverSed {
     PlayerEnemy,
     NodeUnitPlayer,
     // the ghosts
-    GhostsChanged,
-    GhostCount,
+    GhostCount = Self::NodeUnitPlayer as u32 + 2,
     GhostAt,
     GhostUnitType = Self::GhostAt as u32 + 2,
     GhostTileSize,
