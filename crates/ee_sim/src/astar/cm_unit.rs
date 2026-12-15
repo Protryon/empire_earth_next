@@ -143,8 +143,7 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::cm_capture::Query;
-    use crate::astar::cm_queries::are_connected;
+    use crate::astar::cm_capture::{Kind, Query};
     use crate::astar::world_view::{cm, read_world};
     use crate::world::UnitView;
 
@@ -224,8 +223,9 @@ mod game {
 
     /// Safe internal entry for `CanGetTo(unit, x, y)` with its CNTQ record.
     pub(crate) fn can_get_to_unit_safe(unit: u64, (x, y): (i32, i32)) -> bool {
-        let input = read_world(|world| ReachInput::read(world, unit)).expect("a live unit");
-        let q = Query::new(6);
+        let (input, q) = read_world(|world| {
+            (ReachInput::read(world, unit).expect("a live unit"), Query::in_world(world, Kind::CanGetTo))
+        });
         q.i(i64::from(input.id));
         q.i(x as i64);
         q.i(y as i64);
@@ -254,8 +254,7 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(unit: u64, now: bool) {
-        let q = Query::new(24);
-        let (id, wall_info) = read_world(|world| {
+        let (q, id, wall_info) = read_world(|world| {
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let info = u.map(|u| {
@@ -263,7 +262,7 @@ mod game {
                 let c = u.class_in(world);
                 (world.map().is_some(), foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
             });
-            (id, info)
+            (Query::in_world(world, Kind::UpdateWallUnit), id, info)
         });
         q.i(id);
         q.i(now as i64);
@@ -302,14 +301,16 @@ mod game {
 
     /// Safe internal entry for `AreConnectedForUnit(unit, first, second)`.
     pub(crate) fn connected_for_unit_safe(unit: u64, (first, second): (u64, u64)) -> bool {
-        let (id, flags) = read_world(|world| connection_flags(world, unit));
-        let q = Query::new(13);
-        q.i(id);
-        q.area(first);
-        q.area(second);
-        let result = are_connected(first, second, flags);
-        q.i(result as i64);
-        result
+        read_world(|world| {
+            let (id, flags) = connection_flags(world, unit);
+            let q = Query::in_world(world, Kind::ConnectedForUnit);
+            q.i(id);
+            q.area_in(world, first);
+            q.area_in(world, second);
+            let result = crate::astar::cm_query::are_connected(world.areas(), first, second, flags);
+            q.i(result as i64);
+            result
+        })
     }
 
     /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).

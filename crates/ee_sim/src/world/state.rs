@@ -132,8 +132,6 @@ pub struct World {
     pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
-    /// Capture only the outermost continent query. Its record is owned by the query.
-    pub(crate) cm_capturing: bool,
     /// Nested path-manager capture records for this world.
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
@@ -223,7 +221,6 @@ impl Default for World {
             path_manager: None,
             continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
-            cm_capturing: false,
             path_scopes: Vec::new(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]

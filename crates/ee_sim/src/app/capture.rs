@@ -70,6 +70,7 @@ pub enum AreaTick {
 
 #[derive(Default)]
 pub struct Recording {
+    pub(crate) continent_query: std::sync::atomic::AtomicBool,
     pub(super) sight: super::sight_capture::Scopes,
     stream: OnceLock<Option<Mutex<CaptureStream<BufWriter<File>>>>>,
 }

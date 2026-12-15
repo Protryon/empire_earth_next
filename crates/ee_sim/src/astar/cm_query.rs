@@ -149,7 +149,7 @@ pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bo
 }
 
 /// `AreConnected`: the same continent, or a non-zero equal chain number of the chain the flags need.
-pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
+pub(super) fn are_connected(areas: &objects::AreaTable, first: u64, second: u64, flags: i32) -> bool {
     if first == second && first != 0 {
         return true;
     }
@@ -160,9 +160,12 @@ pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
     if chain < 0 {
         return false;
     }
-    let a = objects::with_continent(first, |rec| rec.counts[chain as usize]).unwrap_or(0);
-    let b = objects::with_continent(second, |rec| rec.counts[chain as usize]).unwrap_or(0);
-    a != 0 && a == b
+    let count = |h| match areas.payload(h) {
+        Some(objects::AreaPayload::Continent(c)) => c.rec.counts[chain as usize],
+        _ => 0,
+    };
+    let a = count(first);
+    a != 0 && a == count(second)
 }
 
 /// `GetLargestContinent(kind)`: the id of the largest continent of that category, 0 if none.
@@ -268,9 +271,10 @@ mod tests {
 
     #[test]
     fn connections() {
-        assert!(!are_connected(0, 0, 1));
-        assert!(are_connected(7, 7, 0));
-        assert!(!are_connected(7, 0, 1));
+        let areas = objects::AreaTable::default();
+        assert!(!are_connected(&areas, 0, 0, 1));
+        assert!(are_connected(&areas, 7, 7, 0));
+        assert!(!are_connected(&areas, 7, 0, 1));
     }
 
     #[test]
