@@ -424,7 +424,9 @@ pub(crate) mod game {
             goal_obj::invoke(goal, GoalAction::StartAction, (0, 0)) as u32
         }
         fn production_population(&mut self, unit: u64) -> i32 {
-            crate::cp::player_world::total_population(rec::unit_player_handle(unit), true, false) as i32
+            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
+            crate::cp::player_world::total_population(player, true, false) as i32
         }
         fn is_aircraft(&mut self, class: u64) -> bool {
             crate::units::cu_fwd_view::is_aircraft(class) != 0

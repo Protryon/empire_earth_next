@@ -115,7 +115,7 @@ fn location(unit: u64) -> [f32; 3] {
 
 /// `mPlayer` (an `EEPlayer*`)
 pub(crate) fn owner(unit: u64) -> u64 {
-    crate::units::rec::unit_player_handle(unit)
+    super::cu_view::LocalOwnership.live(unit).owner
 }
 
 /// Resolve the owner and producing type together. Player callbacks must
@@ -132,11 +132,13 @@ pub(super) fn unit_type(unit: u64) -> i32 {
     owner_and_type(unit).1
 }
 
+pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
+    crate::units::rec::ClassRef::Handle(class).resolve(world).is_some_and(crate::units::cls_dispatch::is_aircraft)
+}
+
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    i64::from(
-        crate::units::host_fwd::with_class(class, |c, _| crate::units::cls_dispatch::is_aircraft(c)).unwrap_or(false),
-    )
+    i64::from((super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| is_aircraft_in(t.world, class)))
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
@@ -188,7 +190,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))
     }
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        is_aircraft(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get)) != 0
+        (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|t| match selected {
+            Some(cls) => is_aircraft_in(t.world, cls.get()),
+            None => t
+                .unit()
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(t.world))
+                .is_some_and(crate::units::cls_dispatch::is_aircraft),
+        })
     }
     fn transport_domains(&mut self, unit: u64) -> u8 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mDomains).unwrap_or(0)
@@ -484,7 +493,7 @@ impl Relocation for LiveUnit {
             player_lists::player_off_map(origin.owner, player_lists::OffMapOp::Remove { unit });
         }
         if origin.complex && (tx == OFF_MAP || x == OFF_MAP) {
-            cu_view::UnitEdit::FinishCollisionPass.apply(unit);
+            Simple.records(|w| cu_view::UnitEdit::FinishCollisionPass.apply_in(w, unit));
         }
         if with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
             && !self.cloaked_enemy()
@@ -576,7 +585,7 @@ impl UnitLife for LiveUnit {
         with_unit(self.0, |u| i64::from(u.unit.mHitPoints)).unwrap_or_default()
     }
     fn write_points(&mut self, value: i32) {
-        crate::units::cu_view::UnitEdit::HitPoints(value).apply(self.0)
+        Simple.records(|w| crate::units::cu_view::UnitEdit::HitPoints(value).apply_in(w, self.0));
     }
     fn refresh(&mut self) {
         use crate::units::rec;
@@ -598,18 +607,16 @@ impl UnitLife for LiveUnit {
     fn begin_death(&mut self) {
         use crate::units::{dm_body, rec};
         let unit = self.0;
-        let (tile, off_map) = rec::with_unit_and_class(unit, |w, u, _| {
+        let (tile, off_map, player) = rec::with_unit_and_class(unit, |w, u, _| {
             (
                 u.rts.mTile.and_then(|t| w.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64),
                 i64::from(u.rts.mTileX) == crate::units::eu_body::OFF_MAP,
+                rec::player_handle_in(w, u.rts.mPlayer),
             )
         })
         .unwrap_or_default();
         if off_map {
-            crate::units::player_lists::player_off_map(
-                owner(unit),
-                crate::units::player_lists::OffMapOp::Remove { unit },
-            );
+            crate::units::player_lists::player_off_map(player, crate::units::player_lists::OffMapOp::Remove { unit });
         }
         sight_here(unit, false);
         // Sight updates can change the image list. Keep the original tile,
@@ -670,11 +677,13 @@ impl UnitLife for LiveUnit {
         .unwrap_or_default()
     }
     fn clear_resource(&mut self) {
-        crate::units::cu_view::UnitEdit::ResourceAmount(0).apply(self.0)
+        Simple.records(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, self.0));
     }
     fn take(&mut self, amount: i32) -> i32 {
-        crate::units::cu_view::UnitEdit::TakeResource(amount).apply(self.0);
-        with_unit(self.0, |u| u.unit.mResourceAmount).unwrap_or_default()
+        Simple.records(|w| {
+            crate::units::cu_view::UnitEdit::TakeResource(amount).apply_in(w, self.0);
+            crate::units::rec::unit_in(w, self.0).map_or(0, |u| u.unit.mResourceAmount)
+        })
     }
     fn restore_sight(&mut self) {
         sight_here(self.0, true);

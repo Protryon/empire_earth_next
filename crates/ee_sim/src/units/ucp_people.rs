@@ -768,7 +768,8 @@ pub mod game {
             })
         }
         fn owner(&self, unit: u64) -> u64 {
-            rec::unit_player_handle(unit)
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)))
         }
         fn stats(&self, unit: u64) -> u64 {
             rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or_default()

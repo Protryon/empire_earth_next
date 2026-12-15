@@ -24,12 +24,22 @@ pub(crate) fn player_view<'t>(
     crate::units::rec::player_view(t, player)
 }
 
-pub(crate) use crate::units::rec::with_class_ref as with_class;
 pub(crate) use crate::units::rec::with_unit_and_class;
+
+/// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
+pub(crate) fn class_fields_in(
+    world: &crate::World,
+    class: u64,
+) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
+    crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
+}
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
-    with_class(class, |c, _| c.fields)
+    if class == 0 {
+        return None;
+    }
+    (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| class_fields_in(t.world, class))
 }
 
 pub(crate) use crate::units::player::with_player;
@@ -123,20 +133,27 @@ fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     }
 }
 
-/// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `kind`, else 0.
-pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
+pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u64 {
     if class == 0 {
         return 0;
     }
-    let Some(cat) = with_class(class, |c, _| c.fields.mCategory as usize) else {
+    let Some(cat) = class_fields_in(world, class).map(|f| f.mCategory as usize) else {
         return 0;
     };
-    if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & kind != 0
+    if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & mask != 0
     {
         class
     } else {
         0
     }
+}
+
+/// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `mask`, else 0.
+pub(crate) fn class_of_kind(class: u64, mask: u64) -> u64 {
+    if class == 0 {
+        return 0;
+    }
+    (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| class_of_kind_in(t.world, class, mask))
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
@@ -225,7 +242,13 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 
 /// Charge the player for the class technology (shared by the UB and world statements).
 pub(super) fn pay_class(player: u64, class: u64) {
-    let tech_id = i64::from(crate::units::uu_body::ClassSummary::lookup(class).technology);
+    let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| {
+        crate::units::rec::ClassRef::Handle(class).resolve(t.world).map_or(0, |c| i64::from(c.fields.mTechnology))
+    });
+    pay_class_tech(player, tech_id);
+}
+
+pub(super) fn pay_class_tech(player: u64, tech_id: i64) {
     let node = tech_node_ptr(player, tech_id);
     crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
 }

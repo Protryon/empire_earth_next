@@ -248,9 +248,15 @@ mod game {
             crate::combat::goal_attack::attack_of(self.current_goal(unit)).target
         }
         fn building(&mut self, unit: u64) -> bool {
-            let k = rec::unit_class_handle(unit);
-            crate::units::cls_dispatch::class_is_land_building(k)
-                || crate::units::host_fwd::with_class(k, |cf, _| cf.fields.mIsWall).unwrap_or(false)
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|target| {
+                target
+                    .unit()
+                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(target.world))
+                    .is_some_and(|c| {
+                        crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall
+                    })
+            })
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
             let mut io = rust_goal::EeUnitsGoalIo::default();

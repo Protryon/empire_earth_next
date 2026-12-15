@@ -1327,7 +1327,8 @@ pub trait UcHost {
         panic!("unexpected population limit for {unit}");
         #[cfg(not(test))]
         {
-            let player = crate::units::rec::unit_player_handle(unit);
+            let player = (super::unit_queries::UnitQueries { unit, class: 0 })
+                .inspect_link(|world, u| crate::units::rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)));
             crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
         }
     }

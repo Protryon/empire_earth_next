@@ -74,7 +74,8 @@ impl Repair {
         self.read(|u| u.pending_load_refs().map_or(0, f))
     }
     fn player(&self) -> u64 {
-        rec::unit_player_handle(self.unit)
+        crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }
+            .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)))
     }
     fn has_class(&self) -> bool {
         self.read(|u| u.unit.mUnitClass.is_some())

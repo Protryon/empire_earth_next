@@ -34,7 +34,8 @@ pub(crate) enum UnitEdit {
 impl UnitEdit {
     #[cfg(not(test))]
     pub(crate) fn apply(self, unit: u64) {
-        crate::world::game_hooks::with_world_mut(|w| self.apply_in(w, unit));
+        use super::UnitRecords;
+        super::Game.records(|w| self.apply_in(w, unit));
     }
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: u64) {
         // Stage the new owner before assigning the slot, even during a reload.
@@ -207,5 +208,95 @@ mod eu_world_tests {
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, i32::MAX);
         CopyResourceAmount(0).apply_in(&mut w, dst);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, 0);
+    }
+
+    #[test]
+    fn unit_edit_and_class_ref_stay_isolated_across_two_worlds_with_identical_ids() {
+        use crate::ids::{ClassId, PlayerId, SavedUnitId};
+        use crate::units::rec::ClassRef;
+        use crate::units::uc_create::ClassProfile;
+        use crate::units::uu_body::ClassSummary;
+        use crate::world::UnitClass;
+
+        let mut world_a = crate::World::new();
+        let mut world_b = crate::World::new();
+
+        let slot = ClassId::new(1);
+        let proj_slot = ClassId::new(2);
+        let mut cls_a = UnitClass::new();
+        cls_a.fields.mCategory = 3; // airborne in SurvivedHit
+        cls_a.fields.mUnitType = 101;
+        cls_a.fields.mTechnology = 11;
+        cls_a.links.mProjectileClass = Some(proj_slot);
+        let cls_handle_a = world_a.unit_classes_mut().insert(slot, cls_a);
+        let proj_a = world_a.unit_classes_mut().insert(proj_slot, UnitClass::new());
+
+        let mut cls_b = UnitClass::new();
+        cls_b.fields.mCategory = 6; // land citizen (non-airborne)
+        cls_b.fields.mUnitType = 202;
+        cls_b.fields.mTechnology = 22;
+        cls_b.links.mProjectileClass = Some(proj_slot);
+        let cls_handle_b = world_b.unit_classes_mut().insert(slot, cls_b);
+        let proj_b = world_b.unit_classes_mut().insert(proj_slot, UnitClass::new());
+
+        let pid = PlayerId::new(1).unwrap();
+        let mut player_a = Box::new(crate::world::Player::new());
+        player_a.rts.mPlayerID = 1;
+        let player_handle_a = player_a.as_handle();
+        world_a.set_player(pid, player_a);
+
+        let mut player_b = Box::new(crate::world::Player::new());
+        player_b.rts.mPlayerID = 1;
+        let player_handle_b = player_b.as_handle();
+        world_b.set_player(pid, player_b);
+
+        let (id_a, unit_a) = world_a.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id_b, unit_b) = world_b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        assert_eq!(id_a, id_b);
+        world_a.units_mut().register_saved_id(SavedUnitId::new(7), id_a);
+        world_b.units_mut().register_saved_id(SavedUnitId::new(7), id_b);
+
+        // ClassRef::resolve, ClassProfile::in_world, and ClassSummary::in_world isolate slots and handles per world.
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.mUnitType, 101);
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.mUnitType, 202);
+        assert!(ClassRef::Handle(cls_handle_a).resolve(&world_b).is_none());
+        assert!(ClassRef::Handle(cls_handle_b).resolve(&world_a).is_none());
+        assert_eq!(ClassProfile::in_world(&world_a, slot).unwrap().projectile, proj_a);
+        assert_eq!(ClassProfile::in_world(&world_b, slot).unwrap().projectile, proj_b);
+        assert_eq!(ClassSummary::in_world(&world_a, cls_handle_a).technology, 11);
+        assert_eq!(ClassSummary::in_world(&world_b, cls_handle_b).technology, 22);
+
+        // Apply edits in each world and verify cross-world handles and shared IDs never bleed across worlds.
+        ComplexSelf.apply_in(&mut world_a, unit_a);
+        ComplexSelf.apply_in(&mut world_b, unit_b);
+        Class(cls_handle_a).apply_in(&mut world_a, unit_a);
+        Class(cls_handle_b).apply_in(&mut world_b, unit_b);
+        Player(player_handle_a).apply_in(&mut world_a, unit_a);
+        Player(player_handle_b).apply_in(&mut world_b, unit_b);
+        HitPoints(80).apply_in(&mut world_a, unit_a);
+        HitPoints(120).apply_in(&mut world_b, unit_b);
+        ResourceAmount(50).apply_in(&mut world_a, unit_a);
+        ResourceAmount(90).apply_in(&mut world_b, unit_b);
+
+        // Foreign unit handle and foreign class handle must be no-ops / None in the other world.
+        HitPoints(999).apply_in(&mut world_b, unit_a);
+        TakeResource(20).apply_in(&mut world_a, unit_a);
+        assert_eq!(world_a.units().get(id_a).unwrap().unit.mResourceAmount, 30);
+        assert_eq!(world_b.units().get(id_b).unwrap().unit.mResourceAmount, 90);
+        assert_eq!(world_b.units().get(id_b).unwrap().unit.mHitPoints, 120);
+
+        // SurvivedHit resolves the shared ClassId(1) inside each world's own UnitClassTable.
+        for w in [&mut world_a, &mut world_b] {
+            let cx = &mut w.units_mut().get_mut(id_a).unwrap().complex;
+            cx.mAmmunition = 4;
+            cx.mFlightTime = 500;
+            cx.mTargetSearchTimer = 17;
+        }
+        SurvivedHit(1).apply_in(&mut world_a, unit_a);
+        SurvivedHit(1).apply_in(&mut world_b, unit_b);
+        assert_eq!(world_a.units().get(id_a).unwrap().complex.mFlightTime, 0);
+        assert_eq!(world_b.units().get(id_b).unwrap().complex.mFlightTime, 500);
+        assert_eq!(rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer), player_handle_a,);
+        assert_eq!(rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer), player_handle_b,);
     }
 }

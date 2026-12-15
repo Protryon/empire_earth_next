@@ -271,7 +271,9 @@ pub(crate) mod game {
             UcaRust::landing_point(self, unit, target)
         }
         fn total_population(&self, unit: u64) -> i32 {
-            crate::cp::player_world::total_population(rec::unit_player_handle(unit), false, false) as i32
+            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
+            crate::cp::player_world::total_population(player, false, false) as i32
         }
         fn clear_built(&mut self, unit: u64) {
             cu_body::game::clear_built(unit)
@@ -285,7 +287,9 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            host_fwd::add_event(rec::unit_player_handle(unit), x, y, host_fwd::NO_SOURCE, 2, 0x274e);
+            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
+            host_fwd::add_event(player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
         }
     }
 }

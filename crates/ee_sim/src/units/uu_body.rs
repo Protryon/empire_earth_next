@@ -327,9 +327,8 @@ impl ClassSummary {
         }
     }
 
-    #[cfg(not(test))]
-    pub(super) fn lookup(key: impl Into<crate::units::rec::ClassRef>) -> Self {
-        crate::units::rec::with_class_ref(key, |c, _| Self::read(c)).unwrap_or_default()
+    pub(crate) fn in_world(w: &crate::World, key: impl Into<crate::units::rec::ClassRef>) -> Self {
+        key.into().resolve(w).map(Self::read).unwrap_or_default()
     }
 
     pub(super) fn slot(unit_type: i64) -> Option<crate::units::rec::ClassRef> {
@@ -1519,7 +1518,8 @@ pub mod game {
         }
 
         fn pay(&mut self, player: u64, class: u64) {
-            crate::units::host_fwd::pay_class(player, class);
+            let tech = self.inspect_world(|w| ClassSummary::in_world(w, class).technology);
+            crate::units::host_fwd::pay_class_tech(player, i64::from(tech));
         }
         fn pay_placed_site(&mut self, unit: u64) {
             self.step_unit(unit, |step| step.pay_placed_site());
@@ -1760,10 +1760,12 @@ pub mod game {
             })
         }
         fn class(&self, handle: u64) -> ClassSummary {
-            ClassSummary::lookup(handle)
+            self.inspect_world(|w| ClassSummary::in_world(w, handle))
         }
         fn class_at(&self, unit_type: i64) -> ClassSummary {
-            ClassSummary::slot(unit_type).map(ClassSummary::lookup).unwrap_or_default()
+            self.inspect_world(|w| {
+                ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(w, slot)).unwrap_or_default()
+            })
         }
         fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
             crate::units::player_units::UnitQuery::Next { player, previous }

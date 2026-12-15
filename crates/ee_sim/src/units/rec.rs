@@ -370,6 +370,7 @@ pub(super) struct Tick {
 }
 
 /// Lookup in the registered class table, either from an object link or a table slot.
+#[derive(Clone, Copy)]
 pub enum ClassRef {
     Handle(u64),
     Slot(crate::ids::ClassId),
@@ -378,6 +379,12 @@ pub enum ClassRef {
 impl From<u64> for ClassRef {
     fn from(handle: u64) -> Self {
         Self::Handle(handle)
+    }
+}
+
+impl From<crate::ids::ClassId> for ClassRef {
+    fn from(id: crate::ids::ClassId) -> Self {
+        Self::Slot(id)
     }
 }
 
@@ -495,7 +502,7 @@ mod terrain_tests {
 
     #[test]
     fn class_projection_resolves_slots_and_links_in_the_same_catalog() {
-        use super::{ClassProjection, ClassQuery, ClassRef, UnitClass, UnitClassTable};
+        use super::{ClassRef, UnitClass, UnitClassTable};
         use crate::ids::ClassId;
 
         let mut world = crate::World::new();
@@ -508,15 +515,15 @@ mod terrain_tests {
             class.links.mProjectileClass.and_then(|id| classes.get(id)).map(UnitClass::as_handle)
         };
         for key in [ClassRef::Handle(handle), ClassRef::Slot(source)] {
-            assert_eq!(ClassProjection { key, project }.read(world.unit_classes()), Some(Some(projectile)));
+            assert_eq!(key.resolve(&world).map(|c| project(c, world.unit_classes())), Some(Some(projectile)));
         }
         let query = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
         assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
         world.unit_classes_mut().set_slot(target, 0);
-        assert_eq!(ClassProjection { key: ClassRef::Slot(source), project }.read(world.unit_classes()), Some(None));
+        assert_eq!(ClassRef::Slot(source).resolve(&world).map(|c| project(c, world.unit_classes())), Some(None),);
         world.clear_unit_classes();
         assert!(query.resolve(&world).dispatch().is_none());
-        assert_eq!(ClassProjection { key: ClassRef::Handle(handle), project }.read(world.unit_classes()), None);
+        assert_eq!(ClassRef::Handle(handle).resolve(&world).map(|c| project(c, world.unit_classes())), None);
     }
 
     #[test]

@@ -537,4 +537,30 @@ mod tests {
         assert!(table.is_empty());
         assert_eq!(table.len(), 0);
     }
+
+    #[test]
+    fn class_ref_resolves_shared_class_ids_independently_across_worlds() {
+        use crate::units::rec::ClassRef;
+
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        let id = ClassId::new(4);
+
+        let mut a = UnitClass::new();
+        a.fields.mUnitType = 17;
+        a.set_name_bytes(b"Alpha\0");
+        let handle_a = first.unit_classes_mut().insert(id, a);
+
+        let mut b = UnitClass::new();
+        b.fields.mUnitType = 42;
+        b.set_name_bytes(b"Bravo\0");
+        let handle_b = second.unit_classes_mut().insert(id, b);
+
+        assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
+        assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
+        assert_eq!(ClassRef::Handle(handle_a).resolve(&first).unwrap().fields.mUnitType, 17);
+        assert_eq!(ClassRef::Handle(handle_b).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert!(ClassRef::Handle(handle_a).resolve(&second).is_none());
+        assert!(ClassRef::Handle(handle_b).resolve(&first).is_none());
+    }
 }
