@@ -306,11 +306,6 @@ impl Calamities {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
-    crate::world::game_hooks::environment()?.calamities.class(key)
-}
-
 #[test]
 fn calamities_keep_database_holes_and_restore_order_per_world() {
     let a = crate::World::new();

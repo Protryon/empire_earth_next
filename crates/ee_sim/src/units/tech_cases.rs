@@ -407,12 +407,11 @@ pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool
 pub(super) struct TechnologyCalamity(pub i32);
 
 impl PlayerQuery for TechnologyCalamity {
-    type Output = Option<(i32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
+    type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity as i32);
-        let class =
-            world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index as u32));
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        let class = world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index));
         Some((index, class))
     }
 }
