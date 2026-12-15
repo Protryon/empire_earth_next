@@ -764,7 +764,6 @@ pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
 
 use crate::tech_tree::objects as tt;
-use ee_sim::tech::nodes::EeTechNodeOp;
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()`.
 fn current_tree() -> usize {
@@ -798,11 +797,14 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead) {
     }
 }
 pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
-    let node = tree_node(tree, technology);
-    (tt::walk(node, EeTechNodeOp::DependsOn, on as i32, false, 0) != 0) as i64
+    let tree = tt::live_tree(tree);
+    ee_sim::tech::store::with(|s, _| {
+        let node = s.tree_get(tree, technology as i32).expect("the tree's tech node");
+        i64::from(s.node_depends_on(tree, node, on as i32))
+    })
 }
 pub(crate) fn sh_tree_set_obsoleted(tree: usize, technology: i64, obsoleted: bool) {
-    tt::walk(tree_node(tree, technology), EeTechNodeOp::SetEditorObsoleted, obsoleted as i32, true, 0);
+    crate::tech_tree::host::Game.tree(tree).set_editor_obsoleted(tree_node(tree, technology), obsoleted, true);
 }
 /// `tree->Get(technology)->mEpoch <= tree->mCurrentEpoch`.
 pub(crate) fn sh_tree_epoch_reached(tree: usize, technology: i64) -> bool {

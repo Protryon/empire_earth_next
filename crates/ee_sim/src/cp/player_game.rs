@@ -1007,8 +1007,13 @@ struct ReachEpoch {
     player: u64,
     epoch: i32,
 }
+struct EpochWalk {
+    tree: crate::tech::nodes::BoundTree,
+    node: crate::ids::TechNodeId,
+}
+
 impl PlayerMutation for ReachEpoch {
-    type Output = Option<crate::ids::TechNodeId>;
+    type Output = Option<EpochWalk>;
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
         let tree = w.player_by_handle(self.player)?.objects.mTechnologies?;
         let loading = WorldView::from_world(w).is_some_and(|v| v.loading_saved_game());
@@ -1020,15 +1025,18 @@ impl PlayerMutation for ReachEpoch {
             }
         }
         let id = tech.tree_get(tree, self.epoch)?;
-        tech.node(id)?.is_epoch().then_some(id)
+        if !tech.node(id)?.is_epoch() {
+            return None;
+        }
+        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(tech, id)?, node: id })
     }
 }
 
-fn enter_epoch(cp: &Cp, epoch: i32, node: Option<crate::ids::TechNodeId>) {
+fn enter_epoch(cp: &Cp, epoch: i32, node: Option<EpochWalk>) {
     let s = cp.scope(cpev::ENTER_EPOCH);
     s.i(epoch as i64);
     if let Some(node) = node {
-        crate::tech::tree_objects::walk_epoch(node, crate::tech::nodes::EeTechEpochOp::ResearchKind, 7, true, 0);
+        node.tree.walk().research_epoch_kind(node.node, 7);
     }
     for kind in [
         super::events::EE_CP_FAVORITE_LAND,
@@ -1064,17 +1072,21 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
 pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
     let cp = Cp::of(player);
     if cp.is_epoch(epoch as i64) {
-        use crate::tech::tree_objects as to;
-        let tree = cp.with_player(|p| to::tree_raw(p.objects.mTechnologies));
-        let node = to::tree_get(tree, epoch);
-        let owner = to::tree_player(tree);
-        to::walk_epoch(
-            node.expect("the epoch's node"),
-            crate::tech::nodes::EeTechEpochOp::MediaOfKind,
-            7,
-            loaded,
-            owner,
-        );
+        use crate::units::player::PlayerQuery;
+        struct MediaEpoch(i32);
+        impl PlayerQuery for MediaEpoch {
+            type Output = Option<(EpochWalk, usize)>;
+            fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                let id = world.player_by_handle(player)?.objects.mTechnologies?;
+                let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
+                let owner = crate::tech::tree_objects::TreeOwner(id).read(world, 0);
+                let tree = crate::tech::nodes::BoundTree::of_node(world.tech(), node)?;
+                Some((EpochWalk { tree, node }, owner as usize))
+            }
+        }
+        if let Some((walk, owner)) = MediaEpoch(epoch).query(cp.ctx.player) {
+            walk.tree.walk().epoch_media(walk.node, 7, loaded, owner);
+        }
     }
 }
 
