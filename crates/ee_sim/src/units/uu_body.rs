@@ -525,8 +525,13 @@ pub trait UbHost {
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
     fn clear_garrison(&mut self, unit: u64);
-    fn damage_pair(&self, transfer: DamageTransfer) -> Option<(GraphicEffectHandle, f32)>;
-    fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
+    fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect>;
+    fn create_damage_effect(
+        &mut self,
+        provider: crate::world::effects::Provider,
+        unit: u64,
+        effect: GraphicEffectHandle,
+    );
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
@@ -686,11 +691,19 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
 /// `mParam2 > theFraction`: the same test).
 fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32) {
-    if let Some((effect, threshold)) = h.damage_pair(DamageTransfer { unit, new, old }) {
-        if fraction < threshold {
-            h.create_damage_effect(new, effect);
+    if let Some(effect) = h.damage_pair(DamageTransfer { unit, new, old }) {
+        if fraction < effect.threshold {
+            h.create_damage_effect(effect.provider, new, effect.graphic);
         }
     }
+}
+
+/// The replacement graphic and its owner must survive the threshold check
+/// without holding the class or unit arenas during effect creation.
+pub struct DamageEffect {
+    provider: crate::world::effects::Provider,
+    graphic: GraphicEffectHandle,
+    threshold: f32,
 }
 
 /// The old class determines the threshold and the replacement supplies
@@ -1649,9 +1662,9 @@ pub mod game {
         fn clear_garrison(&mut self, unit: u64) {
             crate::units::uu_cases::clear_garrison(unit);
         }
-        fn damage_pair(&self, transfer: DamageTransfer) -> Option<(GraphicEffectHandle, f32)> {
-            let (source, target, effects) =
-                crate::units::player_units::UnitQuery::Unit(transfer.unit).read(|world, _| {
+        fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
+            let (source, target, effects, provider) = crate::units::player_units::UnitQuery::Unit(transfer.unit)
+                .read(|world, _| {
                     let class = |key| {
                         world
                             .units()
@@ -1662,13 +1675,18 @@ pub mod game {
                             .unwrap_or_default()
                     };
                     let (source, target) = transfer.sources(class, |key| Health::read(world, key).built)?;
-                    Some((source, target, world.shared.graphic_effects.clone()))
+                    Some((source, target, world.shared.graphic_effects.clone(), world.shared.effects))
                 })??;
             let threshold = effects.active_fields(source.raw() as u64).map_or(0., |f| f.mParam2);
-            Some((target, threshold))
+            Some(DamageEffect { provider, graphic: target, threshold })
         }
-        fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
-            crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, false);
+        fn create_damage_effect(
+            &mut self,
+            provider: crate::world::effects::Provider,
+            unit: u64,
+            effect: GraphicEffectHandle,
+        ) {
+            crate::units::host_fwd::create_unit_effect(provider, unit, effect.raw() as u64, false);
         }
         fn unit_class(&self, unit: u64) -> ClassSummary {
             crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()

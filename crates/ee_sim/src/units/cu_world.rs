@@ -613,18 +613,33 @@ pub(super) fn matching_effect<H: CuHost + ?Sized>(
     kind: i64,
 ) -> Option<(usize, std::sync::Arc<crate::tech::area_records::AreaRecords>)> {
     let links = h.affecting_effects(unit)?;
-    for effect in links.items {
+    let graphic = matching_graphic(h, &links, kind)?;
+    Some((graphic, links.records))
+}
+
+fn matching_graphic(
+    h: &mut (impl CuHost + ?Sized),
+    links: &crate::tech::area_records::AreaLinks,
+    kind: i64,
+) -> Option<usize> {
+    for &effect in &links.items {
         let (effect_kind, graphic) = h.affecting_template(&links.records, effect);
         if i64::from(effect_kind) == kind {
-            return Some((crate::ids::AreaGraphicHandle::opt_raw(graphic), links.records));
+            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
         }
     }
     None
 }
 
 #[cfg(not(test))]
-pub fn immunity_graphic(unit: u64) -> Option<usize> {
-    get_effect(&mut crate::units::cu_body::game::Game::default(), unit, 3)
+pub fn immunity_graphic(unit: u64) -> Option<(crate::world::effects::Provider, usize)> {
+    use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+    let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let links = AreaLinks::capture(world, handle, UnitEffectList::Affecting)?;
+        Some((world.shared.effects, links))
+    })??;
+    let graphic = matching_graphic(&mut crate::units::cu_body::game::Game::default(), &links, 3)?;
+    Some((provider, graphic))
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).

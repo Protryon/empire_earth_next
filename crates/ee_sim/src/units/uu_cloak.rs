@@ -43,7 +43,7 @@ pub trait CkHost {
     fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
     fn set_cloak(&mut self, target: Self::Target, handle: u32);
     fn cloak(&mut self, unit: u64) -> (Self::Target, u32);
-    fn destroy(&mut self, handle: u32);
+    fn destroy(&mut self, target: &Self::Target, handle: u32);
 }
 
 /// `(long)` of a small float: a truncation
@@ -306,7 +306,7 @@ pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
     let (target, handle) = h.cloak(unit);
     if handle as i32 > 0 {
-        h.destroy(handle);
+        h.destroy(&target, handle);
         h.set_cloak(target, 0);
     }
 }
@@ -485,8 +485,8 @@ pub mod game {
                 (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
             })
         }
-        fn destroy(&mut self, handle: u32) {
-            host_fwd::destroy_effect(handle);
+        fn destroy(&mut self, target: &Self::Target, handle: u32) {
+            target.destroy(handle);
         }
     }
 
@@ -624,7 +624,7 @@ mod tests {
         fn cloak(&mut self, unit: u64) -> (u64, u32) {
             (unit, self.cloak)
         }
-        fn destroy(&mut self, handle: u32) {
+        fn destroy(&mut self, _: &Self::Target, handle: u32) {
             self.destroyed.push(handle)
         }
     }
