@@ -10,21 +10,35 @@ use crate::World;
 #[derive(Debug, PartialEq)]
 pub(super) enum Release<R> {
     Retained(R),
-    Last { complex: bool },
+    Complex(super::cu_life::PendingModelRelease),
+    Simple,
 }
 
-pub(super) fn release<R>(
-    units: &mut crate::world::unit::Units,
-    id: crate::ids::UnitId,
-    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
-) -> Option<Release<R>> {
-    let holders = units.release_holder(id)?;
-    let unit = units.get(id)?;
-    Some(if holders == 0 {
-        Release::Last { complex: unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT }
-    } else {
-        Release::Retained(inspect(units, unit))
-    })
+impl super::step::UnitStep<'_> {
+    pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
+        let id = self.key?;
+        self.world.units_mut().add_holder(id)?;
+        Some(id)
+    }
+
+    /// Prepare the first FreeNode immediately on the final complex release.
+    /// The model and its callbacks are handled after leaving this step.
+    pub(super) fn release<R>(
+        self,
+        inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+    ) -> Option<Release<R>> {
+        let id = self.key?;
+        let units = self.world.units_mut();
+        let holders = units.release_holder(id)?;
+        let unit = units.get(id)?;
+        Some(if holders != 0 {
+            Release::Retained(inspect(units, unit))
+        } else if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
+        } else {
+            Release::Simple
+        })
+    }
 }
 
 pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
@@ -1947,16 +1961,20 @@ mod tests {
 
     #[test]
     fn final_or_stale_release_never_projects_a_unit() {
-        use crate::world::unit::Units;
-        let mut units = Units::new();
-        let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
-        units.add_holder(id);
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut step = UnitStep::new(&mut world, handle, false);
+        assert_eq!(step.retain(), Some(id));
         assert_eq!(
-            release(&mut units, id, |u, item| (u.holders(id), item.as_handle())),
+            step.release(|u, item| (u.holders(id), item.as_handle())),
             Some(Release::Retained((Some(1), handle)))
         );
-        assert_eq!(release(&mut units, id, |_, _| panic!("final")), Some(Release::<()>::Last { complex: false }));
-        units.remove(id);
-        assert_eq!(release::<()>(&mut units, id, |_, _| panic!("stale")), None);
+        assert_eq!(
+            UnitStep::new(&mut world, handle, false).release(|_, _| panic!("final")),
+            Some(Release::<()>::Simple)
+        );
+        world.units_mut().remove(id);
+        assert_eq!(UnitStep::new(&mut world, handle, false).release::<()>(|_, _| panic!("stale")), None);
     }
 }

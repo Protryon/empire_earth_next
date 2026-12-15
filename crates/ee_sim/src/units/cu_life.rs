@@ -517,13 +517,14 @@ pub(super) fn reset_behavior(
 
 /// Snapshot the previous model after resetting the record or freeing its parts.
 /// Model release runs outside both unit borrows and may retire the unit.
-struct PendingModelRelease {
-    key: crate::ids::UnitId,
+#[derive(Debug, PartialEq)]
+pub(super) struct PendingModelRelease {
+    pub(super) key: crate::ids::UnitId,
     previous: Option<crate::geom::model_handle::ModelHandle>,
 }
 
 impl PendingModelRelease {
-    fn free_parts(step: super::step::UnitStep<'_>) -> Self {
+    pub(super) fn free_parts(step: super::step::UnitStep<'_>) -> Self {
         let key = step.key.expect("live unit");
         let unit = step.world.units_mut().get_mut(key).expect("live unit");
         LifeUpdate::FreeParts.apply(&mut unit.complex);
@@ -534,12 +535,32 @@ impl PendingModelRelease {
         self,
         step: super::step::UnitStep<'_>,
         cleared: super::cu_small::ModelPlacement,
-    ) -> Result<(), crate::ids::UnitId> {
+        last: bool,
+    ) -> Result<bool, crate::ids::UnitId> {
         if step.key != Some(self.key) {
-            return Ok(());
+            return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, step.handle, None)
+        super::eu_more::release_node(step.world, step.handle, None)?;
+        if last {
+            step.world.units_mut().set_holders(self.key, 0);
+        }
+        Ok(true)
+    }
+
+    /// A model or verification callback can retire the original generation.
+    /// Only continue destruction if its node was actually released.
+    #[cfg(not(test))]
+    pub(super) fn free(self, unit: u64, last: bool) -> bool {
+        use super::{eu_more, step::UnitStep};
+        let cleared = super::cu_small::ModelPlacement::replace(self.previous, None);
+        match UnitStep::live(unit, |step| self.finish_free_node(step, cleared, last)) {
+            Ok(released) => released,
+            Err(id) => {
+                eu_more::verify_release(&mut eu_more::game::Game, unit, id);
+                !last || UnitStep::live(unit, |step| step.key == Some(id) && step.world.units_mut().set_holders(id, 0))
+            }
+        }
     }
 
     fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
@@ -658,12 +679,7 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
     }
     #[cfg(not(test))]
     {
-        use super::{eu_more, step::UnitStep};
-        let pending = UnitStep::live(unit, PendingModelRelease::free_parts);
-        let cleared = super::cu_small::ModelPlacement::replace(pending.previous, None);
-        if let Err(id) = UnitStep::live(unit, |step| pending.finish_free_node(step, cleared)) {
-            eu_more::verify_release(&mut eu_more::game::Game, unit, id);
-        }
+        super::step::UnitStep::live(unit, PendingModelRelease::free_parts).free(unit, false);
     }
 }
 
