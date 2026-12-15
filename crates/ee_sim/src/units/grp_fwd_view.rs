@@ -85,9 +85,9 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         }
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
-        let t = crate::world::view::WorldRead::begin();
-        let Some(class) = crate::world::view::ClassView::by_index(&t, kind as usize) else { return 0 };
-        crate::units::uck_dispatch::game::create_unit(class.handle(), 0, tile, player, false) as u64
+        let Ok(slot) = u16::try_from(kind) else { return 0 };
+        crate::units::uck_dispatch::game::create_from_slot(crate::ids::ClassId::new(slot), tile, player).unwrap_or(0)
+            as u64
     }
     fn is_transport(&mut self, id: u32) -> bool {
         inspect_order(id, |order| {
