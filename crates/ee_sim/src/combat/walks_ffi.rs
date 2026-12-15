@@ -11,8 +11,7 @@ use crate::combat::walks::*;
 pub trait TargetCallbacks {
     fn screen(&mut self, unit: EeCombatHandle) -> bool;
     fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    fn disabled(&mut self, unit: EeCombatHandle) -> bool;
+    fn enabled_enemy(&mut self, unit: EeCombatHandle) -> bool;
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
     fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
     fn foundation(&mut self, unit: EeCombatHandle) -> bool;
@@ -68,11 +67,8 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     fn tech_kind_6(&mut self, t: u64) -> bool {
         self.calls.tech_kind_6(t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.calls.not_enemy(t)
-    }
-    fn disabled(&mut self, t: u64) -> bool {
-        self.calls.disabled(t)
+    fn enabled_enemy(&mut self, t: u64) -> bool {
+        self.calls.enabled_enemy(t)
     }
     fn nature(&mut self, t: u64) -> bool {
         with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)

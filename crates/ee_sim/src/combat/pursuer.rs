@@ -10,8 +10,7 @@ use crate::combat::walks::EeCombatHandle;
 pub fn pursuer_of(unit: EeCombatHandle, x: i32, y: i32, host: &mut dyn SearchHost) -> EeCombatHandle {
     let mut best: i32 = -1;
     let mut result: EeCombatHandle = 0;
-    let mut forward = host.list_next(unit, true);
-    let mut backward = host.list_next(unit, false);
+    let [mut forward, mut backward] = host.list_links(unit);
     let mut forward_done = forward == 0 || host.dummy_head(forward);
     let mut backward_done = backward == 0;
     let mut visit = |host: &mut dyn SearchHost, other: EeCombatHandle| {
@@ -29,14 +28,14 @@ pub fn pursuer_of(unit: EeCombatHandle, x: i32, y: i32, host: &mut dyn SearchHos
     while !forward_done || !backward_done {
         if !forward_done {
             visit(host, forward);
-            forward = host.list_next(forward, true);
+            forward = host.list_links(forward)[0];
             forward_done = forward == 0 || host.dummy_head(forward);
         }
         if backward_done {
             continue;
         }
         visit(host, backward);
-        backward = host.list_next(backward, false);
+        backward = host.list_links(backward)[1];
         backward_done = backward == 0;
     }
     result

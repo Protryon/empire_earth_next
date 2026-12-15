@@ -301,11 +301,8 @@ impl TargetHost for Regions {
     fn tech_kind_6(&mut self, t: u64) -> bool {
         self.check("tech_kind_6", t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.check("not_enemy", t)
-    }
-    fn disabled(&mut self, t: u64) -> bool {
-        self.check("disabled", t)
+    fn enabled_enemy(&mut self, t: u64) -> bool {
+        !self.check("not_enemy", t) && !self.check("disabled", t)
     }
     fn nature(&mut self, t: u64) -> bool {
         self.check("nature", t)
