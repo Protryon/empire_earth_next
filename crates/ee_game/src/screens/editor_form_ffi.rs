@@ -537,6 +537,14 @@ pub(crate) fn selected_unit_id(index: u32) -> u32 {
     EDITORS.current().map_or(u32::MAX, |editor| editor.selected_id(index as usize))
 }
 
+/// The selected ID and its registry belong to the same editor, even if
+/// another form becomes active before the caller acts on the selection.
+pub(super) fn selected_unit(index: u32) -> usize {
+    let Some(editor) = EDITORS.current() else { return 0 };
+    let id = editor.selected_id(index as usize);
+    editor.owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
+}
+
 /// Hold the active editor through callbacks that can synchronously change tabs.
 pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) -> i32 {
     let Some(f) = EDITORS.current() else { return 0 };

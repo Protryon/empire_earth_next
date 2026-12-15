@@ -330,7 +330,7 @@ impl SeplHost for Host<'_> {
             &mut [carrier, index, 0, 0],
             &mut [0.0; 4],
             |_, _| {
-                item = crate::screens::editor_seunx_direct::cargo_row(carrier, index);
+                item = crate::screens::editor_seunx_direct::cargo_row(self.1, carrier, index);
                 0
             },
         );

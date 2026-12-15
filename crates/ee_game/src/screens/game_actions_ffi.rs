@@ -563,8 +563,12 @@ pub fn ee_screens_ga_set_location(r: &mut EeScreensGaFields, x: i32, y: i32) {
 
 /// Resolve the selection by id at dispatch. An expired unit is a no-op.
 pub(crate) fn set_camera_unit(r: &mut EeScreensGaFields, id: u32) {
-    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
-    dispatch(|h| Ga::new(r, h).set_unit(unit))
+    dispatch(|h| {
+        let unit = h.owner.map_or(0, |owner| {
+            owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
+        });
+        Ga::new(r, h).set_unit(unit)
+    })
 }
 
 /// The edge scroll's `Update`.
@@ -701,9 +705,11 @@ fn direct_case(
                 (sys::ee_units_uu_footprint_visible(p as u64, cur_pl()) != 0) as i64
             }
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => {
-                ee_sim::units::ffi::UnitLookup::Live.resolve(i[2] as u32) as i64
-            }
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => screen.owner.map_or(0, |owner| {
+                owner.inspect(std::panic::Location::caller(), |w| {
+                    ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i[2] as u32)
+                })
+            }) as i64,
             (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
                 let cls = crate::gamecpp::records::unit_class(p) as u64;
                 sys::ee_units_uu_targetable(0, cls, 0) as i64

@@ -30,34 +30,18 @@ fn pick_unit(x: f32, y: f32) -> usize {
     crate::gamecpp::picker::pick_default_at([x, y], 0, true)
 }
 
-/// `editor->GetSelectedUnit(index)` (the registry's unit of the selection's id).
-fn selected_unit(index: i32) -> usize {
-    let id = super::editor_form_ffi::selected_unit_id(index as u32);
-    ee_sim::units::ffi::UnitLookup::Live.resolve(id)
-}
-
 /// Copy the cargo's identity and display name while the host holds the world.
-pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
-    let selected = selected_unit(carrier);
-    if selected == 0 {
-        return None;
-    }
-    let unit = {
-        let complex = crate::gamecpp::records::complex_of(selected);
-        if complex == 0 {
-            return None;
-        }
-        let handle = try_with_unit(complex, |u| u.complex.mCargo.get(index as usize).copied())??;
-        crate::gamecpp::records::unit_handle_opt(handle)
-    };
-    if unit == 0 {
-        return None;
-    }
-    let name = crate::screens::uit_direct::sh_unit_name_id(unit);
-    Some((
-        crate::screens::ui14a_direct::sh_unit_id(unit),
-        crate::screens::hud_direct::resource_string(name).unwrap_or_default().to_vec(),
-    ))
+pub(crate) fn cargo_row(owner: &crate::sim_world::WorldCell, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
+    let id = super::editor_form_ffi::selected_unit_id(carrier as u32);
+    let (unit_id, name) = owner.inspect(std::panic::Location::caller(), |w| {
+        let selected = ee_sim::units::ffi::resolve_unit_in(w, id)?;
+        let complex = w.units().get(selected.unit.mComplexUnit?)?;
+        let cargo = complex.complex.mCargo.get(index as usize).copied().flatten()?;
+        let unit = w.units().get(cargo)?;
+        let name = unit.unit.mUnitClass.and_then(|key| w.class(key)).map_or(0, |cls| cls.fields.mNameStringID as i64);
+        Some((unit.rts.mUnitID, name))
+    })?;
+    Some((unit_id, crate::screens::hud_direct::resource_string(name).unwrap_or_default().to_vec()))
 }
 
 /// The unit tab's statements answered here (p1 the object, p2 a second one); None for
@@ -161,7 +145,13 @@ pub(crate) fn seunx(
                 player as u64,
             );
         }
-        EE_SCREENS_SEUNX_SELECTED_COMPLEX => slot(crate::gamecpp::records::complex_of(selected_unit(i[0]) as usize)),
+        EE_SCREENS_SEUNX_SELECTED_COMPLEX => {
+            let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
+            slot(owner.inspect(std::panic::Location::caller(), |w| {
+                ee_sim::units::ffi::resolve_unit_in(w, id)
+                    .map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit) as usize)
+            }));
+        }
         EE_SCREENS_SEUNX_CARGO_UNITS => {
             return Some(try_with_unit(p[1], |u| u.complex.mCargo.len() as i32).unwrap_or(0))
         }
@@ -190,7 +180,7 @@ pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]
     use crate::screens::editor_trigx::*;
     match op {
         EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
-            let unit = selected_unit(i[0]);
+            let unit = super::editor_form_ffi::selected_unit(i[0] as u32);
             Some(crate::screens::uit_direct::sh_unit_name_id(unit) as i32)
         }
         _ => None,
