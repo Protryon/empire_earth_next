@@ -13,7 +13,6 @@ use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -382,7 +381,7 @@ pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
 
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
-    ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
+    ee_sim::units::UnitMembership { unit: t as u64, index: set as u32 as usize }.read()
 }
 
 // ---- the communications, the sound manager, a unit set's types and a node's kind

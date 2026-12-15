@@ -45,6 +45,32 @@ impl<'w> Target<'w> {
     }
 }
 
+/// A missing unit, including a stale handle, tests type zero. Empty
+/// sets can still match that type.
+#[derive(Clone, Copy)]
+pub struct UnitMembership {
+    pub unit: u64,
+    pub index: usize,
+}
+
+impl UnitMembership {
+    fn matches(self, target: Target<'_>) -> bool {
+        let kind = target
+            .unit()
+            .and_then(|unit| target.world.class(unit.unit.mUnitClass?))
+            .map_or(0, |class| class.fields.mUnitType);
+        crate::app::unit_sets::contains_in(target.world, self.index, kind)
+    }
+
+    pub fn resolve(self, world: &crate::World) -> bool {
+        self.matches(UnitQueries { unit: self.unit, class: 0 }.resolve(world))
+    }
+
+    pub fn read(self) -> bool {
+        UnitQueries { unit: self.unit, class: 0 }.inspect_target(|target| self.matches(target))
+    }
+}
+
 impl UnitQueries {
     pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
         Target { world, unit: world.units().id_of_handle(self.unit), dispatch: self.class }

@@ -453,16 +453,6 @@ pub fn unit_player(u: P) -> P {
     read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
 }
 
-/// Resolve the unit, its class and the set's family rules in one snapshot.
-/// Contagion checks use type zero even when there is no live unit.
-pub(crate) fn unit_in_set(handle: P, set: usize) -> bool {
-    read_unit(UnitKey::Handle(handle), |world, unit| {
-        let kind = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mUnitType);
-        Some(ee_sim::app::unit_sets::contains_in(world, set, kind))
-    })
-    .unwrap_or_else(|| ee_sim::app::unit_sets::ee_unit_sets_contains(set, 0))
-}
-
 /// A linked head is carried too. Preserve the raw link test even if a
 /// predecessor has gone stale and the walk falls back to the starting unit.
 pub(crate) fn linked_carrier(u: P) -> Option<P> {

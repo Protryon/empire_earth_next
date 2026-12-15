@@ -322,10 +322,6 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn unit_set_contains(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnitSetContains: no C++ in the tests")
-    }
-
     pub(crate) fn continent_of_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("ContinentOfUnit: no C++ in the tests")
     }
@@ -500,7 +496,6 @@ mod imp {
     use super::super::{map, rast, P};
 
     use ee_base::fs::{CppFile, FsFile};
-    use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
@@ -1443,13 +1438,6 @@ mod imp {
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         rast::world_terrain().is_space_map() as i64
-    }
-
-    /// `UnitSetContains`.
-    #[allow(unused_variables)]
-    pub(crate) fn unit_set_contains(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_unit_sets_contains(a[1] as u32 as usize, l(a[0]) as u32) as i64
     }
 
     /// `ContinentOfUnit`.

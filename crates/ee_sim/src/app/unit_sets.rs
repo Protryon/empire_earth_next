@@ -4,7 +4,7 @@
 //! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
 //! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
 
-use crate::world::unit_class::{ClassQuery, UnitClassTable};
+use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
 /// One record of dbunitset (`EEUnitSetRecord`, 184 bytes: tools/eedata reads its layout here, overlay.py).
@@ -307,19 +307,6 @@ impl UnitClassTable {
     }
 }
 
-/// Each linked set tests the same family. Resolve it once per queried type.
-struct Membership {
-    index: usize,
-    unit_type: u32,
-}
-
-impl ClassQuery for Membership {
-    type Output = bool;
-    fn read(self, classes: &UnitClassTable) -> bool {
-        classes.set_membership(self.unit_type)(self.index)
-    }
-}
-
 /// The first enabled set wins, even when its multiplier is zero.
 pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
     if !sets.iter().any(|&id| id > 0) {
@@ -329,14 +316,9 @@ pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i
     sets.iter().position(|&index| index > 0 && member(index as usize)).map_or(0.0, |i| factors[i])
 }
 
-/// [`ee_unit_sets_contains`] operating directly on `w`.
+/// Each linked set tests the same family. Resolve it once per queried type.
 pub fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
-    Membership { index, unit_type }.read(w.unit_classes())
-}
-
-/// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
-pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
-    Membership { index, unit_type }.query()
+    w.unit_classes().set_membership(unit_type)(index)
 }
 
 /// Whether the set has no families or types (also true for an unused slot).
@@ -397,6 +379,27 @@ mod tests {
         assert_eq!(sets[1].as_ref().unwrap().name, b"set\0");
         assert!(sets[4].as_ref().unwrap().is_empty());
         assert_eq!(sets[4].as_ref().unwrap().excluded, 0, "a link past the table is none");
+    }
+
+    #[test]
+    fn null_and_stale_units_test_type_zero_in_the_same_world() {
+        use crate::units::UnitMembership;
+        let mut world = crate::World::new();
+        load_db_record_in(&mut world, &record(1, &[], &[12], 0, 0));
+        load_db_record_in(&mut world, &record(2, &[], &[], 0, 0));
+        let id = crate::ids::ClassId::new(12);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 12;
+        world.unit_classes_mut().insert(id, class);
+        let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
+        assert!(UnitMembership { unit, index: 0 }.resolve(&world));
+        let removed = world.units_mut().remove(uid).unwrap();
+        for unit in [0, unit] {
+            assert!(!UnitMembership { unit, index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit, index: 1 }.resolve(&world));
+        }
+        drop(removed);
     }
 
     #[test]
@@ -488,7 +491,7 @@ mod tests {
         assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
-        assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
+        assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);

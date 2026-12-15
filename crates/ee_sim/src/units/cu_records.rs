@@ -411,16 +411,15 @@ impl Query {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()))
             }
             Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
-            Self::SetHasType(_) | Self::InUnitSet(_) => {
+            Self::InUnitSet(index) => {
+                return i64::from(crate::units::UnitMembership { unit: handle, index: index as usize }.resolve(world));
+            }
+            Self::SetHasType(id) => {
                 let ty = units
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
                     .map_or(0, |c| c.fields.mUnitType);
-                return i64::from(match self {
-                    Self::SetHasType(id) => crate::app::unit_sets::contains_handle_in(world, id, ty),
-                    Self::InUnitSet(index) => crate::app::unit_sets::contains_in(world, index as usize, ty),
-                    _ => unreachable!(),
-                });
+                return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
             }
             Self::NumPlayers => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers))
