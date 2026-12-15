@@ -18,24 +18,17 @@ impl GameGroups {
 
 pub(crate) trait GroupWorld {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
-    fn explicit_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
 }
 
 impl GroupWorld for GameGroups {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         &crate::astar::world_view::RegisteredWorld
     }
-    fn explicit_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        None
-    }
 }
 
 impl GroupWorld for OwnedGroups<'_> {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.0
-    }
-    fn explicit_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        Some(self.0)
     }
 }
 
@@ -229,10 +222,10 @@ mod live {
                 })
             }
             fn reference_unit(&mut self, unit: u64) {
-                crate::units::cu_fwd_view::add_unit_ref(unit);
+                crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
             }
             fn dereference_unit(&mut self, unit: u64) {
-                crate::units::cu_fwd_view::release_unit_ref(unit);
+                crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
             }
             fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
                 let speeds = match change {
@@ -262,16 +255,25 @@ mod live {
             }
             fn continent_at(&mut self, x: i64, y: i64) -> u16 {
                 // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
-                self.world_owner()
-                    .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-                    .map_or(0, |r| r.region_id(x as i32, y as i32, 4))
+                self.world_owner().inspect(|w| {
+                    crate::astar::world_view::RegisteredManager::in_world(w)
+                        .record()
+                        .map_or(0, |r| {
+                            r.region_id_in(
+                                w,
+                                crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 },
+                                4,
+                            )
+                        })
+                })
             }
             fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
                 // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs)
                 self.world_owner().inspect(|w| {
+                    let pt = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
                     let sub = crate::astar::world_view::RegisteredManager::in_world(w)
                         .record()
-                        .map_or(0, |r| r.sub_sector_at(x as i32, y as i32));
+                        .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(w, pt)));
                     w.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
                 })
             }
@@ -367,10 +369,18 @@ mod live {
                 self.world_owner().update(|world| GroupSpeeds::new(group).apply_in(world));
             }
             fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-                crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame(None), goal)
+                let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
+                crate::units::goal_obj::invoke_io_in(
+                    self.world_owner(),
+                    goal,
+                    crate::units::rust_goal::GoalAction::Location,
+                    (0, 0),
+                    &mut io,
+                );
+                [io.f[0], io.f[1], io.f[2]]
             }
             fn delete_goal(&mut self, goal: u64) {
-                crate::units::goal_obj::delete_goal(goal);
+                crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
             }
             fn goal_moves_together(&mut self, goal: u64) -> bool {
                 self.inspect(|world, _| {
@@ -381,33 +391,47 @@ mod live {
                 })
             }
             fn clear_area_outlines_if_shown(&mut self) {
-                crate::units::rec::MapWrite::ClearOutlines.edit(|m| m.tile_runs.clear());
+                self.world_owner().update(|w| {
+                    crate::units::rec::MapWrite::ClearOutlines.edit_in(w, |m| m.tile_runs.clear());
+                });
             }
             fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
                 // Resolve the RTS map once. The continent lookup may re-enter the world,
                 // so detach the output buffer until the last edge has been visited.
                 use crate::units::rec::{MapSource, MapWrite};
-                let Some((handle, space, mut runs)) =
-                    MapSource::Published.edit(|m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
-                else {
+                let Some((handle, space, mut runs)) = self.world_owner().update(|w| {
+                    MapWrite::Plain(MapSource::Published)
+                        .edit_in(w, |m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
+                }) else {
                     // The selection still needs a matching clear even if no map was published.
-                    MapWrite::ShowOutlines(None).edit(|_| ());
+                    self.world_owner().update(|w| {
+                        MapWrite::ShowOutlines(None).edit_in(w, |_| ());
+                    });
                     return;
                 };
                 crate::terrain::raise::selection_runs(
                     areas,
                     continents,
                     space,
-                    &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
+                    &mut |x, y| {
+                        self.world_owner().inspect(|w| {
+                            crate::astar::world_view::RegisteredManager::in_world(w)
+                                .record()
+                                .expect("the continent manager's record is registered")
+                                .region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, 4)
+                        })
+                    },
                     &mut runs,
                 );
-                MapWrite::ShowOutlines(Some(handle)).edit(|m| m.tile_runs = runs);
+                self.world_owner().update(|w| {
+                    MapWrite::ShowOutlines(Some(handle)).edit_in(w, |m| m.tile_runs = runs);
+                });
             }
             fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
                 records.template_radius(template as u32)
             }
             fn player_units(&mut self, player: u64) -> Vec<u64> {
-                crate::units::player_units::Roster::Player(player).handles(false)
+                self.world_owner().inspect(|w| crate::units::player_units::Roster::Player(player).handles_in(w, false))
             }
         }
 
@@ -677,9 +701,13 @@ mod live {
 
     fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
         owner.inspect(|w| {
-            let area = crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::PathArea, x, y));
+            let area = crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
+                r.area_at_in(
+                    w,
+                    crate::astar::cm_queries::CmArea::PathArea,
+                    crate::astar::continent_grid::EePoint { x, y },
+                )
+            });
             w.areas().path_area(area).map_or(0, |pa| pa.rec.id)
         })
     }

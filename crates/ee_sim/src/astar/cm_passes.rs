@@ -1562,12 +1562,6 @@ pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld
     session.inspect(|world| cm.rec_mut().remove_object_area_in(world, handle));
 }
 
-#[cfg(not(test))]
-pub(crate) fn unregister_player_area(handle: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
-    cm.rec_mut().remove_object_area(handle);
-}
-
 /// Update the registered forest after the departing tree has stopped supplying wood.
 #[cfg(not(test))]
 pub(crate) fn remove_player_forest_tile(unit: u64) {

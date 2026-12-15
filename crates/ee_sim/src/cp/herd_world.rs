@@ -354,18 +354,13 @@ pub mod game {
             && tile_y != -10000
     }
 
-    pub(crate) fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type in `owner`.
+    pub fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
         is_placed_animal(
             owner.inspect(|w| {
                 UnitKey::Handle(unit).select_in(w).and_then(|id| animal_on_map_facts(w, w.units().get(id)?))
             }),
         )
-    }
-
-    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
-    /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
-    pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
-        is_animal_on_map_in(&crate::astar::world_view::RegisteredWorld, unit)
     }
 
     pub(crate) struct Game<T> {

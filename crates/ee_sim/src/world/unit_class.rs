@@ -419,17 +419,6 @@ impl UnitClassTable {
     }
 }
 
-/// Read one result from the installed class and family tables. Results must
-/// own their data so no borrow crosses editor or localization callbacks.
-pub(crate) trait ClassQuery: Sized {
-    type Output;
-    fn read(self, classes: &UnitClassTable) -> Self::Output;
-
-    fn query(self) -> Self::Output {
-        crate::world::game_hooks::with_world(|world| self.read(world.unit_classes()))
-    }
-}
-
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
 /// each slot's handle (0 for an empty slot).

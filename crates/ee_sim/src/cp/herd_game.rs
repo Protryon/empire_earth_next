@@ -56,22 +56,12 @@ pub fn new_herd_in(owner: &dyn GameWorld, player: u64, (animal, id): (i32, u16))
     edit_herd_in(owner, AreaEdit::Create(AREA_KIND_HERD), |x| x.construct(player, animal, id)).0
 }
 
-/// `new EEHerd(player, animal, id)`: its handle.
-pub fn new_herd(player: u64, animal: i32, id: u16) -> u64 {
-    new_herd_in(&crate::astar::world_view::RegisteredWorld, player, (animal, id))
-}
-
 /// `delete` of a herd in `owner` (0: nothing).
 pub fn delete_herd_in(owner: &dyn GameWorld, h: u64) {
     if h == 0 {
         return;
     }
     edit_herd_in(owner, AreaEdit::Delete(h), |x| x.clear());
-}
-
-/// `delete` of a herd (0: nothing): `Clear`, then the area's hull and tile set.
-pub fn delete_herd(h: u64) {
-    delete_herd_in(&crate::astar::world_view::RegisteredWorld, h);
 }
 
 /// The unit's herd's `AttackBack(unit, true)` or `HandleUnitHit(unit)` in `owner`.

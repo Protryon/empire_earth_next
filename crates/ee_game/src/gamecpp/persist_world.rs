@@ -470,7 +470,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
         WorldPart::Towns if load => {
-            let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
+            let (r, pending) = ee_sim::units::town_save::load_file(ctx.owner(), file.0, town_areas);
             if let Some(towns) = pending {
                 ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
             }

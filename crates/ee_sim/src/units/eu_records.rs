@@ -32,11 +32,6 @@ pub(crate) enum UnitEdit {
 }
 
 impl UnitEdit {
-    #[cfg(not(test))]
-    pub(crate) fn apply(self, unit: u64) {
-        use super::UnitRecords;
-        super::Game.records(|w| self.apply_in(w, unit));
-    }
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: u64) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(handle) = self {

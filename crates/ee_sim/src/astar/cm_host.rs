@@ -139,9 +139,6 @@ pub(crate) fn map_size_in(world: &crate::World) -> i64 {
 pub(crate) fn has_tile_in(world: &crate::World, p: EePoint) -> bool {
     tile(world, p.x, p.y).is_some()
 }
-pub(crate) fn has_tile(x: i32, y: i32) -> bool {
-    read_world(|world| has_tile_in(world, EePoint { x, y }))
-}
 pub(crate) fn terrain_in(world: &crate::World, p: EePoint) -> i64 {
     tile(world, p.x, p.y).map_or(-1, |t| t.terrain_type())
 }

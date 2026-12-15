@@ -19,14 +19,6 @@ pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64)
     }
 }
 
-/// `EEPlayer::RestartTowns` of player `p`: every town's `UpdateNearWater`, the last first.
-///
-/// # Safety
-/// `p` is a live player.
-pub fn restart_towns(p: u64) {
-    restart_towns_in(&crate::astar::world_view::RegisteredWorld, p);
-}
-
 pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, town: u64) {
     crate::cp::town_game::refresh_patrol_group_in(owner, town);
 }
@@ -464,7 +456,7 @@ impl Areas for EeUnitsPlayerRefs {
         self.registered_areas().append(kind, area)
     }
     fn unregister(&mut self, area: u64) {
-        crate::astar::cm_passes::unregister_player_area(area);
+        self.registered_areas().unregister(area)
     }
     fn erase(&mut self, kind: AreaKind, index: usize) {
         self.registered_areas().erase(kind, index)

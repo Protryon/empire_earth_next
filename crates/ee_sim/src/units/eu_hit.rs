@@ -351,8 +351,9 @@ pub mod game {
             }
         }
         fn store_points(&mut self, points: i32, reset_timers: bool) {
+            use crate::units::eu_more::{Game, UnitRecords};
             let edit = if reset_timers { UnitEdit::SurvivedHit(points) } else { UnitEdit::HitPoints(points) };
-            edit.apply(self.0)
+            Game.records(|w| edit.apply_in(w, self.0));
         }
         fn loss(&self, attacker: u32) -> Loss {
             rec::with_unit_and_class(self.0, |w, u, c| {

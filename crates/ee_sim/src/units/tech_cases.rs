@@ -567,7 +567,6 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     }
 }
 
-#[allow(dead_code)]
 pub(crate) struct GoalCall {
     pub op: GoalOp,
     pub a: u64,
@@ -575,7 +574,6 @@ pub(crate) struct GoalCall {
     pub arg: i64,
 }
 
-#[allow(dead_code)]
 pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, req: GoalCall) -> Option<i64> {
     let Some(owner) = owner else {
         return goal(req.op, req.a, req.b, req.arg);
@@ -621,7 +619,7 @@ pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, r
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
-pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
+fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
         GoalOp::TechTreeGet => UnitQuery::Unit(a)
             .read(|world, handle| Some(h(ResearchOwner::read(world, handle)?.technology(world, i0 as i32))))??,

@@ -652,7 +652,9 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     }
 
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) = crate::units::tech_cases::goal(op, a, b, io.i[0]) {
+        if let Some(v) =
+            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
+        {
             return v;
         }
         #[cfg(not(test))]

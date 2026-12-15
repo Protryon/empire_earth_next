@@ -15,7 +15,6 @@ mod sys {
     pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
-    pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
 }
@@ -703,7 +702,9 @@ fn direct_case(
         _ => match (op, field) {
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_ANIMAL_ON_MAP) => {
                 let cx = if i[1] != 0 { p } else { crate::gamecpp::records::complex_of(p) };
-                sys::ee_cp_is_animal_on_map(cx as u64) as i64
+                screen
+                    .owner
+                    .map_or(0, |owner| i64::from(ee_sim::cp::herd_world::game::is_animal_on_map_in(owner, cx as u64)))
             }
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => {
                 (sys::ee_units_uu_footprint_visible(p as u64, cur_pl()) != 0) as i64

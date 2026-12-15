@@ -111,11 +111,6 @@ pub fn saved_timers(world: &crate::World) -> crate::units::world_save::SavedTime
     }
 }
 
-/// `EEAIArea::Contains` (the C++'s: its hull test is captured).
-pub(crate) fn contains(h: u64, x: i32, y: i32) -> bool {
-    crate::astar::cm_host::contains(h, x, y)
-}
-
 // ---- the tile lookups
 
 impl EeAStarCmRecord {

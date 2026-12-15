@@ -219,27 +219,33 @@ pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
 }
 
 impl EeAStarCmRecord {
-    /// The area lookups by a tile (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`), with their
-    /// CNTQ records: the area's handle, 0 for none.
-    pub fn area_at(&self, kind: CmArea, x: i32, y: i32) -> u64 {
+    /// The area lookups by a tile in `world` (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`),
+    /// with their CNTQ records: the area's handle, 0 for none.
+    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: EePoint) -> u64 {
         let q = Query::new(
             self,
-            match kind {
+            match area {
                 CmArea::ChokePoint => cap::Kind::ChokePointAt,
                 CmArea::Forest => cap::Kind::ForestAt,
                 CmArea::Hill => cap::Kind::HillAt,
                 CmArea::PathArea => cap::Kind::PathAreaAt,
             },
         );
-        q.tile(x as i64, y as i64);
-        let result = match kind {
-            CmArea::ChokePoint => cm_query::choke_point_at(self, x, y),
-            CmArea::Forest => cm_query::forest_at(self, x, y),
-            CmArea::Hill => cm_query::hill_at(self, x, y),
-            CmArea::PathArea => cm_query::path_area_at(self, x, y),
+        q.tile(pt.x as i64, pt.y as i64);
+        let result = match area {
+            CmArea::ChokePoint => cm_query::choke_point_at_in(world, self, pt),
+            CmArea::Forest => cm_query::forest_at_in(world, self, pt),
+            CmArea::Hill => cm_query::hill_at_in(world, self, pt),
+            CmArea::PathArea => cm_query::path_area_at_in(world, self, pt),
         };
-        q.area(result);
+        q.area_in(world, result);
         result
+    }
+
+    /// The area lookups by a tile (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`), with their
+    /// CNTQ records: the area's handle, 0 for none.
+    pub fn area_at(&self, kind: CmArea, x: i32, y: i32) -> u64 {
+        crate::astar::world_view::read_world(|world| self.area_at_in(world, kind, EePoint { x, y }))
     }
 
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
@@ -293,14 +299,19 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
-    pub fn region_id(&self, x: i32, y: i32, kind: i32) -> u16 {
+    /// `GetContinent(tile, region)` in `world`: the region id of the tile's path area.
+    pub fn region_id_in(&self, world: &crate::World, pt: EePoint, region: i32) -> u16 {
         let q = Query::new(self, cap::Kind::Continent);
-        q.tile(x as i64, y as i64);
-        q.i(kind as i64);
-        let result = cm_query::region_id_at(self, x, y, kind);
+        q.tile(pt.x as i64, pt.y as i64);
+        q.i(region as i64);
+        let result = cm_query::region_id_at_in(world, self, pt, region);
         q.i(result as i64);
         result
+    }
+
+    /// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
+    pub fn region_id(&self, x: i32, y: i32, kind: i32) -> u16 {
+        crate::astar::world_view::read_world(|world| self.region_id_in(world, EePoint { x, y }, kind))
     }
 
     /// `GetRandomArea(kind, random, continent)`.

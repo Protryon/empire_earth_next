@@ -2426,7 +2426,7 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     } else {
         -1
     };
-    if tech < 0 || tech_ops::player_node(&g.me, tech).is_none() {
+    if tech < 0 || s.read(|world, _| tech_ops::player_node_in(world, &g.me, tech)).is_none() {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let (target, x, y) = match place_or_unit(l, &g, s, 3, false) {
@@ -2494,7 +2494,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     // (no CanProduce: EEPlanWall and EEBuildWall check the placement and pay the pieces; a wall tech is never
     // "available" the production way for a computer player)
-    let Some(node) = tech_ops::player_node(&g.me, tech as i32) else {
+    let Some(node) = s.read(|world, _| tech_ops::player_node_in(world, &g.me, tech as i32)) else {
         trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     };

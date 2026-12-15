@@ -18,35 +18,48 @@ pub const PATH_LAND_MASS: i32 = 2;
 pub const PATH_SPACE_REGION: i32 = 3;
 pub const PATH_NON_SPACE: i32 = 4;
 
-/// The first of `ids` (walked from the last) whose object in table `t` contains the tile.
-fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: i32, y: i32) -> u64 {
+/// The first of `ids` (walked from the last) whose object in table `t` contains `pt` in `world`.
+fn first_containing_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    t: EeAStarCmTable,
+    ids: &[usize],
+    pt: crate::astar::continent_grid::EePoint,
+) -> u64 {
     for &id in ids.iter().rev() {
         let h = r.table_at(t, id);
-        if h != 0 && cm_io::contains(h, x, y) {
+        if h != 0 && crate::astar::cm_host::contains_in(world, h, pt) {
             return h;
         }
     }
     0
 }
 
-fn continent_list(c: u64, list: EeAStarContinentList) -> Vec<usize> {
-    objects::with_continent(c, |rec| {
-        rec.lists().map_or(Vec::new(), |l| l.ids(list).iter().map(|&v| v as usize).collect())
-    })
-    .unwrap_or_default()
+fn continent_list_in(world: &crate::World, c: u64, list: EeAStarContinentList) -> Vec<usize> {
+    world
+        .areas()
+        .continent(c)
+        .and_then(|o| o.rec.lists())
+        .map_or_else(Vec::new, |l| l.ids(list).iter().map(|&v| v as usize).collect())
+}
+
+/// `GetChokePointAt(tile)` in `world`: a choke point of the tile's land continent that contains it.
+pub fn choke_point_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+    let c = r.continent_at_in(world, pt);
+    let Some(ids) = world.areas().continent(c).and_then(|o| {
+        (o.rec.category == CATEGORY_LAND)
+            .then(|| o.rec.lists().map_or_else(Vec::new, |l| l.choke_points().iter().map(|&v| v as usize).collect()))
+    }) else {
+        return 0;
+    };
+    first_containing_in(world, r, EeAStarCmTable::ChokePoints, &ids, pt)
 }
 
 /// `GetChokePointAt(tile)`: a choke point of the tile's land continent that contains it.
 pub fn choke_point_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
-    let c = r.continent_at(x, y);
-    let Some(ids) = objects::with_continent(c, |rec| {
-        (rec.category == CATEGORY_LAND)
-            .then(|| rec.lists().map_or(Vec::new(), |l| l.choke_points().iter().map(|&v| v as usize).collect()))
+    crate::astar::world_view::read_world(|world| {
+        choke_point_at_in(world, r, crate::astar::continent_grid::EePoint { x, y })
     })
-    .flatten() else {
-        return 0;
-    };
-    first_containing(r, EeAStarCmTable::ChokePoints, &ids, x, y)
 }
 
 /// `GetChokePoints(id)`: continent `id`'s choke points (from its last), or every one (from the last) for id 0.
@@ -64,73 +77,142 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
     }
 }
 
-/// `GetForestAt(tile)` / `GetHillAt(tile)`: the tile's continent's forest (hill) that contains it.
-pub fn forest_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
-    match r.continent_at(x, y) {
+/// `GetForestAt(tile)` / `GetHillAt(tile)` in `world`: the tile's continent's forest (hill) that contains it.
+pub fn forest_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+    match r.continent_at_in(world, pt) {
         0 => 0,
-        c => first_containing(r, EeAStarCmTable::Forests, &continent_list(c, EeAStarContinentList::Forests), x, y),
+        c => first_containing_in(
+            world,
+            r,
+            EeAStarCmTable::Forests,
+            &continent_list_in(world, c, EeAStarContinentList::Forests),
+            pt,
+        ),
+    }
+}
+
+pub fn forest_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
+    crate::astar::world_view::read_world(|world| forest_at_in(world, r, crate::astar::continent_grid::EePoint { x, y }))
+}
+
+pub fn hill_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+    match r.continent_at_in(world, pt) {
+        0 => 0,
+        c => first_containing_in(
+            world,
+            r,
+            EeAStarCmTable::Hills,
+            &continent_list_in(world, c, EeAStarContinentList::Hills),
+            pt,
+        ),
     }
 }
 
 pub fn hill_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
-    match r.continent_at(x, y) {
-        0 => 0,
-        c => first_containing(r, EeAStarCmTable::Hills, &continent_list(c, EeAStarContinentList::Hills), x, y),
-    }
+    crate::astar::world_view::read_world(|world| hill_at_in(world, r, crate::astar::continent_grid::EePoint { x, y }))
+}
+
+/// `EEAIContinent::GetPathAreaAt` in `world`: its path areas (from the last) holding `pt`.
+pub fn continent_path_area_at_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    c: u64,
+    pt: crate::astar::continent_grid::EePoint,
+) -> u64 {
+    first_containing_in(
+        world,
+        r,
+        EeAStarCmTable::PathAreas,
+        &continent_list_in(world, c, EeAStarContinentList::PathAreas),
+        pt,
+    )
 }
 
 /// `EEAIContinent::GetPathAreaAt`: its path areas (from the last) holding the tile.
 pub fn continent_path_area_at(r: &EeAStarCmRecord, c: u64, x: i32, y: i32) -> u64 {
-    first_containing(r, EeAStarCmTable::PathAreas, &continent_list(c, EeAStarContinentList::PathAreas), x, y)
+    crate::astar::world_view::read_world(|world| {
+        continent_path_area_at_in(world, r, c, crate::astar::continent_grid::EePoint { x, y })
+    })
+}
+
+/// `EEAIPathSector::GetPathAreaAt` in `world`: the sector's path areas (from the last) holding `pt`.
+pub fn sector_path_area_at_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    s: u64,
+    pt: crate::astar::continent_grid::EePoint,
+) -> u64 {
+    let ids: Vec<usize> = world
+        .areas()
+        .sector(s)
+        .map_or_else(Vec::new, |sec| sec.lists.path_area_ids.iter().map(|&v| v as usize).collect());
+    first_containing_in(world, r, EeAStarCmTable::PathAreas, &ids, pt)
 }
 
 /// `EEAIPathSector::GetPathAreaAt`: the sector's path areas (from the last) holding the tile.
 pub fn sector_path_area_at(r: &EeAStarCmRecord, s: u64, x: i32, y: i32) -> u64 {
-    let ids: Vec<usize> = objects::with_sector(s, |sec| sec.lists.path_area_ids.iter().map(|&v| v as usize).collect())
-        .unwrap_or_default();
-    first_containing(r, EeAStarCmTable::PathAreas, &ids, x, y)
+    crate::astar::world_view::read_world(|world| {
+        sector_path_area_at_in(world, r, s, crate::astar::continent_grid::EePoint { x, y })
+    })
 }
 
-/// `GetPathAreaAt(tile)`: its sub sector's area when that is current, else found through the path sector
+/// `GetPathAreaAt(tile)` in `world`: its sub sector's area when that is current, else found through the path sector
 /// (through the continent while repairing); 0 off the map.
-pub fn path_area_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
-    if !crate::astar::cm_host::has_tile(x, y) {
+pub fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+    if !crate::astar::cm_host::has_tile_in(world, pt) {
         return 0;
     }
-    let sub = match r.sub_sector_id_at(x, y) {
+    let sub = match r.sub_sector_id_at_in(world, pt) {
         0 => 0,
         id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
     };
-    if let Some(path_area_id) = objects::with_sub(sub, |s, _| (!s.is_stale).then_some(s.path_area_id)).flatten() {
+    if let Some(path_area_id) = world.areas().sub(sub).and_then(|s| (!s.is_stale).then_some(s.path_area_id)) {
         let a = r.table_at(EeAStarCmTable::PathAreas, path_area_id as usize);
         if a != 0 {
             return a;
         }
     }
     if r.state != 2 {
-        match r.sector_index(x, y).map(|i| r.table_at(EeAStarCmTable::PathSectors, i)) {
-            Some(s) if s != 0 => sector_path_area_at(r, s, x, y),
+        match r.sector_index(pt.x, pt.y).map(|i| r.table_at(EeAStarCmTable::PathSectors, i)) {
+            Some(s) if s != 0 => sector_path_area_at_in(world, r, s, pt),
             _ => 0,
         }
     } else {
-        match r.continent_at(x, y) {
+        match r.continent_at_in(world, pt) {
             0 => 0,
-            c => continent_path_area_at(r, c, x, y),
+            c => continent_path_area_at_in(world, r, c, pt),
         }
     }
 }
 
-/// `GetContinent(tile, kind)`: the region id of that kind of the tile's path area, 0 if none.
-pub fn region_id_at(r: &EeAStarCmRecord, x: i32, y: i32, kind: i32) -> u16 {
-    let a = path_area_at(r, x, y);
-    objects::with_path_area(a, |p| match kind {
-        PATH_WATER_BODY => p.water_body,
-        PATH_LAND_MASS => p.land_mass,
-        PATH_SPACE_REGION => p.space_region,
-        PATH_NON_SPACE => p.surface_region,
+pub fn path_area_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
+    crate::astar::world_view::read_world(|world| {
+        path_area_at_in(world, r, crate::astar::continent_grid::EePoint { x, y })
+    })
+}
+
+/// `GetContinent(tile, region)` in `world`: the region id of `region` of the tile's path area, 0 if none.
+pub fn region_id_at_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    pt: crate::astar::continent_grid::EePoint,
+    region: i32,
+) -> u16 {
+    let a = path_area_at_in(world, r, pt);
+    world.areas().path_area(a).map_or(0, |o| match region {
+        PATH_WATER_BODY => o.rec.water_body,
+        PATH_LAND_MASS => o.rec.land_mass,
+        PATH_SPACE_REGION => o.rec.space_region,
+        PATH_NON_SPACE => o.rec.surface_region,
         _ => 0,
     })
-    .unwrap_or(0)
+}
+
+/// `GetContinent(tile, kind)`: the region id of that kind of the tile's path area, 0 if none.
+pub fn region_id_at(r: &EeAStarCmRecord, x: i32, y: i32, kind: i32) -> u16 {
+    crate::astar::world_view::read_world(|world| {
+        region_id_at_in(world, r, crate::astar::continent_grid::EePoint { x, y }, kind)
+    })
 }
 
 /// `InSameArea`: every tile with the first one's region id of that kind (true for none).

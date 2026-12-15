@@ -1343,18 +1343,12 @@ pub mod game {
                 }
                 fn tech_copy(&mut self, player: u64) {
                     if let Some(id) = tech_tree_in(self.world_owner(), player) {
-                        match self.explicit_owner() {
-                            Some(owner) => to::copy_database_in(owner, id),
-                            None => to::copy_database(id),
-                        }
+                        to::copy_database_in(self.world_owner(), id);
                     }
                 }
                 fn tech_delete(&mut self, player: u64) {
                     if let Some(id) = tech_tree_in(self.world_owner(), player) {
-                        match self.explicit_owner() {
-                            Some(owner) => to::delete_tree_in(owner, id),
-                            None => to::delete_tree(id),
-                        }
+                        to::delete_tree_in(self.world_owner(), id);
                     }
                 }
                 fn tech_null(&mut self, player: u64) {
@@ -1394,10 +1388,10 @@ pub mod game {
                     player_units::repair_pointers(player, version);
                 }
                 fn make_saved_towns(&mut self, player: u64) -> bool {
-                    crate::units::town_save::repair(player, false)
+                    crate::units::town_save::repair(self.world_owner(), player, false)
                 }
                 fn apply_saved_towns(&mut self, player: u64) {
-                    crate::units::town_save::repair(player, true);
+                    crate::units::town_save::repair(self.world_owner(), player, true);
                 }
                 fn next_player_unit(&mut self, player: u64, previous: u64) -> u64 {
                     player_units::next(player, previous)
@@ -1939,8 +1933,6 @@ mod selection_transaction_tests {
         let owner2: &dyn GameWorld = &second;
         let groups1 = crate::units::group_host::GameGroups::for_owner(owner1);
         let groups2 = crate::units::group_host::GameGroups::for_owner(owner2);
-        assert!(crate::units::group_host::GroupWorld::explicit_owner(&groups1).is_some());
-        assert!(crate::units::group_host::GroupWorld::explicit_owner(&crate::units::group_host::GameGroups).is_none());
 
         // Re-entrant AreaEdit + tech allow/obsolete + TownSplit staging/reorder in `first` never leak into `second`.
         AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(

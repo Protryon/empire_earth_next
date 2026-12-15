@@ -24,6 +24,10 @@ pub(crate) fn add_unit_ref(unit: u64) {
     unit_reference(unit);
 }
 
+pub(crate) fn add_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    owner.update(|w| UnitStep::for_tick(w, unit).retain());
+}
+
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
     UnitStep::live(unit, |mut step| step.retain())
@@ -33,6 +37,18 @@ pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub(crate) fn release_unit_ref(unit: u64) {
     let _ = release_and_read(unit, |_, _| ());
+}
+
+pub(crate) fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use super::cu_records::Release;
+    let Some(release) = owner.update(|w| UnitStep::for_tick(w, unit).release(|_, _| ())) else { return };
+    match release {
+        Release::Retained(()) => {}
+        Release::Complex(pending) => {
+            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
+        }
+        Release::Simple => eu_more::last_dereference(&mut Simple, unit),
+    }
 }
 
 /// Copy fields from a surviving unit while releasing the creator's holder.

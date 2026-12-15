@@ -10,7 +10,7 @@
 
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
-use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
+use crate::world::unit_class::{UnitClass, UnitClassTable};
 use crate::world::{RecordRead, UnitView, WorldRead, WorldView};
 
 /// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
@@ -118,12 +118,6 @@ pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::worl
 #[inline]
 pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> u64 {
     id.map_or(0, |pid| w.player_handle(pid))
-}
-
-/// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
-#[inline]
-pub(crate) fn unit_player_handle(handle: u64) -> u64 {
-    with_world_unit(handle, |w, _, u| player_handle_in(w, u.rts.mPlayer)).unwrap_or(0)
 }
 
 /// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
@@ -341,8 +335,12 @@ impl MapWrite<'_> {
         }
     }
 
+    pub(crate) fn edit_in<R>(self, world: &mut crate::World, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
+        self.target(world).map(f)
+    }
+
     pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world_mut(|world| self.target(world).map(f))
+        crate::world::game_hooks::with_world_mut(|world| self.edit_in(world, f))
     }
 }
 
@@ -404,29 +402,6 @@ impl ClassRef {
             Self::Slot(id) => classes.get(id),
         }
     }
-}
-
-/// A class and its related records, including its projectile, must come
-/// from one catalog. This lookup needs no access to the live unit arena.
-struct ClassProjection<F> {
-    key: ClassRef,
-    project: F,
-}
-
-impl<R, F: FnOnce(&UnitClass, &UnitClassTable) -> R> ClassQuery for ClassProjection<F> {
-    type Output = Option<R>;
-
-    fn read(self, classes: &UnitClassTable) -> Option<R> {
-        let class = self.key.in_table(classes)?;
-        Some((self.project)(class, classes))
-    }
-}
-
-pub fn with_class_ref<R>(
-    key: impl Into<ClassRef>,
-    project: impl FnOnce(&UnitClass, &UnitClassTable) -> R,
-) -> Option<R> {
-    ClassProjection { key: key.into(), project }.query()
 }
 
 /// For terrain and death actions the requested class is authoritative,

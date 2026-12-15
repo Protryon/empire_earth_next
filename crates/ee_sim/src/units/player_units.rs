@@ -658,6 +658,11 @@ impl Roster {
         }
     }
 
+    pub fn handles_in(self, world: &crate::World, complex: bool) -> Vec<u64> {
+        use super::player::PlayerQuery;
+        UnitList { source: self, complex }.query_in(world, 0)
+    }
+
     pub fn handles(self, complex: bool) -> Vec<u64> {
         use super::player::PlayerQuery;
         UnitList { source: self, complex }.query(0)

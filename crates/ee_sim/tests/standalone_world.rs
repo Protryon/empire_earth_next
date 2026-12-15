@@ -182,3 +182,145 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     });
     assert!(!game_hooks::is_installed());
 }
+
+#[test]
+fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_without_hooks() {
+    use ee_sim::cp::herd_game::{delete_herd_in, new_herd_in};
+    use ee_sim::cp::town_game::{delete_town_in, new_town_in};
+    use ee_sim::ids::{ClassId, PlayerId};
+    use ee_sim::units::dm_body::{self, DmHost};
+    use ee_sim::units::group_host::GameGroups;
+    use ee_sim::units::group_obj::{self, GroupHost};
+    use ee_sim::units::rec::ClassRef;
+    use ee_sim::world::game_hooks::GameWorld;
+    use ee_sim::world::group::GroupKind;
+    use ee_sim::world::{Player, UnitClass};
+
+    struct TestOwner(std::sync::Mutex<World>);
+    impl TestOwner {
+        fn inspect<R>(&self, f: impl FnOnce(&World) -> R) -> R {
+            f(&self.0.lock().unwrap())
+        }
+        fn update<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
+            f(&mut self.0.lock().unwrap())
+        }
+    }
+    impl GameWorld for TestOwner {
+        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+            f(&self.0.lock().unwrap());
+        }
+        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+            f(&mut self.0.lock().unwrap());
+        }
+    }
+
+    let first = TestOwner(std::sync::Mutex::new(World::new()));
+    let second = TestOwner(std::sync::Mutex::new(World::new()));
+
+    let setup = |owner: &TestOwner, unit_type: u32| {
+        owner.update(|w| {
+            let mut cls = UnitClass::new();
+            cls.fields.mUnitType = unit_type;
+            let cls_handle = w.unit_classes_mut().insert(ClassId::new(1), cls);
+            let pid = PlayerId::new(1).unwrap();
+            let tree = w.tech_mut().new_tree();
+            w.tech_mut().tree_fields_mut(tree).mCurrentEpoch = unit_type as i32;
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.objects.mTechnologies = Some(tree);
+            let pl_handle = pl.as_handle();
+            w.set_player(pid, pl);
+            let (_, unit_handle) = w.units_mut().insert(Box::new(ee_sim::world::Unit::new(true)), true);
+            ee_sim::astar::world_view::install_manager(w, |mut rec| {
+                rec.width = 4;
+                rec.height = 4;
+                Box::into_raw(Box::new(rec))
+            });
+            (cls_handle, pl_handle, unit_handle)
+        })
+    };
+
+    let (cls_a, player_a, unit_a) = setup(&first, 111);
+    let (cls_b, player_b, unit_b) = setup(&second, 222);
+
+    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
+    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    assert!(first.inspect(|w| ClassRef::Handle(cls_b).resolve(w).is_none()));
+    assert!(second.inspect(|w| ClassRef::Handle(cls_a).resolve(w).is_none()));
+
+    let mut groups_a = GameGroups::for_owner(&first);
+    let mut groups_b = GameGroups::for_owner(&second);
+    let group_a = first.update(|w| {
+        let g = ee_sim::world::group::Group {
+            kind: GroupKind::Active,
+            player: player_a,
+            references: 1,
+            ..Default::default()
+        };
+        w.groups_mut().alloc(g).to_raw()
+    });
+    let group_b = second.update(|w| {
+        let g = ee_sim::world::group::Group {
+            kind: GroupKind::Active,
+            player: player_b,
+            references: 1,
+            ..Default::default()
+        };
+        w.groups_mut().alloc(g).to_raw()
+    });
+    assert_eq!(groups_a.inspect(|w, _| group_obj::len(w, group_a as _)), 0);
+    assert_eq!(groups_b.inspect(|w, _| group_obj::len(w, group_b as _)), 0);
+    assert_eq!(groups_a.path_area_at(0, 0), 0);
+    assert_eq!(groups_b.path_area_at(0, 0), 0);
+    assert_eq!(groups_a.continent_at(0, 0), 0);
+    assert_eq!(groups_b.continent_at(0, 0), 0);
+    assert_eq!(groups_a.subsector_at(0, 0), (0, 0));
+    assert_eq!(groups_b.subsector_at(0, 0), (0, 0));
+    assert_eq!(
+        first.inspect(|w| {
+            ee_sim::world::PlayerView::from_world_handle(w, player_a)
+                .and_then(|p| p.tech_tree())
+                .map_or(0, |t| t.current_epoch())
+        }),
+        111
+    );
+    assert_eq!(
+        second.inspect(|w| {
+            ee_sim::world::PlayerView::from_world_handle(w, player_b)
+                .and_then(|p| p.tech_tree())
+                .map_or(0, |t| t.current_epoch())
+        }),
+        222
+    );
+    groups_a.clear_area_outlines_if_shown();
+    groups_b.clear_area_outlines_if_shown();
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, unit_a);
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, unit_b);
+    assert_eq!(
+        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
+        unit_a as usize
+    );
+    assert_eq!(
+        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
+        unit_b as usize
+    );
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, 0);
+    ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0);
+
+    let town_a = new_town_in(&first, player_a, 1);
+    let town_b = new_town_in(&second, player_b, 1);
+    let herd_a = new_herd_in(&first, player_a, (3, 1));
+    let herd_b = new_herd_in(&second, player_b, (4, 1));
+    assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
+    assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
+    delete_town_in(&first, town_a);
+    delete_town_in(&second, town_b);
+    delete_herd_in(&first, herd_a);
+    delete_herd_in(&second, herd_b);
+
+    let dm_a = dm_body::game::Game::for_owner(&first);
+    let dm_b = dm_body::game::Game::for_owner(&second);
+    assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
+    assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    assert!(!game_hooks::is_installed());
+}

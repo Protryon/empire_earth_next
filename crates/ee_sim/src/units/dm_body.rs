@@ -740,7 +740,7 @@ mod multi_world_tests {
         }
     }
 
-    fn edit_fn<'a>(f: &'a mut dyn FnMut(&mut crate::World)) -> &'a mut dyn FnMut(&mut crate::World) {
+    fn edit_fn(f: &mut dyn FnMut(&mut crate::World)) -> &mut dyn FnMut(&mut crate::World) {
         f
     }
 

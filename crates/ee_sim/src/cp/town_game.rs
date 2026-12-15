@@ -202,11 +202,6 @@ pub fn refresh_patrol_group_in(owner: &dyn GameWorld, town: u64) {
     with_town_in(owner, town, |t| t.refresh_patrol_group())
 }
 
-/// `EETown::RefreshPatrolGroup`.
-pub fn ee_cp_town_refresh_patrol_group(town: u64) {
-    refresh_patrol_group_in(&crate::astar::world_view::RegisteredWorld, town)
-}
-
 /// `new EETown(player, id)` in `owner`.
 pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
     edit_town_in(owner, AreaEdit::Create(player), |t| {
@@ -216,24 +211,10 @@ pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32) -> u64 {
     .0
 }
 
-/// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
-/// constructor's body. Its handle (the `EEAIArea*`).
-pub fn new_town(player: u64, id: i32) -> u64 {
-    new_town_in(&crate::astar::world_view::RegisteredWorld, player, id)
-}
-
 /// `delete` of a town in `owner` (0: nothing).
 pub fn delete_town_in(owner: &dyn GameWorld, h: u64) {
     if h == 0 {
         return;
     }
     edit_town_in(owner, AreaEdit::Delete(h), |t| t.reset());
-}
-
-/// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.
-///
-/// # Safety
-/// `h` 0 or a live town from [`new_town`], not used after.
-pub fn delete_town(h: u64) {
-    delete_town_in(&crate::astar::world_view::RegisteredWorld, h);
 }

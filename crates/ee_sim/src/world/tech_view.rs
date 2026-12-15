@@ -35,7 +35,7 @@ impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
         let id = self.player().objects.mTechnologies?;
-        Some(TechTreeView { id, store: None, _t: PhantomData })
+        Some(TechTreeView { id, store: self.store, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     pub fn computer_fields(&self) -> Record<'t, EeCpFields> {

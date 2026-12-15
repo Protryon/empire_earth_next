@@ -2,14 +2,14 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::astar::cm_io;
+use crate::astar::cm_host;
 
 use ee_base::random::RandomStream;
 
 /// `EEAIForest::RegrowTrees`: when the tile is in the forest, `count` trees (unit type 0x147) at random forest
 /// tiles within `radius` of it (11 tries each, else the tile), flagged as regrowing -> whether it is in the forest.
 pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32, random: &RandomStream) -> bool {
-    if !cm_io::contains(forest, x, y) {
+    if !cm_host::contains(forest, x, y) {
         return false;
     }
     // U2DRectangle: Set((x, y)), then Grow(radius, true)
@@ -23,7 +23,7 @@ pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i
             let ty = random.generate_int(top, bottom);
             let tx = random.generate_int(left, right);
             point = (tx, ty);
-            found = cm_io::contains(forest, tx, ty);
+            found = cm_host::contains(forest, tx, ty);
             tries -= 1;
         }
         if !found {

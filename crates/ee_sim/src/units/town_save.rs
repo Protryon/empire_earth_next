@@ -259,8 +259,12 @@ pub fn save_file(owner: &dyn crate::world::game_hooks::GameWorld, file: usize) -
 
 /// Decode first, without a live arena borrow. The caller chooses the load destination.
 #[cfg(not(test))]
-pub fn load_file(file: usize, areas: bool) -> (i32, Option<PendingTowns>) {
-    load(&mut crate::units::town_split::game::host(file, 0), areas)
+pub fn load_file(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    file: usize,
+    areas: bool,
+) -> (i32, Option<PendingTowns>) {
+    load(&mut crate::units::town_split::game::host_in(owner, file, 0), areas)
 }
 
 impl PendingTowns {
@@ -288,21 +292,10 @@ fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
 #[cfg(not(test))]
-pub fn repair(p: u64, apply: bool) -> bool {
+pub fn repair(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, apply: bool) -> bool {
     // Keep the immutable save alive without holding an arena borrow during repair.
-    use super::player_native::PlayerMutation;
-    struct PrepareRepair {
-        player: u64,
-        apply: bool,
-    }
-    impl PlayerMutation for PrepareRepair {
-        type Output = Option<RepairSource>;
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            prepare(world, self.player, self.apply)
-        }
-    }
-    let Some(RepairSource { player, towns }) = (PrepareRepair { player: p, apply }).apply() else { return false };
-    let mut host = crate::units::town_split::game::host(0, p);
+    let Some(RepairSource { player, towns }) = owner.update(|world| prepare(world, p, apply)) else { return false };
+    let mut host = crate::units::town_split::game::host_in(owner, 0, p);
     if apply {
         self::apply(&mut host, towns.as_deref(), player);
         true

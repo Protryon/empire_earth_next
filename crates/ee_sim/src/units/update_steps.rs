@@ -48,7 +48,7 @@ impl LiveUpdate<'_> {
 impl UpdateSteps for LiveUpdate<'_> {
     fn animal_on_map(&self) -> bool {
         self.inspect_class(|_, _, _, _| Some(())).is_some()
-            && crate::cp::herd_world::game::ee_cp_is_animal_on_map(self.queries.unit)
+            && crate::cp::herd_world::game::is_animal_on_map_in(self.owner, self.queries.unit)
     }
     fn physics_model(&self) -> bool {
         self.owner.inspect(|w| {

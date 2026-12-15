@@ -1027,7 +1027,9 @@ impl OpHost<'_> {
         b: u64,
         io: &mut EeUnitsGoalIo,
     ) -> i64 {
-        if let Some(v) = crate::units::tech_cases::goal(op, a, b, io.i[0]) {
+        if let Some(v) =
+            crate::units::tech_cases::goal_in(owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
+        {
             return v;
         }
         #[cfg(not(test))]
@@ -1590,7 +1592,11 @@ impl ExploreHost for ScopedExploreHost<'_> {
         self.owner.inspect(|world| {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
             let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
-            let area = r.area_at(crate::astar::cm_queries::CmArea::PathArea, x, y);
+            let area = r.area_at_in(
+                world,
+                crate::astar::cm_queries::CmArea::PathArea,
+                crate::astar::continent_grid::EePoint { x, y },
+            );
             if area == 0 {
                 return None;
             }

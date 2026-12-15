@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::ids::{TechNodeId, TechTreeId};
-use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
+use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store::{self, TechNodeData};
 use crate::units::{player::PlayerQuery, player_units::Roster};
 
@@ -20,11 +20,6 @@ pub fn handle(n: Option<TechNodeId>) -> i64 {
 /// The node an integer host argument names ([`handle`]; None for 0).
 pub fn from_handle(h: i64) -> Option<TechNodeId> {
     TechNodeId::from_raw(h as u64)
-}
-
-/// Runs `f` mutably on a live node.
-pub fn with_node_mut<R>(n: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    store::with_mut(|s| f(s.fields_mut(n)))
 }
 
 /// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
@@ -162,7 +157,7 @@ pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: 
         });
         let new = ee_data::db_tables::buttons().at(button as usize);
         crate::units::player_body::swap_class_button_media(
-            &mut crate::units::group_host::GameGroups,
+            &mut crate::units::group_host::GameGroups::for_owner(owner),
             player,
             i64::from(class),
             old as u64,
@@ -235,16 +230,11 @@ impl store::TechStore {
     }
 }
 
-pub fn is_obsolete(n: TechNodeId) -> bool {
-    store::with(|s, _| s.is_obsolete(n))
-}
-
 #[path = "tree_lifecycle.rs"]
 mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
-#[allow(unused_imports)]
-pub(crate) use lifecycle::{copy_database, copy_database_in, delete_tree, delete_tree_in};
+pub(crate) use lifecycle::{copy_database_in, delete_tree_in};
 
 #[cfg(test)]
 mod tests {

@@ -992,10 +992,9 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            // SAFETY: a live player of the world
-            ee_sim::units::player_native::restart_towns(player(w, i) as u64);
+            ee_sim::units::player_native::restart_towns_in(owner, player(w, i) as u64);
             ee_sim::units::player_body::restore_patrols(
-                &mut ee_sim::units::group_host::GameGroups,
+                &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
                 player(w, i) as u64,
             );
         }
@@ -1004,7 +1003,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
             ee_sim::units::player_body::kill_stranded_units(
-                &mut ee_sim::units::group_host::GameGroups,
+                &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
                 player(w, i) as u64,
             );
         }

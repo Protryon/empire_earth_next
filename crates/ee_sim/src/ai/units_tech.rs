@@ -41,15 +41,10 @@ impl Price {
     }
 }
 
-#[allow(dead_code)]
 pub(in crate::ai) fn player_node_in(
     world: &crate::World,
     player: &crate::world::PlayerView<'_>,
     tech: i32,
 ) -> Option<TechNodeId> {
     world.tech().tree_get(player.player().objects.mTechnologies?, tech)
-}
-
-pub(super) fn player_node(player: &crate::world::PlayerView<'_>, tech: i32) -> Option<TechNodeId> {
-    crate::tech::store::tree_get(player.player().objects.mTechnologies?, tech)
 }

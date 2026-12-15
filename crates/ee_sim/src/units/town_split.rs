@@ -263,11 +263,6 @@ pub mod game {
     pub fn host_in(source: &dyn GameWorld, file: usize, player: u64) -> TownSplit<GameTowns<'_>> {
         TownSplit::new(GameTowns::new(source, file, player))
     }
-
-    /// The towns' host of a load (`file`), or of player `player`'s repair.
-    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns<'static>> {
-        host_in(&crate::astar::world_view::RegisteredWorld, file, player)
-    }
 }
 
 #[cfg(test)]
