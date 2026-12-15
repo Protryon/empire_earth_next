@@ -3,7 +3,6 @@
 //! requests, the clusters, and the active groups' save and restore.
 
 use super::group_obj::*;
-use crate::formations::units::FormationSource;
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::group::GroupKind;
@@ -26,8 +25,6 @@ struct World {
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
-    formations: BTreeMap<u64, (i64, i32, [f32; 3])>,
-    next_formation: u64,
     paths: BTreeMap<u64, Path>,
     next_path: u64,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
@@ -36,7 +33,7 @@ struct World {
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
-    slot_reads: usize,
+    slot_reads: std::cell::Cell<usize>,
     lists: BTreeMap<(u64, GroupList), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
@@ -92,6 +89,17 @@ impl GroupRecords for World {
     fn player_upgrades(&self, _player: u64) -> &[u64] {
         &[0, 0x900]
     }
+    fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
+        self.slot_reads.set(self.slot_reads.get() + 1);
+        PlayerGroupSlots {
+            active: self.selections[0],
+            selected: self.selections[1],
+            hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().unwrap_or(0xdead)),
+        }
+    }
+    fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
+        self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
     }
@@ -105,8 +113,8 @@ impl GroupRecords for World {
 
 impl GroupHost for World {
     type Records = Self;
-    fn inspect<R>(&self, read: impl FnOnce(&crate::world::group::Groups, &Self::Records) -> R) -> R {
-        crate::world::game_hooks::with_world(|world| read(world.groups(), self))
+    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(world, self))
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -129,56 +137,12 @@ impl GroupHost for World {
     fn is_complex(&mut self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
-    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64 {
-        let old = group.map_or(0, formation_of);
-        let next = match source {
-            FormationSource::New(kind) => {
-                if !(0..8).contains(&kind) {
-                    return old;
-                }
-                self.next_formation += 1;
-                let f = 0x9000 + self.next_formation;
-                self.formations.insert(f, (kind as i64, 1, [0.0; 3]));
-                f
-            }
-            FormationSource::Shared(formation) => {
-                if formation != 0 {
-                    self.formations.get_mut(&formation).unwrap().1 += 1;
-                }
-                formation
-            }
-        };
-        if old != 0 {
-            self.formation_dereference(old);
-        }
-        if let Some(g) = group {
-            set_mock_formation(g, next);
-        }
-        next
-    }
-    fn formation_dereference(&mut self, formation: u64) {
-        self.formations.get_mut(&formation).unwrap().1 -= 1;
-    }
-    fn formation_kind(&mut self, formation: u64) -> i64 {
-        self.formations[&formation].0
-    }
-    fn formation_center(&mut self, formation: u64) -> [f32; 3] {
-        self.formations[&formation].2
-    }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        self.formations.get_mut(&formation).unwrap().2 = center;
+        crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
     }
     fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
         self.set_formation_center(formation, center);
-        let c = self.formations[&formation].2;
-        (0..units.len()).map(|i| [c[0] + i as f32, c[1], 0.0]).collect()
-    }
-    fn formation_state(&mut self, formation: u64) -> FormationState {
-        let c = self.formations[&formation].2;
-        FormationState { orientation: [0.5; 16], center: c, heading: 1.5, b5c: false }
-    }
-    fn set_formation_state(&mut self, formation: u64, state: &FormationState) {
-        self.formations.get_mut(&formation).unwrap().2 = state.center;
+        (0..units.len()).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -242,22 +206,11 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
-        self.slot_reads += 1;
-        PlayerGroupSlots {
-            active: self.selections[0],
-            selected: self.selections[1],
-            hot_keys: std::array::from_fn(|i| self.player_group(player, i as i64)),
-        }
-    }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
     fn player_id(&mut self, player: u64) -> u32 {
         (player >> 8) as u32
-    }
-    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
-        self.lists.get(&(player, list)).cloned().unwrap_or_default()
     }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
@@ -323,7 +276,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_eq!(formation_of(g as usize as u64), 0x9001);
+        assert_ne!(formation_of(g as u64), 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
@@ -354,7 +307,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         assert_eq!(w.refs(b), 0);
         dereference(&mut w, g);
     }
-    assert_eq!(w.formations[&0x9001].1, 0, "the formation released with the group");
+    assert!(w.inspect(|world, _| world.formations.is_empty()), "the formation released with the group");
 }
 
 #[test]
@@ -478,7 +431,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        assert_eq!(load(&mut w, l, &mut f), 0);
+        assert_eq!(load(l, &mut f), 0);
         assert_eq!(units(l), vec![11, 12], "ids until RepairPointers");
         assert_eq!(saved_group_of(l as usize as u64) as usize, 1);
         repair_pointers(&mut w, l);
@@ -491,7 +444,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         save(&mut w, e, &mut f2);
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        load(&mut w, e2, &mut f2);
+        load(e2, &mut f2);
         repair_pointers(&mut w, e2);
         assert_eq!(saved_group_of(e2 as usize as u64), 0);
         for x in [g, l, e, e2, hot, hot2] {
@@ -527,6 +480,9 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.u(a).active_group, g2 as u64);
         assert_eq!(references(g), 2);
         assert_eq!(active_group_of(&mut w, PLAYER, c), g as u64);
+        w.lists.insert((PLAYER, GroupList::Pending), vec![g2 as u64, 0]);
+        assert_eq!(active_group_of(&mut w, PLAYER, a), g2 as u64);
+        w.lists.remove(&(PLAYER, GroupList::Pending));
         // the goal, the destinations, the finish
         set_goal(&mut w, g, 0xaa, true);
         assert!(
@@ -591,6 +547,11 @@ fn path_requests_wait_follow_and_cancel() {
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
+        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+            f.mHeading = 1.5;
+            f.mB5C = false;
+            f.mOrientation = [[0.5; 4]; 4];
+        });
         set_goal_raw(g as usize as u64, 0x77);
         assert!(request_paths(&mut w, g, &units(g)));
         assert_eq!(w.log[0], "request 80 (2, 2) (9, 3)");
@@ -639,6 +600,11 @@ fn active_groups_save_load_and_restore() {
             f.mIsQueued = true;
         });
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
+        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+            f.mHeading = 1.5;
+            f.mB5C = false;
+            f.mOrientation = [[0.5; 4]; 4];
+        });
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
         w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
@@ -704,17 +670,17 @@ fn the_players_groups_finish_release_and_validate() {
         w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 1);
+        assert_eq!(w.slot_reads.get(), 1);
         assert_eq!(len(busy), 0);
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
         assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
         release_others(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 2);
+        assert_eq!(w.slot_reads.get(), 2);
     }
     assert_eq!(w.refs(a), 0);
-    assert!(w.formations.values().all(|f| f.1 == 0), "every group released its formation");
+    assert!(w.inspect(|world, _| world.formations.is_empty()), "every group released its formation");
 }
 
 impl crate::units::selection::SelectionHost for World {

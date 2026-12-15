@@ -82,7 +82,7 @@ fn rec<'a>(e: EffectPtr) -> &'a mut ee_render::gfx::effect_state::EeGfxEffectRec
     super::records::at_head_mut(head(e).record as P, 0)
 }
 
-use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut, with_units};
+use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut};
 
 fn unit_complex(u: P) -> P {
     crate::gamecpp::records::complex_of(u)
@@ -618,54 +618,50 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     let geff = head(e).graphic_effect as P;
     tick.has_linked2 = ee_render::gfx::effect_reads::GraphicEffect(geff).linked(1) != 0;
     tick.param2 = ee_render::gfx::effect_reads::GraphicEffect(geff).fields().mParam2;
-    let mut unit = head(e).unit as P;
-    // SAFETY: the effect's record
-    if unit != 0 && !rec(e).damaged.finished {
+    let target = head(e).unit as P;
+    if target != 0 && !rec(e).damaged.finished {
         tick.has_unit = true;
-        unit = with_units(|units| {
-            let uid = unit_id_in(units, unit as u64).expect("live damaged unit");
-            let u = units.get(uid).expect("live damaged unit");
-            if u.rts.mTileNode.is_some() {
-                outer_part_with_id_in(units, uid, unit).0
-            } else {
-                unit
-            }
-        });
+        // Follow a placed part to its carrier before sampling damage and animation.
+        // Resolve graphics and alliances after the arena borrow ends.
+        let (unit, animation, cloaked_owner) =
+            super::records::read_unit(super::records::UnitKey::Handle(target), |world, u| {
+                let units = world.units();
+                let (handle, damaged) = if u.rts.mTileNode.is_some() {
+                    let id = unit_id_in(units, target as u64)?;
+                    let (handle, outer) = outer_part_with_id_in(units, id, target);
+                    (handle, units.get(outer)?)
+                } else {
+                    (target, u)
+                };
+                tick.hit_points = damaged.unit.mHitPoints;
+                let stats = ee_sim::ids::StatsHandle::opt_raw(damaged.unit.mStats);
+                tick.max_hit_points = world.upgrade(stats as u64)?.fields.mMaxHitPoints;
+                if damaged.rts.mTileNode.is_none() {
+                    return Some((handle, 0, None));
+                }
+                let complex = units.get(damaged.unit.mComplexUnit?)?;
+                let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
+                    .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
+                Some((handle, complex.complex.mAnimation, owner))
+            })
+            .expect("live damaged unit");
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
         let kind = ee_render::gfx::effect_reads::GraphicEffect(
             ee_render::gfx::effect_reads::GraphicEffect(geff).linked(0) as usize,
         )
         .fields()
         .mTagPointKind as i64;
-        let list = if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            let animation = super::records::cx(unit_complex(unit)).mAnimation as u32 as i64;
-            ee_render::gfx::effect_reads::Gobj(model)
-                .tag_points(animation as usize, kind as i32)
-                .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P)
-        } else {
-            ee_render::gfx::effect_reads::Gobj(model)
-                .tag_points(0, kind as i32)
-                .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P)
-        };
+        let list = ee_render::gfx::effect_reads::Gobj(model)
+            .tag_points(animation as usize, kind as i32)
+            .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
         tick.tag_count = if list != 0 {
             super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).len() as u32
         } else {
             1
         };
-        tick.hit_points = with_unit(unit, |u| u.unit.mHitPoints);
-        tick.max_hit_points =
-            super::records::stats(ee_sim::ids::StatsHandle::opt_raw(super::records::un(unit).mStats)).mMaxHitPoints;
-        if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            let cx = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
-            if {
-                let c = super::records::cx(cx);
-                c.mIsCloakable && c.mIsCloaked
-            } && !super::map::player_is_ally(
-                crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize,
-                super::records::unit_player(cx),
-            ) {
-                tick.hidden = true;
-            }
+        if let Some(owner) = cloaked_owner {
+            let viewer = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
+            tick.hidden = !super::map::player_is_ally(viewer, owner);
         }
     }
     tick
@@ -759,14 +755,11 @@ pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: 
 
 pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
-    let at = if on_tile {
-        cx
-    } else {
-        with_units(|units| {
-            units.get_by_handle(cx as u64).map_or(0, |u| units.handle_of_opt(u.complex.mContainer) as usize)
-        })
-    };
-    position(&cx_location(at))
+    super::records::read_unit(super::records::UnitKey::Handle(cx), |world, unit| {
+        let at = if on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
+        Some(position(&at.physical_model.location))
+    })
+    .expect("live goal unit or its container")
 }
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.

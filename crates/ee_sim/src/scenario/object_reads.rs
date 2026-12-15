@@ -96,10 +96,11 @@ pub(super) fn tiles(op: TileQuery) -> Vec<(i32, i32)> {
             list
         }
         TileQuery::Town(a, b) => {
-            let Some(player) = crate::scenario::world_views::player_handle(a as i64) else { return Vec::new() };
-            let points = crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| {
-                crate::astar::area_ops::area_get_tiles(town, 0)
-            })
+            let points = crate::units::player_lists::with_player_town(
+                crate::units::player_units::Roster::Slot(a as usize),
+                b as u32 as usize,
+                |town| crate::astar::area_ops::area_get_tiles(town, 0),
+            )
             .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }

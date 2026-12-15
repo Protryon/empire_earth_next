@@ -118,8 +118,6 @@ pub trait UnitProperties {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn goal_is_build(&mut self, unit: u64) -> bool;
     fn goal_kind(&mut self, unit: u64) -> u8;
-    fn behavior(&mut self, unit: u64) -> u64;
-    fn set_behavior(&mut self, unit: u64, behavior: u64);
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -211,7 +209,6 @@ pub trait UnitServices {
     fn disband_effect(&mut self, unit: u64);
     fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
-    fn unit_reference_count(&mut self, unit: u64, cargo: u64) -> u32;
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
@@ -307,8 +304,6 @@ pub trait UnitActions {
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
-    fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
@@ -322,7 +317,6 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn waypoint_count(&mut self, unit: u64) -> usize;
-    fn copy_waypoints(&mut self, unit: u64, other: u64);
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;

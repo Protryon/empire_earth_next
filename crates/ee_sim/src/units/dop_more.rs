@@ -1,6 +1,6 @@
 //! Complex doppelganger media and the pre-0.201 foundation fix.
 
-use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut, EeUnitsComplexDopFields};
+use crate::units::obj_fields::{with_doppelganger_mut, EeUnitsComplexDopFields};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 impl EeUnitsComplexDopFields {
@@ -9,8 +9,7 @@ impl EeUnitsComplexDopFields {
     }
 }
 
-fn release_model(dop: u64, unload: impl FnOnce(GraphicObjectHandle)) {
-    let model = with_doppelganger(dop, |d| d.complex.mModel).unwrap_or(GraphicObjectHandle::NONE);
+pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl FnOnce(GraphicObjectHandle)) {
     if !model.is_null() {
         unload(model);
     }
@@ -40,7 +39,7 @@ fn restore_model(
     })
 }
 
-fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
+pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
     unit.complex.mIsFoundation = land
         && kind != crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32
         && !unit.complex.mIsBuilt
@@ -53,13 +52,6 @@ pub(crate) mod game {
     use super::*;
     use crate::units::dop_records::RecordEdit;
     use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, rec, upgrade_media};
-
-    pub(crate) fn clear(dop: u64) {
-        dm_dop::clear(&mut Game::default(), dop);
-        release_model(dop, |model| {
-            upgrade_media::object_media(model.raw(), false);
-        });
-    }
 
     pub(crate) fn repair_pointers(dop: u64) {
         let mut host = Game::default();
@@ -87,25 +79,15 @@ pub(crate) mod game {
     }
 
     pub(crate) fn finish_load(unit: u64, major: u32, minor: u32) {
-        RecordEdit::FinishFractions.commit(unit);
-        if major != 0 || minor > 200 {
-            return;
-        }
-        let class = rec::unit_class_handle(unit);
-        let land = i64::from(crate::units::cls_dispatch::class_is_land_building(class)) != 0;
-        let kind = || rec::with_unit_class(unit, |_, cls| cls.fields.mUnitType).unwrap_or_default();
-        let unit_type = kind();
-        if rec::with_unit_mut(unit, |u| old_foundation(u, land, unit_type)).unwrap_or(false) {
-            host_fwd::player_class_media(
-                rec::unit_player_handle(unit),
-                unit_type as i32,
-                upgrade_media::Request::Unload,
-            );
-            host_fwd::preload_post(
-                crate::world::preload::MediaPost::LoadClass,
-                rec::unit_player_handle(unit),
-                kind() as i32,
-            );
+        let edit = RecordEdit::FinishFractions { legacy: major == 0 && minor <= 200 };
+        if let Some(media) = edit.commit(unit) {
+            host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
+            // Unloading media can re-enter. Resolve the new owner and class together.
+            let (player, kind) = rec::with_unit_and_class(unit, |world, u, class| {
+                (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType))
+            })
+            .unwrap_or_default();
+            host_fwd::preload_post(crate::world::preload::MediaPost::LoadClass, player, kind as i32);
         }
     }
 }

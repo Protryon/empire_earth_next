@@ -29,6 +29,7 @@ pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world:
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    Detach { player: u64, unit: u64 },
     ResetRecord { player: u64 },
     ResetControls { player: u64 },
     Stance { player: u64, target: usize, stance: u32 },
@@ -54,6 +55,7 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
+            Self::Detach { player, unit } => super::player_kind::detach_in(world, player, unit),
             Self::ResetRecord { player } => super::players::reset_record(world, player),
             Self::ResetControls { player } => {
                 super::atc::initialize_player(world, player);

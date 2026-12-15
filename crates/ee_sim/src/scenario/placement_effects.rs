@@ -233,11 +233,7 @@ mod live {
 
     fn leave_airport(id: u32) {
         airport(id, false);
-        let cx = rec::complex_handle(world_unit(id));
-        let pl = rec::unit_player_handle(cx);
-        if Some(pl) == units::cu_view::current_player()
-            && units::group_obj::contains(units::player_lists::active_group(pl).cast(), cx)
-        {
+        if units::player_units::UnitQuery::ComplexById(id).locally_selected() {
             if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
                 ui.icon_bar_once();
             }

@@ -24,7 +24,8 @@ struct World {
     refs: BTreeMap<u64, i64>,
     active: Vec<u64>,
     forests: Vec<Forest>,
-    ai: (u32, u32, u32),
+    ai: SavedSchedule,
+    ai_restore: Option<(usize, SavedSchedule)>,
     tiles: Vec<Vec<u64>>,
     players: Vec<Vec<u64>>,
     buckets: BTreeMap<(u32, usize), u64>,
@@ -154,12 +155,11 @@ impl WorldHost for World {
     fn forest_size(&self, id: u64) -> usize {
         self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.2.len())
     }
-    fn ai_schedule(&self) -> (u32, u32, u32) {
+    fn ai_schedule(&self) -> SavedSchedule {
         self.ai
     }
-    fn set_ai_schedule(&mut self, next: u32, time: u32) {
-        self.ai.0 = next;
-        self.ai.1 = time;
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
+        assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
     fn tile_count(&self) -> u32 {
         self.tiles.len() as u32
@@ -240,7 +240,7 @@ fn sample() -> World {
         chain: vec![unit(5), unit(2), unit(9)],
         steps: [vec![unit(2), unit(5)], vec![unit(9)], vec![]],
         forests: vec![(0x900, 1200, vec![(1, 2), (1, 3)]), (0x901, 0, vec![(4, 4)]), (0x902, 3400, vec![(8, -1)])],
-        ai: (1, 4500, 3),
+        ai: SavedSchedule { next_player: 1, next_time: 4500 },
         tiles: vec![vec![], vec![unit(5), unit(2)], vec![unit(9)], vec![unit(2), 0, unit(9)]],
         players: vec![vec![], vec![unit(2), unit(0x82), unit(5)]],
         ghosts: vec![unit(40), unit(41)],
@@ -287,14 +287,14 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
     let pending = &l.after;
-    assert_eq!(pending.len(), 6);
+    assert_eq!(pending.len(), 5);
     assert_eq!(pending[0], Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
     assert_eq!(pending[1], Pending::Forests(vec![(1200, vec![(1, 2), (1, 3)]), (3400, vec![(8, -1)])]));
-    assert_eq!(pending[2], Pending::AiSchedule(1, 4500));
-    assert_eq!(pending[3], Pending::TileOrder(vec![(1, vec![5, 2]), (3, vec![2, u32::MAX, 9])]));
-    assert_eq!(pending[4], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
-    assert_eq!(l.ghost_cleanup_at, Some(5));
-    assert_eq!(pending[5], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
+    assert_eq!(l.ai_restore, Some((2, SavedSchedule { next_player: 1, next_time: 4500 })));
+    assert_eq!(pending[2], Pending::TileOrder(vec![(1, vec![5, 2]), (3, vec![2, u32::MAX, 9])]));
+    assert_eq!(pending[3], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
+    assert_eq!(l.ghost_cleanup_at, Some(4));
+    assert_eq!(pending[4], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let found = ghost_find(41).expect("ghost 41");
     assert!(!found.is_complex && !found.is_built);
     assert_eq!((found.unit_type, found.hit_points, found.resource_amount), (7, 50, 125));
@@ -341,6 +341,25 @@ fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
     load_live(&mut n);
     assert_eq!(n.parts.len(), 11);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TileTypes)));
+}
+
+#[test]
+fn schedule_restore_validates_the_loaded_roster_before_changing_the_deadline() {
+    let mut schedule = SavedSchedule::default();
+    let valid = SavedSchedule { next_player: 2, next_time: 99 };
+    schedule.restore(valid, 3).unwrap();
+    for count in [0, 3] {
+        let err = schedule.restore(SavedSchedule { next_player: count, next_time: 5 }, count as usize).unwrap_err();
+        assert!(err.contains("loaded computer players"));
+        assert_eq!(schedule, valid);
+    }
+}
+
+#[test]
+fn partial_schedule_is_not_queued() {
+    let mut w = World { file: VecDeque::from([1, 4500]), fail_read: Some(2), ..Default::default() };
+    assert_ne!(load_ai_schedule(&mut w), OK);
+    assert!(w.ai_restore.is_none());
 }
 
 #[test]
@@ -398,10 +417,6 @@ fn tiles_forests_schedule_and_players_are_put_back() {
     restore(&mut w, &Pending::Forests(vec![(77, vec![(1, 2), (1, 3)]), (88, vec![(4, 4), (9, 9)])]));
     assert_eq!(w.forests.iter().map(|f| f.1).collect::<Vec<_>>(), vec![77, 88, 3400]);
     assert_eq!(w.debug.len(), 2);
-    restore(&mut w, &Pending::AiSchedule(2, 99));
-    assert_eq!(w.ai, (2, 99, 3));
-    restore(&mut w, &Pending::AiSchedule(3, 5));
-    assert_eq!(w.ai, (2, 99, 3));
     // player 1: 5 then 2 saved; 0x82 (bucket 2, as 2) goes after 2
     restore(&mut w, &Pending::PlayerUnitOrder(vec![vec![], vec![5, 2]]));
     assert_eq!(w.players[1], vec![unit(5), unit(2), unit(0x82)]);

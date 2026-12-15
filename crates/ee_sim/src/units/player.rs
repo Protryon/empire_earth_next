@@ -433,6 +433,17 @@ pub trait PlayerHost {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit)))
     }
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        let mut units = Vec::new();
+        let mut previous = 0;
+        while let Some((x, u)) = self.next_unit_info(previous) {
+            previous = x;
+            if u.unit_type == unit_type {
+                units.push((x, u));
+            }
+        }
+        units
+    }
 }
 
 /// `(long)` of a float: `cvttss2si` (the integer indefinite, `c_long::MIN`, for NaN and out of range).
@@ -1178,6 +1189,9 @@ impl PlayerHost for EeUnitsPlayerRefs {
 
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping()
+    }
+    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        self.read(super::player_units::ImprovedUnits(unit_type))
     }
 
     #[cfg(not(test))]

@@ -24,18 +24,6 @@ fn unit_is_passable_by(unit: u64, other: u64) -> bool {
     })
 }
 
-/// `EEUnit::FinishLoad`: the loaded health fraction back to hit points (a unit with a class).
-fn unit_finish_load(unit: u64) {
-    let max_hp = crate::units::uu_host::read(|t| {
-        rec::unit_view(t, unit).filter(|u| u.class().is_some()).and_then(|u| u.stats()).map(|s| s.max_hit_points())
-    });
-    if let Some(max_hp) = max_hp {
-        rec::with_unit_mut(unit, |u| {
-            crate::units::unit_load::finish_hit_points(&mut u.unit, max_hp as i32);
-        });
-    }
-}
-
 pub mod game {
     use super::*;
     use crate::units::{
@@ -151,7 +139,7 @@ pub mod game {
         if complex(unit) {
             dop_more::game::finish_load(unit, major as u32, minor as u32);
         }
-        unit_finish_load(unit);
+        crate::units::step::UnitStep::live(unit, |step| step.finish_load());
     }
 }
 

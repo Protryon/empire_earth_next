@@ -215,7 +215,6 @@ impl AirHost for ClsGame {
                 tile: crate::units::rec::tile_handle_in(w, u.rts.mTile),
                 velocity: u.complex.mVelocity,
                 arrived: u.complex.mHasArrived,
-                ammunition: u.complex.mAmmunition as u32,
                 flight_time: u.complex.mFlightTime,
                 clearance: u.complex.mIsClearanceGranted,
                 hit_points: u.unit.mHitPoints,
@@ -432,17 +431,6 @@ impl BuildingHost for ClsGame {
 }
 
 impl ConditionHost for ClsGame {
-    fn command_type(&mut self, unit: u64) -> i32 {
-        rec::with_world_unit(unit, |w, _| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            if !u.is_complex() {
-                return None;
-            }
-            Some(u.command_type() as i32)
-        })
-        .flatten()
-        .unwrap_or_default()
-    }
     fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint> {
         waypoints::with_list(unit, |l| l.front().map(|w| point(w.location))).flatten()
     }
@@ -466,8 +454,8 @@ impl ConditionHost for ClsGame {
     fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_away_from_goal(class, unit)
     }
-    fn projectile_category(&mut self, class: u64) -> i32 {
-        crate::world::game_hooks::with_world(|w| air::projectile_category_in(w, class).unwrap_or(0) as i32)
+    fn bomb_spent(&mut self, class: u64, unit: u64) -> Option<bool> {
+        UnitQueries { unit, class }.inspect_link(|w, u| air::bomb_spent(w, class, u))
     }
     fn attack_target_alive(&mut self, unit: u64) -> bool {
         UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
@@ -638,9 +626,9 @@ pub fn ee_units_cls_gate_near(unit: u64, passers: bool) -> bool {
 
 /// `EEUnitClass::HasArrived` of the landing kinds (`animal`: the air animal's).
 pub fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value: f32, animal: bool) -> bool {
-    let mut h = ClsGame(Game);
-    let fields = class_fields(class);
-    air::landing_has_arrived(&mut h, &fields, unit, value, animal)
+    rec::with_world_unit(unit, |world, u| air::Approach::read(world, class, u))
+        .unwrap_or_default()
+        .arrived(value, animal)
 }
 
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
@@ -806,8 +794,7 @@ impl CondHost for ClsGame {
         if animal {
             air::air_animal_condition(self, unit, event)
         } else {
-            let fields = class_fields(class);
-            air::landable_condition(self, class, &fields, unit, event)
+            air::landable_condition(self, class, unit, event)
         }
     }
 }

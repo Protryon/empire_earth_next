@@ -148,8 +148,8 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
     // Resolve the held set, class and containment links together. The
     // cursor reads the next link before the caller processes a candidate.
-    let mut cursor = g.me.first_unit();
-    while let Some((u, c, category)) = next_matching(&mut cursor, |world, u| {
+    let mut cursor = Scan::new(g.t, &g.me);
+    while let Some((u, c, category)) = cursor.next_matching(|world, u| {
         let c = u.complex_unit_in(world)?;
         let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
         if hp(&u) <= 0
@@ -451,51 +451,49 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
 }
 
 /// `EECPRMFleeRaids`: every tick: the zones expire; the gatherers in one go home.
-pub(super) fn flee_raids(me: CpHandle) {
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
-        let now = g.world.game_time() as u32;
-        let mut z = 0;
-        let mut n = next_host::danger_count(me);
-        while z < n {
-            let d = next_host::danger_at(me, z);
-            if now.wrapping_sub(d.time) > DANGER_MS {
-                next_host::danger_erase(me, z);
-                n -= 1;
-            } else {
-                z += 1;
-            }
+pub(super) fn flee_raids(g: &G<'_>) {
+    let me = g.me_ptr;
+    let now = g.world.game_time() as u32;
+    let mut z = 0;
+    let mut n = next_host::danger_count(me);
+    while z < n {
+        let d = next_host::danger_at(me, z);
+        if now.wrapping_sub(d.time) > DANGER_MS {
+            next_host::danger_erase(me, z);
+            n -= 1;
+        } else {
+            z += 1;
         }
-        let Some((hx, hy)) = town_tile(me) else { return };
-        if n == 0 {
-            return;
+    }
+    let Some((hx, hy)) = town_tile(me) else { return };
+    if n == 0 {
+        return;
+    }
+    let mut run = Vec::new();
+    let mut cursor = Scan::new(g.t, &g.me);
+    while let Some(c) = cursor.next_matching(|world, u| {
+        let c = u.complex_unit_in(world)?;
+        if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
+            || disabled(&c)
+            || hp(&u) <= 0
+            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+            || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
+        {
+            return None;
         }
-        let mut run = Vec::new();
-        let mut cursor = g.me.first_unit();
-        while let Some(c) = next_matching(&mut cursor, |world, u| {
-            let c = u.complex_unit_in(world)?;
-            if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
-                || disabled(&c)
-                || hp(&u) <= 0
-                || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
-                || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
-            {
-                return None;
-            }
-            Some(c)
-        }) {
-            let (ux, uy) = xy(&c);
-            if in_danger_range(me, ux, uy, FLEE_RANGE) {
-                run.push(c);
-            }
+        Some(c)
+    }) {
+        let (ux, uy) = xy(&c);
+        if in_danger_range(me, ux, uy, FLEE_RANGE) {
+            run.push(c);
         }
-        for c in &run {
-            order_move(c, hx, hy);
-        }
-        if !run.is_empty() {
-            trace(me, None, "flee", &format!("n={} zones={n}", run.len()));
-        }
-    });
+    }
+    for c in &run {
+        order_move(c, hx, hy);
+    }
+    if !run.is_empty() {
+        trace(me, None, "flee", &format!("n={} zones={n}", run.len()));
+    }
 }
 
 #[cfg(test)]

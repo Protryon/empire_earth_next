@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::obj_fields::with_doppelganger;
 fn view() -> u64 {
     crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(Default::default()).to_raw())
 }
@@ -12,7 +13,7 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
         d.complex.mFrame = 77;
     });
     let mut called = false;
-    release_model(dop, |model| {
+    release_model(dop, GraphicObjectHandle::from_raw(40), |model| {
         assert_eq!(model.raw(), 40);
         assert_eq!(with_doppelganger(dop, |d| d.complex.mFrame), Some(77));
         called = true;
@@ -22,7 +23,7 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
     assert_eq!((record.mTileX, record.mTileY, record.mFrame), (-10000, -10000, 0));
     assert_eq!(record.mTransformation.m[1][3], 5.);
     assert!(record.mModel.is_null() && !record.mIsFoundation);
-    release_model(dop, |_| panic!("already cleared"));
+    release_model(dop, record.mModel, |_| panic!("already cleared"));
 }
 #[test]
 fn only_a_repaired_and_loaded_model_is_placed() {

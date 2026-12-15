@@ -668,18 +668,6 @@ pub(super) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle
     towns.get(handle).map(|o| &o.area)
 }
 
-pub(crate) fn with_two_areas<R>(
-    a: u64,
-    b: u64,
-    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray, &EeAStarAreaRecord, &EeSparseArray) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let oa = area_ref_in(w.areas(), w.towns(), a)?;
-        let ob = area_ref_in(w.areas(), w.towns(), b)?;
-        Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
-    })
-}
-
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
     with_payload(handle, |p| match p {
         AreaPayload::Continent(o) => Some(f(&mut o.rec)),
@@ -739,32 +727,124 @@ pub(crate) fn with_sub<R>(
     })
 }
 
-/// Allocates a new CP herd in [`World::areas`](crate::world::World::areas); returns its transitional handle.
+/// Player areas may call the simulation while changing their membership.
+/// Read the initial fields and transition flags together, then merge only
+/// the changed fields back into the original generation.
+pub(crate) trait PlayerArea: Clone + Default {
+    type Init;
+    type Object;
+    fn allocate(world: &mut crate::World, init: Self::Init) -> u64;
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)>;
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self);
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>>;
+}
+
+impl PlayerArea for EeTownFields {
+    type Init = u64;
+    type Object = EeCpTownObj;
+
+    fn allocate(world: &mut crate::World, player: u64) -> u64 {
+        let towns = world.towns_mut();
+        let (id, handle) = towns.alloc_town(player);
+        towns.towns.get_mut(id).unwrap().area.area.area_type = 5; // kAIAreaTown
+        handle
+    }
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
+        let towns = world.towns();
+        let id = *towns.town_by_handle.get(&handle)?;
+        Some((id, &towns.towns.get(id)?.town))
+    }
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
+        if let Some(obj) = world.towns_mut().towns.get_mut(id) {
+            obj.town.merge_changed(before, after);
+        }
+    }
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>> {
+        world.towns_mut().remove_town(handle)
+    }
+}
+
+impl PlayerArea for EeHerdFields {
+    type Init = i32;
+    type Object = EeCpHerdObj;
+
+    fn allocate(world: &mut crate::World, area_type: i32) -> u64 {
+        world.areas_mut().alloc_herd(area_type).1
+    }
+    fn lookup(world: &crate::World, handle: u64) -> Option<(AreaId, &Self)> {
+        let store = world.areas();
+        let id = *store.herd_by_handle.get(&handle)?;
+        Some((id, &store.herds.get(id)?.herd))
+    }
+    fn merge(world: &mut crate::World, id: AreaId, before: &Self, after: Self) {
+        if let Some(obj) = world.areas_mut().herds.get_mut(id) {
+            obj.herd.merge_changed(before, after);
+        }
+    }
+    fn remove(world: &mut crate::World, handle: u64) -> Option<Box<Self::Object>> {
+        world.areas_mut().remove_herd(handle)
+    }
+}
+
+pub(crate) enum AreaEdit<F: PlayerArea> {
+    Create(F::Init),
+    Update(u64),
+    Delete(u64),
+}
+
+impl<F: PlayerArea> AreaEdit<F> {
+    pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, (bool, bool)) -> R) -> R {
+        let deleting = matches!(self, Self::Delete(_));
+        let read = |world: &crate::World, h: u64| {
+            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
+            let flags = crate::world::WorldView::from_world(world).map_or((false, false), |view| {
+                let fields = view.fields().get();
+                (fields.mLoadingSavedGame, fields.mClearing)
+            });
+            (h, before, flags)
+        };
+        let (handle, before, flags) = match self {
+            Self::Create(init) => crate::world::game_hooks::with_world_mut(|world| {
+                let handle = F::allocate(world, init);
+                read(world, handle)
+            }),
+            Self::Update(h) | Self::Delete(h) => crate::world::game_hooks::with_world(|world| read(world, h)),
+        };
+        let Some((id, before)) = before else { return body(handle, &mut F::default(), flags) };
+        // The live record remains readable throughout the callback. A nested
+        // deletion may immediately recycle both its slot and heap address.
+        let mut fields = before.clone();
+        let result = body(handle, &mut fields, flags);
+        let removed = crate::world::game_hooks::with_world_mut(|world| {
+            if deleting {
+                if F::lookup(world, handle)?.0 == id {
+                    return F::remove(world, handle);
+                }
+            } else {
+                F::merge(world, id, &before, fields);
+            }
+            None
+        });
+        drop(removed);
+        result
+    }
+}
+
+#[cfg(test)]
 pub fn new_herd(area_type: i32) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.areas_mut().alloc_herd(area_type).1)
+    AreaEdit::<EeHerdFields>::Create(area_type).run(|h, _, _| h)
 }
-
-/// Removes a CP herd from [`World::areas`](crate::world::World::areas) and frees its area hull and tile set.
+#[cfg(test)]
 pub fn delete_herd_storage(h: u64) {
-    if h == 0 {
-        return;
-    }
-    let removed = crate::world::game_hooks::with_world_mut(|w| w.areas_mut().remove_herd(h));
-    drop(removed);
+    AreaEdit::<EeHerdFields>::Delete(h).run(|_, _, _| ());
 }
-
-/// Allocates a new CP town in [`World::towns`](crate::world::World::towns); returns its transitional handle.
+#[cfg(test)]
 pub fn new_town_storage(player: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.towns_mut().alloc_town(player).1)
+    AreaEdit::<EeTownFields>::Create(player).run(|h, _, _| h)
 }
-
-/// Removes a CP town from [`World::towns`](crate::world::World::towns) and frees its area hull and tile set.
+#[cfg(test)]
 pub fn delete_town_storage(h: u64) {
-    if h == 0 {
-        return;
-    }
-    let removed = crate::world::game_hooks::with_world_mut(|w| w.towns_mut().remove_town(h));
-    drop(removed);
+    AreaEdit::<EeTownFields>::Delete(h).run(|_, _, _| ());
 }
 
 /// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (null for 0 or a
@@ -783,19 +863,6 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
         let fields = store.herd_fields(handle)?;
         Some(f(fields))
     })
-}
-
-/// Runs `f` mutably on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
-#[cfg(not(test))]
-pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFields) -> R) -> Option<R> {
-    with_area_object(
-        handle,
-        |_| (),
-        |obj, ()| match obj {
-            AreaMut::Herd(herd) => Some(f(&mut herd.herd)),
-            _ => None,
-        },
-    )
 }
 
 /// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
@@ -864,6 +931,28 @@ mod tests {
                 assert_eq!(world.areas().handle_of(id), None);
             });
         }
+    }
+
+    #[test]
+    fn nested_area_updates_merge_and_a_recycled_slot_rejects_the_outer_edit() {
+        let h = new_town_storage(0);
+        AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+            outer.mTownID = 42;
+            AreaEdit::<EeTownFields>::Update(h).run(|_, inner, _| {
+                inner.mValue = 9;
+            });
+        });
+        assert_eq!(with_town_fields(h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
+        let replacement = AreaEdit::<EeTownFields>::Update(h).run(|_, outer, _| {
+            outer.mTownID = 99;
+            delete_town_storage(h);
+            AreaEdit::<EeTownFields>::Create(0).run(|new, t, _| {
+                t.mTownID = 77;
+                new
+            })
+        });
+        assert_eq!(with_town_fields(replacement, |t| t.mTownID), Some(77));
+        delete_town_storage(replacement);
     }
 
     #[test]

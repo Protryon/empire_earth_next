@@ -10,7 +10,10 @@ use super::town::{EeTownFields, EeTownUnit, Point, Town, TownHost};
 use super::town_world;
 use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects};
 
+use crate::astar::objects::AreaEdit;
+
 struct Game {
+    transition: (bool, bool),
     town: u64,
 }
 
@@ -101,30 +104,23 @@ impl TownHost for Game {
         town_world::drop_patrol(f)
     }
     fn flags(&self) -> (bool, bool) {
-        let flags = crate::cp::transition_flags();
-        (flags & 1 != 0, flags & 2 != 0)
+        self.transition
     }
 }
 
 fn town_random_point(town: u64) -> EeHerdPoint {
-    super::herd::random_area_point(&mut super::herd_world::Game { herd: town })
+    super::herd::random_area_point(&mut super::herd_world::Game { herd: town, transition: (false, false) })
 }
 
-/// Runs `body` over the live town `town`. As the herd's (herd_game.rs `with_herd`): the body works
-/// on a copy of the town's record, which the World keeps meanwhile, and only the members the body changed are written
-/// back (the patrol group's holders write `mPatrolGroup` in place, from inside the body's host calls).
+fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> (u64, R) {
+    edit.run(|town, fields, transition| {
+        let mut game = Game { town, transition };
+        (town, body(&mut Town::new(&mut game, fields)))
+    })
+}
+
 fn with_town<R>(town: u64, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
-    let before = crate::astar::objects::town_fields_get(town);
-    let mut fields = before.unwrap_or_default();
-    let mut game = Game { town };
-    let result = {
-        let mut t = Town::new(&mut game, &mut fields);
-        body(&mut t)
-    };
-    if let Some(before) = before {
-        crate::astar::objects::with_town_fields_mut(town, |stored| stored.merge_changed(&before, fields));
-    }
-    result
+    edit_town(AreaEdit::Update(town), body).1
 }
 
 /// `EETown::AddUnit`.
@@ -146,11 +142,6 @@ pub(crate) fn can_take(town: u64, unit: u64) -> bool {
 pub fn ee_cp_town_merge(town: u64, other: u64, o: &EeTownFields) {
     let o = *o;
     with_town(town, |t| t.merge(other, &o))
-}
-
-/// `EETown::Reset`.
-pub(crate) fn reset(town: u64) {
-    with_town(town, |t| t.reset())
 }
 
 /// `EETown::UpdateNearWater`.
@@ -181,13 +172,11 @@ pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
 /// constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: i32) -> u64 {
-    let h = crate::astar::objects::new_town_storage(player);
-    crate::astar::objects::with_area(h, |a, _| a.area_type = 5); // kAIAreaTown
-    with_town(h, |t| {
+    edit_town(AreaEdit::Create(player), |t| {
         t.set_town_id(id);
         t.reset();
-    });
-    h
+    })
+    .0
 }
 
 /// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.
@@ -198,6 +187,5 @@ pub fn delete_town(h: u64) {
     if h == 0 {
         return;
     }
-    reset(h);
-    crate::astar::objects::delete_town_storage(h);
+    edit_town(AreaEdit::Delete(h), |t| t.reset());
 }

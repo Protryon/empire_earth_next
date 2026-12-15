@@ -19,7 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::unit_fields::EeUnitsComplexUnitFields;
+use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
@@ -60,7 +60,10 @@ pub trait MoveHost {
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
     /// a unit's complex fields snapshot, in-place editor, class fields, and tile
     fn cx(&mut self, obj: u64) -> EeUnitsComplexUnitFields;
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
+    fn edit_motion(&mut self, obj: u64, f: impl FnOnce(&EeUnitsUnitFields, &mut EeUnitsComplexUnitFields));
+    fn edit_cx(&mut self, obj: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
+        self.edit_motion(obj, |_, cx| f(cx));
+    }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields;
     fn unit_tile(&mut self, obj: u64) -> Tile;
     /// `obj->GetPosition(out)` (virtual)
@@ -137,9 +140,8 @@ pub trait MoveHost {
     /// `EEPathManager::MergeWaypoints(path, unit->mWaypoints, 0)`
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint>;
     fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>);
-    /// `SetVelocity`, `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
+    /// `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
     /// `gPathManager.CancelPaths(unit, true)`, `mInitialContactLocation = point`
-    fn set_velocity(&mut self, unit: u64, v: f32);
     fn start_action(&mut self, unit: u64, action: i32);
     fn action_changed(&mut self, class: u64, unit: u64);
     fn update_water_state(&mut self, unit: u64);
@@ -154,7 +156,7 @@ pub trait MoveHost {
 
 /// The records a body reads and writes in place.
 fn set_collision_state<H: MoveHost + ?Sized>(h: &mut H, obj: u64, v: u16) {
-    h.edit_cx(obj, &mut |cx| {
+    h.edit_cx(obj, |cx| {
         if cx.mCollisionState != v {
             cx.mCollisionState = v;
         }
@@ -231,7 +233,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut tile = floor_tile(goal_point);
     let unit_tile = h.unit_tile(unit);
     if tile == unit_tile {
-        h.edit_cx(unit, &mut |cx| {
+        h.edit_cx(unit, |cx| {
             cx.mHasArrived = true;
             cx.mCollisionResolutionCount = 0.0;
         });
@@ -268,7 +270,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             h.push_bounded_tile(unit, ct);
         }
     }
-    h.edit_cx(unit, &mut |cx| cx.mCollisionResolutionCount = 0.0);
+    h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
@@ -329,11 +331,9 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     if h.cx(unit).mCollisionState == 2 {
         h.set_blocking_unit(unit, 0);
-        h.edit_cx(unit, &mut |cx| {
+        h.edit_motion(unit, |record, cx| {
             cx.mCollisionResolutionCount = 0.0;
-        });
-        h.set_velocity(unit, 0.0);
-        h.edit_cx(unit, &mut |cx| {
+            crate::units::cu_inline::ee_units_cu_set_velocity(record, cx, 0.0);
             if cx.mCurrentPhysicsAction != 6 {
                 cx.mCurrentPhysicsAction = 6;
             }
@@ -344,14 +344,18 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         h.action_changed(unit_class, unit);
         set_collision_state(h, unit, 0);
     } else {
-        h.edit_cx(unit, &mut |cx| cx.mCollisionState = 2);
+        h.edit_cx(unit, |cx| cx.mCollisionState = 2);
     }
 }
 
 /// `SetHasArrived(false)` and collision state 1 after a new path.
 fn arrived_moving<H: MoveHost + ?Sized>(h: &mut H, unit: u64) {
-    h.edit_cx(unit, &mut |cx| cx.mHasArrived = false);
-    set_collision_state(h, unit, 1);
+    h.edit_cx(unit, |cx| {
+        cx.mHasArrived = false;
+        if cx.mCollisionState != 1 {
+            cx.mCollisionState = 1;
+        }
+    });
 }
 
 /// `FindPath`'s melee sidestep: retarget, else step to the side with fewer units beside the unit and its goal.
@@ -365,7 +369,7 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
             return;
         }
     }
-    h.edit_cx(unit, &mut |cx| cx.mCollisionResolutionCount = 0.0);
+    h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
     h.set_blocking_unit(unit, 0);
     let mut position = h.position(unit);
     let radius = h.unit_class_fields(unit).mInnerCollisionSphere;
@@ -543,7 +547,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 let direction = location.apply_vector(GeVector::new(0.0, 1.0, 0.0));
                 let heading = um_arctan2(-direction.x, direction.y);
                 h.set_initial_contact_location(unit, position);
-                h.edit_cx(unit, &mut |cx| {
+                h.edit_cx(unit, |cx| {
                     if cx.mInitialContactHeading != heading {
                         cx.mInitialContactHeading = heading;
                     }
@@ -567,7 +571,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     }
     if h.waypoints(unit) == 0 {
-        h.edit_cx(unit, &mut |cx| {
+        h.edit_cx(unit, |cx| {
             if cx.mCurrentPhysicsAction != 4 {
                 cx.mCurrentPhysicsAction = 4;
             }

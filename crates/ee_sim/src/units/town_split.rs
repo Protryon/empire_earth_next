@@ -153,12 +153,13 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
+    #[derive(Default)]
     pub struct GameTowns {
         file: usize,
         player: u64,
-    }
-    fn world_view<R: Default>(f: impl FnOnce(&crate::world::WorldView<'_>) -> R) -> R {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map_or_else(R::default, |w| f(&w)))
+        owners: [u64; crate::world::view::EE_WORLD_PLAYER_SLOTS],
+        count: u32,
+        counter: i32,
     }
 
     impl TownSplitHost for GameTowns {
@@ -166,22 +167,16 @@ pub mod game {
             if self.player != 0 {
                 return self.player;
             }
-            world_view(|w| {
-                if u64::from(index) < w.num_players() {
-                    w.player(index as usize).map_or(0, |p| p.handle())
-                } else {
-                    0
-                }
-            })
+            self.owners.get(index as usize).copied().unwrap_or_default()
         }
         fn counter(&self) -> i32 {
-            world_view(|w| w.fields().get().mTownIDCounter)
+            self.counter
         }
         fn set_counter(&mut self, counter: i32) {
             crate::units::rec::with_world_fields_mut(|w| w.mTownIDCounter = counter);
         }
         fn players(&self) -> u32 {
-            world_view(|w| w.num_players() as u32)
+            self.count
         }
         fn area(&self, town: u64) -> Vec<u8> {
             crate::astar::cm_io::area_bytes(town)
@@ -225,9 +220,23 @@ pub mod game {
         }
     }
 
-    /// The towns' host of a save or a load (`file`), or of player `player`'s repair.
+    /// Snapshot the save header and player slots together before any file or town callbacks.
+    pub fn writer(file: usize) -> TownSplit<GameTowns> {
+        let mut game = GameTowns { file, ..Default::default() };
+        crate::units::rec::with_read(|token| {
+            if let Some(world) = crate::world::WorldView::global(token) {
+                game.counter = world.fields().get().mTownIDCounter;
+                let roster = world.rts();
+                game.count = roster.get().mNumPlayers;
+                game.owners = roster.get().mPlayers.map(|player| player as u64);
+            }
+        });
+        TownSplit::new(game)
+    }
+
+    /// The towns' host of a load (`file`), or of player `player`'s repair.
     pub fn host(file: usize, player: u64) -> TownSplit<GameTowns> {
-        TownSplit::new(GameTowns { file, player })
+        TownSplit::new(GameTowns { file, player, ..Default::default() })
     }
 }
 

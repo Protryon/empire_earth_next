@@ -45,7 +45,7 @@ pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
 }
 
 use crate::ids::{GoalId, PatrolGroupId};
-use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::rec::with_unit;
 
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
@@ -652,14 +652,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            action as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Requested(action as u32),
         );
     }
     fn update_camouflage_command(&mut self, unit: u64) {
         crate::units::cu_misc::update_camouflage(
             &mut crate::units::cu_body::game::Game::default(),
             unit,
-            U(unit).command_type() as i32 as i64,
+            crate::units::cu_misc::CamouflageCommand::Current,
         );
     }
     fn link_part_to(&mut self, unit: u64, part: u64) {
@@ -792,13 +792,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn goal_kind(&mut self, unit: u64) -> u8 {
         U(unit).goal_kind().unwrap_or(0)
-    }
-    fn behavior(&mut self, unit: u64) -> u64 {
-        with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior)).unwrap_or(0)
-    }
-    fn set_behavior(&mut self, unit: u64, behavior: u64) {
-        let beh = crate::world::unit_fields::behavior_id_from_handle(behavior);
-        with_unit_mut(unit, |x| x.complex.mBehavior = beh);
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)

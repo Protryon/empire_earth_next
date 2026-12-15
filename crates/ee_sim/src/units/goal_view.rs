@@ -36,6 +36,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
         }
         let i0 = io.i[0];
         Some(match op {
+            GoalOp::FindAction => Query::FindAction(i0 as i32).read(a).unwrap_or(0),
             GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).read(a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
@@ -152,8 +153,14 @@ fn set_hit_points(unit: u64, value: i64) -> i64 {
     0
 }
 
+pub(super) fn class_has_action(class: u64, action: i32) -> bool {
+    Query::ClassAction(class, action).read(0).unwrap_or(0) != 0
+}
+
 /// Read-only questions for the goal host.
 enum Query {
+    ClassAction(u64, i32),
+    FindAction(i32),
     InteriorTile(i32, i32),
     CanMoveOnTerrain(i32),
     PlayerId,
@@ -179,6 +186,14 @@ impl Query {
         crate::world::game_hooks::with_world(|world| {
             let u = || UnitView::from_world_handle(world, unit);
             Some(match self {
+                Self::ClassAction(class, id) => {
+                    let script = world.unit_classes().by_handle(class)?.links.mAIScript.raw() as u64;
+                    crate::units::script::find_action_in(&world.scripts, script, id) as i64
+                }
+                Self::FindAction(id) => {
+                    let script = u()?.class_in(world)?.unit_class().links.mAIScript.raw() as u64;
+                    crate::units::script::find_action_in(&world.scripts, script, id) as i64
+                }
                 Self::InteriorTile(x, y) => {
                     let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;
                     if world.map().is_some_and(|map| {

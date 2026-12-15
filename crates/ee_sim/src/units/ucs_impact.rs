@@ -164,7 +164,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
         ..Default::default()
     };
     input.goal_kind = goal_kind(&mut s, goal);
-    let launcher = s.h.launcher(unit).0;
+    let launcher = s.h.launcher(unit).unit_type;
     input.launcher_cp_base = i32::from(launcher == 749);
     input.launcher_missile_base = i32::from(launcher == 67);
     input.shell_hole = i32::from(s.h.shell_hole(unit));

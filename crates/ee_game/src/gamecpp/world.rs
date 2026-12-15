@@ -649,14 +649,16 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     let pl = player(w, id);
     world_mark_out(w, id);
     remove_from_teams(w, id);
-    if !options(w).mIsScenarioGame || won == true {
-        prts(pl).mSeesAll = true;
-    }
-    // the statistics' end time (`mSavedGroups.mEndTime = gPhysics->mGameTime`: its record at its address)
-    let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
-    let t = ee_sim::world::WorldRead::begin();
-    let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
-    super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
+    let reveal = !options(w).mIsScenarioGame || won;
+    let now =
+        if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
+    ee_sim::units::player::with_player_mut(pl as u64, |player| {
+        if reveal {
+            player.rts.mSeesAll = true;
+        }
+        player.statistics.mEndTime = now;
+    })
+    .expect("live departing player");
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();

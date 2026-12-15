@@ -61,15 +61,12 @@ impl UcRestRust for Mock {
     fn elevation_launcher(&mut self, _: u32) -> bool {
         self.rest.applies
     }
-    fn launcher_category(&mut self, unit: u64) -> u32 {
+    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
         self.rest.launcher_reads.push(unit);
-        7
+        (7, 6.)
     }
     fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
         (attacker, target) == (7, 11)
-    }
-    fn launch_height(&mut self, _: u64) -> f32 {
-        6.
     }
     fn elevation_value(&mut self, row: i64) -> f32 {
         self.rest.elevation_rows.push(row);

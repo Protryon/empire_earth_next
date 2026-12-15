@@ -1,31 +1,53 @@
 //! Live unit-list traversal for the computer player.
-use crate::world::UnitView;
+use crate::world::{PlayerView, UnitView, WorldRead};
 
-/// Advance like `PlayerView::units`: read the successor before processing
-/// the current unit. Skip nonmatches under the same borrow and release
-/// the World before the caller can invoke a host callback.
-pub(super) fn next_matching<'t, R>(
-    cursor: &mut Option<UnitView<'t>>,
-    mut select: impl FnMut(&crate::World, UnitView<'t>) -> Option<R>,
-) -> Option<R> {
-    cursor.as_ref()?;
-    crate::ai::ai_world(|world| {
-        while let Some(unit) = cursor.take() {
-            *cursor = unit.next_in(world);
-            if let Some(found) = select(world, unit) {
-                return Some(found);
-            }
+/// Resolve the head together with the first scan. Once a callback can run,
+/// resume with the prefetched successor, never from a re-read list head.
+pub(super) enum Scan<'t> {
+    Head(&'t WorldRead, u64),
+    Next(Option<UnitView<'t>>),
+}
+
+impl<'t> Scan<'t> {
+    pub(super) fn new(token: &'t WorldRead, player: &PlayerView<'_>) -> Self {
+        Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
+    }
+
+    /// Advance like `PlayerView::units`: read the successor before processing
+    /// the current unit. Skip nonmatches under the same borrow and release
+    /// the World before the caller can invoke a host callback.
+    pub(super) fn next_matching<R>(
+        &mut self,
+        mut select: impl FnMut(&crate::World, UnitView<'t>) -> Option<R>,
+    ) -> Option<R> {
+        if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
+            return None;
         }
-        None
-    })
+        crate::ai::ai_world(|world| {
+            let mut cursor = match *self {
+                Self::Head(token, handle) => UnitView::of_handle_in(token, world, handle),
+                Self::Next(next) => next,
+            };
+            while let Some(unit) = cursor {
+                cursor = unit.next_in(world);
+                if let Some(found) = select(world, unit) {
+                    *self = Self::Next(cursor);
+                    return Some(found);
+                }
+            }
+            *self = Self::Next(None);
+            None
+        })
+    }
 }
 
 #[test]
 fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let f = crate::world::view_tests::fixture();
     crate::ai::ai_world_read(|token| {
-        let mut cursor = UnitView::of_id(token, f.tree_id);
-        assert_eq!(next_matching(&mut cursor, |_, u| Some(u.handle())), Some(f.tree_addr as u64));
+        let player = PlayerView::of(token, f.player_addr as u64).unwrap();
+        let mut cursor = Scan::new(token, &player);
+        assert_eq!(cursor.next_matching(|_, u| Some(u.handle())), Some(f.tree_addr as u64));
         crate::ai::ai_world_mut(|world| {
             let units = world.units_mut();
             units.get_mut(f.tree_id).unwrap().rts.mNext = None;
@@ -33,12 +55,12 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
         });
         let cargo = UnitView::of_id(token, f.cargo_id).unwrap().handle();
         let mut visited = Vec::new();
-        let found = next_matching(&mut cursor, |_, u| {
+        let found = cursor.next_matching(|_, u| {
             visited.push(u.handle());
             (u.handle() == cargo).then_some(u.handle())
         });
         assert_eq!(found, Some(cargo));
         assert_eq!(visited, [f.soldier_addr as u64, cargo]);
-        assert!(cursor.is_none());
+        assert!(matches!(cursor, Scan::Next(None)));
     });
 }

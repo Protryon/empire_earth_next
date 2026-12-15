@@ -9,9 +9,9 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, UuHost};
+use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
-use crate::units::uu_world::UuWorld;
+use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
@@ -67,10 +67,11 @@ fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 pub struct Game;
 
 impl UuHost for Game {
-    fn map(&mut self) -> u64 {
+    fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        crate::units::rec::with_published_map(|m| m.handle()).unwrap_or(0)
+        crate::units::rec::with_published_map(|m| PublishedMap { handle: m.handle(), size: m.size() as i32 })
+            .unwrap_or_default()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
         crate::units::rec::MapSource::Active(map)
@@ -231,12 +232,7 @@ impl UuHost for Game {
         crate::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as i32 as u32)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
-        read(|t| {
-            let w = WorldView::global(t);
-            w.and_then(|w| w.player(index as usize))
-                .map(|p| crate::units::player_units::player_unit_handles(p, false))
-                .unwrap_or_default()
-        })
+        crate::units::player_units::Roster::Slot(index as usize).handles(false)
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
         read(|t| {
@@ -468,20 +464,17 @@ impl UuWorld for Game {
     fn wall_rise(&mut self, wall: u64) -> f32 {
         uu_world_ops::wall_rise(&mut Ops, wall)
     }
-    fn map_size(&mut self) -> i32 {
-        read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.size() as i32))
-    }
     fn find_path(
         &mut self,
         unit: u64,
         from: Tile,
         to: Tile,
-        bounds: [i32; 4],
+        search: SearchWindow,
         limit: u32,
         walls: bool,
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
-        let map = UuHost::map(self);
+        let SearchWindow { map, bounds } = search;
         let modifier = walls.then(crate::astar::modifier_obj::new_walls);
         let window = crate::astar::pm_entry::EePathWindow {
             top: bounds[1],

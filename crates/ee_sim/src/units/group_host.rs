@@ -7,18 +7,12 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::{
-    place_at, replace_formation, with_formation_fields, with_formation_fields_ref, FormationChange, FormationSource,
-    Placement,
-};
+use crate::formations::units::{place_at, with_formation_fields, FormationSource, Placement};
 use crate::units::group_obj::{
-    self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
+    self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::{UnitView, WorldRead, WorldView};
-
-// the fill's USFL record (TEST ONLY)
-use crate::units::pick_sweep::game::ee_units_fill_capture;
 
 /// The game's world for the groups.
 pub struct GameGroups;
@@ -86,16 +80,6 @@ fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R
     read(|t| crate::units::host_fwd::player_view(t, player).map(f))
 }
 
-/// Runs `f` on a live formation's fields record.
-fn with_formation_ref<R>(formation: u64, f: impl FnOnce(&crate::formations::units::EeFormationFields) -> R) -> R {
-    with_formation_fields_ref(formation, f)
-}
-
-/// Runs `f` mutably on a live formation's fields record.
-fn with_formation<R>(formation: u64, f: impl FnOnce(&mut crate::formations::units::EeFormationFields) -> R) -> R {
-    with_formation_fields(formation, f)
-}
-
 /// Runs `f` on a live path request.
 fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
     request::with_request(path, |q| f(q)).expect("live path request")
@@ -131,6 +115,21 @@ impl go::GroupRecords for crate::World {
         self.player_by_handle(player).map_or(&[], |p| p.objects.upgrades.as_slice())
     }
 
+    fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
+        self.player_by_handle(player)
+            .map(|pl| go::PlayerGroupSlots {
+                active: pl.objects.mActiveGroup.raw() as u64,
+                selected: pl.objects.mSelectedGroup.raw() as u64,
+                hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
+            })
+            .unwrap_or_default()
+    }
+    fn player_groups(&self, player: u64, list: go::GroupList) -> &[u64] {
+        self.player_by_handle(player)
+            .and_then(|p| p.group_lists.as_ref())
+            .expect("live player for group lists")
+            .get(list)
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         let p = WorldView::from_world(self)?.current_player()?;
         Some((p.handle(), p.selected_group_handle()))
@@ -147,8 +146,8 @@ impl go::GroupRecords for crate::World {
 
 impl GroupHost for GameGroups {
     type Records = crate::World;
-    fn inspect<R>(&self, read: impl FnOnce(&crate::world::group::Groups, &Self::Records) -> R) -> R {
-        crate::world::game_hooks::with_world(|world| read(world.groups(), world))
+    fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(world, world))
     }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
@@ -165,46 +164,11 @@ impl GroupHost for GameGroups {
     fn is_complex(&mut self, unit: u64) -> bool {
         read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
-    fn acquire_formation(&mut self, group: Option<u64>, source: FormationSource) -> u64 {
-        replace_formation(match group {
-            Some(group) => FormationChange::Group { group, source },
-            None => FormationChange::Replace { old: 0, source },
-        })
-    }
-    fn formation_dereference(&mut self, formation: u64) {
-        crate::formations::units::formation_dereference(formation);
-    }
-    // the formation's members: its Rust record (formations/units.rs; units round 14)
-    fn formation_kind(&mut self, formation: u64) -> i64 {
-        with_formation_ref(formation, |f| f.mType as i64)
-    }
-    fn formation_center(&mut self, formation: u64) -> [f32; 3] {
-        with_formation_ref(formation, |f| f.mCenter)
-    }
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        with_formation(formation, |f| f.mCenter = center)
+        with_formation_fields(formation, |f| f.mCenter = center)
     }
     fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
         place_at(center, Placement::Path { formation, units }).into_iter().map(|s| s.position).collect()
-    }
-    fn formation_state(&mut self, formation: u64) -> FormationState {
-        with_formation_ref(formation, |f| {
-            let mut orientation = [0.0f32; 16];
-            for (k, v) in f.mOrientation.iter().flatten().enumerate() {
-                orientation[k] = *v;
-            }
-            FormationState { orientation, center: f.mCenter, heading: f.mHeading, b5c: f.mB5C }
-        })
-    }
-    fn set_formation_state(&mut self, formation: u64, s: &FormationState) {
-        with_formation(formation, |f| {
-            for (k, v) in f.mOrientation.iter_mut().flatten().enumerate() {
-                *v = s.orientation[k];
-            }
-            f.mCenter = s.center;
-            f.mHeading = s.heading;
-            f.mB5C = s.b5c;
-        })
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -283,14 +247,6 @@ impl GroupHost for GameGroups {
             ui.saved_group(i64::from(index));
         }
     }
-    fn player_group_slots(&mut self, player: u64) -> go::PlayerGroupSlots {
-        crate::units::player::with_player(player, |pl| go::PlayerGroupSlots {
-            active: pl.objects.mActiveGroup.raw() as u64,
-            selected: pl.objects.mSelectedGroup.raw() as u64,
-            hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
-        })
-        .unwrap_or_default()
-    }
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
         let Ok(index) = usize::try_from(index) else { return 0 };
         crate::units::player::with_player(player, |pl| {
@@ -300,9 +256,6 @@ impl GroupHost for GameGroups {
     }
     fn player_id(&mut self, player: u64) -> u32 {
         with_player(player, |p| p.id()).unwrap_or(0)
-    }
-    fn player_groups(&mut self, player: u64, list: go::GroupList) -> Vec<u64> {
-        with_lists(player, |l| l.get(list).to_vec())
     }
     fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
         with_lists(player, |l| l.get_mut(list).clear())
@@ -330,9 +283,12 @@ impl GroupHost for GameGroups {
         crate::units::goal_obj::delete_goal(goal);
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
-        // SAFETY: a live goal's kind byte
-        let kind = crate::units::goal_obj::goal_kind_at(goal as usize);
-        kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
+        self.inspect(|world, _| {
+            world.goals().get_raw(goal).is_some_and(|g| {
+                g.kind == GOAL_LOCATION
+                    && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
+            })
+        })
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {
         use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
@@ -346,9 +302,7 @@ impl GroupHost for GameGroups {
         })
     }
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        let taken = crate::units::ffi::fill_members(ids, slot);
-        ee_units_fill_capture(100, player, ids, slot, &taken);
-        taken
+        crate::units::ffi::Selection::Fill { player: Some(player), slot }.collect(ids)
     }
     fn clear_area_outlines(&mut self) {
         crate::units::rec::MapSource::Active(0).edit(|m| m.tile_runs.clear());
@@ -373,7 +327,7 @@ impl GroupHost for GameGroups {
         crate::world::game_hooks::area_records().template_radius(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        with_player(player, |p| crate::units::player_units::player_unit_handles(p, false)).unwrap_or_default()
+        crate::units::player_units::Roster::Player(player).handles(false)
     }
     fn world_players(&mut self) -> Vec<u64> {
         read(|t| {
@@ -457,9 +411,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-        let picked = crate::units::ffi::select_pick(player, ids);
-        crate::units::pick_sweep::game::ee_units_select_pick_capture(100, player, ids, &picked);
-        picked
+        crate::units::ffi::Selection::Pick(player).collect(ids)
     }
 }
 
@@ -599,7 +551,7 @@ pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool 
 /// # Safety
 /// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
 pub fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
-    go::set_formation(&mut GameGroups, g, formation as u64)
+    go::set_formation(g, FormationSource::Shared(formation as u64))
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
@@ -618,7 +570,7 @@ pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void) 
     if save {
         go::save(&mut GameGroups, g, &mut s)
     } else {
-        go::load(&mut GameGroups, g, &mut s)
+        go::load(g, &mut s)
     }
 }
 

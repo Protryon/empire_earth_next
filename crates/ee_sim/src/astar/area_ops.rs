@@ -131,12 +131,20 @@ pub fn remove_tile_captured(r: &mut EeAStarAreaRecord, tiles: &mut EeSparseArray
 
 /// `GetHullDistanceSquared(other)`: between the hulls' closest points (AREA 4).
 pub fn hull_distance_squared(r: &EeAStarAreaRecord, other: &EeAStarAreaRecord) -> f32 {
-    let result = area_geom::hull_distance_squared(r.hull_points(), other.hull_points());
-    if let Some(mut record) = GeometryCapture::TopLevel.begin(Geometry::HullDistance) {
-        points(&mut record, r.hull_points(), false);
-        points(&mut record, other.hull_points(), false);
-        record.f32(result);
+    let mut record = GeometryCapture::TopLevel.begin(Geometry::HullDistance);
+    let result = measure_hulls(r, other, record.as_mut());
+    if let Some(record) = record {
         record.commit();
+    }
+    result
+}
+
+pub(super) fn measure_hulls(r: &EeAStarAreaRecord, other: &EeAStarAreaRecord, record: Option<&mut Record>) -> f32 {
+    let result = area_geom::hull_distance_squared(r.hull_points(), other.hull_points());
+    if let Some(record) = record {
+        points(record, r.hull_points(), false);
+        points(record, other.hull_points(), false);
+        record.f32(result);
     }
     result
 }
@@ -157,7 +165,7 @@ pub fn closest_hull_point(r: &EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint 
 /// `GetClosestPoints(other, outThis, outOther)`: this area's tile and the other's hull outline point closest to each
 /// other; false (both (0, 0)) when either area has no tiles (AREA 1).
 pub(super) fn closest_points(
-    capture: GeometryCapture,
+    record: Option<&mut Record>,
     tiles: &EeSparseArray,
     other: &EeAStarAreaRecord,
     other_tiles: &EeSparseArray,
@@ -178,14 +186,13 @@ pub(super) fn closest_points(
     }
     *out_this = this_point;
     *out_other = other_point;
-    if let Some(mut record) = capture.begin(Geometry::ClosestPoints) {
+    if let Some(record) = record {
         record.i32(set.size());
-        points(&mut record, &list, false);
-        points(&mut record, other.hull_points(), false);
+        points(record, &list, false);
+        points(record, other.hull_points(), false);
         record.i32(result as i32);
-        point(&mut record, this_point);
-        point(&mut record, other_point);
-        record.commit();
+        point(record, this_point);
+        point(record, other_point);
     }
     result
 }
@@ -219,9 +226,16 @@ mod tests {
         let other_tiles = set_of(&[(7, 0), (7, 4), (9, 0), (9, 4)]);
         let mut other = EeAStarAreaRecord::default();
         other.update_hull(&other_tiles.set, 1);
-        let query = |capture| {
+        let query = |capture: GeometryCapture| {
             let (mut a, mut b) = (EeHullPoint::default(), EeHullPoint::default());
-            assert!(closest_points(capture, &tiles, &other, &other_tiles, &mut a, &mut b));
+            assert!(closest_points(
+                capture.begin(Geometry::ClosestPoints).as_mut(),
+                &tiles,
+                &other,
+                &other_tiles,
+                &mut a,
+                &mut b
+            ));
             (a, b)
         };
         assert_eq!(query(GeometryCapture::Suppressed), query(GeometryCapture::TopLevel));
@@ -243,9 +257,9 @@ mod tests {
         let empty = EeSparseArray::default();
         let e = EeAStarAreaRecord::default();
         let (mut a, mut b) = (EeHullPoint::new(7, 7), EeHullPoint::new(7, 7));
-        assert!(!closest_points(GeometryCapture::TopLevel, &tiles, &e, &empty, &mut a, &mut b));
+        assert!(!closest_points(None, &tiles, &e, &empty, &mut a, &mut b));
         assert_eq!((a, b), (EeHullPoint::default(), EeHullPoint::default()), "no tiles: both (0, 0)");
-        assert!(closest_points(GeometryCapture::TopLevel, &tiles, &r, &tiles, &mut a, &mut b));
+        assert!(closest_points(None, &tiles, &r, &tiles, &mut a, &mut b));
         let out: Vec<(i32, i32)> = area_get_tiles(&r, 0).into_iter().map(|t| (t.x, t.y)).collect();
         assert!(out.contains(&(2, 2)) && out.contains(&(0, 0)));
         let mut tiles = tiles;

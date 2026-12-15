@@ -515,6 +515,11 @@ impl EeUnitsPatrolGroup {
     pub fn is_town_patrol(&self) -> bool {
         self.fields.is_town_patrol
     }
+    #[cfg(test)]
+    pub(super) fn for_test(points: Vec<u64>) -> Self {
+        Self { points, ..Default::default() }
+    }
+
     /// `mPatrolPoints` (unit handles)
     pub fn points(&self) -> &[u64] {
         &self.points
@@ -560,7 +565,7 @@ fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
 
 /// `kUnitTypePathPoint`
 #[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: usize = 0xdf;
+const UNIT_TYPE_PATH_POINT: u16 = 0xdf;
 
 /// Unit `unit`'s arena record (`f` over it; the default for none).
 #[cfg(not(test))]
@@ -626,9 +631,14 @@ impl PatrolGroupHost for Ffi {
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
-        let class = crate::world::unit_class::class_handle_at(UNIT_TYPE_PATH_POINT).unwrap_or(0);
-        let created =
-            crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], player as i32, false) as u64;
+        let tile = [x as i32, y as i32];
+        let created = crate::units::uck_dispatch::game::create_from_slot(
+            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            tile,
+            player as i32,
+        )
+        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, player as i32, false))
+            as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit

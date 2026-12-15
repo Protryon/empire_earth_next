@@ -395,6 +395,31 @@ fn finish_load_turns_the_fractions_into_amounts() {
 }
 
 #[test]
+fn base_finish_load_waits_for_valid_class_and_player_stats() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::units::step::UnitStep;
+    use crate::world::{unit_class_upgrade::UnitClassUpgrade, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = ClassId::new(4);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.unit.mHitPoints = held(0.5);
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let stats = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+    world.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 125;
+    world.units_mut().get_mut(id).unwrap().unit.mStats = StatsHandle::from_u64(stats);
+    UnitStep::new(&mut world, handle, false).finish_load();
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, held(0.5));
+    world.unit_classes_mut().insert(class, UnitClass::new());
+    world.units_mut().get_mut(id).unwrap().unit.mStats = None;
+    UnitStep::new(&mut world, handle, false).finish_load();
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, held(0.5));
+    world.units_mut().get_mut(id).unwrap().unit.mStats = StatsHandle::from_u64(stats);
+    UnitStep::new(&mut world, handle, false).finish_load();
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 63);
+}
+
+#[test]
 fn finish_load_rounds_the_units_hit_points() {
     let mut u = crate::units::unit_fields::EeUnitsUnitFields { mHitPoints: held(0.5), ..Default::default() };
     finish_hit_points(&mut u, 125);

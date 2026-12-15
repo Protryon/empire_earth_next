@@ -139,19 +139,16 @@ pub fn ee_units_location_goal_of(goal: u64) -> EeUnitsLocationGoal {
 }
 
 pub fn set_group_movement(goal: u64, group_movement: bool) {
-    let r = crate::units::location::get(goal);
-    crate::units::location::put(goal, EeUnitsLocationGoal { group_movement, ..r });
+    crate::units::location::edit(goal, |record| record.group_movement = group_movement);
 }
 
 pub fn set_group_path_state(goal: u64, group_path_state: u8) {
-    let r = crate::units::location::get(goal);
-    crate::units::location::put(goal, EeUnitsLocationGoal { group_path_state, ..r });
+    crate::units::location::edit(goal, |record| record.group_path_state = group_path_state);
 }
 
 /// `SetLocation(point)`: the record's location.
 pub fn ee_units_location_goal_set_point(goal: u64, x: f32, y: f32, z: f32) {
-    let r = crate::units::location::get(goal);
-    crate::units::location::put(goal, EeUnitsLocationGoal { location: [x, y, z], ..r });
+    crate::units::location::edit(goal, |record| record.location = [x, y, z]);
 }
 
 /// The location goal's point by value (`EEUGRust::GetLocation`).
