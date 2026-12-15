@@ -52,6 +52,7 @@ use crate::sim_world::WorldScope;
 /// fixed-address object. Its player slots, map and units may all be replaced
 /// during dispatch, so read them at the point of use.
 pub(super) struct ScreenWorld<'t> {
+    owner: Option<&'t crate::sim_world::WorldCell>,
     pub(super) token: &'t WorldRead,
     pub(super) live: Option<ee_sim::world::WorldView<'t>>,
     /// Only queued actions run with the UI thread’s session.
@@ -62,6 +63,7 @@ pub(super) struct ScreenWorld<'t> {
 impl<'t> ScreenWorld<'t> {
     pub(super) fn new(scope: &'t WorldScope) -> Self {
         Self {
+            owner: scope.owner,
             token: scope.token(),
             live: scope.view(),
             #[cfg(not(test))]
@@ -585,7 +587,9 @@ impl ScreenWorld<'_> {
         use super::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
         let Some(w) = self.hud() else { return };
         if group == EE_SCREENS_VIEW_WORLD {
-            v.ghosts = ee_sim::app::ghosts::count() as u32;
+            v.ghosts = self
+                .owner
+                .map_or(0, |owner| owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) as u32);
             #[cfg(not(test))]
             let (rts, fields) = (w.rts().get(), w.fields().get());
             #[cfg(test)]

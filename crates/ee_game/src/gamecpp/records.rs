@@ -575,12 +575,6 @@ pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
     at_head_mut(pl, core::mem::offset_of!(Player, saved))
 }
 
-/// The `EEGhostUnit` an integer handle names (its [`ee_sim::ids::GhostId`]'s `to_raw`), read by value (None when
-/// it is gone).
-pub fn ghost(g: u64) -> Option<ee_sim::units::obj_fields::GhostSnapshot> {
-    ee_sim::units::obj_fields::GhostKey::Handle(g).snapshot()
-}
-
 /// An `EETown`'s record (`EeTownFields`).
 pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town

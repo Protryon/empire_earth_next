@@ -311,17 +311,33 @@ pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn ghost_can_place(ghost: u32) -> bool {
-    GhostKey::Index(ghost as usize).snapshot().is_some_and(|g| g.fields.mCanPlace)
+pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .is_some_and(|g| g.fields.mCanPlace)
 }
-pub(crate) fn ghost_tile_x(ghost: u32) -> i64 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileX))
+pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| i64::from(g.fields.mTileX))
 }
-pub(crate) fn ghost_tile_y(ghost: u32) -> i64 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileY))
+pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| i64::from(g.fields.mTileY))
 }
-pub(crate) fn ghost_type(ghost: u32) -> u32 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| g.class.kind as u32)
+pub(crate) fn ghost_type(rec: &FormCallHead, ghost: u32) -> u32 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| g.class.kind as u32)
 }
 
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the

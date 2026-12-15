@@ -620,7 +620,7 @@ pub fn ee_gamecpp_startup_threads(
     super::music_io::create();
     crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
-    super::app_direct_ops::new_graphics();
+    super::app_direct_ops::new_graphics(owner, &shared);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);

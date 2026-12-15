@@ -18,19 +18,19 @@ struct Host<'a>(Option<&'a ee_sim::world::camera_targets::CameraTargets>);
 impl SeaHost for Host<'_> {
     fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> i32 {
         if op == super::editor_actions::EE_SCREENS_SEA_STOP_FOLLOW {
-            editor_seax::stop_following(&mut Seax, self.0.expect("painting a queued area"));
+            editor_seax::stop_following(&mut Seax(None), self.0.expect("painting a queued area"));
             return 0;
         }
-        if let Some(r) = editor_seax::sea(&mut Seax, op, i, f) {
+        if let Some(r) = editor_seax::sea(&mut Seax(None), op, i, f) {
             return r;
         }
         editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEA + op, 0, 0, None, i, f) as i32
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<(usize, bool)> {
-        editor_seax::tile_units(&mut Seax, x, y)
+        editor_seax::tile_units(&mut Seax(None), x, y)
     }
     fn remove_unit(&mut self, unit: usize) {
-        editor_seax::remove_unit(&mut Seax, unit)
+        editor_seax::remove_unit(&mut Seax(None), unit)
     }
 }
 
@@ -62,7 +62,7 @@ pub(crate) struct Selection;
 
 impl SeuHost for Selection {
     fn op(&mut self, op: u32, unit: usize, a: isize, f: f32) -> usize {
-        if let Some(r) = editor_seax::seu(&mut Seax, op, unit, a, f) {
+        if let Some(r) = editor_seax::seu(&mut Seax(None), op, unit, a, f) {
             return r;
         }
         let (i, mut f) = ([0i32; 8], [f, 0.0, 0.0, 0.0]);

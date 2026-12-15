@@ -87,7 +87,11 @@ mod stubs {
     }
     pub(crate) fn delete_game_window() {}
     pub(crate) fn st_delete_map(_: P) {}
-    pub(crate) fn new_graphics() {}
+    pub(crate) fn new_graphics(
+        _: &'static crate::sim_world::WorldCell,
+        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+    }
 }
 
 #[cfg(not(test))]
@@ -176,7 +180,6 @@ mod imp {
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
         StDeleteMap(P),
-        NewGraphics,
     }
 
     fn exec(cmd: AppCmd<'_>) -> i64 {
@@ -431,19 +434,6 @@ mod imp {
                     super::super::map_more::map_delete(ptr(p));
                     0
                 }
-                AppCmd::NewGraphics => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
-                    crate::rts::graphics::construct_direct(
-                        obj as usize,
-                        g::get!(gRasterizer) as usize,
-                        sid,
-                        g::get!(gMouse) as usize,
-                        0,
-                    );
-                    g::set!(gGraphics, obj.cast());
-                    0
-                }
             }
         }
     }
@@ -591,8 +581,22 @@ mod imp {
     pub(crate) fn st_delete_map(p: P) {
         exec(AppCmd::StDeleteMap(p));
     }
-    pub(crate) fn new_graphics() {
-        exec(AppCmd::NewGraphics);
+    pub(crate) fn new_graphics(
+        owner: &'static crate::sim_world::WorldCell,
+        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
+        crate::rts::graphics::construct_direct(
+            owner,
+            shared.clone(),
+            obj as usize,
+            g::get!(gRasterizer) as usize,
+            sid,
+            g::get!(gMouse) as usize,
+            0,
+        );
+        g::set!(gGraphics, obj.cast());
     }
 
     pub(crate) fn scenario_manager_new() -> *mut c_void {

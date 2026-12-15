@@ -60,7 +60,6 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    let ghost = || crate::gamecpp::records::ghost(p as u64).unwrap_or_default();
     let linked = |part| unit_handle_opt(part) as isize;
     Some(match op {
         // the actions' and events' references (UReferenceCounter's: Rust's)
@@ -112,12 +111,6 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             }
             0
         }
-        EE_SCREENS_SEAX_GHOST_TYPE => ghost().class.kind as u32 as isize,
-        EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => ghost().class.size as isize,
-        EE_SCREENS_SEAX_GHOST_TILE_X => ghost().fields.mTileX as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_TILE_Y => ghost().fields.mTileY as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().fields.mAnimation as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().fields.mCanPlace as isize,
         EE_SCREENS_SEAX_UNIT_COMPLEX => crate::gamecpp::records::complex_of(p) as isize,
         EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
             try_with_unit(p, |u| unit_member(op, u)).flatten().unwrap_or(0)
@@ -132,9 +125,9 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
 }
 
 /// The C++ statements.
-pub(crate) struct Seax;
+pub(crate) struct Seax<'a>(pub Option<&'a crate::gamecpp::ghost_preview::PlacementOwner>);
 
-impl SeaxHost for Seax {
+impl SeaxHost for Seax<'_> {
     fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
         ee_sim::units::player_units::pending_unit(player as u64, index).map(|unit| unit as usize)
     }
@@ -172,6 +165,47 @@ impl SeaxHost for Seax {
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
+        use ee_sim::app::ghosts;
+        use std::panic::Location;
+        match op {
+            EE_SCREENS_SEAX_GHOST_COUNT => {
+                return self.0.map_or(0, |p| p.world.inspect(Location::caller(), ghosts::count_in) as u32 as isize)
+            }
+            EE_SCREENS_SEAX_GHOST => {
+                return self
+                    .0
+                    .and_then(|p| p.world.inspect(Location::caller(), |w| ghosts::at_in(w, a.i[0] as usize)))
+                    .map_or(0, |id| id.to_raw() as isize)
+            }
+            EE_SCREENS_SEAX_GHOST_TYPE
+            | EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE
+            | EE_SCREENS_SEAX_GHOST_TILE_X
+            | EE_SCREENS_SEAX_GHOST_TILE_Y
+            | EE_SCREENS_SEAX_GHOST_ANIMATION
+            | EE_SCREENS_SEAX_GHOST_CAN_PLACE
+            | EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
+                let Some(ghost) = self.0.and_then(|p| {
+                    p.world.inspect(Location::caller(), |w| {
+                        ee_sim::units::obj_fields::GhostKey::Handle(a.p as u64).snapshot_in(w)
+                    })
+                }) else {
+                    return 0;
+                };
+                return match op {
+                    EE_SCREENS_SEAX_GHOST_TYPE => ghost.class.kind as u32 as isize,
+                    EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => ghost.class.size as isize,
+                    EE_SCREENS_SEAX_GHOST_TILE_X => ghost.fields.mTileX as isize,
+                    EE_SCREENS_SEAX_GHOST_TILE_Y => ghost.fields.mTileY as isize,
+                    EE_SCREENS_SEAX_GHOST_ANIMATION => ghost.fields.mAnimation as i32 as isize,
+                    EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost.fields.mCanPlace as isize,
+                    _ => {
+                        a.t = ghost.transformation;
+                        0
+                    }
+                };
+            }
+            _ => {}
+        }
         host(op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f)
     }
 }

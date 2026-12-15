@@ -1538,11 +1538,6 @@ impl<'t> WorldView<'t> {
         let base = self.records.lobby_options;
         Record::at(base, core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64)
     }
-    /// The ghost units' count: the list is Rust's (ee_sim app ghosts.rs); the ghosts' own lock
-    /// (`mGhostUnitsLock`) is the caller's to hold
-    pub fn ghost_units_len(&self) -> usize {
-        crate::app::ghosts::count()
-    }
     pub fn victory_enabled(&self) -> bool {
         self.fields().get().mVictoryEnabled
     }
