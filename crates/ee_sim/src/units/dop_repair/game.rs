@@ -4,7 +4,7 @@ use super::*;
 use crate::ids::PatrolGroupId;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
-use crate::units::{cu_body, cu_fwd_view, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
+use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
 use crate::world::unit_fields::behavior_id_from_index;
 use crate::world::{game_hooks as world, unit::PendingComplexUnitRefs};
 
@@ -87,26 +87,6 @@ impl Repair {
         goal_obj::with_world_read(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
     }
 
-    fn citizens_and_cargo(&self) {
-        links::Citizens.commit(self.unit);
-        let count = self.read(|u| u.pending_load_refs().map_or(0, |p| p.cargo.len()));
-        let mut cargo = Vec::with_capacity(count);
-        for i in 0..count {
-            let saved = self.pending(|p| p.cargo[i]);
-            if player_lists::player_op(
-                self.player(),
-                player_lists::PlayerList::LoadedIds,
-                player_lists::ListOp::Has(saved.into()),
-            ) != 0
-            {
-                continue;
-            }
-            let peer = world::world_complex(self.pending(|p| p.cargo[i]));
-            cu_fwd_view::unit_reference(peer);
-            cargo.push(rec::unit_id(peer));
-        }
-        self.edit(UnitEdit::RestoreCargo(cargo));
-    }
     fn patrol(&self, result: i32) -> i32 {
         let saved = self.pending(|p| p.patrol_group);
         if saved == u32::MAX {
@@ -257,7 +237,7 @@ pub(crate) fn repair_pointers(unit: u64, major: u32, minor: u32) -> i64 {
         repair.edit(UnitEdit::ClearClassless);
         return repair_goals(&mut repair, version, false).0.into();
     }
-    repair.citizens_and_cargo();
+    links::CitizensAndCargo.commit(unit);
     let (result, auto) = repair_goals(&mut repair, version, true);
     let result = repair.patrol(result);
     let missing_transport = links::Parts.commit(unit);
