@@ -649,8 +649,7 @@ impl LiveUnit {
         crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
-        crate::units::cu_view::current_player()
-            .is_some_and(|p| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(self.0, p) != 0)
+        crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
         crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
