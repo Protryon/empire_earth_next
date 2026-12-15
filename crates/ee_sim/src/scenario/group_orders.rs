@@ -10,7 +10,6 @@ use crate::{
     },
     unit_ids::EEUnitActionID as Action,
     units::{ag_host as ag, goal_calls as goals, group_host as go, group_obj, rec},
-    world::game_hooks::world_unit,
 };
 
 pub trait GroupOrders {
@@ -176,7 +175,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
-        state.mGroupGoal = goals::gather(true, world_unit(target), 0);
+        state.mGroupGoal = goals::gather(true, views::read_saved_unit(target as i32, |_, unit| unit), 0);
         plan_group::<G>(state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
@@ -184,7 +183,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let (unit, [x, y]) = target_tile(target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(G::GROUP_MARKER, state.mGroup as u64, unit, x, y);
         clear_group_goal(state);
-        state.mGroupGoal = goals::attack(true, group_obj::unit_at(state.mGroup, 0), world_unit(target), false);
+        state.mGroupGoal = goals::attack(
+            true,
+            group_obj::unit_at(state.mGroup, 0),
+            views::read_saved_unit(target as i32, |_, unit| unit),
+            false,
+        );
         plan_group::<G>(state, Action::kActionAttackEnemyUnit as i32);
     }
     fn group_spread(&mut self, x: i32, y: i32) {
@@ -192,11 +196,11 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_spread_around_tile(G::GROUP_MARKER, state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
-        crate::units::cu_cargo::order_repair(
-            &mut crate::units::cu_body::game::Game::default(),
-            complex_unit(id),
-            world_unit(target),
-        );
+        let (repairer, target) = views::read_saved_unit(target as i32, |world, target| {
+            let repairer = views::ScenarioUnit::PlayerBucket(id).complex_in(world).map_or(0, |(h, _)| h);
+            (repairer, target)
+        });
+        crate::units::cu_cargo::order_repair(&mut crate::units::cu_body::game::Game::default(), repairer, target);
         self.unit_action(id, Action::kActionIdle as i32);
     }
     fn group_dropoff(&mut self, target: u32) {

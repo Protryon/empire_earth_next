@@ -423,9 +423,8 @@ impl CivHost for World {
             UpgradeChange::Cost(v) => s.up_cost_scale = v,
         }
     }
-    fn variant_factor(&mut self, unit: i64) -> f32 {
-        let _ = unit;
-        0.5
+    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
+        self.class_stats(player, unit).map(|_| 0.5)
     }
     fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
         assert_eq!(player, 1);

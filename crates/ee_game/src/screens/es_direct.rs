@@ -82,16 +82,6 @@ pub fn game_options_ptr() -> usize {
     records::lobby_options_ptr()
 }
 
-/// `gWorld.mGhostUnitsLock->Enter()`.
-pub fn ghosts_lock_enter() {
-    crate::sim_world::shared().ghost_units.enter()
-}
-
-/// `gWorld.mGhostUnitsLock->Leave()`.
-pub fn ghosts_lock_leave() {
-    crate::sim_world::shared().ghost_units.leave()
-}
-
 // ---- plain globals
 
 /// `gLocalPlayerOut = value`.
@@ -806,7 +796,7 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    records::world_units_first()
+    records::read_unit(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize)).unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices

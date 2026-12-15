@@ -110,8 +110,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
-        after_load: physics::after_load_sim,
-        after_load_world: physics::after_load_world_rust,
         world: owner,
         records: {
             use gamecpp::global_objects::WorldM;
@@ -127,7 +125,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
                 },
             }
         },
-        physics_generate: physics::random_generate,
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {

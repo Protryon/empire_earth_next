@@ -45,12 +45,7 @@ pub enum EeSimDriverSim {
     MapRemoveSight,
     MapFogSeen,
     // the state dump (dump.rs)
-    DmPhysLastOos,
-    DmPhysSetLastOos,
-    DmPhysOos,
-    DmPhysSeed,
-    DmPhysInputs,
-    DmWorldFirstUnit,
+    DmWorldFirstUnit = Self::MapFogSeen as u32 + 6,
     DmUnitChecksum,
     DmComplexChecksum,
     DmActiveUnitId,
@@ -160,11 +155,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         // the state dump's (dump.rs)
-        O::DmPhysOos => {
-            let physics = gc::globals::get!(gPhysics);
-            crate::physics::ee_physics_out_of_synch_checksum(physics, false, a[0] as u32) as i64
-        }
-        O::DmPhysSeed => crate::gamecpp::stats_capture::physics_seed() as i64,
         O::DmUnitChecksum => {
             let c = gc::complex_cast(p);
             if c == 0 {
@@ -190,7 +180,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 rec::pl_rts_mut(pl).mPlayerID as i64
             }
         }
-        O::DmWorldFirstUnit => rec::world_units_first() as i64,
+        O::DmWorldFirstUnit => {
+            rec::read_unit(rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64)).unwrap_or_default()
+        }
         O::DmActiveUnitId => unit_id(ee_sim::units::ffi::UnitLookup::Live.resolve(a[0] as u32)),
         O::DmGoalOos => {
             let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));

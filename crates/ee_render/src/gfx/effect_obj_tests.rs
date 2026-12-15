@@ -14,7 +14,6 @@ static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TILES: Mutex<i32> = Mutex::new(1);
 static REGIONS: AtomicPtr<EeGfxEffectRegions> = AtomicPtr::new(std::ptr::null_mut());
-static MEDIA: AtomicPtr<FGobj> = AtomicPtr::new(std::ptr::null_mut());
 
 fn log(s: String) {
     LOG.lock().unwrap().push(s);
@@ -49,10 +48,6 @@ fn unit_by_id(id: u32) -> u64 {
     } else {
         0x1000 + u64::from(id)
     }
-}
-fn ge_media(_: &ee_sim::world::graphic_effects::GraphicEffects, g: u64) -> u64 {
-    log(format!("ge media {g:x}"));
-    MEDIA.load(Ordering::Relaxed) as u64
 }
 fn media_load(o: u64) -> i32 {
     log(format!("media load {o:x}"));
@@ -108,7 +103,6 @@ fn world_once() {
             unit_reference,
             unit_release,
             unit_by_id,
-            graphic_effect_media: ge_media,
             media_load,
             media_unload,
             sound_release,
@@ -181,13 +175,12 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     let old = REGIONS.swap(ee_gfx_effect_regions_new(4, 10), Ordering::Relaxed);
     // SAFETY: the last test's regions
     unsafe { ee_gfx_effect_regions_free(old) };
+    let o = Box::<FGobj>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
-        0,
+        addr(&*o) as usize,
     );
-    let o = Box::<FGobj>::default();
-    MEDIA.store(&*o as *const FGobj as *mut FGobj, Ordering::Relaxed);
     (guard, g, o)
 }
 
@@ -544,7 +537,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
         fields: token.graphic(g.0).fields(),
-        object: 0,
+        object: addr(&*o) as usize,
         linked: [0; 3],
     });
     token.session.graphic_effects.replace(rows);

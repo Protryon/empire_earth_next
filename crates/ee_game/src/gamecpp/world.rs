@@ -348,7 +348,7 @@ fn world_clear(w: P) {
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(w);
+        super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -436,7 +436,8 @@ fn world_clear(w: P) {
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
 pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
-    let mut u = super::records::world_units_first();
+    let mut u = super::records::read_unit(super::records::UnitKey::FirstPlaced, |_, unit| Some(unit.as_handle() as P))
+        .unwrap_or_default();
     while u != 0 {
         ee_sim::units::unit_calls::game::sight_here(u as u64, on);
         u = tile_next(u);
@@ -1064,11 +1065,9 @@ fn world_create_players(w: P, st: P) {
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
-        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
-            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
-            let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
-            start = index + 1;
+        while let Some(next) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            super::app_direct::upgrade_hit_points(next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
+            start = next.index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);
@@ -1221,25 +1220,27 @@ pub fn ee_gamecpp_world_queue_born() {
 pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
-    let mut u = super::records::world_units_first();
-    while u != 0 {
-        let active = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
-            let cx = world.units().get(unit.unit.mComplexUnit?)?;
-            if cx.complex.mPreviousPart.is_some()
-                || cx.rts.mTileX == -10000
-                || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
-                || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
-            {
-                return None;
-            }
-            Some((cx.as_handle() as P, cx.rts.mUnitID))
-        });
+    fn candidate(world: &ee_sim::World, unit: &ee_sim::world::Unit) -> Option<(P, u32)> {
+        let cx = world.units().get(unit.unit.mComplexUnit?)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((cx.as_handle() as P, cx.rts.mUnitID))
+    }
+    let mut key = super::records::UnitKey::FirstPlaced;
+    while let Some((u, active)) =
+        super::records::read_unit(key, |world, unit| Some((unit.as_handle() as P, candidate(world, unit))))
+    {
         if let Some((cx, id)) = active {
             ee_sim::app::active_ffi::ee_app_active_start(id);
             crate::gamecpp::unit_reference(cx);
             crate::gamecpp::unit_reference(cx);
         }
-        u = tile_next(u);
+        key = super::records::UnitKey::Handle(tile_next(u));
     }
 }
 

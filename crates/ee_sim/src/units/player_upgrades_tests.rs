@@ -287,11 +287,11 @@ fn next_upgrade_skips_stale_slots_and_rechecks_the_table_after_changes() {
     p.objects.upgrades.push(second);
     p.objects.upgrades.push(first);
     let owner = world.register_unplaced_player(p);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((2, first, None)));
-    assert_eq!(NextUpgrade(3).read(&world, owner), Some((3, second, Some(class))));
-    assert!(NextUpgrade(4).read(&world, owner).is_none());
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((2, first, None)));
+    assert_eq!(NextUpgrade(3).find(&world, owner), Some((3, second, Some(class))));
+    assert!(NextUpgrade(4).find(&world, owner).is_none());
     world.remove_upgrade(first);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((3, second, Some(class))));
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((3, second, Some(class))));
     world.clear_unit_classes();
-    assert!(NextUpgrade(0).read(&world, owner).is_none());
+    assert!(NextUpgrade(0).find(&world, owner).is_none());
 }

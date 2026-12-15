@@ -352,10 +352,7 @@ impl UnitEdit {
 /// arena borrow. Never call game or virtual operations from the inspector.
 #[cfg(not(test))]
 pub(super) fn read_saved_unit<R: Default>(id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-    if !crate::world::game_hooks::is_installed() {
-        return R::default();
-    }
-    read_world(|world| inspect(world, crate::units::uu_cases::world_unit_in(world, id as u32)))
+    crate::units::player_units::UnitQuery::WorldId(id as u32).read(inspect).unwrap_or_default()
 }
 
 pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
@@ -621,8 +618,16 @@ pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
     })
 }
 
-pub(super) fn capture_next_unit(unit: u64) -> u64 {
-    read_unit(unit, |u| u.tile_node.map_or(0, |node| node.next as u64)).unwrap_or(0)
+pub(super) fn capture_placed_after(previous: Option<u64>) -> u64 {
+    read_world(|world| {
+        let units = world.units();
+        match previous {
+            None => units.first_placed().map_or(0, |unit| unit.as_handle()),
+            Some(handle) => {
+                units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64)
+            }
+        }
+    })
 }
 
 pub(super) struct CaptureComplex {

@@ -387,8 +387,8 @@ pub trait GatheringHost: WorldHost + GatherHost {
     fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
-    /// `gPhysics->mRandom.Generate()`, the unit's stats' `mCanFireOverWalls`
-    fn random_draw(&mut self) -> f32;
+    /// Capture the controller and stream together, drawing only after facing the resource.
+    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>);
     fn can_fire_over_walls(&mut self, unit: u64) -> bool;
 }
 
@@ -513,7 +513,8 @@ pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, resource: u64) -> (i64
         return (0, 0);
     }
     let r = h.build_unit(resource);
-    if h.build_unit(unit).computer && r.unit_type == UNIT_TYPE_FARM {
+    let (computer, random) = h.naval_start(unit);
+    if computer && r.unit_type == UNIT_TYPE_FARM {
         return (0, 0);
     }
     if r.unit_type == UNIT_TYPE_RES_FISH {
@@ -525,7 +526,7 @@ pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, resource: u64) -> (i64
     }
     h.set_physics_action(unit, 4);
     h.face_target(unit, resource);
-    let animation = if h.random_draw() < 0.5 || h.can_fire_over_walls(unit) { 7 } else { 8 };
+    let animation = if random.generate() < 0.5 || h.can_fire_over_walls(unit) { 7 } else { 8 };
     h.set_animation(unit, animation);
     (3, 0)
 }
@@ -571,8 +572,8 @@ mod gathering_tests {
         fn find_fish(&mut self, _unit: u64, _fish: u64) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
         }
-        fn random_draw(&mut self) -> f32 {
-            self.knobs.get("draw").copied().unwrap_or(0) as f32 / 100.0
+        fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
+            (crate::units::build::BuildHost::build_unit(self, unit).computer, self.naval_random.clone())
         }
         fn can_fire_over_walls(&mut self, _unit: u64) -> bool {
             self.knobs.get("walls").copied().unwrap_or(0) != 0
@@ -697,6 +698,7 @@ mod gathering_tests {
     #[test]
     fn naval_search_outcomes() {
         let mut w = world(CATEGORY_NAVAL_CITIZEN, 0, UNIT_TYPE_RES_FISH, RESOURCE_FOOD, 0);
+        w.naval_random.set_seed(8000);
         assert_eq!(naval_search(&mut w, U, 0), (0, 0));
         assert_eq!(naval_search(&mut w, U, R), (2, 0));
         w.knobs.insert("fish", R as i64);
@@ -708,9 +710,11 @@ mod gathering_tests {
         w.unit(U).computer = true;
         assert_eq!(naval_search(&mut w, U, R), (0, 0));
         w.unit(U).computer = false;
-        w.knobs.insert("draw", 70);
+        assert_eq!(w.naval_random.seed(), 8000);
         assert_eq!(naval_search(&mut w, U, R), (3, 0));
         assert_eq!(w.log[w.log.len() - 2..], ["face 1000 2000", "animation 1000 8"]);
+        assert_eq!(w.naval_random.seed(), ee_base::random::URandom::new(8000).next_in_series());
+        w.naval_random.set_seed(8000);
         w.knobs.insert("walls", 1);
         assert_eq!(naval_search(&mut w, U, R), (3, 0));
         assert_eq!(w.log.last().unwrap(), "animation 1000 7");

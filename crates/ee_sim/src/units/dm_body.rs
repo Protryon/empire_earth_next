@@ -530,7 +530,7 @@ pub mod game {
             i64::from(self.saved.as_mut().unwrap().write_id(id))
         }
         fn resolve_unit(&self, id: u32) -> u64 {
-            crate::world::game_hooks::world_unit(id) as u64
+            crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default()
         }
         fn reference(&mut self, unit: u64) {
             crate::units::cu_fwd_view::add_unit_ref(unit);

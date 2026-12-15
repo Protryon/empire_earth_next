@@ -51,6 +51,7 @@ impl AnimationModel {
 /// A positive area template index is scoped to the owner's effect table.
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
+    pub(super) variant: usize,
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -58,11 +59,15 @@ pub struct AreaTemplate {
 impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
-        (index > 0).then(|| Self { index: index as u32, records: world.shared.areas.clone() })
+        (index > 0).then(|| Self {
+            variant: crate::world::view::game_variant_id(world),
+            index: index as u32,
+            records: world.shared.areas.clone(),
+        })
     }
     #[cfg(test)]
     pub(super) fn recorded(index: i64) -> Option<Self> {
-        (index > 0).then(|| Self { index: index as u32, records: Default::default() })
+        (index > 0).then(|| Self { variant: 0, index: index as u32, records: Default::default() })
     }
 }
 
@@ -86,6 +91,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
+    #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
@@ -166,7 +172,6 @@ pub trait UnitProperties {
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);
-    fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
     fn water_level(&mut self, unit: u64) -> Option<i8>;
@@ -248,7 +253,6 @@ pub trait UnitServices {
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
     fn affecting_count(&mut self, unit: u64) -> usize;
-    fn scenario_game(&mut self, unit: u64) -> bool;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
@@ -258,7 +262,6 @@ pub trait UnitServices {
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool;
-    fn is_foundation_now(&mut self, unit: u64) -> bool;
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
@@ -376,7 +379,6 @@ pub trait UnitActions {
     fn abandon_goal(&mut self, unit: u64, index: usize);
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
-    fn gate_is_side_part(&mut self, unit: u64) -> bool;
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;

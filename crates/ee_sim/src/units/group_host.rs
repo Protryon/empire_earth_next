@@ -579,12 +579,12 @@ pub fn ee_units_groups_save_active(file: *mut c_void) {
 ///
 /// # Safety
 /// As [`ee_units_groups_save_active`].
-pub fn ee_units_groups_load_active(file: *mut c_void) -> i32 {
+pub fn ee_units_groups_load_active(file: *mut c_void, fixups: &crate::world::game_hooks::LoadQueue) -> i32 {
     match go::load_all(&mut GameGroups, &mut SaveFile { file }) {
         Err(e) => e as i32,
         Ok(lists) => {
             // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-            crate::world::game_hooks::after_load(
+            fixups.after_load(
                 crate::world::game_hooks::LoadPhase::Restore,
                 Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })),
             );

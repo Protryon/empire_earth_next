@@ -894,8 +894,8 @@ impl<G: Host> Host for DryHost<G> {
     fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
         self.game.research_node(player, technology)
     }
-    fn scenario_game(&mut self) -> bool {
-        self.game.scenario_game()
+    fn scenario_game(&mut self, player: HostRef) -> bool {
+        self.game.scenario_game(player)
     }
     fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
         self.game.unit_shares_research(unit, unit_type)

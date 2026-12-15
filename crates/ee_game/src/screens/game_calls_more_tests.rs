@@ -55,7 +55,7 @@ fn the_main_game() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, 0, 0), Some(6));
     assert_eq!(
         f.calls(),
-        "protocol_clear()\nghosts_lock_enter()\nworld_clear_ghosts()\nghosts_lock_leave()\nprotocol_load()\n\
+        "protocol_clear()\nsc_mg_clear_ghosts(256)\nprotocol_load()\n\
          world_move_player_to_editor()\nphysics_post(1026)\npost_enter_scenario_editor()\npost_pause_information(true)"
     );
     let mut f = Fake::default();

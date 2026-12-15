@@ -5,11 +5,9 @@ use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_unit::{classes, RotationInput, UnitSort, UnitTab, EE_SCREENS_SEUN_OP_LIST_ADD};
 
 pub(crate) fn rotate(form: usize, input: RotationInput) {
-    let mut turn = None;
-    crate::screens::editor_form_ffi::update_model(form, |model| turn = model.unit_rotation.input(input));
-    if let Some(angle) = turn {
+    if let Some((angle, session)) = super::editor_form_ffi::rotate_units(form, input) {
         // Turning the selection may reenter the editor. Release both model locks first.
-        crate::screens::shell_calls::rotate(&mut crate::screens::game_cpp::Ffi, angle);
+        crate::screens::shell_calls::rotate(&mut crate::screens::game_cpp::Ffi, angle, &session);
     }
 }
 
@@ -198,7 +196,7 @@ fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::e
             ee_screens_sew_wall(payload, x0, y0, x1, y1, player, tech);
         }
         SewCall::Gate(_, x, y, player, tech, direction) => {
-            ee_screens_sew_gate(payload, x, y, player, tech, direction);
+            ee_screens_sew_gate(payload, x, y, player, tech, direction, session);
         }
         SewCall::Moving(_) => return ee_screens_sew_moving(payload) as i32,
         SewCall::Cancel(_) => {
@@ -208,10 +206,10 @@ fn sew(session: &ee_sim::world::game_hooks::SharedWorld, call: crate::screens::e
             ee_screens_sew_pick_up(payload, id, session);
         }
         SewCall::PutDown(_) => {
-            ee_screens_sew_put_down(payload);
+            ee_screens_sew_put_down(payload, session);
         }
         SewCall::PlaceUnit(_, player) => {
-            ee_screens_sew_place_unit(payload, player);
+            ee_screens_sew_place_unit(payload, player, session);
         }
     }
     0

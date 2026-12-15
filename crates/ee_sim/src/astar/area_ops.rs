@@ -112,7 +112,11 @@ pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: EePoint) ->
         return false;
     };
     contains_recorded(&area.area, EeHullPoint::new(p.x, p.y), || {
-        world.recording.active().then(|| Record::geometry(Geometry::HullContains, world.recording.clone()))
+        world
+            .shared
+            .recording
+            .active()
+            .then(|| Record::geometry(Geometry::HullContains, world.shared.recording.clone()))
     }) && area.tiles.set.contains(p)
 }
 
@@ -129,8 +133,8 @@ pub(crate) fn town_outline(
         return Some(EeHullPoint::default());
     };
     let begin = |kind| {
-        (capture == GeometryCapture::TopLevel && world.recording.active())
-            .then(|| Record::geometry(kind, world.recording.clone()))
+        (capture == GeometryCapture::TopLevel && world.shared.recording.active())
+            .then(|| Record::geometry(kind, world.shared.recording.clone()))
     };
     (!contains_recorded(&area.area, p, || begin(Geometry::HullContains)))
         .then(|| closest_recorded(&area.area, p, || begin(Geometry::ClosestOutline)))

@@ -190,9 +190,6 @@ pub struct EeGfxEffectWorld {
     pub unit_release: fn(unit: u64),
     /// `gWorld.GetUnit(id)` (an `EEUnit*`; 0: none)
     pub unit_by_id: fn(id: u32) -> u64,
-    /// a graphic effect's `Reference`, `Dereference`, `Load(on_demand)`, `Unload` and `GetMedia` (the graphic object,
-    /// or a random one of its kind: the simulation's random stream)
-    pub graphic_effect_media: fn(table: &ee_sim::world::graphic_effects::GraphicEffects, effect: u64) -> u64,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
     pub media_unload: fn(object: u64),
@@ -567,7 +564,7 @@ fn ee_gfx_effect_graphic_object(token: EffectScope<'_>, e: EffectPtr) -> u64 {
     if g == 0 {
         0
     } else {
-        (world().graphic_effect_media)(&token.session.graphic_effects, g)
+        token.session.graphic_effects.media(g as usize, &token.session.random) as u64
     }
 }
 

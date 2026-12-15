@@ -18,18 +18,17 @@ use crate::screens::editor_ids::{EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE
 use crate::screens::editor_place::{
     EE_SCREENS_SEP_AIRPORT, EE_SCREENS_SEP_BOARD, EE_SCREENS_SEP_CREATE, EE_SCREENS_SEP_F_AIRPORT,
     EE_SCREENS_SEP_F_CLASS, EE_SCREENS_SEP_F_FLIES, EE_SCREENS_SEP_F_GRANARY, EE_SCREENS_SEP_F_SMALL,
-    EE_SCREENS_SEP_GHOST, EE_SCREENS_SEP_GHOST_LOCK, EE_SCREENS_SEP_LOAD_INTO, EE_SCREENS_SEP_MOVE_TO,
-    EE_SCREENS_SEP_RELEASE, EE_SCREENS_SEP_TILE_HEIGHT, EE_SCREENS_SEP_UNIT, EE_SCREENS_SEP_U_AIRPORT,
-    EE_SCREENS_SEP_U_BUILDING, EE_SCREENS_SEP_U_COMPLEX, EE_SCREENS_SEP_U_EXISTS, EE_SCREENS_SEP_U_FLIES,
-    EE_SCREENS_SEP_U_PITCHES,
+    EE_SCREENS_SEP_GHOST, EE_SCREENS_SEP_LOAD_INTO, EE_SCREENS_SEP_MOVE_TO, EE_SCREENS_SEP_RELEASE,
+    EE_SCREENS_SEP_TILE_HEIGHT, EE_SCREENS_SEP_UNIT, EE_SCREENS_SEP_U_AIRPORT, EE_SCREENS_SEP_U_BUILDING,
+    EE_SCREENS_SEP_U_COMPLEX, EE_SCREENS_SEP_U_EXISTS, EE_SCREENS_SEP_U_FLIES, EE_SCREENS_SEP_U_PITCHES,
 };
 use crate::screens::editor_whole::{
     SewElevation, EE_SCREENS_SEW_OP_ADD_PENDING, EE_SCREENS_SEW_OP_BUILD_GATE, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE,
-    EE_SCREENS_SEW_OP_GHOST_LOCK, EE_SCREENS_SEW_OP_MAP_DIMENSIONS, EE_SCREENS_SEW_OP_MINIMAP_REDRAW,
-    EE_SCREENS_SEW_OP_MINIMAP_SET, EE_SCREENS_SEW_OP_NEW_MAP, EE_SCREENS_SEW_OP_PAINT_AREA, EE_SCREENS_SEW_OP_PAUSE,
-    EE_SCREENS_SEW_OP_PLAN_WALL, EE_SCREENS_SEW_OP_PLAYER, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT,
-    EE_SCREENS_SEW_OP_POST_SCREEN_EVENT, EE_SCREENS_SEW_OP_QUICK_SAVE, EE_SCREENS_SEW_OP_RESET,
-    EE_SCREENS_SEW_OP_RESUME, EE_SCREENS_SEW_OP_TECH_FILL, EE_SCREENS_SEW_OP_TILE_WATER, EE_SCREENS_SEW_OP_UNIT_PLAYER,
+    EE_SCREENS_SEW_OP_MAP_DIMENSIONS, EE_SCREENS_SEW_OP_MINIMAP_REDRAW, EE_SCREENS_SEW_OP_MINIMAP_SET,
+    EE_SCREENS_SEW_OP_NEW_MAP, EE_SCREENS_SEW_OP_PAINT_AREA, EE_SCREENS_SEW_OP_PAUSE, EE_SCREENS_SEW_OP_PLAN_WALL,
+    EE_SCREENS_SEW_OP_PLAYER, EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT, EE_SCREENS_SEW_OP_POST_SCREEN_EVENT,
+    EE_SCREENS_SEW_OP_QUICK_SAVE, EE_SCREENS_SEW_OP_RESET, EE_SCREENS_SEW_OP_RESUME, EE_SCREENS_SEW_OP_TECH_FILL,
+    EE_SCREENS_SEW_OP_TILE_WATER, EE_SCREENS_SEW_OP_UNIT_PLAYER,
 };
 
 // ---- the statements (`ee_screenscpp_seax(op, p, q, t, i, f)`; a pointer comes back as the result)
@@ -129,9 +128,7 @@ pub const EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS: u32 = 3085;
 /// The wall plan's list cleared; `EEPlanWall` from (f0, f1) to (f2, f3) of the player i0's class of the technology i1.
 pub const EE_SCREENS_SEAX_WALLS_CLEAR: u32 = 3086;
 pub const EE_SCREENS_SEAX_PLAN_WALL: u32 = 3087;
-/// The ghosts: their lock taken; let go; -> their count; -> the ghost i0 (`EEGhostUnit*`).
-pub const EE_SCREENS_SEAX_GHOST_ENTER: u32 = 3088;
-pub const EE_SCREENS_SEAX_GHOST_LEAVE: u32 = 3089;
+/// The ghost count and ghost at index i0.
 pub const EE_SCREENS_SEAX_GHOST_COUNT: u32 = 3090;
 pub const EE_SCREENS_SEAX_GHOST: u32 = 3091;
 /// `EEBuildGate` on the tile (i0, i1) for the player i2, the technology i3, the direction i4.
@@ -525,9 +522,6 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             c(h, EE_SCREENS_SEAX_WALLS_CLEAR, 0, 0, &[]);
             cf(h, EE_SCREENS_SEAX_PLAN_WALL, 0, &[i[0], i[1]], &[f[0], f[1], f[2], f[3]]);
         }
-        EE_SCREENS_SEW_OP_GHOST_LOCK => {
-            ghost_lock(h, i[0]);
-        }
         EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE => {
             let mut k: usize = 0;
             while k < c(h, EE_SCREENS_SEAX_GHOST_COUNT, 0, 0, &[]) as usize {
@@ -553,14 +547,6 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
         _ => return None,
     }
     Some(0)
-}
-
-fn ghost_lock<H: SeaxHost + ?Sized>(h: &mut H, take: i32) {
-    if take != 0 {
-        c(h, EE_SCREENS_SEAX_GHOST_ENTER, 0, 0, &[]);
-    } else {
-        c(h, EE_SCREENS_SEAX_GHOST_LEAVE, 0, 0, &[]);
-    }
 }
 
 /// `EERandomMap::CreateRandomMap` for the players (indices), the local index
@@ -689,7 +675,6 @@ pub fn sep<H: SeaxHost + ?Sized>(
     f: &mut [f32; 4],
 ) -> Option<i32> {
     match op {
-        EE_SCREENS_SEP_GHOST_LOCK => ghost_lock(h, i[0]),
         EE_SCREENS_SEP_GHOST => return Some(ghost(h, t, i, f)),
         EE_SCREENS_SEP_TILE_HEIGHT => {
             let (found, tile) = cf(h, EE_SCREENS_SEAX_TILE_HEIGHT, 0, &[i[0], i[1]], &[]);

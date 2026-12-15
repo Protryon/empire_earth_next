@@ -180,8 +180,8 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
 
 /// ai.tuning's values beyond the computer player's record.
 pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
-    t.deathmatch = crate::cp::player_game::is_deathmatch();
-    let options = crate::world::view::world_options(false);
+    let options = g.world.game_options().get();
+    t.deathmatch = crate::cp::player_game::is_deathmatch(options);
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
@@ -201,8 +201,9 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         .wrapping_add(fields.mShareBonus)
         .wrapping_add(g.world.player_population_limit() as i32);
     let id = g.me.id() as u64;
+    let cheats = personality::cheats(id, g.world.lobby_options().get().mDifficulty);
     for k in 0..7 {
-        t.cheats[k] = personality::cheat_on(id, 1 << k);
+        t.cheats[k] = cheats & (1 << k) != 0;
     }
     let p = personality::rule(id);
     let n = p.id.len().min(127);

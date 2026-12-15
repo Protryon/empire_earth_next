@@ -101,13 +101,9 @@ pub(crate) fn player_tree(player: P) -> P {
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
+#[cfg(not(test))]
 pub(crate) fn is_available(node: TechNodeId) -> bool {
     to::is_available(node)
-}
-
-/// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
-pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
-    to::is_obsolete(node)
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
@@ -129,11 +125,13 @@ pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bo
 }
 
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
+#[cfg(not(test))]
 pub(crate) fn unit_class(node: TechNodeId, i: usize) -> i32 {
     to::unit_class(node, i)
 }
 
 /// The database's global tech tree (`gTechTree`, owned by the world's tech store).
+#[cfg(not(test))]
 pub(crate) fn global_tree() -> P {
     store::global_tree().to_raw() as P
 }
@@ -160,14 +158,6 @@ pub(crate) fn class_at(i: i64) -> P {
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P) -> i64 {
     crate::gamecpp::records::try_with_class(class, |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
-}
-
-/// Class `i`'s `mTechnology` (`kTechNone` without the class).
-pub(crate) fn class_technology(i: i64) -> i64 {
-    usize::try_from(i)
-        .ok()
-        .and_then(|index| crate::gamecpp::records::with_class_at(index, |class| class.technology()))
-        .unwrap_or(100000)
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).

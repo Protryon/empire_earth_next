@@ -2,7 +2,7 @@
 //! One stream lock protects the writer and the filters for each thread. No caller may
 //! perform a simulation callback or emit another record while holding that lock.
 //!
-//! Prefer `world.recording` while a World is borrowed (player state, decision
+//! Prefer `world.shared.recording` while a World is borrowed (player state, decision
 //! sweeps, formations and path scopes). Across host callbacks carry an active
 //! recording or a bound `capture_record::Record`, never a World or stream guard.
 //!
@@ -138,7 +138,7 @@ impl Recording {
         });
     }
 
-    pub(crate) fn flush_combat(&self) {
+    pub fn flush_combat(&self) {
         self.with_stream(|s| {
             for folder in &mut s.combat {
                 folder.flush(s.filters.keeps(folder.tag, current().id()), &mut s.writer);
@@ -150,15 +150,15 @@ impl Recording {
         self.with_stream(CaptureStream::claim_decision_tables).unwrap_or(false)
     }
 
-    pub(crate) fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         self.stream().is_some()
     }
 
-    pub(crate) fn keeps(&self, tag: u32) -> bool {
+    pub fn keeps(&self, tag: u32) -> bool {
         self.with_stream(|s| s.filters.keeps(tag, current().id())).unwrap_or(false)
     }
 
-    pub(crate) fn commit(&self, tag: u32, payload: &[u8]) {
+    pub fn commit(&self, tag: u32, payload: &[u8]) {
         self.with_stream(|s| {
             if s.filters.keeps(tag, current().id()) {
                 let _ = s.writer.write_all(&record_bytes(tag, payload));
@@ -166,7 +166,7 @@ impl Recording {
         });
     }
 
-    pub(crate) fn flush(&self) {
+    pub fn flush(&self) {
         self.with_stream(|s| {
             let _ = s.writer.flush();
         });
@@ -291,7 +291,7 @@ mod tests {
         world.set_player(id, player);
         let handle = world.player_handle(id);
         let bytes = recorded(move |owner| {
-            world.recording = owner.clone();
+            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
@@ -349,9 +349,9 @@ mod tests {
     fn recordings_belong_to_worlds_and_span_game_resets() {
         let mut a = crate::World::new();
         let b = crate::World::new();
-        let original = a.recording.clone();
-        assert!(!std::sync::Arc::ptr_eq(&original, &b.recording));
+        let original = a.shared.recording.clone();
+        assert!(!std::sync::Arc::ptr_eq(&original, &b.shared.recording));
         a.clear();
-        assert!(std::sync::Arc::ptr_eq(&original, &a.recording));
+        assert!(std::sync::Arc::ptr_eq(&original, &a.shared.recording));
     }
 }

@@ -283,8 +283,10 @@ pub(crate) enum UnitQuery {
     Unit(u64),
     /// A saved ID may have no live bucket entry. Let the caller check
     /// alternate owners (such as the ghost list) in the same World.
-    #[cfg(not(test))]
     WorldId(u32),
+    /// Require the bucket entry itself to be complex. Unlike ComplexById,
+    /// this cast never follows the part's mComplexUnit link.
+    WorldComplex(u32),
     #[cfg(not(test))]
     ComplexById(u32),
     Next {
@@ -303,12 +305,16 @@ pub(crate) enum UnitQuery {
 }
 
 impl UnitQuery {
-    fn resolve(&self, world: &crate::World) -> Option<u64> {
+    pub(crate) fn resolve(&self, world: &crate::World) -> Option<u64> {
         let units = world.units();
         match *self {
             Self::Unit(handle) => Some(handle),
-            #[cfg(not(test))]
             Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
+            Self::WorldComplex(id) => {
+                let handle = super::uu_cases::world_unit_in(world, id);
+                let kind = units.get_by_handle(handle)?.rts.mObjectKind.mValue;
+                (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
+            }
             #[cfg(not(test))]
             Self::ComplexById(id) => {
                 let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;
@@ -324,7 +330,7 @@ impl UnitQuery {
         }
     }
 
-    pub(super) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
+    pub(crate) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         if !crate::world::game_hooks::is_installed() {
             return None;
         }

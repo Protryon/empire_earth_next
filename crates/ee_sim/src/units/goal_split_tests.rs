@@ -32,7 +32,7 @@ impl GoalSplitHost for Mock {
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         self.log.push((op, a, b, [io.i[0], io.i[1], io.i[2], io.i[3]]));
         match op {
-            GoalOp::WorkTimeFactor | GoalOp::SoundParameters => {
+            GoalOp::SoundParameters => {
                 io.f[0] = self.float_answer;
             }
             GoalOp::FindRendezvous => {
@@ -66,9 +66,12 @@ impl GoalSplitHost for Mock {
         assert_eq!((unit, container), (2, 9));
         self.load
     }
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         assert_eq!((unit, resource), (2, 9));
-        self.rate
+        self.rate.scaled(|variant| {
+            assert_eq!(variant, 4);
+            self.float_answer
+        })
     }
 }
 
@@ -185,7 +188,7 @@ fn contact_range_hands_the_squared_distance() {
         fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
             self.0.deposit(unit, container)
         }
-        fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+        fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
             self.0.gather_time(unit, resource)
         }
     }
@@ -406,12 +409,11 @@ fn the_hunt_and_the_gathering() {
     split(&mut h, GoalOp::TakeOne, 9, 2, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::DepleteOne, 9, 0, [0; 4]), (GoalOp::CreditGatherer, 2, 9, [0; 4])]);
     // the work timer: the variant's factor for all but stone
-    let mut h = Mock { float_answer: 1.5, rate: GatherTime { ticks: 3, stone: false }, ..Default::default() };
+    let mut h = Mock { float_answer: 1.5, rate: GatherTime { ticks: 3, variant: Some(4) }, ..Default::default() };
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.ops(), [GoalOp::WorkTimeFactor, GoalOp::SetWorkTimer]);
-    assert_eq!(h.log[1], (GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0]));
+    assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [4, 0, 0, 0])]);
     h.log.clear();
-    h.rate.stone = true;
+    h.rate.variant = None;
     split(&mut h, GoalOp::WorkTimer, 2, 9, &mut EeUnitsGoalIo::default());
     assert_eq!(h.log, [(GoalOp::SetWorkTimer, 2, 0, [3, 0, 0, 0])]);
 }
@@ -424,10 +426,19 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     resource.unit.mResourceType = RESOURCE_STONE as u32;
     let (id, handle) = world.units_mut().insert(resource, false);
     let stone = GatherTime::read(&world, 0, handle);
-    assert!(stone.stone);
+    assert_eq!(stone.variant, None);
+    assert_eq!(stone.scaled(|_| unreachable!()), 0);
     assert_eq!(stone.ticks, 0);
     world.units_mut().get_mut(id).unwrap().unit.mResourceType = u32::MAX;
     let unknown = GatherTime::read(&world, 0, handle);
-    assert!(!unknown.stone);
+    assert_eq!(unknown.variant, Some(0));
     assert_eq!(unknown.ticks, 0);
+}
+
+#[test]
+fn unrestricted_flight_skips_the_kind_lookup_and_space_fighters_always_sample() {
+    assert!(!local_continent(MOVEMENT_AIR, false, || panic!("unexpected lookup")));
+    assert!(local_continent(MOVEMENT_AIR, true, || 0));
+    assert!(!local_continent(MOVEMENT_AIR, true, || UNIT_TYPE_SP15_SPACE_FIGHTER));
+    assert!(!local_continent(0, false, || UNIT_TYPE_SP15_SPACE_FIGHTER));
 }

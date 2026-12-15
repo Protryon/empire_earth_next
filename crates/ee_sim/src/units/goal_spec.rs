@@ -10,7 +10,7 @@ use std::ffi::c_void;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
-use crate::units::goal_obj::{self, GoalSeed};
+use crate::units::goal_obj::{self, GoalMutation, GoalSeed};
 use crate::units::host::EeGoalSpec;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::location::GOAL_LOCATION;
@@ -168,12 +168,25 @@ fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>)
     (seed, plan.arg, None)
 }
 
-fn make_from(resolve: impl FnOnce(&crate::World) -> Option<GoalPlan>) -> Option<u64> {
-    let (goal, (service, deferred)) = goal_obj::allocate(|world| {
-        let service = world.goals().service;
-        let (seed, arg, deferred) = prepare(resolve(world)?, service.is_some());
-        Some((seed, arg, (service, deferred)))
-    })?;
+enum Order<'a> {
+    Spec(&'a EeGoalSpec),
+    Plan(&'a GoalPlan),
+}
+impl GoalMutation for Order<'_> {
+    type Pending = Option<(u64, Option<GoalPlan>)>;
+    fn prepare_in(self, world: &mut crate::World, registered: bool) -> Self::Pending {
+        let plan = match self {
+            Self::Spec(spec) => plan_in(world, spec)?,
+            Self::Plan(plan) => plan.clone(),
+        };
+        let (seed, arg, deferred) = prepare(plan, registered);
+        Some((seed.insert_in(world, arg, registered)?, deferred))
+    }
+}
+
+fn make_from(order: Order<'_>) -> Option<u64> {
+    let (service, prepared) = order.commit();
+    let (goal, deferred) = prepared?;
     if let Some(body) = deferred {
         initialize(service, goal, &body);
     }
@@ -182,7 +195,7 @@ fn make_from(resolve: impl FnOnce(&crate::World) -> Option<GoalPlan>) -> Option<
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    make_from(|world| plan_in(world, spec)).unwrap_or(0) as usize as *mut c_void
+    make_from(Order::Spec(spec)).unwrap_or(0) as usize as *mut c_void
 }
 
 /// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
@@ -232,7 +245,7 @@ pub fn can_unload(goal: u64) -> bool {
 
 /// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
 pub fn make(p: &GoalPlan) -> u64 {
-    make_from(|_| Some(p.clone())).expect("a resolved plan has no missing inputs")
+    make_from(Order::Plan(p)).expect("a resolved plan has no missing inputs")
 }
 
 fn initialize(service: Option<goal_obj::GoalServiceFn>, goal: u64, p: &GoalPlan) {

@@ -47,7 +47,7 @@ impl CVarU32 {
 }
 
 /// `gPlatSimAfterTick` callback type.
-pub type PlatSimAfterTick = Option<fn()>;
+pub type PlatSimAfterTick = Option<fn(&crate::random::RandomStream)>;
 
 /// A simulation callback hook (`get` / `set`).
 pub struct CVarHook(Mutex<PlatSimAfterTick>);

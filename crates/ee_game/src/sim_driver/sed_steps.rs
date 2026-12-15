@@ -628,7 +628,7 @@ fn with_command(
             }
             drop(guard);
             x::ee_screens_seun_set_under_mouse(x::unit_tab(), -1);
-            x::ee_screens_sew_put_down(x::sea_action(a));
+            x::ee_screens_sew_put_down(x::sea_action(a), owner());
         }),
         "wall" => Box::new(|_: &mut Vec<String>| {
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
@@ -641,7 +641,15 @@ fn with_command(
             // gate PLAYER TECHNOLOGY X Y DIRECTION
             let a = x::sea_new(SEA_PLACE_GATE, 0, &[]);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_gate(x::sea_action(a), l(3) as i32, l(4) as i32, l(1) as i32, l(2) as i32, l(5) as i32);
+            x::ee_screens_sew_gate(
+                x::sea_action(a),
+                l(3) as i32,
+                l(4) as i32,
+                l(1) as i32,
+                l(2) as i32,
+                l(5) as i32,
+                owner(),
+            );
             x::deref(a);
         }),
         "quicksave" => Box::new(|_: &mut Vec<String>| {
@@ -702,11 +710,11 @@ fn with_command(
             if c == "drop" {
                 let a = MOVE.load(Ordering::Relaxed);
                 if a != 0 {
-                    x::ee_screens_sew_put_down(x::sea_action(a));
+                    x::ee_screens_sew_put_down(x::sea_action(a), owner());
                 }
             } else {
                 let a = kept(&PLACE, SEA_PLACE_UNIT);
-                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32) != 0;
+                placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32, owner()) != 0;
             }
             x::ee_screens_seun_set_under_mouse(screen, -1);
             clear_ghosts(owner());

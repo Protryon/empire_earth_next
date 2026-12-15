@@ -26,6 +26,8 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 #[derive(Clone, Copy)]
 pub enum UnitKey {
     Handle(u64),
+    /// Published player slot and hash bucket, including staged reloads.
+    PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
     /// A building image points to its source unit through the image arena.
@@ -57,6 +59,9 @@ impl UnitKey {
         let units = world.units();
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::PlayerBucket(id) => {
+                units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
+            }
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
             Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
@@ -753,6 +758,11 @@ impl Units {
     #[inline]
     pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {
         id.and_then(|id| self.handle_of(id)).unwrap_or(0)
+    }
+
+    /// The first live unit of the x-sorted placement chain.
+    pub fn first_placed(&self) -> Option<&Unit> {
+        self.get(self.chain_first?)
     }
 
     /// Looks up a unit by transitional `u64` handle.

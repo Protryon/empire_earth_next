@@ -141,7 +141,7 @@ pub trait UuWorld: UuHost {
     /// `inContainer->CanTake(unit, kind)` (its answer unused); `gWorld.GetGameVariant()->mDepositFactor`;
     /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
     fn can_take(&mut self, container: u64, unit: u64, kind: u32);
-    fn deposit_factor(&mut self) -> f32;
+    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit);
     type DepositTarget;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget);
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
@@ -1147,10 +1147,10 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64) {
     let kind = UuView(u).resource_type();
     h.can_take(container, unit, kind);
     let carried = UuView(u).resource_amount();
-    let mut amount = lrintf(h.deposit_factor() * carried as f32);
+    let (factor, c) = h.deposit_site(container);
+    let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;
-    let c = h.unit(container);
     let level = UuView(c).garrison_count();
     let class = |h: &mut H, unit_type: i32| {
         let c = h.class_of_type(unit_type);

@@ -759,19 +759,6 @@ fn read_table<T>(
     result
 }
 
-/// `gPhysics->GetRandom(minimum, maximum)`.
-#[cfg(not(test))]
-fn physics_random(minimum: i32, maximum: i32) -> i32 {
-    let physics = crate::gamecpp::globals::get!(gPhysics);
-    // SAFETY: the game's live physics
-    crate::rts::physics::physics_random_range(physics as usize, (minimum, maximum))
-}
-
-#[cfg(test)]
-fn physics_random(_: i32, _: i32) -> i32 {
-    panic!("no physics in the tests")
-}
-
 /// `EESoundObject::Get`: the sound at a table index, NULL past the end.
 pub(crate) fn sound_get(index: u32) -> P {
     sounds().handle(index)
@@ -971,19 +958,6 @@ pub fn ee_preload_find_turret_part(object: u64, model: Option<ModelHandle>, inde
 
 pub fn ee_preload_unload_effects() {
     unload_effects()
-}
-
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn effect_media_of(table: &ee_sim::world::graphic_effects::GraphicEffects, effect: P) -> P {
-    use ee_sim::world::graphic_effects::GraphicKind;
-    let (object, kind) = table.read(effect, |row| (row.object, row.fields.mKind)).unwrap_or_default();
-    if object != 0 {
-        return object;
-    }
-    // Random selection advances the simulation stream, even with no alternatives.
-    let list = table.kind_list(GraphicKind(kind));
-    let pick = physics_random(0, (list.len() as i32).wrapping_sub(1));
-    list.get(pick as usize).copied().unwrap_or(0)
 }
 
 pub fn ee_preload_unload_sounds() {

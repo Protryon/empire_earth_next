@@ -117,6 +117,11 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::Read(Query::SelectedClass(0, ClassField::AiKind)), 50, 0x1b)
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
+    let mut scenario = base().answer(Trace::ScenarioGame, 0, 1);
+    queue_research(&mut scenario, 1, 300, false);
+    assert_eq!(scenario.count(Trace::Pay), 1);
+    assert_eq!(scenario.count(Trace::Read(Query::HeroLimit)), 0);
+    assert_eq!(scenario.count(Trace::HeroCount), 0);
     let mut h = base().answer(Trace::HeroCount, 0, 2);
     queue_research(&mut h, 1, 300, false);
     assert_eq!(h.count(Trace::Pay), 0, "the hero limit is reached");

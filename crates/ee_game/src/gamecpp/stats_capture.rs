@@ -41,11 +41,11 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep() {
+pub fn ee_gamecpp_capture_statistics_sweep(random: &ee_base::random::RandomStream) {
     if !capture_record::active() || super::records::g_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world());
+    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world(), random);
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::new(u32::from_le_bytes(*b"WSTA"));
@@ -93,15 +93,8 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
         })
         .expect("statistics capture player");
     }
-    r.u32(physics_seed());
+    r.u32(random.seed());
     r.commit();
-}
-
-/// `gPhysics->mRandom.GetSeed()` (the physics session's generator; game core 24: was the hosts'
-/// `EwPhysicsSeed` case).
-pub(crate) fn physics_seed() -> u32 {
-    let physics = super::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-    super::records::ref_of(physics).shared.random.seed()
 }
 
 #[cfg(test)]

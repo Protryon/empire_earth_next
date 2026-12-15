@@ -75,7 +75,7 @@ fn query<R: Default>(a: u64, b: u64, kind: Geometry, body: impl FnOnce(Pair<'_>,
             _ if pair.second.is_none() => return None,
             other => other,
         };
-        record = w.recording.active().then(|| Record::geometry(kind, w.recording.clone()));
+        record = w.shared.recording.active().then(|| Record::geometry(kind, w.shared.recording.clone()));
         Some(body(pair, record.as_mut()))
     });
     if let Some(record) = record {
