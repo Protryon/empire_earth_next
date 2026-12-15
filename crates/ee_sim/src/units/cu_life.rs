@@ -688,27 +688,45 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
 #[allow(clippy::manual_clamp)] // the original's tests, in its order
 pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
-    let state = s.h.read_record(s.unit, Query::Animation);
-    let frame = s.h.model_frame(s.unit);
-    let old_start = s.h.graphic_start_frame(old, state);
+    #[cfg(test)]
+    let (state, frame, old, new) = (
+        s.h.read_record(s.unit, Query::Animation),
+        s.h.model_frame(s.unit),
+        AnimationModel { handle: old },
+        AnimationModel { handle: new },
+    );
+    #[cfg(not(test))]
+    let (state, frame, old, new) = super::player_units::UnitQuery::Unit(unit)
+        .read(|world, handle| {
+            let record = world.units().get_by_handle(handle);
+            let model = |handle| AnimationModel { handle, assets: world.shared.clone() };
+            (
+                record.map_or(0, |u| i64::from(u.complex.mAnimation)),
+                record.map_or(0, |u| u.physical_model.frame),
+                model(old),
+                model(new),
+            )
+        })
+        .expect("graphic swap requires a live simulation");
+    let old_start = s.h.graphic_start_frame(&old, state);
     // (float)(unsigned long)(frame - start) / (float)count
-    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as f32;
+    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state) as f32;
     if fraction < 0.0 {
         fraction = 0.0;
     } else if fraction > 1.0 {
         fraction = 1.0;
     }
-    let count = s.h.graphic_frame_count(new, state) as f32;
-    let start = s.h.graphic_start_frame(new, state);
+    let count = s.h.graphic_frame_count(&new, state) as f32;
+    let start = s.h.graphic_start_frame(&new, state);
     let mut frame = (s.h.float_to_long(s.unit, count * fraction) as u32).wrapping_add(start);
-    let last = s.h.graphic_last_frame(new, state);
+    let last = s.h.graphic_last_frame(&new, state);
     if frame > last {
         frame = last;
     }
     s.h.set_animation_frame(s.unit, i64::from(frame));
     frame = frame.wrapping_add(1);
-    if frame > s.h.graphic_last_frame(new, state) {
-        frame = s.h.graphic_start_frame(new, state);
+    if frame > s.h.graphic_last_frame(&new, state) {
+        frame = s.h.graphic_start_frame(&new, state);
     }
     #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
@@ -719,8 +737,8 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         }
     });
     // Read the complete replacement before borrowing the unit to apply its old angles.
-    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
-    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) };
+    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(&new);
+    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, &old) };
     let changes =
         [LifeUpdate::Turrets { count, old_count }, LifeUpdate::Orbitals(orbitals), LifeUpdate::Wheels(wheels)];
     #[cfg(test)]

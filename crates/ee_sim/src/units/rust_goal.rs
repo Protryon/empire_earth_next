@@ -343,12 +343,16 @@ pub enum GoalOp {
     /// `gSpaceUnloadSoundID`
     SpaceUnloadSound,
     /// `EESoundObject::Get(i[0])`
+    #[cfg(test)]
     SoundGet,
     /// `a->mUnitClass->GetSoundParameters(a, b, &f[0], &f[1], &f[2])`
+    #[cfg(test)]
     SoundParameters,
     /// sound `a`'s `Play(f[0], f[1], f[2])`
+    #[cfg(test)]
     SoundPlay,
     /// sound `a`'s `Play()`
+    #[cfg(test)]
     SoundPlayPlain,
     /// `a->mWaypoints.empty()`
     NoWaypoints,
@@ -391,8 +395,10 @@ pub enum GoalOp {
     /// `gWorld.GetCurrentPlayer()`
     CurrentPlayer,
     /// `a->mStats->mCreationSound`
+    #[cfg(test)]
     CreationSound,
     /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
+    #[cfg(test)]
     PlaySample,
     /// `gUIManager->GetMainGameForm()->mRefreshGroup = true`
     RefreshGroup,

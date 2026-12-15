@@ -83,7 +83,7 @@ pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
 
 /// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
 /// or `mRemovalThunder` (`thunder == true`).
-pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
+pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
     let rules = ee_data::ffi::game_rules();
     let id = if rules.epochs.is_empty() {
         let none = ee_data::rules::epoch_none();
@@ -97,7 +97,7 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
         let e = &rules.epochs[idx];
         (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
     };
-    crate::world::game_hooks::shared().sounds.handle(id as u32) as u64
+    id as u32
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
@@ -502,7 +502,7 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {
     pub(super) origin: Option<[i64; 2]>,
-    creation_sound: Option<u64>,
+    creation_sound: Option<audio::Cue>,
 }
 
 pub(super) enum Placement {
@@ -531,7 +531,7 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
                 } else {
                     0
                 };
-                return PlacementUpgrade { origin: None, creation_sound: Some(creation_sound) };
+                return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
             }
         };
         let player = view.as_ref().and_then(|w| w.player(player as usize));
@@ -549,16 +549,16 @@ pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgra
         });
         let creation_sound =
             player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-        PlacementUpgrade { origin, creation_sound }
+        PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
     })
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
-    }
-    fn play_sound(&mut self, sound: u64) {
-        audio::play(sound, Playback::DefaultVolume);
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
+        let cue = placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player");
+        if cue.handle != 0 {
+            cue.play(Playback::DefaultVolume);
+        }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
@@ -813,17 +813,11 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let (graphic, part) = graphic_part;
         ModelSource::Part(graphic, part as usize).place(unit, ModelChange::Animation { frame, paused });
     }
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[0] as u64
+    fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
     }
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
-        crate::world::game_hooks::shared()
-            .graphics
-            .part(graphic, part as usize, crate::geom::graphic::Tags::Count)
-            .sounds[1] as u64
+    fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
+        graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
         ModelSource::Foundation.place(unit, ModelChange::Placement);
@@ -903,16 +897,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         camouflage_set(0)
     }
 
-    fn insurance_sound(&mut self, _unit: u64) -> u64 {
-        crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32)
-            as u64
-    }
-    fn play_at_volume(&mut self, _unit: u64, sound: u64) {
-        let vol = audio::volume(sound);
-        audio::one_shot(sound as usize, [vol, 0.0, 1.0]);
-    }
-    fn model(&mut self, unit: u64) -> u64 {
-        unit_model(unit)
+    fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
+        let model = unit_model_state(unit);
+        super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
     fn effect_dereference(&mut self, _unit: u64, effect: u64) {
         if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(effect as usize) {
@@ -1060,7 +1047,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         let model = unit_model_state(other);
         model.assets.graphics.turret_count(model.handle)
     }
-    fn graphic_num_parts(&mut self, _unit: u64, other: u64) -> usize {
-        crate::world::game_hooks::shared().graphics.turret_count(other)
+    fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
+        other.assets.graphics.turret_count(other.handle)
     }
 }

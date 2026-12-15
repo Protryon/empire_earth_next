@@ -69,20 +69,20 @@ impl Shot {
         crate::units::uc_host_fwd::unit_effect(self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
-        let sound = read_world(|w| {
-            Some(stats_in(w, &UnitView::from_world_handle(w, self.unit)?)?.links().mDeathSound.raw() as u64)
-        })
-        .unwrap_or(0);
-        if sound == 0 {
+        let Some(cue) = read_world(|w| {
+            let sound = stats_in(w, &UnitView::from_world_handle(w, self.unit)?)?.links().mDeathSound.raw() as u64;
+            (sound != 0).then(|| audio::Cue::new(w, sound))
+        }) else {
             return;
-        }
+        };
+        let sound = cue.handle;
         let mut at = [0.; 3];
         let [volume, pan, pitch] = &mut at;
         crate::units::uck_dispatch::game::sound_params(
             [self.class, self.unit, sound],
             &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
         );
-        audio::play(sound, Playback::Spatial(at));
+        cue.play(Playback::Spatial(at));
     }
     pub(super) fn physics_action(&self, action: u32) {
         write_unit(self.unit, |u| u.complex.mCurrentPhysicsAction = action);

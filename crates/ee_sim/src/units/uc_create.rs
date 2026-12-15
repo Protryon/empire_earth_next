@@ -840,10 +840,11 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if effect != 0 {
             h.created(class, CreationEvent::Attach { unit, effect, keep: false });
         }
-        let sound = h.death_sound(unit);
+        let cue = h.death_sound(unit);
+        let sound = cue.handle;
         if sound != 0 {
             let params = h.sound_parameters(UnitSound { class, unit, sound });
-            h.play_death_sound(sound, params);
+            h.play_death_sound(cue, params);
         }
     }
     h.edit_unit(unit, UnitEdit::PhysicsAction(2));

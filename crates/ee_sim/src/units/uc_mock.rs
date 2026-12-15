@@ -638,11 +638,11 @@ impl UcHost for Mock {
     fn place_death_class(&mut self, class: u64, unit: u64) {
         self.death_calls.push((class, unit));
     }
-    fn death_sound(&mut self, _: u64) -> u64 {
-        self.death_audio
+    fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
+        crate::units::audio::Cue::mock(self.death_audio)
     }
-    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
-        self.sounds_played.push((sound, parameters));
+    fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
+        self.sounds_played.push((sound.handle, parameters));
     }
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
