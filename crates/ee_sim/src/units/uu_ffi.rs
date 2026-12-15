@@ -447,10 +447,21 @@ pub fn find_place_on_tile(
     square: i32,
     io: &mut [f32; 3],
 ) -> bool {
-    let n = Note::begin(4);
-    n.u(unit).c(unit_class).i(x.into()).i(y.into()).i(size.into()).i(to_x.into()).i(to_y.into()).i(square.into());
+    let (actor, session) = super::uu_cases::read_records(|reader| {
+        (uu::PlacementActor::read(reader, unit, unit_class), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(4, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(actor.class.unit_type()) };
+    n.i(actor.unit.as_ref().map_or(-2, recorded_id))
+        .i(class_id)
+        .i(x.into())
+        .i(y.into())
+        .i(size.into())
+        .i(to_x.into())
+        .i(to_y.into())
+        .i(square.into());
     let mut p = *io;
-    let found = uu::find_place_on_tile(&mut Game, unit, unit_class, x, y, size, to_x, to_y, square, &mut p);
+    let found = uu::place_on_tile(&mut Game, actor, [x, y], size, [to_x, to_y], square, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -489,10 +500,13 @@ pub(crate) fn pick_tile_near(
     ignore_blocked_line: bool,
     io: &mut [f32; 3],
 ) -> bool {
-    let n = Note::begin(7);
-    n.t(tiles).u(unit).u(container).b(ignore_blocked_line);
+    let (actors, session) = super::uu_cases::read_records(|reader| {
+        ((reader.record(unit), reader.record(container)), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(7, Some(session));
+    n.t(tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(ignore_blocked_line);
     let mut p = *io;
-    let found = uu::pick_tile_near(&mut Game, tiles, unit, container, ignore_blocked_line, &mut p);
+    let found = uu::pick_near(&mut Game, tiles, unit, container, actors, ignore_blocked_line, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -501,14 +515,14 @@ pub(crate) fn pick_tile_near(
 
 /// Safe `EEFindPlacement` (10) over Rust values.
 pub(crate) fn find_placement_of(p: &crate::units::uc_produce::FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
-    let n = Note::begin(10);
-    n.p(p.point).u(p.unit).c(p.class).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+    let (search, session) =
+        super::uu_cases::read_records(|reader| (uu::PlacementSearch::read(reader, *p), Session::from_world(reader.0)));
+    let n = Note::for_session(10, Some(session));
+    let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
+    n.p(p.point).u(p.unit).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
     n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).u(p.target);
     let mut t = GeTransformation { m: *m };
-    let found = uu::find_placement(
-        &mut Game, p.point, p.unit, p.class, p.x, p.y, p.size, p.rings, p.flags[0], p.flags[1], p.flags[2], p.flags[3],
-        &mut t, p.target,
-    );
+    let found = uu::find_placement(&mut Game, search, &mut t);
     *m = t.m;
     n.b(found).m(&t.m);
     found
