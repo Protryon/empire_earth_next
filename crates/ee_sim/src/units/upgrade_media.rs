@@ -2,7 +2,7 @@
 //! lane, round 1): the media and button load counts, the loads and unloads of its sounds, model, button and
 //! area-effect templates and of its class's media and buttons, the media setters, and the two sounds' round robins.
 //! The game resolves the owning upgrade again after host callbacks. No
-//! world borrow crosses a database lock, sleep, or call into another host.
+//! world borrow crosses a database lock, loader wait, or call into another host.
 
 #[cfg(not(test))]
 use crate::world::game_hooks::SharedWorld;
@@ -99,8 +99,9 @@ pub enum Lock {
 
 /// One recursive section per lock domain. Allocate on first use, after
 /// releasing the world borrow. Outstanding guards own their section.
-#[derive(Default)]
 pub(crate) struct UpgradeLocks {
+    // Scheduling is owned by the host. A retry carries no clock or load result.
+    retry: fn(),
     database: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     buttons: std::sync::OnceLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
 }
@@ -113,6 +114,10 @@ impl std::fmt::Debug for UpgradeLocks {
     }
 }
 impl UpgradeLocks {
+    pub(crate) fn new(retry: fn()) -> Self {
+        Self { retry, database: Default::default(), buttons: Default::default() }
+    }
+
     fn enter(&self, lock: Lock) -> ee_base::ts::safe::SectionGuard {
         match lock {
             Lock::Database => &self.database,
@@ -206,8 +211,8 @@ pub trait MediaHost {
     fn class_media(&mut self, load: bool, buttons: bool);
     fn enter(&mut self, lock: Lock);
     fn leave(&mut self, lock: Lock);
-    /// `PlatSleep(1)`
-    fn sleep(&mut self);
+    /// Pause between busy checks, with both loader locks released.
+    fn wait_for_loader(&mut self);
 }
 
 /// `kMedia*` (ee/EEUnitClassIDs.h)
@@ -266,12 +271,12 @@ fn kind_of(slot: MediaSlot) -> Media {
 
 fn wait_for_media(h: &mut (impl MediaHost + ?Sized)) {
     while h.loading_media() {
-        h.sleep();
+        h.wait_for_loader();
     }
 }
 fn wait_for_buttons(h: &mut (impl MediaHost + ?Sized)) {
     while h.loading_buttons() {
-        h.sleep();
+        h.wait_for_loader();
     }
 }
 
@@ -715,8 +720,9 @@ pub mod game {
             let (held, _guard) = self.guard.take().expect("upgrade lock held");
             debug_assert_eq!(held, lock);
         }
-        fn sleep(&mut self) {
-            ee_base::plat_core::time::PlatSleep(1);
+        fn wait_for_loader(&mut self) {
+            debug_assert!(self.guard.is_none());
+            (self.locks.retry)();
         }
     }
 
@@ -826,6 +832,16 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "host loader wait")]
+    fn clearing_the_world_retains_its_loader_policy() {
+        let mut world = crate::World::with_renderer(Default::default(), Default::default(), || {
+            panic!("host loader wait");
+        });
+        world.clear();
+        (world.upgrade_locks.retry)();
+    }
+
+    #[test]
     fn absent_database_records_are_null_handles() {
         assert_eq!(ButtonHandle::from_index(-1), ButtonHandle::NONE);
         assert_eq!(GraphicObjectHandle::from_media_index(u32::MAX), GraphicObjectHandle::NONE);
@@ -893,7 +909,8 @@ mod tests {
         fn leave(&mut self, lock: Lock) {
             assert_eq!(self.held.take(), Some(lock));
         }
-        fn sleep(&mut self) {
+        fn wait_for_loader(&mut self) {
+            assert_eq!(self.held, None);
             self.sleeps += 1;
             self.loading_buttons = false;
             self.loading_media = false;
@@ -972,6 +989,17 @@ mod tests {
         assert_eq!(f.sleeps, 1);
         wait_for_media(&mut f);
         assert_eq!(f.sleeps, 2);
+    }
+
+    #[test]
+    fn joining_an_in_progress_load_waits_outside_the_lock_and_does_not_load_again() {
+        let mut f = Fake { counts: (1, 1), loading_media: true, ..Default::default() };
+        load_media(&mut f, !0);
+        assert_eq!((f.counts, f.sleeps, f.held), ((2, 1), 1, None));
+        f.loading_buttons = true;
+        load_buttons(&mut f);
+        assert_eq!((f.counts, f.sleeps, f.held), ((2, 2), 2, None));
+        assert!(f.log.is_empty());
     }
 
     #[test]
