@@ -1,4 +1,7 @@
 use super::*;
+fn posted([message, first, second]: [i64; 3]) -> EeTsPosted {
+    EeTsPosted { message: message as u32, parameter1: first as _, parameter2: second as _ }
+}
 
 /// Every op and an answer from a closure.
 struct Log<F: FnMut(u32, i64, i64, i64) -> i64> {
@@ -21,9 +24,12 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
     fn update_interface(&mut self) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
     }
-    fn receive(&mut self) -> Option<[i64; 3]> {
+    fn dispatch(&mut self, m: EeTsPosted) {
+        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.parameter1 as i64, m.parameter2 as i64);
+    }
+    fn receive(&mut self) -> Option<EeTsPosted> {
         self.ops.push((EE_SCREENS_UG_OP_RECEIVE, 0, 0));
-        self.queue.pop_front()
+        self.queue.pop_front().map(posted)
     }
 }
 
@@ -92,11 +98,14 @@ impl UiQueue for Replay {
     fn update_interface(&mut self) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
     }
-    fn receive(&mut self) -> Option<[i64; 3]> {
+    fn dispatch(&mut self, m: EeTsPosted) {
+        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.parameter1 as i64, m.parameter2 as i64);
+    }
+    fn receive(&mut self) -> Option<EeTsPosted> {
         let want = &self.ops[self.at];
         assert_eq!(want[..3], [i64::from(EE_SCREENS_UG_OP_RECEIVE), 0, 0], "line {}: op {}", self.line, self.at);
         self.at += 1;
-        (want[3] == 0).then(|| [want[4], want[5], want[6]])
+        (want[3] == 0).then(|| posted([want[4], want[5], want[6]]))
     }
 }
 
