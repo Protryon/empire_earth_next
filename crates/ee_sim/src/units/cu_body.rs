@@ -364,12 +364,60 @@ pub trait UnitActions {
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
 
+/// Resolve the current UI registration at delivery time, after any intervening
+/// payment or technology changes, against the queue owner's world.
+pub struct ProductionNotice {
+    #[cfg(not(test))]
+    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl ProductionNotice {
+    pub(super) fn for_world(_world: &crate::World) -> Self {
+        Self {
+            #[cfg(not(test))]
+            owner: _world.shared.clone(),
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn recorded() -> Self {
+        Self {}
+    }
+}
+
+#[cfg(not(test))]
+struct ProductionEdit(Field);
+
+#[cfg(not(test))]
+impl crate::units::dop_records::RecordUpdate for ProductionEdit {
+    type Output = ProductionNotice;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        Change::Field(self.0).apply(world, unit);
+        ProductionNotice::for_world(world)
+    }
+}
+
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
-    fn post_jit(&mut self) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+    fn production_edit(&mut self, unit: u64, edit: Field) -> ProductionNotice {
+        #[cfg(not(test))]
+        {
+            use crate::units::dop_records::RecordUpdate;
+            ProductionEdit(edit).commit(unit)
+        }
+        #[cfg(test)]
+        {
+            self.write_record(unit, Change::Field(edit));
+            ProductionNotice::recorded()
+        }
+    }
+
+    #[cfg(not(test))]
+    fn post_jit(&mut self, notice: ProductionNotice) {
+        if let Some(ui) = notice.owner.ui.current() {
             ui.refresh_group();
         }
     }
+    #[cfg(test)]
+    fn post_jit(&mut self, _: ProductionNotice) {}
 
     fn affecting_template(
         &mut self,
@@ -1018,18 +1066,18 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             } else {
                 1
             };
-            h.write_record(unit, Change::Field(Field::ProductionTime(time)));
+            let notice = h.production_edit(unit, Field::ProductionTime(time));
             if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit();
+                h.post_jit(notice);
             }
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
         while !h.node_available(unit, node) {
             // every dropped entry is refunded, the last one too
-            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+            let notice = h.production_edit(unit, Field::RemoveProduction(0));
             if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit();
+                h.post_jit(notice);
             }
             h.refund_technology(unit, node, 1.0);
             if h.read_record(unit, Query::QueueEmpty) != 0 {

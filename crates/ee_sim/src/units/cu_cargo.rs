@@ -7,7 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::cu_body::CuHost;
+use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query};
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
@@ -81,6 +81,38 @@ fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
     false
 }
 
+/// The last entry must be read again after each refund. When the queue
+/// empties, retain its owner instead of acquiring it again to notify the UI.
+#[derive(Clone, Copy)]
+struct QueueTail;
+
+enum Tail {
+    Technology(i64),
+    Empty(ProductionNotice),
+}
+
+impl crate::units::cu_records::RecordQuery for QueueTail {
+    type Value = Tail;
+    fn resolve(self, world: &crate::World, unit: u64) -> Tail {
+        match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.mBuildQueue.last()) {
+            Some(entry) => Tail::Technology(i64::from(entry.mTechnology)),
+            None => Tail::Empty(ProductionNotice::for_world(world)),
+        }
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> Tail {
+        if Query::QueueSize.recorded(peer, &mut read) == 0 {
+            Tail::Empty(ProductionNotice::recorded())
+        } else {
+            Tail::Technology(Query::BackTech.recorded(peer, read))
+        }
+    }
+}
+
 /// `UpdateJITManufacturing()`: the current research and the whole build queue released and refunded (the queue
 /// from the back).
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
@@ -89,17 +121,20 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if node != 0 && release_node(h, unit, node) {
         changed = true;
     }
-    while h.read_record(unit, Query::QueueSize) != 0 {
-        let technology = h.read_record(unit, Query::BackTech);
+    let notice = loop {
+        let technology = match h.read_record(unit, QueueTail) {
+            Tail::Technology(id) => id,
+            Tail::Empty(notice) => break notice,
+        };
         let node = h.research_node(unit, technology);
         if node != 0 && release_node(h, unit, node) {
             changed = true;
         }
         h.refund_technology(unit, node, 1.0);
         h.write_record(unit, Change::Field(Field::PopQueue));
-    }
+    };
     if changed && !h.shutting_down(unit) {
-        h.post_jit();
+        h.post_jit(notice);
     }
 }
 
@@ -233,10 +268,8 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     }
     let flag = h.read_record(unit, Query::JitManufacturing) != 0;
     let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
-    h.write_record(
-        unit,
-        Change::Field(if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) }),
-    );
+    let notice =
+        h.production_edit(unit, if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) });
     if makes_hero(h, unit, node) {
         let heroes = long(h.read_record(unit, Query::HeroesInProduction));
         h.write_record(unit, Change::HeroesInProduction(heroes.wrapping_add(1)));
@@ -246,7 +279,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let no_class = index < 0 || h.read_record(unit, Query::LookupClass(i64::from(index) as i32)) == 0;
     if no_class && h.node_kind(unit, node) != 3 {
         h.set_node_allowed(unit, node, false);
-        h.post_jit();
+        h.post_jit(notice);
     }
 }
 

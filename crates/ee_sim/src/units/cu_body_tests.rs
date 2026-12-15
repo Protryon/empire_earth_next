@@ -35,7 +35,7 @@ impl CuHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.cancelled = Some(self.log.len());
     }
-    fn post_jit(&mut self) {
+    fn post_jit(&mut self, _: ProductionNotice) {
         self.jit_count += 1;
     }
 
