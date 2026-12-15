@@ -361,7 +361,7 @@ fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32
             }
         }
         hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
-        h(O::GhostFillSquare, ghost, &[]);
+        gc::ghost_preview::fill_ghost_square(session, ghost as u64);
         hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
         let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
         if h(O::MapGetTile, 0, &[gx, gy]) == 0 {

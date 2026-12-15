@@ -83,6 +83,6 @@ pub(crate) fn footprint(
     Preview::new(Cursor(Ge2DPoint::default()), session)
 }
 
-pub(crate) fn fill_ghost_square(ghost: u64) {
-    fill_square(&mut footprint(None), ghost);
+pub(crate) fn fill_ghost_square(session: &ee_sim::world::game_hooks::SharedWorld, ghost: u64) {
+    fill_square(&mut footprint(Some(session)), ghost);
 }

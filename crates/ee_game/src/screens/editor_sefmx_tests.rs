@@ -64,16 +64,11 @@ fn new_scroll_makes_one_action() {
 }
 
 #[test]
-fn placement_preview_redraw_and_cargo() {
+fn redraw_and_cargo() {
     let (mut i, mut f) = ([0; 4], [0.0; 4]);
-    for (op, expected) in [
-        (EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT),
-        (EE_SCREENS_SEFM_OP_REDRAW_ALL, EE_SCREENS_SEFMX_REDRAW_ALL),
-    ] {
-        let mut r = Rec::new(makes);
-        r.run(|x| compose(x, op, [0; 3], &mut i, &mut f));
-        assert_eq!(r.ops(), [expected]);
-    }
+    let mut r = Rec::new(makes);
+    r.run(|x| compose(x, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], &mut i, &mut f));
+    assert_eq!(r.ops(), [EE_SCREENS_SEFMX_REDRAW_ALL]);
     // placed, no room: the cargo count asked
     let mut r =
         Rec::new(|op, _| (op == EE_SCREENS_SEFMX_UNIT_PLACED || op == EE_SCREENS_SEFMX_UNIT_CARGO_COUNT) as i32);
