@@ -158,20 +158,23 @@ fn hud_reads_over_the_views() {
         let unit = citizen_h as usize;
         assert!(portrait_unit_alive(unit));
         assert!(!portrait_unit_alive(airport_h as usize));
-        let id = tt::node_new();
+        use ee_sim::tech::store;
+        let id = store::with_mut(|s| s.new_node(false));
         let node = tt::handle_of(Some(id));
         assert_eq!(portrait_build_scale(unit, node), None);
-        tt::data_new(id);
-        tt::update_data(id, |d| {
+        store::with_mut(|s| {
+            let data = s.new_data();
+            s.fields_mut(id).mData = Some(data);
+            let d = s.node_data_mut(id).unwrap();
             d.fields.mUnitClass = 0;
             d.fields.mMakesUnit = false;
         });
         assert_eq!(portrait_build_scale(unit, node), None);
-        tt::update_data(id, |d| d.fields.mMakesUnit = true);
+        store::with_mut(|s| s.node_data_mut(id).unwrap().fields.mMakesUnit = true);
         assert_eq!(portrait_build_scale(unit, node), Some(0.0));
         assert_eq!(portrait_build_scale(airport_h as usize, node), None);
         tt::data_delete(id);
-        ee_sim::tech::tree_objects::node_free(id);
+        store::with_mut(|s| s.remove_node(id));
         assert_eq!(portrait_build_scale(unit, node), None);
     }
     let c = citizen_h as i64;

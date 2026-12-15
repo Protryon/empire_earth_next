@@ -1436,8 +1436,8 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
         (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None), world.shared.clone())
     });
     let mut host = EeScenarioEvGame::<Game> {
-        scene: super::world_views::ScenarioContext { view },
-        owner,
+        scene: super::world_views::ScenarioContext { view, random: Some(&owner.random) },
+        owner: owner.clone(),
         game: std::marker::PhantomData,
         unit_steps: Default::default(),
     };

@@ -87,9 +87,9 @@ pub trait ExploreHost: GoalHost {
     /// the unit's path area's hull bounds (top, bottom, left, right; none: no area)
     fn path_area_bounds(&mut self, unit: u64) -> Option<[i32; 4]>;
     /// the unit's `GetLineOfSight()`
-    fn line_of_sight(&mut self, unit: u64) -> f32;
+    fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
     /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
-    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32) -> Vec<(i32, i32)>;
+    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)>;
     /// whether the ring search passes the tile over: no tile or an edge tile, visible to the unit's player, or an
     /// air unit (that cannot move on space terrain 12 on a space map)
     fn tile_screen(&mut self, unit: u64, x: i32, y: i32) -> bool;
@@ -103,12 +103,12 @@ pub trait ExploreHost: GoalHost {
     /// the path area's id at a tile (0: none)
     fn path_area_id(&mut self, x: i32, y: i32) -> u16;
     /// `gMapWidth`, `gMapHeight` and the map's two diamond sizes (`mL195614`, `mL195610`)
-    fn map_dimensions(&mut self) -> [i32; 4];
+    fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>);
     /// a random point of the unit's continent (a random continent for an air unit or a space fighter); none
     /// without one
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)>;
     /// `gPhysics->GetRandom(low, high)`
-    fn random(&mut self, low: i32, high: i32) -> i32;
+    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     /// a nearby target (`EEFindNearbyTarget`) noticed by the unit's player
     fn notice_foreign(&mut self, unit: u64);
     /// the unit's class's `mFamily`; whether its player owns the Lighthouse at Alexandria
@@ -171,14 +171,15 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
         let maximum = widest(unit, host);
-        let sight = lrintf(host.line_of_sight(unit)) as u32;
+        let (sight, random) = host.line_of_sight(unit);
+        let sight = lrintf(sight) as u32;
         e.radius = e.radius.wrapping_add(5);
         if e.radius.wrapping_add(sight) > maximum {
             e.radius = maximum.wrapping_sub(sight);
         }
         let mut ring = e.radius.wrapping_sub(5).wrapping_add(sight);
         while !found && ring < e.radius.wrapping_add(sight) {
-            let tiles = host.ring_tiles(cx, cy, ring as i32);
+            let tiles = host.ring_tiles(cx, cy, ring as i32, &random);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
                 if host.tile_screen(unit, tx, ty) {
@@ -211,14 +212,14 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             e.no_unexplored = true;
         }
         let (ux, uy) = host.unit_tile(unit);
-        let [width, height, across, down] = host.map_dimensions();
+        let ([width, height, across, down], random) = host.map_dimensions();
         if (ux as u32) < width as u32 && (uy as u32) < height as u32 {
             if let Some((x, y)) = host.continent_point(unit) {
                 (e.x, e.y) = (x, y);
             }
         } else {
-            let rx = host.random(0, across.wrapping_sub(1));
-            let ry = host.random(0, down.wrapping_sub(1));
+            let rx = host.random(0, across.wrapping_sub(1), &random);
+            let ry = host.random(0, down.wrapping_sub(1), &random);
             e.x = ry.wrapping_add(rx);
             e.y = ry.wrapping_add(down.wrapping_sub(rx));
         }
@@ -594,10 +595,10 @@ mod tests {
         fn path_area_bounds(&mut self, _u: u64) -> Option<[i32; 4]> {
             self.bounds
         }
-        fn line_of_sight(&mut self, _u: u64) -> f32 {
-            self.sight
+        fn line_of_sight(&mut self, _u: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
+            (self.sight, Default::default())
         }
-        fn ring_tiles(&mut self, x: i32, y: i32, ring: i32) -> Vec<(i32, i32)> {
+        fn ring_tiles(&mut self, x: i32, y: i32, ring: i32, _: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
             self.log.push(format!("ring {ring}"));
             // the ring's tiles (no shuffle): the top row, from the left
             (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
@@ -617,14 +618,14 @@ mod tests {
         fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
             u16::from(self.other_area.contains(&(x, y)))
         }
-        fn map_dimensions(&mut self) -> [i32; 4] {
-            [100, 100, 140, 140]
+        fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
+            ([100, 100, 140, 140], Default::default())
         }
         fn continent_point(&mut self, _u: u64) -> Option<(i32, i32)> {
             self.log.push("continent".into());
             self.continent
         }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
+        fn random(&mut self, low: i32, high: i32, _: &ee_base::random::RandomStream) -> i32 {
             self.log.push(format!("random {low} {high}"));
             self.draws.remove(0)
         }

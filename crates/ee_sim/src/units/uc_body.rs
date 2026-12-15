@@ -576,7 +576,11 @@ impl GarrisonScan {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
-    fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
+    fn animation_input(
+        &mut self,
+        class: u64,
+        unit: u64,
+    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
         crate::units::uc_anim::AnimationSnapshot::for_tick(class, unit)
     }
     fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
@@ -587,9 +591,6 @@ pub trait UcHost {
             Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
         })
         .unwrap_or_default()
-    }
-    fn idle_random(&mut self) -> f32 {
-        crate::world::game_hooks::physics_generate()
     }
     #[cfg(not(test))]
     fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {

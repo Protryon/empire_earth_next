@@ -52,7 +52,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         |list: ScenarioElementKind, a: i32| current_element(list, a as u32 as usize).map_or(0, |id| id.to_raw());
     match op {
         ScenarioRead::Difficulty => ctx.difficulty as i64,
-        ScenarioRead::Random(a, b) => crate::units::uc_view::physics_random_range(a, b) as i64,
+        ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
             use crate::units::player;
             let Some(refs) = scene.player(a as usize).and_then(player::refs_of) else {
@@ -135,21 +135,22 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
 
 /// The unit handle is resolved anew after each callback. No world borrow
 /// outlives a single read or direct field update.
-pub(super) struct LiveChange<G> {
+pub(super) struct LiveChange<'w, G> {
+    scene: super::world_views::ScenarioContext<'w>,
     unit: u64,
     game: std::marker::PhantomData<G>,
 }
-impl<G> LiveChange<G> {
-    pub(super) fn new(unit: u64) -> Self {
-        Self { unit, game: std::marker::PhantomData }
+impl<'w, G> LiveChange<'w, G> {
+    pub(super) fn new(scene: super::world_views::ScenarioContext<'w>, unit: u64) -> Self {
+        Self { scene, unit, game: std::marker::PhantomData }
     }
 }
-impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
+impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
     fn state(&self) -> Option<ChangeState> {
         read_world(|world| crate::scenario::world_views::change_state(world, self.unit))
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
-        crate::units::uc_view::physics_random_range(low, high)
+        self.scene.draw(low, high)
     }
     fn edit(&mut self, edit: crate::scenario::world_views::UnitEdit) {
         write_world(|world| edit.apply(world, self.unit));

@@ -411,10 +411,11 @@ pub const EE_SCREENS_UG_OP_CIV_CHOSEN: u32 = 87;
 /// The predefined civilization's choice: `EESetCivBuilderButtonBlinking(false)`, the player's civilization chosen
 /// and locked, the predefined civilization form's open (`EE_SCREENS_PDCS_OPEN`) and close events, the form pushed.
 pub const EE_SCREENS_UG_OP_CIV_CHOOSE: u32 = 88;
-/// `CivBuilderEditCivilization()`.
-pub const EE_SCREENS_UG_OP_CIV_EDIT: u32 = 89;
-/// `CivBuilderCreateCivilization((EECivilization*)a, b != 0)`.
-pub const EE_SCREENS_UG_OP_CIV_CREATE: u32 = 90;
+/// Start the builder on the same UI that received the request.
+pub trait CivilizationBuilder: UiHost {
+    fn edit_civilization(&mut self);
+    fn create_civilization(&mut self, civ: usize, reload: bool);
+}
 /// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
 pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
 /// The screens' `Push` / `SwapForm` of form a by its id (the loading screen: a model-backed screen, no form).
@@ -607,7 +608,7 @@ pub fn restart_game(h: &mut impl GameLoader) {
 /// own: under the copy and world locks, the builder's music off for either flag; the player's (`edit`) is the
 /// predefined civilization's choice when one can be bought, custom ones are not allowed and none was chosen, else
 /// the edit of the player's; otherwise the builder for `civ`. The music put back.
-pub fn show_civilization_builder(h: &mut impl UiHost, civ: i64, flag: bool, edit: bool) {
+pub fn show_civilization_builder(h: &mut impl CivilizationBuilder, civ: i64, flag: bool, edit: bool) {
     op(h, EE_SCREENS_UG_OP_CB_MUSIC, 0);
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
     op(h, EE_SCREENS_UG_OP_COPY_LOCK, 1);
@@ -622,10 +623,10 @@ pub fn show_civilization_builder(h: &mut impl UiHost, civ: i64, flag: bool, edit
         {
             op(h, EE_SCREENS_UG_OP_CIV_CHOOSE, 0);
         } else {
-            op(h, EE_SCREENS_UG_OP_CIV_EDIT, 0);
+            h.edit_civilization();
         }
     } else {
-        h.op(EE_SCREENS_UG_OP_CIV_CREATE, civ, flag as i64, 0);
+        h.create_civilization(civ as usize, flag);
     }
     op(h, EE_SCREENS_UG_OP_CB_MUSIC, 2);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0);

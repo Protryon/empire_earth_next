@@ -63,12 +63,6 @@ impl StatusHost for ClsGame {
     fn enemy(&mut self, player: u64, id: i32) -> bool {
         self.0.enemy(player, id)
     }
-    fn random(&mut self) -> f32 {
-        crate::units::uc_view::physics_generate()
-    }
-    fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        crate::units::uu_direct::with_game(|g| g.random_float(min, max))
-    }
     fn camouflage_start(&mut self, unit: u64) -> st::CamouflageStart {
         UnitStep::live(unit, |frame| {
             let UnitStep { world, handle, key, id, .. } = frame;

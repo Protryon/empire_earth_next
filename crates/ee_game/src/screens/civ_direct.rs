@@ -143,10 +143,7 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
 
 /// Recompute the player's area effects after changing its civilization.
 pub(crate) fn civh_recompute_area_effects(player: i32) {
-    ee_sim::units::uu_body::recompute_area_effects(
-        &mut ee_sim::units::uu_body::game::host(),
-        player_handle(player as i64) as u64,
-    );
+    ee_sim::units::uu_body::recompute_area_effects(player_handle(player as i64) as u64);
 }
 
 /// Record the sound among this player's loaded media.
@@ -582,11 +579,6 @@ pub(crate) fn cbh_pause() -> i32 {
 /// `gWorld.UnpauseGame()`.
 pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
-}
-
-/// `gFreeCamera`.
-pub(crate) fn cbh_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
 }
 
 /// Player keys are resolved on demand, including during the civilization capture.

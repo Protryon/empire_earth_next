@@ -62,7 +62,7 @@ pub trait CzHost {
     /// `gUnitClassTable[unit_type]->GetTileSize()`
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
     /// `gMapWidth`, `gMapHeight`
-    fn map_size(&mut self) -> (u32, u32);
+    fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>);
     /// `EEGetSquareRingTiles(x, y, radius, tiles)`
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
     /// `EEGetSideTiles(x, y, size, tiles)` into `tiles` as it was
@@ -72,7 +72,7 @@ pub trait CzHost {
     /// `EEGetSquareRing(x, y, width, height, tiles)` into `tiles` as it was
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     /// `EEAIRandomShuffle(tiles)`
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>);
+    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream);
     /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`; of a unit
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: u64) -> u16;
@@ -118,7 +118,7 @@ pub trait CzHost {
 pub fn find_wood_site<H: CzHost + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
     let s = h.unit(u);
-    let (w, hgt) = h.map_size();
+    let (w, hgt, _) = h.map_size();
     for radius in 2..10 {
         for t in h.square_ring_tiles(s.tile_x, s.tile_y, radius) {
             if (t[0] as u32) >= w || (t[1] as u32) >= hgt {
@@ -174,7 +174,7 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
     let center_x = size as f32 * 0.5 + x as f32;
     let center_y = h.unit(center).tile_size as f32 * 0.5 + y as f32;
     let w = if wanted != 0 { Some(h.unit(wanted)) } else { None };
-    let (map_w, map_h) = h.map_size();
+    let (map_w, map_h, random) = h.map_size();
     let mut i = 0;
     if range > 0 {
         loop {
@@ -189,7 +189,7 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
             tiles.clear();
             tiles.extend_from_slice(&inner);
             tiles.extend_from_slice(&outer);
-            h.shuffle(&mut tiles);
+            h.shuffle(&mut tiles, &random);
             for &[tx, ty] in &tiles {
                 let tile = h.tile(tx, ty);
                 if tile == 0 {

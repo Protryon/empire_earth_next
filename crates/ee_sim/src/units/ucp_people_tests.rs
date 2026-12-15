@@ -300,11 +300,16 @@ impl ConversionHost for Priest {
         self.events.push(Timer);
         60
     }
-    fn attempt(&self, _: u64, _: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
-        EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() }
-    }
-    fn random(&mut self) -> f32 {
-        panic!("conversion is not due")
+    fn attempt(
+        &self,
+        _: u64,
+        _: u64,
+        work_timer: i32,
+        tick_seconds: f32,
+    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>) {
+        let random = ee_base::random::RandomStream::default();
+        random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("conversion is not due"))));
+        (EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() }, std::sync::Arc::new(random))
     }
     fn available(&self, _: u64) -> bool {
         unreachable!()
