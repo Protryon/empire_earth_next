@@ -281,7 +281,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_ne!(formation_of(g as u64), 0);
+        assert_eq!(formation_type(g as u64), 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
@@ -552,7 +552,9 @@ fn path_requests_wait_follow_and_cancel() {
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
-        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let id = formation_of_in(world, g as u64);
+            let f = crate::formations::units::formation_fields_mut_in(world, id);
             f.mHeading = 1.5;
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];
@@ -605,7 +607,9 @@ fn active_groups_save_load_and_restore() {
             f.mIsQueued = true;
         });
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
-        crate::formations::units::with_formation_fields(formation_of(g as u64), |f| {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let id = formation_of_in(world, g as u64);
+            let f = crate::formations::units::formation_fields_mut_in(world, id);
             f.mHeading = 1.5;
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];

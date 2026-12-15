@@ -43,14 +43,9 @@ pub fn ee_app_ghost_count() -> usize {
     count()
 }
 
-/// [`push`] operating directly on `w`.
+/// Append a placement after its final edit.
 pub fn push_in(w: &mut crate::World, ghost: GhostId) {
     w.app_ghosts.push(ghost);
-}
-
-/// `mGhostUnits.push_back(ghost)` (EEWorld::AddGhostUnit).
-pub fn push(ghost: GhostId) {
-    with_world_mut(|w| push_in(w, ghost));
 }
 
 /// Take the last placement ghost, including a stale entry.
@@ -95,6 +90,25 @@ pub fn clear() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::obj_fields::{with_ghost_mut, GhostEdit};
+
+    #[test]
+    fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
+        let id = with_world_mut(|w| w.register_ghost(Default::default()));
+        let publish = GhostEdit::Publish(id.to_raw());
+        with_ghost_mut(publish, |g| g.fields.mTileX = 23).unwrap();
+        let replacement = with_world_mut(|w| {
+            assert_eq!(w.ghost(at_in(w, 0).unwrap()).unwrap().fields.mTileX, 23);
+            w.remove_ghost(id).unwrap();
+            w.register_ghost(Default::default())
+        });
+        assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
+        assert_eq!(at(1), Some(id));
+        clear();
+        with_world_mut(|w| {
+            assert!(w.remove_ghost(replacement).is_some());
+        });
+    }
 
     #[test]
     fn ghost_sections_belong_to_individual_worlds_and_allow_reentrant_clears() {
@@ -104,7 +118,7 @@ mod tests {
         let _guard = first.ghost_units.lock();
         assert!(std::sync::Arc::ptr_eq(&first.ghost_units, &shared().ghost_units));
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
-        push(GhostId::from_parts(1, 1));
+        with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
         clear();
         assert_eq!(count(), 0);
     }
@@ -139,8 +153,8 @@ mod tests {
         assert_eq!(ee_app_ghost_count(), 0);
         let mut w = crate::World::new();
         assert!(pop_in(&mut w).is_none());
-        push(a);
-        push(b);
+        with_ghost_mut(GhostEdit::Publish(a.to_raw()), |_| ());
+        with_ghost_mut(GhostEdit::Publish(b.to_raw()), |_| ());
         assert_eq!((count(), at(0), at(1), at(2)), (2, Some(a), Some(b), None));
         push_in(&mut w, a);
         push_in(&mut w, b);

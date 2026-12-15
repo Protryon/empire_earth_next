@@ -236,15 +236,12 @@ impl UcaRust for Flight {
     fn action_changed(&mut self, _: u64, _: u64) {
         self.events.push(Changed);
     }
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64> {
+    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, _: u64) -> Option<(u64, u64)> {
         control?;
-        self.slots.get(index as usize).copied()
+        Some((*self.slots.get(index as usize)?, self.container))
     }
     fn kill(&mut self, _: u64) {
         self.events.push(Kill);
-    }
-    fn container(&mut self, _: u64) -> u64 {
-        self.container
     }
     fn return_to_airport(&mut self, _: u64, _: u64) {
         self.events.push(Return);
@@ -485,7 +482,10 @@ fn a_plane_leaving_flies_off_the_map() {
             70
         },
     };
-    fly_off_map(&mut h, 1, 2, [3., 4.], instruction);
+    let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
+    assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
+    let plan = DeparturePlan::project([3., 4.], instruction, |xy| h.map_tile(xy) != 0);
+    fly_off_map(&mut h, 1, 2, plan);
     assert_eq!(
         h.events,
         [
@@ -556,4 +556,24 @@ fn the_opacity_chain_stops_at_a_part_already_set() {
     for id in [head, middle, tail] {
         assert_eq!(units.get(id).unwrap().complex.mOpacity, 0.);
     }
+}
+
+#[test]
+fn an_airport_slot_uses_the_current_container_after_each_home_change() {
+    use crate::units::atc;
+    let mut world = crate::World::new();
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (a, first) = insert();
+    let (b, second) = insert();
+    let (plane, aircraft) = insert();
+    let slots = [first, second].map(|base| atc::Slot::new(std::ptr::with_exposed_provenance_mut(base as usize)));
+    let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
+    world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
+    assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));
+    world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(b);
+    assert_eq!(atc::airport_slot(&world, control, 1, aircraft), Some((second, second)));
+    world.units_mut().remove(b);
+    assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, 0)));
+    world.atcs_mut().remove(control);
+    assert_eq!(atc::airport_slot(&world, control, 0, aircraft), None);
 }

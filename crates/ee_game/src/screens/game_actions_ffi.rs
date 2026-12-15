@@ -522,11 +522,6 @@ pub fn ee_screens_ga_select_units(
     dispatch(|h| Ga::new(r, h).lasso_select(*rect, flags, unit_type, patrol_group))
 }
 
-/// The build's `Build`.
-pub fn ee_screens_ga_build(r: &mut EeScreensGaFields, x: f32, y: f32) {
-    dispatch(|h| Ga::new(r, h).build(x, y))
-}
-
 /// The build's `BuildGate`.
 pub fn ee_screens_ga_build_gate(r: &mut EeScreensGaFields, x: f32, y: f32, side: i32) {
     dispatch(|h| Ga::new(r, h).build_gate(x, y, side))
@@ -535,16 +530,6 @@ pub fn ee_screens_ga_build_gate(r: &mut EeScreensGaFields, x: f32, y: f32, side:
 /// The build's `BuildWall`.
 pub fn ee_screens_ga_build_wall(r: &mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
     dispatch(|h| Ga::new(r, h).build_wall(x0, y0, x1, y1))
-}
-
-/// The calamity's `Cast`.
-pub fn ee_screens_ga_cast(r: &mut EeScreensGaFields, x: f32, y: f32) {
-    dispatch(|h| Ga::new(r, h).cast((x, y)))
-}
-
-/// The calamity's `Check`.
-pub fn ee_screens_ga_check(r: &mut EeScreensGaFields, x: f32, y: f32) -> i32 {
-    dispatch(|h| Ga::new(r, h).check((x, y)))
 }
 
 /// The camera's `SetLocation`.

@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rec::write_complex;
 use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
@@ -535,7 +536,8 @@ pub(super) enum GoalUpdate {
     Restore(GoalBase),
     Active(bool),
     Attempts { value: i32, has_host: bool },
-    ExploreStep(crate::units::explore::Explore),
+    Explore { state: crate::units::explore::Explore, reset_attempts: bool },
+    ExploreTile(crate::astar::continent_grid::EePoint),
 }
 
 impl GoalUpdate {
@@ -545,10 +547,13 @@ impl GoalUpdate {
     fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
         match self {
             Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
-            Self::ExploreStep(state) => {
+            Self::Explore { state, reset_attempts } => {
                 goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
-                goal_obj::update_attempts(goals, goal, 0, None, true);
+                if reset_attempts {
+                    goal_obj::update_attempts(goals, goal, 0, None, true);
+                }
             }
+            Self::ExploreTile(tile) => crate::units::explore::set_tile_in(goals, goal, tile),
             Self::Active(active) => {
                 if let Some(g) = goals.get_raw_mut(goal) {
                     g.is_active = active
@@ -567,9 +572,8 @@ impl GoalUpdate {
     }
 }
 
-impl OpHost<'_> {
-    pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
-        let Some(g) = goal_obj::goal_base(goal) else { return GoalBase::default() };
+impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
+    fn from(g: goal_obj::GoalBaseSnapshot) -> Self {
         GoalBase {
             action: g.action,
             b1c: g.b1c,
@@ -579,9 +583,13 @@ impl OpHost<'_> {
             creation_time: g.creation_time,
         }
     }
+}
+impl OpHost<'_> {
+    pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
+        goal_obj::goal_base(goal).map(GoalBase::from).unwrap_or_default()
+    }
     /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
-    fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64) -> i32 {
-        let mut f = self.base_fields(goal);
+    fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64, mut f: GoalBase) -> i32 {
         if op == GoalAction::Save {
             return base_save(self, &f);
         }
@@ -674,7 +682,11 @@ fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassVi
 /// Resolve linked fields under the same borrow as the unit. No host calls or
 /// independent arena lookups may run inside the read.
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R) -> R {
-    crate::units::rec::with_unit_view(unit, |world, view| f(world, &view)).expect("a unit handle")
+    crate::units::rec::with_world_unit(unit, |world, id, _| {
+        let view = crate::world::UnitView::from_world_id(world, id).expect("validated unit");
+        f(world, &view)
+    })
+    .expect("a unit handle")
 }
 
 fn same_player(unit: u64, other: u64) -> bool {
@@ -682,13 +694,6 @@ fn same_player(unit: u64, other: u64) -> bool {
         let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
         u.player_in(world).map(|p| p.handle()) == other.player_in(world).map(|p| p.handle())
     })
-}
-
-/// A store on the complex unit `unit`'s record, where the adapter called the C++ host's setter before (the units
-/// behaviour lane, round 1: `SET_PHYSICS_ACTION`, `SPEND_POWER`, `BUILDERS_ADD`, `SET_PRODUCTION_TIME`,
-/// `SET_WORK_TIMER`, `SET_TARGET_SEARCH_TIMER`, `SET_PAID` gone from `GoalOp`).
-fn write_complex(unit: u64, f: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    crate::units::rec::with_unit_mut(unit, |u| f(&mut u.complex));
 }
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
@@ -1147,7 +1152,7 @@ impl CalamityHost for OpHost<'_> {
 
 impl ExploreHost for OpHost<'_> {
     fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
-        GoalUpdate::ExploreStep(state).apply(goal);
+        GoalUpdate::Explore { state, reset_attempts: true }.apply(goal);
     }
     fn player_human(&mut self, unit: u64) -> bool {
         player_human(unit)
@@ -2071,15 +2076,39 @@ pub fn run_goal(
     host: &EeUnitsGoalHost,
 ) -> i64 {
     let (op, kind) = dispatch;
-    let (a, b) = targets;
-    let table = host;
-    // the base goal's record first (EEUnitGoal's Save and Load; not the heal goal's), for every kind
-    if (op == GoalAction::Load || op == GoalAction::Save) && kind != GOAL_HEAL_UNIT {
-        let result = OpHost(table).base_record(op, goal, a, b);
-        if result != 0 {
-            return i64::from(result);
-        }
+    if matches!(op, GoalAction::Save | GoalAction::Load) && kind != GOAL_HEAL_UNIT {
+        let base = OpHost(host).base_fields(goal);
+        return run_record(dispatch, goal, targets, io, host, base);
     }
+    run_kind(dispatch, goal, targets, io, host)
+}
+
+/// Only the base is captured before the stream callbacks. The kind-specific
+/// body resolves its own live state after the final base field has transferred.
+pub(super) fn run_record(
+    dispatch: (GoalAction, u8),
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    host: &EeUnitsGoalHost,
+    base: GoalBase,
+) -> i64 {
+    let result = OpHost(host).base_record(dispatch.0, goal, targets.0, targets.1, base);
+    if result != 0 {
+        return i64::from(result);
+    }
+    run_kind(dispatch, goal, targets, io, host)
+}
+
+fn run_kind(
+    dispatch: (GoalAction, u8),
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    table: &EeUnitsGoalHost,
+) -> i64 {
+    let (op, kind) = dispatch;
+    let (a, b) = targets;
     if op == GoalAction::UnfinishedFarm {
         return crate::units::world::unfinished_farm(&mut OpHost(table), a) as i64;
     }

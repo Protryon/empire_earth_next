@@ -101,6 +101,17 @@ pub trait Lists {
     fn create(&mut self, list: ScenarioElementKind) -> Element;
     fn copy(&mut self, list: ScenarioElementKind, from: usize, to: Element);
     fn destroy(&mut self, list: ScenarioElementKind, element: Element);
+    /// DeleteVectorContents deletes elements in list order.
+    fn delete_all(&mut self, list: ScenarioElementKind) {
+        let n = self.count(list);
+        for i in 0..n {
+            let e = self.at(list, i);
+            self.destroy(list, e);
+        }
+        for i in (0..n).rev() {
+            self.erase(list, i);
+        }
+    }
     fn name(&mut self, list: ScenarioElementKind, element: Element) -> Vec<u8>;
     fn set_name(&mut self, list: ScenarioElementKind, element: Element, name: &[u8]);
     fn id(&mut self, list: ScenarioElementKind, element: Element) -> u32;
@@ -695,7 +706,15 @@ pub fn index_of<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, element
 /// The `Get*Names` lists, each name "[id]"-prefixed while the manager shows debug ids. The user lists leave out the
 /// built-ins (and the object conditions); the conditions' list first renames each object condition
 /// "<object name Exists>" (English text, as the original).
-pub fn names<L: Lists + ?Sized>(l: &mut L, which: NameList) -> Vec<Vec<u8>> {
+pub fn names(manager: crate::ids::ScenarioManagerId, which: NameList) -> Vec<Vec<u8>> {
+    super::store::with_mut(|store| names_in(store, manager, which))
+}
+
+fn names_in(
+    store: &mut super::store::ScenarioStore,
+    manager: crate::ids::ScenarioManagerId,
+    which: NameList,
+) -> Vec<Vec<u8>> {
     let (list, from) = match which {
         NameList::Triggers => (ScenarioElementKind::Triggers, 0),
         NameList::Conditions => (ScenarioElementKind::Conditions, 0),
@@ -707,35 +726,33 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: NameList) -> Vec<Vec<u8>> {
         NameList::Areas => (ScenarioElementKind::Areas, 0),
         NameList::UserAreas => (ScenarioElementKind::Areas, 2),
     };
-    let mut out = Vec::new();
-    let mut debug = false;
-    l.with_manager(&mut |m| debug = m.mShowDebugIDs);
-    for i in from..l.count(list) {
-        let e = l.at(list, i);
+    let Some(owner) = store.manager(manager) else { return Vec::new() };
+    let debug = owner.fields.mShowDebugIDs;
+    let count = owner.lists.list(list).len();
+    let mut out = Vec::with_capacity(count.saturating_sub(from));
+    for i in from..count {
+        // Only condition names can change. Neither the manager nor its list is
+        // released while the names are copied into the editor's result.
+        let lists = &store.manager(manager).unwrap().lists;
+        let id = lists.list(list)[i];
         if list == ScenarioElementKind::Conditions {
-            let mut info = (false, 0u32);
-            l.with_condition(e, &mut |f| info = (f.mType == CONDITION_OBJECT, f.mObjectIndex));
-            let (is_object, object) = info;
-            if is_object && which == NameList::UserConditions {
-                continue;
-            }
-            if is_object && which == NameList::Conditions {
-                let o = l.at(ScenarioElementKind::Objects, object as usize);
-                if !o.is_null() {
-                    let object_name = l.name(ScenarioElementKind::Objects, o);
-                    l.set_name(ScenarioElementKind::Conditions, e, &cat(&[b"<", &object_name, b" Exists>"]));
+            if let Some(c) =
+                store.element(id).and_then(|e| e.as_condition()).filter(|c| c.mFields.mType == CONDITION_OBJECT)
+            {
+                if which == NameList::UserConditions {
+                    continue;
+                }
+                if let Some(&object) = lists.list(ScenarioElementKind::Objects).get(c.mFields.mObjectIndex as usize) {
+                    let name = store.element(object).map_or(&[][..], |o| o.name().bytes());
+                    let label = cat(&[b"<", name, b" Exists>"]);
+                    store.element_mut(id).unwrap().name_mut().assign_bytes(&label);
                 }
             }
         }
-        let mut item = if debug {
-            let mut prefixed = cat(&[b"[", &num(l.id(list, e)), b"]"]);
-            prefixed.extend(l.name(list, e));
-            prefixed
-        } else {
-            l.name(list, e)
-        };
-        if let Some(end) = item.iter().position(|&b| b == 0) {
-            item.truncate(end);
+        let e = store.element(id);
+        let mut item = if debug { cat(&[b"[", &num(e.map_or(0, |e| e.id())), b"]"]) } else { Vec::new() };
+        if let Some(e) = e {
+            item.extend_from_slice(e.name().bytes());
         }
         out.push(item);
     }
@@ -766,6 +783,9 @@ impl LiveLists {
 
 #[cfg(not(test))]
 impl Lists for LiveLists {
+    fn delete_all(&mut self, list: ScenarioElementKind) {
+        super::store::with_mut(|store| store.delete_list(self.manager, list));
+    }
     fn count(&mut self, list: ScenarioElementKind) -> usize {
         super::store::with_manager(self.manager, |m| m.lists.list(list).len()).unwrap_or(0)
     }
@@ -887,18 +907,6 @@ impl Lists for LiveLists {
 const CONDITION_ALWAYS_TRUE: u32 = 0;
 const EFFECT_NONE: u32 = 0;
 
-/// `DeleteVectorContents(list)`: every element deleted, then the list emptied.
-fn delete_all<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) {
-    let n = l.count(list);
-    for i in 0..n {
-        let e = l.at(list, i);
-        l.destroy(list, e);
-    }
-    for i in (0..n).rev() {
-        l.erase(list, i);
-    }
-}
-
 /// A new element of `list` named by string `name` (an object through `SetName`), pushed.
 fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize) -> Element {
     let e = l.create(list);
@@ -911,19 +919,19 @@ fn builtin<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, name: usize)
 /// Nothing, the objects only None, the areas only Off Map (anchor -10000) and Previous Location (anchor -1), each
 /// list emptied (its elements deleted) just before its built-ins are made.
 pub fn reset<L: Lists + ?Sized>(l: &mut L) {
-    delete_all(l, ScenarioElementKind::Triggers);
-    delete_all(l, ScenarioElementKind::Conditions);
+    l.delete_all(ScenarioElementKind::Triggers);
+    l.delete_all(ScenarioElementKind::Conditions);
     let c = builtin(l, ScenarioElementKind::Conditions, EE_SCENARIO_STRING_ALWAYS_TRUE);
     l.with_condition(c, &mut |f| f.mType = CONDITION_ALWAYS_TRUE);
     l.push(ScenarioElementKind::Conditions, c);
-    delete_all(l, ScenarioElementKind::Effects);
+    l.delete_all(ScenarioElementKind::Effects);
     let e = builtin(l, ScenarioElementKind::Effects, EE_SCENARIO_STRING_DO_NOTHING);
     l.with_effect(e, &mut |f| f.mType = EFFECT_NONE);
     l.push(ScenarioElementKind::Effects, e);
-    delete_all(l, ScenarioElementKind::Objects);
+    l.delete_all(ScenarioElementKind::Objects);
     let o = builtin(l, ScenarioElementKind::Objects, EE_SCENARIO_STRING_NONE);
     l.push(ScenarioElementKind::Objects, o);
-    delete_all(l, ScenarioElementKind::Areas);
+    l.delete_all(ScenarioElementKind::Areas);
     for (name, anchor) in [(EE_SCENARIO_STRING_OFF_MAP, -10000), (EE_SCENARIO_STRING_PREVIOUS_LOCATION, -1)] {
         let a = builtin(l, ScenarioElementKind::Areas, name);
         l.set_anchor(a, anchor, anchor);
@@ -1016,6 +1024,23 @@ mod tests {
             self.entries.push([Vec::new(), Vec::new()]);
             self.lists[list as usize].push(n);
             n
+        }
+        fn populate(&self, store: &mut super::super::store::ScenarioStore) -> crate::ids::ScenarioManagerId {
+            let manager = store.new_manager();
+            store.manager_mut(manager).unwrap().fields.mShowDebugIDs = self.manager.mShowDebugIDs;
+            for kind in ScenarioElementKind::EDITABLE {
+                for &source in &self.lists[kind as usize] {
+                    let id = store.new_element(kind);
+                    let element = store.element_mut(id).unwrap();
+                    if let Some(condition) = element.as_condition_mut() {
+                        condition.mFields = self.conditions[source];
+                    }
+                    *element.id_mut() = self.ids[source];
+                    element.name_mut().assign_bytes(&self.names[source]);
+                    store.manager_mut(manager).unwrap().lists.list_mut(kind).push(id);
+                }
+            }
+            manager
         }
         fn list_names(&self, list: ScenarioElementKind) -> Vec<String> {
             self.lists[list as usize].iter().map(|&n| String::from_utf8(self.names[n].clone()).unwrap()).collect()
@@ -1354,23 +1379,33 @@ mod tests {
         let mut m = base();
         new(&mut m, O);
         new(&mut m, C);
-        let result = names(&mut m, NameList::UserConditions);
+        let mut store = super::super::store::ScenarioStore::new();
+        let mid = m.populate(&mut store);
+        let result = names_in(&mut store, mid, NameList::UserConditions);
         assert_eq!(result, vec![b"<Condition1>".to_vec()]);
-        m.manager.mShowDebugIDs = true;
-        let result = names(&mut m, NameList::Conditions);
+        store.manager_mut(mid).unwrap().fields.mShowDebugIDs = true;
+        let result = names_in(&mut store, mid, NameList::Conditions);
         let out: Vec<String> = result.iter().map(|s| String::from_utf8(s.clone()).unwrap()).collect();
         assert_eq!(out, ["[102]Always True", "[2]<Condition1>", "[1]<None Exists>"]);
-        let result = names(&mut m, NameList::UserAreas);
+        let condition = store.manager(mid).unwrap().lists.list(C)[2];
+        assert_eq!(store.element(condition).unwrap().name().bytes(), b"<None Exists>");
+        let result = names_in(&mut store, mid, NameList::UserAreas);
+        store.remove_manager(mid);
         assert!(result.is_empty());
     }
 
     #[test]
     fn name_queries_own_their_bytes_and_stop_at_the_first_nul() {
         let mut m = base();
-        let index = m.add(T, "First\0hidden");
-        let first = names(&mut m, NameList::Triggers);
-        m.names[index] = b"Second".to_vec();
-        assert_eq!(names(&mut m, NameList::Triggers), [b"Second".to_vec()]);
+        m.add(T, "First\0hidden");
+        let mut store = super::super::store::ScenarioStore::new();
+        let mid = m.populate(&mut store);
+        let first = names_in(&mut store, mid, NameList::Triggers);
+        let trigger = store.manager(mid).unwrap().lists.list(T)[0];
+        store.element_mut(trigger).unwrap().name_mut().assign_bytes(b"Second");
+        assert_eq!(names_in(&mut store, mid, NameList::Triggers), [b"Second".to_vec()]);
+        store.remove_manager(mid);
+        assert!(names_in(&mut store, mid, NameList::Triggers).is_empty());
         assert_eq!(first, [b"First".to_vec()]);
     }
 

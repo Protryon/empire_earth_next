@@ -80,6 +80,10 @@ pub trait PlayerHost: PlaceHost {
     fn base_population_limit(&mut self) -> i32;
     fn is_deathmatch(&mut self) -> bool;
     fn cheat_on(&mut self, cheat: i32) -> bool;
+    /// Loading a saved game skips unit retirement, including the cheat check.
+    fn retirement_epoch(&mut self) -> Option<i32> {
+        Some(self.epoch())
+    }
     /// None means population scaling is disabled. An empty roster still participates.
     fn human_players(&mut self, roster: HumanRoster) -> Option<Vec<u64>>;
     fn player_population(&mut self, player: u64) -> i32;
@@ -525,7 +529,7 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
 /// `EECPRetireObsoleteUnits`: from the Atomic Age (WW I) on, with the retire cheat, the player's living obsolete
 /// units of the retired types that no human player sees are killed.
 pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
-    let epoch = h.epoch();
+    let Some(epoch) = h.retirement_epoch() else { return };
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }

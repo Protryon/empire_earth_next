@@ -20,10 +20,6 @@ fn p(h: u64) -> *mut std::ffi::c_void {
     pm(h)
 }
 
-fn long(v: i32) -> i64 {
-    v as i64
-}
-
 fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
@@ -165,9 +161,15 @@ fn goal_at(unit: u64, queue: usize, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
-fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
-    let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
-    player_atc(U(unit).player(), kind)
+fn traffic_for(unit: u64, traffic: Option<i64>) -> Option<crate::ids::AtcId> {
+    crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let unit = world.units().get_by_handle(handle)?;
+        let kind = match traffic {
+            Some(kind) => kind,
+            None => i64::from(world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType),
+        };
+        atc::controller(world, unit, kind)
+    })?
 }
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
@@ -184,21 +186,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn goal_kind(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
-    fn goal_forced_move(&mut self, goal: u64) -> bool {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).forced_move
+    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, unit| crate::units::uai_cond::NearbySearch::read(world, unit, goal))?
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
         crate::units::goal_obj::goal_b1c(goal)
-    }
-    fn search_timer(&mut self, unit: u64) -> i32 {
-        with_unit(unit, |u| u.complex.mTargetSearchTimer).unwrap_or(0)
-    }
-    fn contact_heading(&mut self, unit: u64) -> f32 {
-        with_unit(unit, |u| u.complex.mInitialContactHeading).unwrap_or(0.0)
-    }
-    fn contact_location(&mut self, unit: u64) -> [f32; 3] {
-        let loc = with_unit(unit, |u| u.complex.mInitialContactLocation).unwrap_or_default();
-        [loc.x, loc.y, loc.z]
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, [x, y], radius)
@@ -246,14 +239,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::uai_fwd_view::notice_foreign(crate::units::cu_fwd_view::owner(unit), target);
     }
     fn restart_search(&mut self, unit: u64) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let interval = rec::unit_in(w, unit)
-                .and_then(|u| w.class(u.unit.mUnitClass?))
-                .map_or(0, |cls| cls.fields.mTargetSearchInterval);
-            if let Some(u) = rec::unit_mut_in(w, unit) {
-                u.complex.mTargetSearchTimer = interval;
-            }
-        });
+        crate::units::cu_records::Change::RestartSearch.commit(unit);
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
@@ -335,7 +321,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
     }
     fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        traffic_for(unit).map_or(0, |c| atc::host_queue_length(c, p(unit)))
+        traffic_for(unit, None).map_or(0, |c| atc::host_queue_length(c, p(unit)))
     }
     fn exiting_id(&mut self, unit: u64) -> Option<u32> {
         let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
@@ -357,7 +343,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         U(target).complex().0
     }
     fn remove_plane(&mut self, unit: u64, plane: u64) {
-        if let Some(c) = traffic_for(unit) {
+        if let Some(c) = traffic_for(unit, None) {
             atc::host_remove_plane(c, p(unit), p(plane));
         }
     }
@@ -681,23 +667,22 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::ee_units_atc_remove_airport(c, p(unit));
         }
     }
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::host_remove_cargo_weight(c, p(unit));
         }
     }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = player_atc(U(unit).player(), traffic_type) {
+        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
             atc::host_add_airport(c, p(unit));
         }
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
-        if let Some(c) = player_atc(U(unit).player(), kind) {
+        if let Some(c) = traffic_for(unit, None) {
             atc::host_clear_airport_queue(c, p(unit), queue as u32 as i32);
         }
     }

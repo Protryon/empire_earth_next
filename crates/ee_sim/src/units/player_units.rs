@@ -543,40 +543,65 @@ pub(super) fn queue_kill_in(world: &mut crate::World, player: u64, unit: u64, fo
     Some(())
 }
 
-/// Re-read the next pending entry after each callback. Unit creation and
-/// dereferencing may both append to the same player's list.
-fn visit_pending(player: u64, mut visit: impl FnMut(u64)) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PendingPass {
+    Add { release: bool },
+    Release,
+}
+
+/// Re-read the next pending entry after every callback. Unit creation and
+/// dereferencing may both append to the list. Empty queues, common on
+/// physics ticks, need only one player lookup for both groups and units.
+fn visit_pending(player: u64, mut pass: PendingPass, mut visit: impl FnMut(PendingPass, u64)) {
     let mut index = 0;
-    while let Some(unit) = pending_unit(player, index) {
-        visit(unit);
+    while let Some(unit) = super::player::with_player_mut(player, |pl| loop {
+        if index == 0 {
+            if let Some(groups) = pl.group_lists.as_mut() {
+                match pass {
+                    PendingPass::Add { .. } => groups.start_pending(),
+                    PendingPass::Release => groups.pending.clear(),
+                }
+            }
+        }
+        if let Some(unit) = pending_at(pl, index) {
+            return Some(unit);
+        }
+        match pass {
+            PendingPass::Add { release: true } => {
+                pass = PendingPass::Release;
+                index = 0;
+            }
+            PendingPass::Add { release: false } => return None,
+            PendingPass::Release => {
+                if let Some(lists) = pl.lists.as_deref_mut() {
+                    lists[super::player_lists::PlayerList::Pending].clear();
+                }
+                return None;
+            }
+        }
+    })
+    .flatten()
+    {
+        visit(pass, unit);
         index += 1;
     }
 }
 
 #[cfg(not(test))]
 pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
-    use crate::units::group_obj;
-    group_obj::with_player_groups_mut(player, group_obj::EeUnitsPlayerGroups::start_pending);
-    visit_pending(player, |unit| {
-        if let Some(refs) = crate::units::player::refs_of(player) {
-            super::player::with_ref(&refs, |p| p.add_unit(unit, keep_id));
+    visit_pending(player, PendingPass::Add { release }, |pass, unit| match pass {
+        PendingPass::Add { .. } => {
+            if let Some(refs) = crate::units::player::refs_of(player) {
+                super::player::with_ref(&refs, |p| p.add_unit(unit, keep_id));
+            }
         }
+        PendingPass::Release => crate::units::unit_calls::shims::dereference(unit as usize),
     });
-    if release {
-        release_pending_units(player);
-    }
 }
 
 #[cfg(not(test))]
 pub fn release_pending_units(player: u64) {
-    use crate::units::{group_obj, player_lists};
-    group_obj::with_player_groups_mut(player, |groups| groups.pending.clear());
-    visit_pending(player, |unit| crate::units::unit_calls::shims::dereference(unit as usize));
-    crate::units::player::with_player_mut(player, |pl| {
-        if let Some(lists) = pl.lists.as_deref_mut() {
-            lists[player_lists::PlayerList::Pending].clear();
-        }
-    });
+    visit_pending(player, PendingPass::Release, |_, unit| crate::units::unit_calls::shims::dereference(unit as usize));
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
@@ -617,7 +642,24 @@ impl super::player::PlayerQuery for UnitList {
     }
 }
 
+impl From<u64> for Roster {
+    fn from(player: u64) -> Self {
+        Self::Player(player)
+    }
+}
+
 impl Roster {
+    /// Resolve the published header first. A staged player can occupy the
+    /// header slot while the installed arena still refers to another player.
+    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Player(handle) => handle,
+            Self::Slot(index) => crate::world::WorldView::from_world(world)
+                .and_then(|header| header.player(index))
+                .map_or(0, |p| p.handle()),
+        }
+    }
+
     pub fn handles(self, complex: bool) -> Vec<u64> {
         use super::player::PlayerQuery;
         UnitList { source: self, complex }.query(0)

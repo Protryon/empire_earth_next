@@ -58,12 +58,14 @@ struct LiveNext(crate::cp::objects::CpNextStateHandle);
 
 impl LiveNext {
     fn ensure(me: CpHandle) -> Self {
-        crate::cp::objects::with_objects(me.0, |o| {
-            if o.mNextState.is_null() {
-                o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
-            }
-            Self(o.mNextState)
-        })
+        crate::cp::objects::with_objects(me.0, Self::ensure_in)
+    }
+
+    fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> Self {
+        if objects.mNextState.is_null() {
+            objects.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
+        }
+        Self(objects.mNextState)
     }
 
     fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
@@ -455,14 +457,15 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
 pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
-    let s = crate::ai::ai_world_mut(|world| reason.detach(me, world));
+    use crate::units::player_native::PlayerMutation;
+    let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
+    let (s, released) = crate::ai::units_state::DetachInterpreter(&retire).apply();
     if !s.is_null() {
-        // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
+        // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+        drop(retire.apply());
     }
-    if reason == Retirement::Reset {
-        crate::ai::ai_world_mut(|world| me.remove_units(world));
-    }
+    drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
@@ -2348,11 +2351,10 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle) -> Option<MicroDeadline> {
+fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHost) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
-    let mut lua = with_next_mut(cp, |s| s.lua.take())?;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
     with_next_mut(cp, |s| s.lua = Some(lua));

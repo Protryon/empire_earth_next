@@ -814,8 +814,12 @@ impl UcHost for Mock {
         self.regeneration_reads.push(unit);
         Some(self.regeneration)
     }
-    fn healing_input(&mut self, _unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        Some((self.garrison.get(index as usize).copied().flatten()?, self.healing))
+    fn healing_input(
+        &mut self,
+        scan: &mut crate::units::uc_body::GarrisonScan,
+    ) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        scan.remaining(self.passenger_count(scan.carrier))
+            .find_map(|index| Some((self.garrison.get(index as usize).copied().flatten()?, self.healing)))
     }
 
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {

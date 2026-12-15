@@ -64,9 +64,8 @@ pub trait UcaRust: UcHost {
     fn set_goal(&mut self, unit: u64, goal: u64);
     fn goal_action(&mut self, goal: u64) -> i32;
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64>;
+    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)>;
     fn kill(&mut self, unit: u64);
-    fn container(&mut self, unit: u64) -> u64;
     fn return_to_airport(&mut self, class: u64, unit: u64);
     fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
     fn refuel(&mut self, unit: u64, class: u64);
@@ -193,16 +192,18 @@ pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(h: &mut H, (class, un
 pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
     let control = h.traffic(unit);
     if h.home(unit) == 0 {
-        if let Some(first) = h.airport_slot(control, 0) {
-            if h.container(unit) == 0 {
+        if let Some((first, container)) = h.airport_slot(control, 0, unit) {
+            if container == 0 {
                 h.set_home(unit, first);
             } else {
                 let mut index = 0;
-                while let Some(base) = h.airport_slot(control, index) {
-                    if h.container(unit) == base {
+                let mut current = Some((first, container));
+                while let Some((base, container)) = current {
+                    if container == base {
                         h.set_home(unit, base);
                     }
                     index += 1;
+                    current = h.airport_slot(control, index, unit);
                 }
             }
             h.return_to_airport(class, unit);
@@ -420,23 +421,51 @@ pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, player: i32) {
     }
 }
 
+/// The script, plane and tile lookup belong to the world before transfer.
+/// The callback can change ownership and replace the original plane.
+struct DeparturePlan {
+    tile: [i32; 2],
+    instruction: crate::units::script::AircraftDeparture,
+}
+
+impl DeparturePlan {
+    fn project(
+        position: [f32; 2],
+        instruction: crate::units::script::AircraftDeparture,
+        on_map: impl FnOnce([i32; 2]) -> bool,
+    ) -> Self {
+        let mut direction = GeVector { x: position[0], y: position[1], z: 0. };
+        direction.normalize();
+        let xy = [floor(direction.x * instruction.distance) as i32, floor(direction.y * instruction.distance) as i32];
+        Self { tile: if on_map(xy) { [NO_TILE; 2] } else { xy }, instruction }
+    }
+
+    #[cfg(not(test))]
+    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+        let plane = crate::units::rec::unit_in(world, unit)?;
+        let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
+        let location = &plane.physical_model.location.m;
+        let instruction = crate::units::script::departure(&world.scripts, action)?;
+        Some(Self::project([location[0][3], location[1][3]], instruction, |[x, y]| {
+            let published = crate::world::WorldView::from_world(world).and_then(|v| v.map());
+            // UcHost::tile_at accepts the active terrain when the map has
+            // not yet been published, but rejects a different published map.
+            world
+                .map()
+                .filter(|map| published.is_none_or(|v| v.handle() == map.as_handle()))
+                .is_some_and(|map| map.tile(i64::from(x), i64::from(y)).is_some())
+        }))
+    }
+}
+
 /// `FlyOffMap(unit)`: the leaving plane handed to player 0, fuelled for 1000 s and flown out 1000 tiles along its
 /// direction from the map origin.
 fn fly_off_map<H: UcaRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    position: [f32; 2],
-    instruction: crate::units::script::AircraftDeparture,
+    DeparturePlan { tile: [x, y], instruction }: DeparturePlan,
 ) {
-    let mut direction = GeVector { x: position[0], y: position[1], z: 0.0 };
-    direction.normalize();
-    let mut x = floor(direction.x * instruction.distance) as i32;
-    let mut y = floor(direction.y * instruction.distance) as i32;
-    if h.map_tile([x, y]) != 0 {
-        x = NO_TILE;
-        y = NO_TILE;
-    }
     let plane = (instruction.transfer_to_neutral)(unit);
     h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -502,7 +531,7 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     let atc = h.traffic(unit);
     let position = h.location(unit);
     if h.home(unit) == 0 {
-        if let Some(base) = h.airport_slot(atc, 0) {
+        if let Some((base, _)) = h.airport_slot(atc, 0, unit) {
             h.set_home(unit, base);
         } else {
             h.kill(unit);
@@ -607,15 +636,9 @@ pub(crate) mod game {
 
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(class: u64, unit: u64) {
-        let flight = crate::units::rec::with_world_unit(unit, |world, plane| {
-            let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
-            let location = &plane.physical_model.location.m;
-            let instruction = crate::units::script::departure(&world.scripts, action)?;
-            Some(([location[0][3], location[1][3]], instruction))
-        })
-        .flatten();
-        if let Some((position, instruction)) = flight {
-            fly_off_map(&mut Game::default(), class, unit, position, instruction);
+        let flight = crate::units::player_units::UnitQuery::Unit(unit).read(DeparturePlan::read).flatten();
+        if let Some(plan) = flight {
+            fly_off_map(&mut Game::default(), class, unit, plan);
         }
     }
 }

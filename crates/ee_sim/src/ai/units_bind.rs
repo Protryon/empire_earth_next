@@ -54,6 +54,9 @@ pub struct EeAiUnitsFacts {
     pub stance: i32,
     /// `mGarrisonCount`
     pub garrisoned: i32,
+    /// The outer unit's script ownership and the complex unit's container.
+    held: bool,
+    inside: Option<i32>,
 }
 
 impl EeAiUnitsFacts {
@@ -93,25 +96,15 @@ struct StateRef(UnitsStateId);
 
 impl StateRef {
     fn of(me: CpHandle) -> Self {
-        Self::acquire(me, false)
+        Self(BindingEntry { player: me, used: false, events: None }.apply().0)
     }
 
     /// When a binding charges on entry, create the state and mark it used
     /// together. A Lua budget error can longjmp, so release World first.
     fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
-        let state = Self::acquire(me, true);
+        let state = Self(BindingEntry { player: me, used: true, events: None }.apply().0);
         l.charge(amount);
         state
-    }
-
-    fn acquire(me: CpHandle, used: bool) -> Self {
-        crate::ai::ai_world_mut(|world| {
-            let key = me.ensure_units(world);
-            if used {
-                world.ai_units_states_mut().get_mut(key).expect("live UnitsState").used = true;
-            }
-            Self(key)
-        })
     }
 
     fn with<R>(&self, f: impl FnOnce(&UnitsState) -> R) -> R {
@@ -692,60 +685,31 @@ impl MicroScan {
     }
 }
 
-/// Resolve IDs and alliances against the same World that receives the event.
-/// The published slots can differ from the installed players during loading.
-fn notify(notification: Notification<'_>) {
-    crate::ai::ai_world_mut(|world| {
-        let view = WorldView::from_world(world);
-        let Some((me, mut event)) = notification.resolve(world, view.map_or(0, |w| w.num_players())) else {
-            return;
-        };
-        let now = view.map_or(0, |w| w.game_time() as i32);
-        let gaia = match &mut event {
-            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } | Event::Swaps(_) => 0,
-            Event::Unit(_, notice) => {
-                let Some(view) = view else { return };
-                if let Notice::Damage { attacker_player, amount, lost } = notice {
-                    let Some(owner) = PlayerView::from_world_handle(world, me.0) else { return };
-                    if *attacker_player > 0
-                        && (*attacker_player as u64) < view.num_players()
-                        && view
-                            .player(*attacker_player as usize)
-                            .is_some_and(|p| p.handle() != owner.handle() && owner.enemy(p.id() as usize) != 0)
-                    {
-                        *lost = *amount;
-                    }
-                }
-                view.player(0).map_or(0, |p| p.handle())
-            }
-        };
-        event.record(world, me, gaia, now);
-    });
-}
+use crate::units::player_native::PlayerMutation;
 
 /// Transfer held IDs before the player updates its resource centres.
 pub(crate) fn on_swaps(me: CpHandle, swaps: &[(u64, u64)]) {
-    notify(Notification::To(me, Event::Swaps(swaps)));
+    Notification::To(me, Event::Swaps(swaps)).apply();
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
 pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
-    notify(Notification::To(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 })));
+    Notification::To(me, Event::Unit(unit, Notice::Damage { attacker_player, amount, lost: 0 })).apply();
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
 pub(crate) fn on_dealt(attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
-    notify(Notification::Dealt { attacker, amount, victim });
+    Notification::Dealt { attacker, amount, victim }.apply();
 }
 
 /// Placed, completed (buildings only) and idle (held only).
 pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    notify(Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind))));
+    Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind))).apply();
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
 pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    notify(Notification::To(me, Event::Player { kind: ev_kind, player, x, y }));
+    Notification::To(me, Event::Player { kind: ev_kind, player, x, y }).apply();
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
@@ -755,7 +719,7 @@ pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
 pub(crate) fn on_taken(me: CpHandle, unit: u64) {
-    notify(Notification::To(me, Event::Unit(unit, Notice::Taken)));
+    Notification::To(me, Event::Unit(unit, Notice::Taken)).apply();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1147,7 +1111,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(&c, &mut f);
+    host_ops::facts(s, own.then(|| u.id() as i32), &c, &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -1164,8 +1128,8 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
             set_int(l, c"target", f.target);
         }
     }
-    if c.container_handle() != 0 {
-        set_int(l, c"inside", c.container().map_or(0, |k| k.id() as i32));
+    if let Some(container) = f.inside {
+        set_int(l, c"inside", container);
     }
     if own && f.home_base != 0 {
         set_int(l, c"base", f.home_base);
@@ -1198,8 +1162,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_int(l, c"stance", f.stance);
     if own {
-        let held = s.with(|st| st.held.contains(&(u.id() as i32)));
-        set_str(l, c"held", if held { c"lua" } else { c"engine" });
+        set_str(l, c"held", if f.held { c"lua" } else { c"engine" });
         if let Some(a) = c.last_attacker_id().and_then(|id| g.unit_by_id(id)) {
             if a.hit_points() > 0 && g.seen(&a) {
                 set_int(l, c"attacker", a.id() as i32);
@@ -1360,12 +1323,12 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.events()`: the events since the last call
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    let s = StateRef::of(me_ptr);
-    let n = s.with(|st| st.events.len());
-    charge(l, s, COST_CALL + n as i64 * COST_ID * 3);
+    let mut events = [UnitsEvent::default(); MAX_EVENTS];
+    let (key, n) = BindingEntry { player: me_ptr, used: true, events: Some(&mut events) }.apply();
+    let s = StateRef(key);
+    l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
-    for k in 0..n {
-        let e = s.with(|st| st.events[k]);
+    for (k, e) in events[..n].iter().enumerate() {
         l.create_table(0, 6);
         set_str(l, c"kind", EVENT_NAMES[e.kind.clamp(0, 10) as usize]);
         set_int(l, c"unit", e.unit);
@@ -3085,7 +3048,7 @@ pub fn units_load(me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
-    StateRef::of(me).with_mut(|st| st.load(bytes))
+    LoadUnits(me, bytes).apply()
 }
 
 // the rest of the bindings (lane A round 2)

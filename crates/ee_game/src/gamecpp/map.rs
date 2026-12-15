@@ -362,20 +362,19 @@ pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_voi
 }
 
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
-pub fn map_initialize(m: P) {
-    fields(m).mU195650 = 0;
-    // the original seeded the map's URandom (mRandom) with TMGetTime(); nothing read it, so the member is gone and
-    // only the clock's read is kept
+pub(super) fn map_initialize(map: &mut ee_sim::world::Map) {
+    map.fields.mU195650 = 0;
+    // The original seeded the map's unused random generator with TMGetTime().
     let _ = ee_base::time::ee_time_get();
-    let map_obj = map_mut(m);
-    map_obj.clear_unit_regions();
-    map_obj.set_effect_regions_handle(0);
-    map_obj.clear_tiles();
-    map_obj.fields.mChecksumCursor = 0;
-    map_register_terrain_sets(m);
-    fields(m).mMapCharacteristics = 0;
-    let water = super::rast::render_terrain_of(m).global_water_set().0;
-    terrain_mesh(m, water as i64, true);
+    map.clear_unit_regions();
+    map.set_effect_regions_handle(0);
+    map.clear_tiles();
+    map.fields.mChecksumCursor = 0;
+    map_register_terrain_sets(map);
+    map.fields.mMapCharacteristics = 0;
+    let render: &mut TerrainRender = map.render.get_mut().expect("a map's terrain render state");
+    let water = render.global_water_set().0;
+    db_media::ee_gamecpp_db_terrain_mesh(db_media::terrain_get(water as i32) as *mut c_void, render, true);
 }
 
 /// EEMap::SetTileTerrain: a tile's texture set, the new terrain's textures loaded (the old one's unloaded first).
@@ -435,12 +434,12 @@ pub fn map_dump(m: P, file: P) {
 
 /// EEMap::RegisterTerrainSets: every terrain's texture set and every terrain type's colour set registered with the
 /// terrain mesh, then the water state and the colour table.
-fn map_register_terrain_sets(m: P) {
+fn map_register_terrain_sets(map: &mut ee_sim::world::Map) {
     let mut colors: Vec<[f32; 3]> = Vec::new();
     let mut set: Vec<u32> = Vec::new();
     let mut water_set = TextureSetId(0);
     let terrains = db_media::terrains_len();
-    let render = super::rast::render_terrain_of_mut(m);
+    let render: &mut TerrainRender = map.render.get_mut().expect("a map's terrain render state");
     for i in 0..terrains {
         let terrain = db_media::terrain_get(i as i32);
         let textures = (terrain != 0).then(|| {
@@ -472,7 +471,7 @@ fn map_register_terrain_sets(m: P) {
             set.push(k);
             k = k.wrapping_add(1);
         }
-        let id = super::rast::terrain_of_mut(m).register_color_set(&set).0;
+        let id = map.terrain.register_color_set(&set).0;
         super::records::terrain_type(kind).mColorSetID = id as i32;
     }
     let count = db_media::terrain_color_count();
@@ -485,9 +484,7 @@ fn map_register_terrain_sets(m: P) {
     let color_type = crate::gamecpp::records::terrain(water).mColorType;
     let color_set = terrain_type_color_set(color_type);
     let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
-    let level = -(rts(m).mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
-    let map = map_mut(m);
-    let render: &mut TerrainRender = map.render.get_mut().expect("a map's terrain render state");
+    let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
     render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
     render.set_color_table(&colors);
 }

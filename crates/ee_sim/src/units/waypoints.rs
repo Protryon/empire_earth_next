@@ -302,10 +302,117 @@ fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (b
     (arg, forced)
 }
 
+/// Group route insertion can invoke order callbacks. Plan from the old
+/// queue, release the owner for insertion, then inspect the resulting front.
+struct GroupPath<'a> {
+    map: Option<&'a crate::astar::cm::EeAStarCmRecord>,
+    path: &'a [[f32; 3]],
+}
+
+struct Route {
+    keep_attack: bool,
+    original: Option<u64>,
+    points: Vec<[f32; 3]>,
+}
+
+fn sector_at(map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
+    let Some(r) = map else { return 0 };
+    match r.sector_index(x as i32, y as i32) {
+        Some(i) => {
+            r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
+        }
+        None => 0,
+    }
+}
+fn sector_center(world: &crate::World, h: u64) -> (i64, i64) {
+    world.areas().sector(h).map_or((0, 0), |s| (s.center.x as i64, s.center.y as i64))
+}
+fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {
+    let (dx, dy) = ((a.0 - b.0) as i32, (a.1 - b.1) as i32);
+    i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
+}
+
+impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
+    type Output = Option<Route>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Option<Route> {
+        use crate::units::location::{PathEdit, GOAL_LOCATION};
+        let view = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
+        let (tx, ty) = view.tile_xy();
+        if view.hit_points() < 1 || view.complex_fields().mIsDisabled || view.tile_in(world).is_none() {
+            return None;
+        }
+        let goal = view.goal_handle();
+        let base = world.goals().get_raw(goal);
+        let kind = base.map_or(0, |g| g.kind);
+        let attack = kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+        let keep_attack = attack && base.is_some_and(|g| !g.b1c);
+        let original = (kind == GOAL_LOCATION).then_some(goal);
+        if !attack
+            && original.is_none()
+            && kind != GOAL_HEAL_UNIT
+            && view.command_type() != crate::units::location::ACTION_IDLE as u32
+        {
+            return None;
+        }
+        if let Some(goal) = original {
+            PathEdit::GroupState(3).apply_in(world.goals_mut(), goal);
+        }
+        let q = world.units().get_by_handle(unit)?.owned_goal_queue(0)?;
+        if keep_attack {
+            if q.len() < 2 {
+                return None;
+            }
+        } else if crate::units::goals::auto_waypoint_in(world.goals(), *q.goals.last()?) {
+            return None;
+        }
+        let points = if self.path.len() >= 2 {
+            let center = sector_center(world, sector_at(self.map, tx, ty));
+            skip_near_start(self.path, &mut |i| {
+                let p = self.path[i];
+                let sector = sector_at(self.map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
+                distance_squared(center, sector_center(world, sector)) < 2
+            })
+        } else {
+            Vec::new()
+        };
+        Some(Route { keep_attack, original, points })
+    }
+}
+
+struct ResumeRoute {
+    replaced: bool,
+}
+impl crate::units::dop_records::RecordUpdate for ResumeRoute {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        use crate::units::location::{movement_of, PathEdit, GOAL_LOCATION};
+        let current = crate::units::goals::refresh_both_in(world, unit);
+        if self.replaced {
+            return true;
+        }
+        let Some(record) = world.goals().get_raw(current) else { return false };
+        let Some(order) = movement_of(record) else { return false };
+        let tile = |p: [f32; 3]| (um::floor(p[0]), um::floor(p[1]));
+        let target = tile(order.location);
+        let Some(u) = world.units().get_by_handle(unit) else { return false };
+        if (u.rts.mTileX as i64, u.rts.mTileY as i64) == (i64::from(target.0), i64::from(target.1))
+            || u.waypoints.as_deref().and_then(EeUnitsWaypoints::back).is_some_and(|p| tile(p.location) == target)
+        {
+            return false;
+        }
+        if record.kind == GOAL_LOCATION {
+            PathEdit::GroupState(4).apply_in(world.goals_mut(), current);
+        }
+        true
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
     use crate::astar::pm::{self, PathCall};
+    use crate::units::cu_records::RecordQuery;
+    use crate::units::dop_records::RecordUpdate;
     use crate::units::goal_obj;
     use crate::units::kinds::*;
     use crate::units::rec::{self, unit_view};
@@ -323,16 +430,10 @@ mod game {
         crate::units::uck_kinds::game::action_changed(class, unit);
     }
 
-    /// Capture both facts while holding the queue. No goal callback may run inside that borrow.
-    pub(crate) fn main_queue(unit: u64) -> (usize, u64) {
-        crate::units::goals::with_queue(unit, 0, |q| (q.len(), q.goal(q.len().wrapping_sub(1)).unwrap_or(0)))
-            .unwrap_or_default()
-    }
-
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
     /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
     pub fn refresh_path(unit: u64) {
-        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
             let path = u
                 .complex
                 .mActiveGroup
@@ -367,27 +468,9 @@ mod game {
         pm::call(PathCall::CancelPaths { unit, auto_paths: true });
     }
 
-    /// The path sector at a tile (`GetPathSector`: 0 off the map) and its centre.
-    fn sector_at(x: i64, y: i64) -> u64 {
-        let Some(r) = crate::astar::world_view::cm() else { return 0 };
-        match r.sector_index(x as i32, y as i32) {
-            Some(i) => {
-                r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
-            }
-            None => 0,
-        }
-    }
-    fn sector_center(h: u64) -> (i64, i64) {
-        crate::astar::objects::with_sector(h, |s| (s.center.x as i64, s.center.y as i64)).unwrap_or((0, 0))
-    }
-    fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {
-        let (dx, dy) = ((a.0 - b.0) as i32, (a.1 - b.1) as i32);
-        i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
-    }
-
     /// `ShouldMoveToNextAutoWaypoint()`.
     pub fn next_auto(unit: u64) -> bool {
-        let Some(queued) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let Some(queued) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
             let goal = u.complex.mGoalState?;
             crate::units::goals::auto_waypoint_in(world.goals(), goal.to_raw())
                 .then(|| u.owned_goal_queue(0).map(|q| q.len()))
@@ -399,31 +482,37 @@ mod game {
             return false;
         }
         // The archived region size can differ from the live influence map.
-        let region_size = crate::astar::world_view::cm().map_or(5, |cm| cm.archive_region_size());
-        let Some((n, back)) = with_list(unit, |l| (l.len() as i32, l.back().map(|w| w.location))) else {
-            return false;
-        };
-        let result = n <= region_size;
-        if result || n <= 0 {
-            return result;
-        }
-        let back = back.expect("a waypoint");
-        read(|t| {
-            let Some(u) = unit_view(t, unit) else { return false };
+        let map = crate::astar::world_view::cm();
+        CanAdvance(map).live(unit)
+    }
+
+    #[derive(Clone, Copy)]
+    struct CanAdvance<'a>(Option<&'a crate::astar::cm::EeAStarCmRecord>);
+
+    impl RecordQuery for CanAdvance<'_> {
+        type Value = bool;
+        fn resolve(self, world: &crate::World, unit: u64) -> bool {
+            let Some(list) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
+                return false;
+            };
+            let region_size = self.0.map_or(5, |cm| cm.archive_region_size());
+            let n = list.len() as i32;
+            if n <= region_size || n <= 0 {
+                return n <= region_size;
+            }
+            let back = list.back().expect("a waypoint").location;
+            let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
             let (tx, ty) = u.tile_xy();
-            let from = sector_at(tx, ty);
-            if from == 0 {
+            let from = sector_at(self.0, tx, ty);
+            let to = sector_at(self.0, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+            if from == 0 || to == 0 {
                 return false;
             }
-            let to = sector_at(i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
-            if to == 0 {
-                return false;
-            }
-            let sea = u.class().is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
+            let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
             let rank = u.complex_fields().mFormationRank as i32;
             let limit = auto_waypoint_limit(sea, region_size, rank);
-            n <= limit && distance_squared(sector_center(from), sector_center(to)) < 2
-        })
+            n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
+        }
     }
 
     /// Waypoint trigger checks may refresh the route before inspecting it.
@@ -527,18 +616,6 @@ mod game {
         .0
     }
 
-    fn goal_kind(g: u64) -> u8 {
-        if g == 0 {
-            0
-        } else {
-            goal_obj::goal_kind_at(g as usize)
-        }
-    }
-
-    fn goal_of(unit: u64) -> u64 {
-        read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()))
-    }
-
     fn finish(unit: u64) {
         crate::units::goals::refresh_both(unit);
     }
@@ -547,86 +624,21 @@ mod game {
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
     pub fn group_path_goals(unit: u64, path: &[[f32; 3]]) {
-        use crate::units::location::GOAL_LOCATION;
-        let goal = goal_of(unit);
-        let kind = goal_kind(goal);
-        let attack = kind == 2;
-        let has_location = kind == GOAL_LOCATION || kind == GOAL_HEAL_UNIT;
-        let location = kind == GOAL_LOCATION;
-        let (alive, start, command) = read(|t| {
-            let u = unit_view(t, unit).expect("a live unit");
-            let (tx, ty) = u.tile_xy();
-            let alive = u.hit_points() >= 1 && !u.complex_fields().mIsDisabled && u.tile().is_some();
-            (alive, sector_at(tx, ty), u.command_type())
-        });
-        let mut keep_attack = false;
-        let mut replaced = false;
-        if !alive {
-            return finish(unit);
-        }
-        if !has_location {
-            if !attack {
-                if command != crate::units::location::ACTION_IDLE as u32 {
-                    return finish(unit);
-                }
-            } else if !goal_obj::goal_b1c(goal) {
-                keep_attack = true;
-                if crate::units::goals::queue_len(unit, 0).unwrap_or_default() < 2 {
-                    return finish(unit);
-                }
-            }
-        } else if location {
-            crate::units::goal_calls::set_group_path_state(goal, 3);
-        }
-        if !keep_attack {
-            let (queued, back) = main_queue(unit);
-            if queued == 0 {
-                return finish(unit);
-            }
-
-            if goal_kind(back) == GOAL_LOCATION && crate::units::location::get(back).auto_waypoint {
-                return finish(unit);
+        let request = GroupPath { map: crate::astar::world_view::cm(), path };
+        let Some(route) = request.commit(unit) else { return finish(unit) };
+        let replaced = !route.keep_attack && !route.points.is_empty();
+        for p in route.points.iter().rev() {
+            let g = new_auto_waypoint(unit, WaypointSource::Group(route.original), *p);
+            if route.keep_attack {
+                crate::units::goals::add_goal(unit, 0, 1, g);
+            } else {
+                crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
             }
         }
-        if path.len() >= 2 {
-            let kept = skip_near_start(path, &mut |i| {
-                let s = sector_at(i64::from(um::floor(path[i][0])), i64::from(um::floor(path[i][1])));
-                distance_squared(sector_center(start), sector_center(s)) < 2
-            });
-            for p in kept.iter().rev() {
-                let g = new_auto_waypoint(unit, WaypointSource::Group(location.then_some(goal)), *p);
-                if !keep_attack {
-                    crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
-                    replaced = true;
-                } else {
-                    crate::units::goals::add_goal(unit, 0, 1, g);
-                }
-            }
+        if (ResumeRoute { replaced }).commit(unit) {
+            prepare_to_move(unit);
+            finish(unit);
         }
-        crate::units::goals::refresh_both(unit);
-        if !replaced {
-            let current = goal_of(unit);
-            let k = goal_kind(current);
-            if !(k == GOAL_LOCATION || k == GOAL_HEAL_UNIT) {
-                return finish(unit);
-            }
-            let at = crate::units::goal_calls::ee_units_goal_location_point_any(current);
-            let (x, y) = (i64::from(um::floor(at.x)), i64::from(um::floor(at.y)));
-            let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
-            if tile == (x, y) {
-                return finish(unit);
-            }
-            if let Some(b) = with_list(unit, |l| l.back().copied()).flatten() {
-                if i64::from(um::floor(b.location[0])) == x && i64::from(um::floor(b.location[1])) == y {
-                    return finish(unit);
-                }
-            }
-            if k == GOAL_LOCATION {
-                crate::units::goal_calls::set_group_path_state(current, 4);
-            }
-        }
-        prepare_to_move(unit);
-        finish(unit);
     }
 
     /// External callers only inspect the deque. The mutable path lives in the unit.

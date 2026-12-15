@@ -2,7 +2,7 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
-use crate::units::ghost_body::*;
+use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
 const UNIT_TYPE_AIRPORT_RUNWAY: i64 = 0xf0;
@@ -19,9 +19,21 @@ const GATE_PARTS: [i64; 3] = [0, 2, 4];
 /// the robotic farm piece's corner animation
 const ANIMATION_CORNER: i64 = 0xb;
 
-fn new_ghost<H: GhostHost + ?Sized>(h: &mut H, class: Class, player: u64, no_media: bool, rotation: f32) -> u64 {
+enum Piece {
+    Ordinary,
+    RoboticFarm,
+    GateOrWall,
+}
+
+fn new_ghost<H: GhostHost + ?Sized>(h: &mut H, class: Class, player: u64, piece: Piece, rotation: f32) -> u64 {
+    let no_media = matches!(piece, Piece::GateOrWall);
     let g = h.create(class, player, no_media);
-    h.edit(g, |o| {
+    // Special pieces still need their part-dependent pose before publication.
+    let target = match piece {
+        Piece::Ordinary => GhostEdit::Publish(g),
+        Piece::GateOrWall | Piece::RoboticFarm => GhostEdit::Update(g),
+    };
+    h.edit(target, |o| {
         o.fields.mNoMedia = no_media;
         o.yaw(if class.fixed { 0. } else { rotation });
     });
@@ -33,27 +45,26 @@ pub fn create<H: GhostHost + ?Sized>(h: &mut H, kind: i64, player: u64, rotation
     let runway = h.class(UNIT_TYPE_AIRPORT_RUNWAY);
     let _lock = h.lock();
     h.clear();
-    let mut g = new_ghost(h, class, player, false, rotation);
-    h.add(g);
+    let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation);
     if kind == UNIT_TYPE_AIRPORT {
         for _ in 0..3 {
-            g = new_ghost(h, runway, player, false, rotation);
-            h.add(g);
+            g = new_ghost(h, runway, player, Piece::Ordinary, rotation);
         }
     }
     if matches!(class.kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) && !is_move {
         let piece = h.class(h.farm_type(player));
         let side = (class.size as i32).max(3);
         for i in 0..side * side - 1 {
-            g = new_ghost(h, piece, player, false, rotation);
             if piece.kind == UNIT_TYPE_ROBOTIC_FARM {
+                g = new_ghost(h, piece, player, Piece::RoboticFarm, rotation);
                 let (part, corner) = h.wall_piece(if i >= 4 { i + 1 } else { i });
                 if corner {
                     h.animate(g, ANIMATION_CORNER as i32);
                 }
-                h.edit(g, |o| o.yaw(WALL_ROTATIONS[part]));
+                h.edit(GhostEdit::Publish(g), |o| o.yaw(WALL_ROTATIONS[part]));
+            } else {
+                g = new_ghost(h, piece, player, Piece::Ordinary, rotation);
             }
-            h.add(g);
         }
     }
     if class.category == CATEGORY_MINING_BUILDING {
@@ -67,7 +78,7 @@ pub fn create_gate<H: GhostHost + ?Sized>(h: &mut H, rotation: f32, class: u64, 
     let _lock = h.lock();
     h.clear();
     for part in GATE_PARTS {
-        let g = new_ghost(h, class, player, true, rotation);
+        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation);
         h.turn_gate(g, GATE_DIRECTION as i32, part as i32);
         h.add(g);
     }
@@ -87,11 +98,10 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     let _lock = h.lock();
     h.clear();
     for (&[x, y], &corner) in tiles.iter().zip(corners) {
-        let g = new_ghost(h, class, player, true, rotation);
+        let g = new_ghost(h, class, player, Piece::GateOrWall, rotation);
         let on_map = h.terrain(x.into(), y.into()).is_some();
         h.orient_wall(g, corner);
-        h.edit(g, |o| o.tile(x, y));
-        h.add(g);
+        h.edit(GhostEdit::Publish(g), |o| o.tile(x, y));
         if on_map {
             fill_square(h, g);
         } else {

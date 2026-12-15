@@ -158,6 +158,7 @@ pub enum Query {
     CloakTime,
     Cloakable,
     Cloaked,
+    #[cfg(test)]
     GatheredValid,
     PreviousNext,
     HasClass,
@@ -488,6 +489,7 @@ impl Query {
             Self::CloakTime => i64::from(cx.mCloaked),
             Self::Cloakable => i64::from(cx.mIsCloakable),
             Self::Cloaked => i64::from(cx.mIsCloaked),
+            #[cfg(test)]
             Self::GatheredValid => i64::from(
                 cx.mGatheredResource.and_then(|id| units.get(id)).is_some_and(|resource| resource.rts.mIsValid),
             ),
@@ -553,6 +555,7 @@ pub enum Change {
     /// must run before resolving the map tile.
     MoveCoordinates((i64, i64)),
     ReleaseExiting(u64),
+    RestartSearch,
     /// Remove the slot, credit its weight and return whether a reference
     /// besides the transport remains before notifying the selected player.
     UnloadCargo {
@@ -669,6 +672,15 @@ impl Change {
                         let k = &c.fields;
                         k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.
                     });
+            }
+            Self::RestartSearch => {
+                let interval = world
+                    .units()
+                    .get(id)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, |cls| cls.fields.mTargetSearchInterval);
+                let Some(u) = world.units_mut().get_mut(id) else { return false };
+                u.complex.mTargetSearchTimer = interval;
             }
             Self::ReleaseExiting(plane) => {
                 let units = world.units_mut();
@@ -1229,6 +1241,7 @@ mod recording {
         InitializeClass,
         MoveCoordinates,
         ReleaseExiting,
+        RestartSearch,
         HeroesInProduction,
         Stop,
         SetSound,
@@ -1460,6 +1473,7 @@ mod recording {
                 Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
+                Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
                 Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),

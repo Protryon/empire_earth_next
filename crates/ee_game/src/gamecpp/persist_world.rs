@@ -17,7 +17,7 @@ use ee_base::fs::CppFile;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active::StepList;
 use ee_sim::app::active_ffi::{active_set_list, ee_app_active_set};
-use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
+use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::combat::regions::{regions_order, regions_restore};
@@ -26,7 +26,6 @@ use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
 use ee_sim::units::world_save::*;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use ee_sim::world::view::MapView;
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::P;
@@ -91,34 +90,8 @@ fn map() -> P {
     super::map::world_map()
 }
 
-/// The map's `mSize` (tiles per side).
-fn map_size(map: P) -> i64 {
-    // SAFETY: the world's map, read on the thread that holds the world
-    let token = crate::gamecpp::records::world_read();
-    // SAFETY: as above
-    { MapView::of(&token, map as u64) }.map_or(0, |m| m.size())
-}
-
-/// The map's `mTiles[i]`.
-fn map_tile_at(map: P, i: i64) -> P {
-    if map == 0 {
-        return 0;
-    }
-    super::map::map_rts_tile(map, i)
-}
-
 fn player(i: u64) -> P {
     crate::gamecpp::records::g_player(i as usize)
-}
-
-/// `EEPlayer::GetUnit(id)` (rts units.rs, through the shims' FFI).
-#[cfg(not(test))]
-fn player_unit(pl: P, id: u32) -> P {
-    ee_sim::units::player_units::player_unit(pl as u64, id) as usize
-}
-#[cfg(test)]
-fn player_unit(_: P, _: u32) -> P {
-    0
 }
 
 fn unit_id(u: P) -> u32 {
@@ -362,17 +335,25 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
         WorldPart::PathRunning => path(SavedPart::Running),
         WorldPart::PathSearches => path(SavedPart::Searches),
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
-        WorldPart::ExperimentTimers | WorldPart::ResourceState => state(crate::sim_world::with_world_mut(|world| {
-            if matches!(which, WorldPart::ExperimentTimers) {
-                experiment_timers(world, file as u64, load)
-            } else {
-                resource_state(world, file as u64, load)
-            }
-        })),
-        WorldPart::ContinentRegions if load => ({ ee_astar_cm_load_regions(file) }) as i64,
-        WorldPart::ContinentRegions => {
+        WorldPart::ContinentRegions if !load => {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
+        }
+        WorldPart::ExperimentTimers | WorldPart::ResourceState | WorldPart::ContinentRegions => {
+            // Region I/O can finish before borrowing the destination. Even
+            // a short read supplies an empty block to replace the old one.
+            let regions = (which == WorldPart::ContinentRegions).then(|| cm_file::load(&mut CppFile(file)));
+            let result = crate::sim_world::with_world_mut(|world| {
+                if let Some((status, bytes)) = regions {
+                    cm_file::stage_regions(world, bytes);
+                    (status, None)
+                } else if which == WorldPart::ExperimentTimers {
+                    experiment_timers(world, file as u64, load)
+                } else {
+                    resource_state(world, file as u64, load)
+                }
+            });
+            state(result)
         }
         WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
         WorldPart::ActiveGroups => {
@@ -533,29 +514,11 @@ impl WorldHost for PwCtx {
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved);
     }
-    fn tile_count(&self) -> u32 {
-        let m = map();
-        if m == 0 {
-            return 0;
-        }
-        let size = map_size(m);
-        (size * size) as u32
+    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
+        TileLists::capture(map() as u64, saved)
     }
-    fn tile_units(&self, index: u32) -> Vec<u64> {
-        let t = map_tile_at(map(), i64::from(index));
-        if t == 0 {
-            return Vec::new();
-        }
-        super::records::at_head_mut::<ee_sim::world::Tile>(t, 0).units().to_vec()
-    }
-    fn set_tile_units(&mut self, index: u32, units: &[u64]) {
-        let t = map_tile_at(map(), i64::from(index));
-        if t != 0 {
-            let tile = super::records::at_head_mut::<ee_sim::world::Tile>(t, 0);
-            for (slot, &unit) in units.iter().enumerate() {
-                tile.set_unit_at(slot, unit);
-            }
-        }
+    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
+        TileLists::apply(map() as u64, changes);
     }
     fn region_order(&self) -> Vec<u32> {
         let m = map();
@@ -600,52 +563,11 @@ impl WorldHost for PwCtx {
     fn player_count(&self) -> u32 {
         num_players()
     }
-    fn player_unit(&self, index: u32, id: u32) -> u64 {
-        let pl = player(u64::from(index));
-        if pl != 0 {
-            player_unit(pl, id) as u64
-        } else {
-            0
-        }
+    fn player_unit_ids(&self, index: u32) -> Vec<u32> {
+        ee_sim::units::player_roster::unit_ids(player(u64::from(index)) as u64)
     }
-    fn player_units(&self, index: u32) -> Vec<u64> {
-        let pl = player(u64::from(index));
-        let mut units = Vec::new();
-        let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
-        while owned != 0 {
-            units.push(owned as u64);
-            owned = super::records::unit_next(owned);
-        }
-        units
-    }
-    fn set_player_buckets(&mut self, index: u32, heads: &[(usize, u64)]) {
-        use ee_sim::units::player_objects::{buckets_of, EeRtsUnitBucket};
-        let pl = player(u64::from(index));
-        let buckets = buckets_of(pl) as P;
-        for &(bucket, first) in heads {
-            super::records::at_head_mut::<EeRtsUnitBucket>(buckets, bucket * core::mem::size_of::<EeRtsUnitBucket>())
-                .first = first as usize;
-        }
-    }
-    fn set_player_list(&mut self, index: u32, order: &[u64]) {
-        let pl = player(u64::from(index));
-        let n = order.len();
-        crate::gamecpp::records::with_units_mut(|units| {
-            let ids: Vec<Option<ee_sim::ids::UnitId>> = order.iter().map(|&h| units.id_of_handle(h as u64)).collect();
-            for i in 0..n {
-                if let Some(id) = ids[i] {
-                    if let Some(u) = units.get_mut(id) {
-                        u.rts.mPrevious = if i > 0 { ids[i - 1] } else { None };
-                        u.rts.mNext = if i + 1 < n { ids[i + 1] } else { None };
-                    }
-                }
-            }
-        });
-        let ends = pobj(pl);
-        ends.mFirstUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] as P });
-        ends.mLastUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] as P });
+    fn restore_player_units(&mut self, index: u32, ids: &[u32]) -> bool {
+        ee_sim::units::player_roster::restore_order(player(u64::from(index)) as u64, ids)
     }
 }
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
@@ -789,53 +711,17 @@ fn load_tech_allowed(file: Pf) -> i64 {
     PF_OK
 }
 
-/// 0.283 (EESaveHasTileTypes): the saved terrain types back on the map's tiles (row by row; -1 leaves a tile).
-fn apply_tile_types(types: &[i32]) {
-    let map = map();
-    if map == 0 {
-        return;
-    }
-    let size = map_size(map) as i32;
-    if types.len() as i32 != size.wrapping_mul(size) {
-        return;
-    }
-    for y in 0..size {
-        for x in 0..size {
-            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-            let t = types[(y * size + x) as usize];
-            if tile != 0 && t >= 0 {
-                super::map::tile_set_terrain_type(tile, t);
-            }
-        }
-    }
-}
-
-/// 0.283: every map tile's terrain type, row by row (y outer, x inner), as runs of a count and a type (-1: no tile).
+/// Take the map snapshot before any writes to the file.
 fn save_tile_types(file: Pf) -> i64 {
-    let map = map();
-    let size: i32 = if map != 0 { map_size(map) as i32 } else { 0 };
+    let (size, runs) = terrain_runs(map() as u64);
     let mut r = file.write_long(size);
-    let mut run: u32 = 0;
-    let mut run_type: i32 = -1;
-    let mut i: i32 = 0;
-    while i < size * size && r == PF_OK {
-        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[(i % size) as i64, (i / size) as i64], &[]) as usize;
-        let t: i32 = if tile != 0 { super::map::tile_terrain_type(tile) as i32 } else { -1 };
-        if run != 0 && t != run_type {
-            r = file.write_ulong(run);
-            if r == PF_OK {
-                r = file.write_long(run_type);
-            }
-            run = 0;
+    for (count, kind) in runs {
+        if r != PF_OK {
+            break;
         }
-        run_type = t;
-        run += 1;
-        i += 1;
-    }
-    if run != 0 && r == PF_OK {
-        r = file.write_ulong(run);
+        r = file.write_ulong(count);
         if r == PF_OK {
-            r = file.write_long(run_type);
+            r = file.write_long(kind);
         }
     }
     r
@@ -869,8 +755,8 @@ fn load_tile_types(file: Pf) -> i64 {
     if r != PF_OK {
         return r;
     }
-    apply_tile_types(&types);
-    crate::physics::after_load_rust(Box::new(move || apply_tile_types(&types)));
+    restore_terrain(map() as u64, &types);
+    crate::physics::after_load_rust(Box::new(move || restore_terrain(map() as u64, &types)));
     PF_OK
 }
 
