@@ -431,3 +431,11 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     assert!(!unknown.stone);
     assert_eq!(unknown.ticks, 0);
 }
+
+#[test]
+fn unrestricted_flight_skips_the_kind_lookup_and_space_fighters_always_sample() {
+    assert!(!local_continent(MOVEMENT_AIR, false, || panic!("unexpected lookup")));
+    assert!(local_continent(MOVEMENT_AIR, true, || 0));
+    assert!(!local_continent(MOVEMENT_AIR, true, || UNIT_TYPE_SP15_SPACE_FIGHTER));
+    assert!(!local_continent(0, false, || UNIT_TYPE_SP15_SPACE_FIGHTER));
+}

@@ -117,6 +117,12 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
     }
 }
 
+/// Ground units stay on their own continent. Space fighters may always
+/// sample another one, even when a terrain restriction would ground a flier.
+fn local_continent(domains: i64, space_blocked: bool, kind: impl FnOnce() -> i64) -> bool {
+    (domains & MOVEMENT_AIR == 0 || space_blocked) && kind() != UNIT_TYPE_SP15_SPACE_FIGHTER
+}
+
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
     #[cfg(not(test))]
@@ -124,9 +130,11 @@ pub trait GoalSplitHost {
     #[cfg(test)]
     fn continent(&mut self, a: u64) -> u64 {
         let h = self;
-        let ground = ((op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) == 0
-            || (op0(h, GoalOp::SpaceMap, 0, 0) != 0 && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0))
-            && op0(h, GoalOp::ClassUnitType, a, 0) != UNIT_TYPE_SP15_SPACE_FIGHTER;
+        let domains = op0(h, GoalOp::ClassDomains, a, 0);
+        let blocked = domains & MOVEMENT_AIR != 0
+            && op0(h, GoalOp::SpaceMap, 0, 0) != 0
+            && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0;
+        let ground = local_continent(domains, blocked, || op0(h, GoalOp::ClassUnitType, a, 0));
         (if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) }) as u64
     }
     /// Create at the resource position and return the fire slot value.
@@ -542,10 +550,11 @@ impl GoalSplitHost for FfiSplit<'_> {
         }
         let (manager, source) = crate::astar::world_view::with_manager(|world, manager| {
             let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
-            let ground = (value(Query::Domains) & MOVEMENT_AIR == 0
-                || (super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
-                    && value(Query::CanMoveOnTerrain(12)) == 0))
-                && value(Query::UnitType) != UNIT_TYPE_SP15_SPACE_FIGHTER;
+            let domains = value(Query::Domains);
+            let blocked = domains & MOVEMENT_AIR != 0
+                && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
+                && value(Query::CanMoveOnTerrain(12)) == 0;
+            let ground = local_continent(domains, blocked, || value(Query::UnitType));
             let source = if ground {
                 let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
                 Source::Tile(x, y)
