@@ -226,11 +226,14 @@ mod tests {
 
     /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
     fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        recorded_on(Default::default(), run)
+    }
+
+    fn recorded_on(owner: Arc<Recording>, run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
         let name = format!("ee-sim-capture-{}-{:?}", std::process::id(), current().id());
         let path = std::env::temp_dir().join(name);
         let writer = BufWriter::new(File::create_new(&path).unwrap());
-        let stream = OnceLock::from(Some(Mutex::new(CaptureStream::new(writer))));
-        let owner = Arc::new(Recording { stream, ..Default::default() });
+        assert!(owner.stream.set(Some(Mutex::new(CaptureStream::new(writer)))).is_ok());
         run(&owner);
         owner.flush();
         drop(owner);
@@ -327,10 +330,9 @@ mod tests {
         let stats = statistics_digest(&player.stats_store, 31);
         let events = player.events.events.as_ref().unwrap().digest();
         let mut world = crate::World::new();
-        world.set_player(id, player);
-        let handle = world.player_handle(id);
-        let bytes = recorded(move |owner| {
-            Arc::get_mut(&mut world.shared).unwrap().recording = owner.clone();
+        let bytes = recorded_on(world.shared.recording.clone(), move |_| {
+            world.set_player(id, player);
+            let handle = world.player_handle(id);
             assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
             // A recheck after unview must not record the player a second time.
             assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
