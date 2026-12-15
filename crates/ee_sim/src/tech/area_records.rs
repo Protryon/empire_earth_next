@@ -601,17 +601,19 @@ impl AreaRecords {
             Modifier::Damage(hit) => (ae::EE_AREA_EFFECT_MODIFY_DAMAGE, hit),
             Modifier::Cloak => (ae::EE_AREA_EFFECT_MODIFY_CLOAK, 0),
         };
-        use crate::world::effects::{effects, EffectPlace, EffectRequest};
+        use crate::world::effects::{EffectPlace, EffectRequest};
         let mut out = value;
         let mut index = 0;
-        while let Some(effect) =
-            rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items.get(index).copied()).expect("live unit")
+        while let Some((effect, effects)) = rec::with_world_unit(unit, |world, _, u| {
+            u.complex.mAffectingAreaEffects.items.get(index).map(|&id| (id, world.shared.effects))
+        })
+        .expect("live unit")
         {
             let e = self.fields(effect.raw());
             if let Some(modified) = ae::modify(&mut Owner(e.mUnit), &e, &self.template(&e), kind, value) {
                 out = modified;
                 if let Some(graphic) = self.templates.read(e.mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect) {
-                    effects().create(&EffectRequest {
+                    effects.create(&EffectRequest {
                         graphic_effect: graphic.raw() as u64,
                         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                     });

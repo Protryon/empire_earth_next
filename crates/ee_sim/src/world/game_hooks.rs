@@ -27,6 +27,8 @@ pub struct SharedWorld {
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
+    /// Stateless adapter to the renderer's effect manager.
+    pub effects: super::effects::Provider,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub models: crate::geom::model_library::ModelReader,
@@ -52,6 +54,7 @@ impl Default for SharedWorld {
             recording: environment.calamities.recording.clone(),
             stepping_unit: Default::default(),
             clock: Default::default(),
+            effects: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
@@ -118,8 +121,6 @@ pub use load_queue::LoadQueue;
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
-    /// Stateless adapter to the renderer's effect manager.
-    pub effects: super::effects::Provider,
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,

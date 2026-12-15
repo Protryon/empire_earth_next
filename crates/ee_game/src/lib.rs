@@ -115,7 +115,6 @@ fn init_game(
     let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
-        effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
         world: owner,
         records: {
             use gamecpp::global_objects::WorldM;

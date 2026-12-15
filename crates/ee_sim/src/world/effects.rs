@@ -1,12 +1,10 @@
 //! The graphic effects as the simulation asks for them: a narrow interface over the effect manager, which lives in
 //! ee_render (ee_gfx ffi_manager.rs) where ee_sim may not reach.
 //!
-//! The units, their goals and the calamities make, find and destroy effects (`gEffectManager->CreateUnitEffect`,
-//! `GetEffect`, `DestroyEffect`, ...: 60 calls in their C++). A body that moves into ee_sim makes those calls through
-//! [`effects`]: the [`Effects`] the game registered at start-up (ee_game's `ee_rust_init` registers ee_render's,
-//! `ee_render::gfx::sim_effects`, which works on the game's current manager), or [`NoEffects`] before that and in
-//! tests that register none. The interface speaks in handles ([`EffectHandle`], `EEEffectHandle`'s u32), never in
-//! effect pointers, so no reference into the renderer's objects lives in simulation code.
+//! The game supplies a stateless renderer adapter at world construction.
+//! Read the adapter with the originating unit or class and release the
+//! simulation borrow before calling the renderer. Standalone worlds default
+//! to NoEffects. Requests and results carry values and handles only.
 //!
 //! The effects never feed back into the simulation's state except through these answers (the result of an entry
 //! point, whether an effect lives and its kind), as in the C++.
@@ -115,6 +113,7 @@ impl Effects for NoEffects {
 }
 
 /// The game can register only a stateless adapter. All effect data stays with its renderer.
+#[derive(Clone, Copy)]
 pub struct Provider(&'static dyn Effects);
 
 impl Provider {
@@ -124,9 +123,26 @@ impl Provider {
     }
 }
 
-/// The registered effects, else [`NoEffects`].
-pub fn effects() -> &'static dyn Effects {
-    super::game_hooks::hooks().map_or(&NoEffects as &dyn Effects, |hooks| hooks.effects.0)
+impl Default for Provider {
+    fn default() -> Self {
+        Self::new(&NoEffects)
+    }
+}
+
+impl std::fmt::Debug for Provider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Provider")
+    }
+}
+
+impl Provider {
+    pub fn create(self, request: &EffectRequest) -> EffectCreated {
+        self.0.create(request)
+    }
+
+    pub fn destroy(self, handle: EffectHandle) {
+        self.0.destroy(handle);
+    }
 }
 
 #[cfg(test)]
@@ -260,10 +276,10 @@ mod tests {
     }
 
     #[test]
-    fn an_unregistered_game_has_no_effects() {
+    fn a_standalone_world_has_no_effects() {
         let request = EffectRequest { graphic_effect: 7, place: EffectPlace::Placed { at: Ge3DPoint::default() } };
-        let provider = Provider::new(&NoEffects);
-        assert_eq!(effects().create(&request), provider.0.create(&request));
-        assert_eq!(effects().create(&request).result, EFFECT_NOT_MADE);
+        let provider = crate::World::new().shared.effects;
+        assert_eq!(provider.create(&request), NoEffects.create(&request));
+        assert_eq!(provider.create(&request).result, EFFECT_NOT_MADE);
     }
 }
