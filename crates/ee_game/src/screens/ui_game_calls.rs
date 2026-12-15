@@ -54,12 +54,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_GRAPHICS_PAUSED => return c.ug_graphics_paused() as i64,
         EE_SCREENS_UG_OP_CAN_BUY_CIV => return c.ug_can_buy_civ() as i64,
         EE_SCREENS_UG_OP_CUSTOM_CIVS => return c.ug_custom_civs() as i64,
-        EE_SCREENS_UG_OP_CIV_EDIT => {
-            c.ug_civ_edit();
-        }
-        EE_SCREENS_UG_OP_CIV_CREATE => {
-            c.ug_civ_create(file, b != 0);
-        }
         _ => {}
     }
     0
@@ -91,8 +85,7 @@ mod tests {
         let mut fake = Fake::default();
         ui_game(&mut fake, 1, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0, 0);
         ui_game(&mut fake, 1, EE_SCREENS_UG_OP_RESIZE_MENU, 1, 0);
-        ui_game(&mut fake, 1, EE_SCREENS_UG_OP_CIV_CREATE, 7, 1);
-        assert_eq!(fake.calls(), "ug_screen_active(false)\nug_resize_menu(1, true, false)\nug_civ_create(7, true)");
+        assert_eq!(fake.calls(), "ug_screen_active(false)\nug_resize_menu(1, true, false)");
         assert_eq!(ui_game(&mut fake, 1, 9999, 0, 0), 0);
     }
 }

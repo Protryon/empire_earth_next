@@ -104,11 +104,6 @@ pub fn set_camera_following(following: bool) {
     crate::sim_world::shared().camera.set_following(following);
 }
 
-/// `gFreeCamera`.
-pub fn gv_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
-
 /// `gCameraMaxZoom`.
 pub fn gv_max_zoom() -> f32 {
     get!(gCameraMaxZoom)

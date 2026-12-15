@@ -584,11 +584,6 @@ pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
 }
 
-/// `gFreeCamera`.
-pub(crate) fn cbh_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
-
 /// Player keys are resolved on demand, including during the civilization capture.
 pub(crate) fn cbh_player_civ(player: usize) -> usize {
     player

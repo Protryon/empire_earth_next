@@ -30,7 +30,6 @@ pub(crate) fn view(c: &mut impl Cpp, group: u32, arg: u32) -> EeScreensGameView 
             v.settings_zoom_enabled = c.gv_settings_zoom();
             v.zoom_enabled = c.gv_zoom_enabled();
             v.difficulty = c.gv_difficulty();
-            v.free_camera = c.gv_free_camera();
             v.screen_active = c.gv_screen_active();
             v.saved_main_form = c.gv_saved_main_form();
             v.max_zoom = c.gv_max_zoom();
