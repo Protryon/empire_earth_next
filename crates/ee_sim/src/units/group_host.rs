@@ -365,11 +365,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         })
     }
     fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-        use crate::units::upgrade_media::{game::sound, GroupCue};
-        let sound = sound(GroupCue::Command { player, unit, cue });
-        if let Some(sound) = sound {
-            sound.play(crate::units::audio::Playback::DefaultVolume);
-        }
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(player);
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
