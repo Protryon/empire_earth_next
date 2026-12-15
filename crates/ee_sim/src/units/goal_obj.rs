@@ -449,12 +449,20 @@ fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
 #[cfg(not(test))]
 pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
     let (kind, id, call) = prepare_call(goal, GoalAction::Location);
-    let mut io = EeUnitsGoalIo::default();
-    if let Some(op) = registered() {
-        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-        call.run((0, 0), &mut io, &host);
+    (kind, id, call.location())
+}
+
+#[cfg(not(test))]
+impl GoalCall {
+    pub(super) fn location(self) -> [f32; 3] {
+        debug_assert!(self.action == GoalAction::Location);
+        let mut io = EeUnitsGoalIo::default();
+        if let Some(op) = registered() {
+            let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+            self.run((0, 0), &mut io, &host);
+        }
+        [io.f[0], io.f[1], io.f[2]]
     }
-    (kind, id, [io.f[0], io.f[1], io.f[2]])
 }
 
 fn dispatch_goal(
