@@ -94,9 +94,8 @@ impl ObjectHost for Host {
         let name = if id == 0 {
             EE_SCREENS_SEOB_IDS_ANY_CLASS
         } else {
-            let token = crate::gamecpp::records::world_read();
-            ee_sim::world::ClassView::by_index(&token, id as usize)
-                .map_or(0, |c| c.unit_class().fields.mNameStringID as u32)
+            crate::gamecpp::records::with_class_at(id as usize, |c| c.unit_class().fields.mNameStringID as u32)
+                .unwrap_or(0)
         };
         crate::screens::hud_direct::resource_string(name as i64).unwrap_or_default().to_vec()
     }

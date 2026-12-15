@@ -72,7 +72,6 @@ struct Host;
 fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
     use crate::gamecpp::records::{try_with_class, try_with_unit, try_with_unit_class, with_class_at};
     use crate::screens::editor_seunx::*;
-    use ee_sim::world::view::WorldRead;
     // the node p1's data (a copy)
     let node = || crate::tech_tree::objects::nd(crate::tech_tree::objects::live(p[1]));
     // the tab p1's placement records (its Rust-owned `EeScreensSeUnitParts`)
@@ -115,9 +114,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
             0
         }
         EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT => {
-            let t = WorldRead::begin();
-            let id =
-                ee_sim::world::UnitView::of(&t, p[2] as u64).and_then(|u| u.player()).map_or(0, |pl| pl.id() as i32);
+            let id = crate::screens::editor_tech::owner_id(p[2]);
             crate::screens::placement_ffi::ee_screens_gate_initialize(&gate(), id);
             0
         }

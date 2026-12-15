@@ -271,8 +271,17 @@ fn hud_reads_over_the_views() {
     assert!(!e.friendly && !e.complex && !e.two_bars);
     assert!(status_box_view(enemy_box_h as i64, false, false) == EeScreensHudUnit { friendly: false, ..e });
     // the read view's airport question: player 2 has none selected, player 1 has the airport in its selection
-    assert!(airport_selected(None) && airport_selected(Some(1)));
-    assert!(!airport_selected(Some(2)) && !airport_selected(Some(17)));
+    {
+        let token = token();
+        let world = super::world(&token).unwrap();
+        let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()));
+        assert_eq!(owner, Some(1));
+        let selected = |player| airport_selected(&token, player);
+        assert!(world.current_player().is_some_and(selected));
+        assert!(world.player(1).is_some_and(selected));
+        assert!(!world.player(2).is_some_and(selected));
+        assert!(!world.player(17).is_some_and(selected));
+    }
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
     ee_sim::world::game_hooks::with_world_mut(|w| {
