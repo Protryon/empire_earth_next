@@ -17,7 +17,6 @@ use crate::units::pm::{
     EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
 };
 use crate::units::pm_flight::{self, FlightHost};
-use crate::units::pm_note;
 use crate::units::rec::with_unit_class;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
 use crate::world::view::UnitView;
@@ -696,18 +695,12 @@ impl PmHost for Game {
         crate::geom::graphic::scale(&mut location, scale);
         location.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
     }
-    fn route_dock_waypoint(&mut self, obj: u64) {
-        let class = crate::world::game_hooks::with_world_mut(|w| {
-            w.unit_diagnostics.physics.deck_walk();
-            crate::units::rec::unit_in(w, obj)
-                .and_then(|u| u.unit.mUnitClass)
-                .and_then(|id| w.class(id))
-                .map_or(0, |class| class.as_handle())
-        });
+    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
+        let class = crate::units::step::UnitStep::live(obj, |step| step.orient_on_deck(orientation));
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class, obj)
     }
-    fn home_base(&mut self, obj: u64) -> u64 {
-        with_world_unit(obj, |w, u| w.units().handle_of_opt(u.complex.mHomeBase)).unwrap_or(0)
+    fn home_base(&mut self, obj: u64) -> crate::units::pm::HomeBase {
+        crate::units::player_units::UnitQuery::Unit(obj).read(crate::units::pm::HomeBase::read).unwrap_or_default()
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
         crate::units::step::UnitStep::live(obj, |step| step.collapse(transform, gate))
@@ -834,55 +827,3 @@ const UNIT_TYPE_METEOR: u64 = 0x325;
 
 /// `kHeightEpsilon` (ee/EEGlobalConstants.h)
 const HEIGHT_EPSILON: f32 = 0.01;
-
-/// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
-pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let ticks = crate::units::uu_cases::views::ticks();
-    let out = crate::world::game_hooks::with_world_mut(|w| {
-        let u = crate::units::rec::unit_in(w, obj)?;
-        let m = flat(&u.physical_model.location);
-        let a = u.complex.mAngularVelocity;
-        let p = u.complex.mInitialContactLocation;
-        let o = u.complex.mOrientation;
-        let blocker = u.complex.mBlockingUnit.and_then(|id| w.units().get(id)).map_or(0xffff_fffe, |b| b.rts.mUnitID);
-        let (rts, fields, c) = (&u.rts, &u.unit, &u.complex);
-        let floats = [
-            c.mVelocity,
-            a.yaw,
-            a.pitch,
-            a.roll,
-            c.mPushVelocityX,
-            c.mPushVelocityY,
-            c.mRoll,
-            c.mF220,
-            c.mCollisionResolutionCount,
-            p.x,
-            p.y,
-            p.z,
-            o.yaw,
-            o.pitch,
-            o.roll,
-            c.mHeight,
-        ];
-        let mut words: Vec<u32> = m.iter().map(|f| f.to_bits()).collect();
-        words.extend(floats.iter().map(|f| f.to_bits()));
-        words.extend([
-            u32::from(c.mCollisionState),
-            blocker,
-            c.mCurrentPhysicsAction,
-            rts.mTileX as u32,
-            rts.mTileY as u32,
-            u32::from(c.mHasArrived),
-            c.mAnimation as u32,
-            u32::from(c.mIsAnimationPaused),
-            c.mAnimationTime,
-            fields.mHitPoints as u32,
-            c.mPushImmuneUntil,
-        ]);
-        let id = rts.mUnitID;
-        Some(w.unit_diagnostics.physics.note(ticks, kind as u32, id, action, &words))
-    });
-    if let Some(out) = out {
-        pm_note::publish(out);
-    }
-}

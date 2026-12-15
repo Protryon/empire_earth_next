@@ -99,6 +99,29 @@ pub struct EeUnitsPmTick {
     pub height_epsilon: f32,
 }
 
+/// The carrier and its physical state at one boarding or speed decision.
+#[derive(Default)]
+pub struct HomeBase {
+    pub carrier: u64,
+    pub location: GeTransformation,
+    pub velocity: f32,
+}
+
+impl HomeBase {
+    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
+        let carrier = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| u.complex.mHomeBase)
+            .and_then(|home| world.units().get(home));
+        carrier.map_or_else(Self::default, |u| Self {
+            carrier: u.as_handle(),
+            location: u.physical_model.location,
+            velocity: u.complex.mVelocity,
+        })
+    }
+}
+
 /// A unit class's values the models read (`EEUnitClass`'s getters and members; the three effects: set or not).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmClass {
@@ -524,10 +547,10 @@ pub trait PmHost {
     /// points of its animation (`GetModel()->mTagPoints[mAnimation]`): their count (-1: no list) and point `index` at
     /// the carrier's frame in its location scaled by its stats (`EETagPointList::Scale`, `GetPoint`); the class's
     /// `RouteDockWaypoint(unit)`
-    fn home_base(&mut self, obj: u64) -> u64;
+    fn home_base(&mut self, obj: u64) -> HomeBase;
     fn carrier_tag_count(&mut self, carrier: u64) -> i32;
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint;
-    fn route_dock_waypoint(&mut self, obj: u64);
+    fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
     /// Publish a collapse transform and select any gate parts to step next.
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]>;
     /// `EEPMProjectile::Step0`, `Step2`, `EEPMMissile::Step0` (C++: ee_combat's flight arithmetic and captures)
@@ -1899,6 +1922,9 @@ pub fn step_of_class(class: u64, unit: u64) {
         step_action(&mut Ctx { h, t }, kind, u, input);
     });
     if crate::app::capture_record::active() {
-        crate::units::pm_host::note_step(kind as i32, unit, input.action);
+        if let Some(out) = crate::units::step::UnitStep::live(unit, |step| step.note_physics(kind as u32, input.action))
+        {
+            crate::units::pm_note::publish(out);
+        }
     }
 }
