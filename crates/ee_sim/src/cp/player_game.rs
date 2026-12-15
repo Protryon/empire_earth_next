@@ -11,7 +11,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -133,10 +133,6 @@ impl Cp {
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
     }
-    /// `EECPUnitsReflexOn(player, name)`
-    fn reflex_on(&self, name: &CStr) -> bool {
-        crate::ai::units_bind::reflex_on(self.cp_handle(), name)
-    }
     /// `EECPUnitsHolds(player, unit)` (`uid` the resolved unit id).
     fn holds_id(&self, uid: Option<crate::ids::UnitId>) -> bool {
         let Some(uid) = uid else { return false };
@@ -149,13 +145,22 @@ impl Cp {
             .flatten()
             .unwrap_or(false)
     }
-    /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
-    fn holds(&self, unit: u64) -> bool {
-        unit != 0
-            && read_unit(unit, |world, u| {
-                self.cp_handle().units_in(world).is_some_and(|s| s.held.contains(&(u.id() as i32)))
+    /// Resolve the published attacker and our current reflex settings together.
+    /// Naval orders can run callbacks, so a later citizen response reads afresh.
+    fn enemy_damage<R>(&self, attacker: i32, read: impl FnOnce(&crate::World, bool) -> R) -> Option<R> {
+        super::Owner::Player(self.me())
+            .read(|world, owner| {
+                let view = WorldView::from_world(world)?;
+                if attacker <= 0 || attacker as u64 >= view.num_players() {
+                    return None;
+                }
+                let other = view.player(attacker as usize)?;
+                if other.handle() == self.me() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+                    return None;
+                }
+                Some(read(world, other.player().is_human()))
             })
-            .unwrap_or(false)
+            .flatten()
     }
     fn scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, true)
@@ -629,30 +634,7 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    if let Some(state_id) = cp.units_state() {
-        let now = cp.now() as i32;
-        // These are local changes to the script's event queue. Resolve each
-        // swapped pair in order before any centre or player callback can run.
-        crate::cp::cp_world_mut(|world| {
-            let notifications: Vec<_> = swaps
-                .iter()
-                .filter_map(|&(old, new)| {
-                    let old = UnitView::from_world_handle(world, old)?;
-                    let new = UnitView::from_world_handle(world, new)?;
-                    let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == player);
-                    let new_mine = mine(new);
-                    if !new_mine && !mine(old) {
-                        return None;
-                    }
-                    let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
-                    Some((old.id() as i32, new.id() as i32, new_mine, ty))
-                })
-                .collect();
-            if let Some(state) = world.ai_units_states_mut().get_mut(state_id) {
-                state.on_swaps(notifications, now);
-            }
-        });
-    }
+    crate::ai::units_bind::on_swaps(cp.cp_handle(), swaps);
     for &(_, new) in swaps {
         let class = class_of(new, |c| c.handle()).unwrap_or(0);
         if crate::units::uc_is::is_drop_site(class) {
@@ -712,42 +694,43 @@ pub fn ee_cp_pl_damage_taken(player: u64, attacker: i32, amount: i32, unit: u64)
     if building {
         cp.ctx.edit_fields(|f| f.mBuildingDamaged = true);
     }
-    // the attacker's player when it is another, not allied one
-    let enemy = || {
-        cp.world_view(|w| {
-            if attacker <= 0 || attacker as u64 >= w.num_players() {
-                return None;
-            }
-            let p = w.player(attacker as usize)?;
-            (p.handle() != player).then(|| (p.player().is_human(), p.id()))
-        })
-        .flatten()
-        .and_then(|(human, id)| cp.with_view(|me| me.enemy(id as usize) != 0).unwrap_or(false).then_some(human))
-    };
     let complex = uid.and_then(|id| read_unit(id, |w, u| u.complex_unit_handle_in(w))).unwrap_or(0);
-    if attacker > 0
-        && crate::ai::personality::naval_flee_on(cp.id())
-        && !building
-        && cp.reflex_on(c"naval_flee")
-        && complex != 0
-        && enemy().is_some()
-    {
-        let last = read_unit(complex, |w, u| w.units().handle_of_opt(u.last_attacker_id())).unwrap_or(0);
-        crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.cp_handle(), unit, last);
+    if attacker > 0 && crate::ai::personality::naval_flee_on(cp.id()) && !building && complex != 0 {
+        let last = cp
+            .enemy_damage(attacker, |world, _| {
+                if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
+                    return None;
+                }
+                Some(
+                    UnitView::from_world_handle(world, complex)
+                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id())),
+                )
+            })
+            .flatten();
+        if let Some(last) = last {
+            crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.cp_handle(), unit, last);
+        }
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
         cp.ctx.edit_fields(|f| f.mCitizenDamaged = true);
         if !cp.next_state().is_null() && cp.trace_on() {
             crate::ai::next_game::ee_ai_next_trace_hit(cp.cp_handle(), attacker, unit);
         }
-        if attacker > 0
-            && category == ops::CATEGORY_LAND_CITIZEN
-            && enemy()
-                .is_some_and(|human| human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()))
-            && cp.reflex_on(c"danger")
-            && (!cp.holds(complex) || cp.reflex_on(c"held"))
-        {
-            crate::ai::next_game::reflex::ee_ai_next_note_danger(cp.cp_handle(), unit, attacker as u32);
+        if attacker > 0 && category == ops::CATEGORY_LAND_CITIZEN {
+            let response = cp.enemy_damage(attacker, |world, human| {
+                let id = UnitView::from_world_handle(world, complex).map(|u| u.id() as i32);
+                (human, cp.cp_handle().danger_response(world, id))
+            });
+            if let Some((human, Some(militia))) = response {
+                if human || cp.experiment("flee") || crate::ai::personality::militia_on(cp.id()) {
+                    crate::ai::next_game::reflex::ee_ai_next_note_danger(
+                        cp.cp_handle(),
+                        unit,
+                        attacker as u32,
+                        militia,
+                    );
+                }
+            }
         }
     }
 }
@@ -1049,17 +1032,18 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
     let s = cp.scope(cpev::EPOCH_REACHED);
     s.i(epoch as i64);
     let real = cp.is_epoch(epoch as i64);
-    if real && !cp.loading() && cp.has_tree() {
+    if real {
         super::cp_world_mut(|w| {
-            let tree = w.player_by_handle(player).and_then(|p| p.objects.mTechnologies).expect("the player's tree");
+            if WorldView::from_world(w).is_some_and(|view| view.loading_saved_game()) {
+                return;
+            }
+            let Some(tree) = w.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else { return };
             let tech = w.tech_mut();
             let epoch = tech.tree_fields(tree).mCurrentEpoch;
             if let Some(node) = tech.tree_get(tree, epoch) {
                 tech.fields_mut(node).mCurrentSOL = 0;
             }
         });
-    }
-    if real {
         enter_epoch(&cp, epoch);
     }
 }
