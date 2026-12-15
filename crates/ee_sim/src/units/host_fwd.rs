@@ -374,13 +374,19 @@ pub(super) fn node_kind(unit: u64) -> i32 {
     .unwrap_or(-1)
 }
 
-/// `GetGoal()`: the unit's `mGoalState`
-fn state(unit: u64) -> u64 {
-    with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
+fn current_order(unit: u64, kind: K) -> u64 {
+    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let goal = target.current_goal();
+        if goal.is_kind(kind) {
+            goal.handle
+        } else {
+            0
+        }
+    })
 }
 
 pub(super) fn calamity_goal(unit: u64) -> u64 {
-    goal_cast(state(unit), K::kGoalCastCalamity)
+    current_order(unit, K::kGoalCastCalamity)
 }
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -547,22 +553,22 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
 pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> bool {
-    let Some(goal) = with_unit(candidate, |u| {
-        if include_gather && u.complex.mLauncherClass.is_some() {
-            return None;
+    super::unit_queries::UnitQueries { unit: candidate, class: 0 }.inspect_target(|query| {
+        let Some(unit) = query.unit() else { return false };
+        if include_gather && unit.complex.mLauncherClass.is_some() {
+            return false;
         }
-        u.complex.mGoalState.map(crate::ids::GoalId::to_raw)
+        let goal = query.current_goal();
+        if goal.is_kind(K::kGoalAttackUnit) {
+            let attacked = match goal.record.map(|g| &g.state) {
+                Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+                _ => 0,
+            };
+            return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
+                == target;
+        }
+        include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
     })
-    .flatten() else {
-        return false;
-    };
-    if goal_cast(goal, K::kGoalAttackUnit) != 0 {
-        return crate::units::rec::complex_handle(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
-            == target;
-    }
-    include_gather
-        && goal_cast(goal, K::kGoalGather) != 0
-        && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
 }
 
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
@@ -954,16 +960,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        goal_cast(state(other), K::kGoalAttackUnit)
+        current_order(other, K::kGoalAttackUnit)
     }
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
         crate::combat::goal_attack::ee_combat_attack_of(attack).target == unit
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        goal_cast(state(other), K::kGoalAttackGround)
+        current_order(other, K::kGoalAttackGround)
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
-        goal_cast(state(unit), K::kGoalGather)
+        current_order(unit, K::kGoalGather)
     }
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool {
         invoke(goal, crate::units::rust_goal::GoalAction::GatherFindSpot, (unit, 0)) != 0

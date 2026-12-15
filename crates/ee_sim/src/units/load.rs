@@ -106,6 +106,9 @@ impl Load {
             valid: false,
         }
     }
+    pub(super) fn unit_tile(&self) -> [i32; 2] {
+        self.unit_tile.into()
+    }
     fn garrison(&self) -> bool {
         self.kind == GOAL_LOAD_GARRISON
     }
@@ -121,7 +124,7 @@ fn get(goal: u64) -> Option<Arc<Load>> {
 }
 
 pub(crate) fn load_unit_tile(goal: u64) -> [i32; 2] {
-    get(goal).map_or([0; 2], |load| load.unit_tile.into())
+    get(goal).map_or([0; 2], |load| load.unit_tile())
 }
 
 pub(crate) fn is_valid(goal: u64) -> bool {

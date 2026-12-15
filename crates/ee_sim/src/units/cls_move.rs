@@ -83,6 +83,14 @@ impl Motion<'_> {
         true
     }
 
+    pub(super) fn stop_for_collision(self) {
+        self.cx.mCollisionResolutionCount = 0.;
+        crate::units::cu_inline::ee_units_cu_set_velocity(self.record, self.cx, 0.);
+        if self.cx.mCurrentPhysicsAction != 6 {
+            self.cx.mCurrentPhysicsAction = 6;
+        }
+    }
+
     fn repeated_collision(self) -> bool {
         if self.cx.mCollisionState == 2 {
             return true;
@@ -166,7 +174,7 @@ pub trait MoveHost {
     fn sidestep_count(&mut self, goal: u64) -> u32;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
     fn attack_target(&mut self, goal: u64) -> u64;
-    fn gathers_wood(&mut self, goal: u64) -> bool;
+    fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool;
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
     /// waypoints' count and location `i`, `GetSecondWaypoint` (Some when 0), `NextWaypoint()`,
@@ -373,14 +381,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     if h.motion(unit, |motion| motion.repeated_collision()).unwrap_or(false) {
         h.set_blocking_unit(unit, 0);
-        h.motion(unit, |Motion { record, cx, .. }| {
-            cx.mCollisionResolutionCount = 0.0;
-            crate::units::cu_inline::ee_units_cu_set_velocity(record, cx, 0.0);
-            if cx.mCurrentPhysicsAction != 6 {
-                cx.mCurrentPhysicsAction = 6;
-            }
-        });
-        let action = if h.gathers_wood(goal) { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE };
+        let action = if h.stop_and_check_wood(unit, goal) { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE };
         h.start_action(unit, action);
         let unit_class = h.unit(unit).class_obj;
         h.action_changed(unit_class, unit);

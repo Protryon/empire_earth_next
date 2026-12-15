@@ -2,7 +2,9 @@
 //! world before each goal callback. Callbacks can change the live queue.
 
 use crate::ids::{AreaEffectHandle, GoalId};
-use crate::units::{goal_calls, goal_obj, goals, rec, script};
+#[cfg(test)]
+use crate::units::goals;
+use crate::units::{goal_obj, rec, rust_goal::GoalAction, script, unit_queries::UnitQueries};
 
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
 fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
@@ -42,8 +44,8 @@ fn action_name(action: u32) -> String {
     String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
 }
 
-fn write_location(text: &mut String, goal: u64, point: &mut [f32; 3]) {
-    goal_calls::ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, goal, 0, point, true);
+fn write_location(text: &mut String, call: goal_obj::GoalCall, point: &mut [f32; 3]) {
+    *point = call.point(*point);
     for (axis, v) in ['x', 'y', 'z'].into_iter().zip(*point) {
         if v.is_finite() {
             text.push_str(&format!("OUT OF SYNCH DUMP:  Goal Location ({axis}): {:6.6}\n", f64::from(v)));
@@ -120,25 +122,38 @@ impl UnitDump {
         text.push_str("OUT OF SYNCH DUMP:  **************    GOALS        *************\n");
         let mut point = [0.; 3];
         let mut i = 0;
-        while i < rec::with_unit(unit, |u| u.goal_queues().len()).unwrap_or(0) {
-            let len = goals::queue_len(unit, i).unwrap_or(0);
+        let query = UnitQueries { unit, class: 0 };
+        while let Some(len) = query.inspect_target(|target| {
+            let u = target.unit()?;
+            (i < u.goal_queues().len()).then(|| u.owned_goal_queue(i).map_or(0, |q| q.len()))
+        }) {
             text.push_str(&format!(
                 "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************\n",
                 i as i32, len
             ));
             for j in 0..len {
-                let goal = || goals::with_queue(unit, i, |q| q.goal(j)).flatten().unwrap_or(0);
-                let first = goal();
-                let kind = goal_obj::goal_kind_at(first as usize);
+                // The formatter and the location call can each replace the queue.
+                let queued = |u: &crate::world::Unit| u.owned_goal_queue(i)?.goal(j);
+                let (first, kind) = query.inspect_target(|t| {
+                    let raw = t.unit().and_then(queued).unwrap_or(0);
+                    (raw, goal_obj::goal_kind_at_in(t.world, raw as usize))
+                });
                 text.push_str(&format!(
                     "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
                     j as i32,
                     i32::from(kind)
                 ));
                 text.push_str(&format_goal(first as usize));
-                write_location(&mut text, goal(), &mut point);
-                let current = goal();
-                if let Some(auto) = goal_obj::GoalOrder::read(current).auto_waypoint() {
+                let call = query.inspect_target(|t| {
+                    let id = t.unit().and_then(queued).and_then(GoalId::from_raw);
+                    goal_obj::GoalLink::read(t.world, id).prepare(GoalAction::Location)
+                });
+                write_location(&mut text, call, &mut point);
+                let (current, auto) = query.inspect_target(|t| {
+                    let raw = t.unit().and_then(queued).unwrap_or(0);
+                    (raw, goal_obj::GoalOrder::read_in(t.world.goals(), raw).auto_waypoint())
+                });
+                if let Some(auto) = auto {
                     if auto {
                         text.push_str("OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n");
                     } else {
@@ -151,10 +166,14 @@ impl UnitDump {
             i += 1;
         }
         if let Some(goal) = self.goal {
-            let kind = goal_obj::goal_kind_at(goal.to_raw() as usize);
+            let (kind, call) = query.inspect_target(|target| {
+                (
+                    goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize),
+                    target.current_goal().prepare(GoalAction::Location),
+                )
+            });
             text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
-            let live = rec::with_unit(unit, |u| u.complex.mGoalState).flatten();
-            write_location(&mut text, live.map_or(0, GoalId::to_raw), &mut point);
+            write_location(&mut text, call, &mut point);
         }
         text.push_str(&tail);
         if rec::with_unit(unit, |u| {

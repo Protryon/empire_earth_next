@@ -18,7 +18,7 @@ use crate::units::uu_tiles::Tile;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::unit_queries::UnitQueries;
-use crate::units::{goal_obj, rec, waypoints};
+use crate::units::{rec, waypoints};
 
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
@@ -27,9 +27,11 @@ fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
 pub(super) fn current_goal(unit: u64) -> u64 {
     rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
 }
-pub(super) fn has_location(goal: u64) -> bool {
-    let kind = goal_obj::goal_kind_at(goal as usize);
-    goal != 0 && (kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8)
+pub(super) fn movement_goal(unit: u64) -> Option<(u64, Ge3DPoint)> {
+    UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let goal = target.current_goal();
+        Some((goal.handle, point(goal.movement()?.location)))
+    })
 }
 pub(super) fn air_control(unit: u64) -> Option<crate::ids::AtcId> {
     rec::with_unit_and_class(unit, air_control_in).flatten()
@@ -47,10 +49,8 @@ pub(super) fn set_flight_goal(unit: u64, point: Ge3DPoint, keep_exploration: boo
     let goal = crate::units::goal_calls::ee_units_goal_new_location(
         false, point.x, point.y, point.z, true, false, 0., false, 0,
     );
-    let keep = keep_exploration && {
-        let state = current_goal(unit);
-        state != 0 && goal_obj::goal_kind_at(state as usize) == K::kGoalExplore as u8
-    };
+    let keep = keep_exploration
+        && UnitQueries { unit, class: 0 }.inspect_target(|target| target.current_goal().is_kind(K::kGoalExplore));
     if !keep {
         crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
     }
@@ -175,12 +175,16 @@ impl TrHost for ClsGame {
         crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
-        let goal = current_goal(unit);
-        if goal == 0 || goal_obj::goal_kind_at(goal as usize) != K::kGoalLoadTransport as u8 {
-            return None;
-        }
-        let [x, y] = crate::units::load::load_unit_tile(goal);
-        Some([x as i32, y as i32])
+        UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let goal = target.current_goal();
+            if !goal.is_kind(K::kGoalLoadTransport) {
+                return None;
+            }
+            Some(match &goal.record?.state {
+                crate::world::GoalKind::Load(load) => load.unit_tile(),
+                _ => [0; 2],
+            })
+        })
     }
     fn cargo(&mut self, unit: u64, index: i32) -> u64 {
         UnitQueries { unit, class: 0 }
@@ -425,11 +429,7 @@ impl ConditionHost for ClsGame {
         })
     }
     fn goal_has_location(&mut self, unit: u64) -> bool {
-        UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
-            u.and_then(|u| u.complex.mGoalState)
-                .and_then(|id| w.goals().get(id))
-                .is_some_and(|g| g.kind == K::kGoalLocation as u8 || g.kind == K::kGoalHealUnit as u8)
-        })
+        movement_goal(unit).is_some()
     }
     fn request_queued(&mut self, unit: u64) -> bool {
         // the unit in its air traffic control's landing or take-off queue
