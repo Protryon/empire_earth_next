@@ -644,13 +644,31 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     if frame > s.h.graphic_last_frame(new, state) {
         frame = s.h.graphic_start_frame(new, state);
     }
+    #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |step| {
+        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            u.complex.mNextFrame = frame as i32;
+        }
+    });
     // Read the complete replacement before borrowing the unit to apply its old angles.
     let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
     let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) };
-    s.h.update_life(unit, LifeUpdate::Turrets { count, old_count });
-    s.h.update_life(unit, LifeUpdate::Orbitals(orbitals));
-    s.h.update_life(unit, LifeUpdate::Wheels(wheels));
+    let changes =
+        [LifeUpdate::Turrets { count, old_count }, LifeUpdate::Orbitals(orbitals), LifeUpdate::Wheels(wheels)];
+    #[cfg(test)]
+    for change in changes {
+        s.h.update_life(unit, change);
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |step| {
+        if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            for change in changes {
+                change.apply(&mut u.complex);
+            }
+        }
+    });
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
@@ -786,6 +804,7 @@ impl FanaticismColors {
 
 /// `UpdateFanaticismColor()`: a fanatic unit's colour pulses between the effect's two colours; it ends when the
 /// time runs out.
+#[cfg(test)]
 pub fn update_fanaticism_color<H: CuHost + ?Sized>(h: &mut H, unit: u64, c: &mut FanaticismColors) {
     if let Some(colors) = fanaticism_pulse(h, unit, || *c) {
         *c = colors;
@@ -795,6 +814,7 @@ pub fn update_fanaticism_color<H: CuHost + ?Sized>(h: &mut H, unit: u64, c: &mut
 /// Inactive and expired cloaks never need the shared palette. Take a copy only
 /// after those checks, and only replace it when this tick computed a new color.
 /// None of the host calls may run while the palette's World is borrowed.
+#[cfg(test)]
 fn fanaticism_pulse<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,

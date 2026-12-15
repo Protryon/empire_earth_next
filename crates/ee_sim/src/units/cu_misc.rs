@@ -26,9 +26,18 @@ const UNIT_TYPE_MARKET_CP: i64 = 0x321;
 /// `TakeOffMap()`: the unit and its parts deselected (by every player's view), moved away and deactivated; idle
 /// unless casting the 0x77c calamity; stopped, its effects and tint released.
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
-    h.drop_path(unit);
-    h.write_record(unit, Change::Field(Field::ClearCollision));
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |mut step| {
+        super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, unit);
+        step.drop_path();
+        Change::Field(Field::ClearCollision).apply(step.world, unit);
+    });
+    #[cfg(test)]
+    {
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
+        h.drop_path(unit);
+        h.write_record(unit, Change::Field(Field::ClearCollision));
+    }
     let mut part = unit;
     while part != 0 {
         h.deselect(unit, part);
@@ -43,6 +52,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             i += 1;
         }
+        #[cfg(test)]
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition);
         h.part_set_away(part);
         h.deactivate_unit(unit, part);

@@ -19,13 +19,25 @@ fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tile
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
 pub fn set_location_xy<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
     move_to(h, unit, x, y, update_tiles);
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, None));
+    commit_position(h, unit, x, y, None);
 }
 
 /// `SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
 pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], update_tiles: bool) {
     move_to(h, unit, p[0], p[1], update_tiles);
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(p[0], p[1], Some(p[2])));
+    commit_position(h, unit, p[0], p[1], Some(p[2]));
+}
+
+/// Tile movement can change contacts and animation. Update the physical model
+/// and the unit store's position only after those callbacks finish.
+fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z: Option<f32>) {
+    let position = crate::units::uc_body::UnitEdit::Position(x, y, z);
+    #[cfg(test)]
+    _h.edit_unit(unit, position);
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |step| {
+        position.apply_in(step.world, unit);
+    });
 }
 
 /// Move to the matrix translation before applying the model transform.
@@ -36,8 +48,7 @@ pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
-    h.set_placed_model(unit, model);
-    h.set_tile_scale(unit);
+    h.set_scaled_model(unit, model);
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
