@@ -59,12 +59,20 @@ pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
 /// ```
 #[must_use = "hold this token while reading world views"]
 pub struct WorldRead {
+    // The registered RTS object has a stable address. Capture its identity
+    // once per scope, but always read its live fields after a callback.
+    published: u64,
     _thread: PhantomData<std::rc::Rc<()>>,
     #[cfg(debug_assertions)]
     owner: std::thread::ThreadId,
 }
 
 impl WorldRead {
+    /// The RTS record associated with this read, if the game registered one.
+    pub fn view(&self) -> Option<WorldView<'_>> {
+        WorldView::of(self, self.published)
+    }
+
     /// Opens a read of the world. It takes no lock: a token is the caller's statement that it holds the world
     /// (`gWorld.mLock` for read or write, or the simulation thread's ownership), never a lock taken here. A thread
     /// that already holds the world lock for write (the editor's actions, the tab switch) must not take a read on
@@ -78,6 +86,7 @@ impl WorldRead {
     /// freed.
     pub fn begin() -> WorldRead {
         WorldRead {
+            published: crate::world::game_hooks::world_address(),
             _thread: PhantomData,
             #[cfg(debug_assertions)]
             owner: std::thread::current().id(),
@@ -1376,10 +1385,6 @@ impl<'t> WorldView<'t> {
     pub fn from_world(_world: &'t crate::World) -> Option<Self> {
         Self::at(crate::world::game_hooks::world_address())
     }
-    /// The world (`&gWorld`, registered with the layout).
-    pub fn global(token: &'t WorldRead) -> Option<Self> {
-        Self::of(token, crate::world::game_hooks::world_address())
-    }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
         MapView::at(self.rts().get().mMap as usize)
@@ -1389,13 +1394,10 @@ impl<'t> WorldView<'t> {
 /// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
 /// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
 pub fn world_options(lobby: bool) -> EeAppOptionsFields {
-    if !crate::world::game_hooks::is_installed() {
-        return EeAppOptionsFields::default();
-    }
-    let t = crate::units::rec::read_token();
-    WorldView::global(&t).map_or_else(EeAppOptionsFields::default, |w| {
-        let r = if lobby { w.lobby_options() } else { w.game_options() };
-        *r.get()
+    crate::units::rec::with_read(|t| {
+        let Some(world) = t.view() else { return EeAppOptionsFields::default() };
+        let record = if lobby { world.lobby_options() } else { world.game_options() };
+        *record.get()
     })
 }
 

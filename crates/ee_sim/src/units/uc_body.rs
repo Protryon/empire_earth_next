@@ -1032,7 +1032,7 @@ pub trait UcHost {
     }
     fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
         crate::units::rec::with_read(|t| {
-            let Some(world) = crate::world::WorldView::global(t) else { return PlacementWorld::default() };
+            let Some(world) = t.view() else { return PlacementWorld::default() };
             PlacementWorld {
                 map: world.map().map_or(0, |map| map.handle()),
                 player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),
