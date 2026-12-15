@@ -20,7 +20,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{with_goals_mut, GoalOrder};
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -61,52 +61,59 @@ pub fn get(goal: u64) -> EeUnitsLocationGoal {
 }
 
 pub(super) fn with_argument(goal: u64) -> (bool, EeUnitsLocationGoal) {
-    read_order(goal, OrderKind::Location)
+    let order = GoalOrder::read(goal);
+    (order.base.is_some_and(|b| b.b1c), order.point.location())
 }
 
-/// Movement can follow a heal order inherited from the location goal. Such
-/// orders store their target point as raw float bits and have no yaw.
+/// The location body is readable directly during construction. Movement,
+/// however, also checks the base kind before following an inherited point.
+#[derive(Default)]
+pub(super) enum OrderPoint {
+    #[default]
+    None,
+    Location(EeUnitsLocationGoal),
+    Heal([u32; 3]),
+}
+
+impl OrderPoint {
+    pub(super) fn from_state(state: &GoalKind) -> Self {
+        match state {
+            GoalKind::Location(l) => Self::Location(*l),
+            GoalKind::Heal(h) => Self::Heal(h.location),
+            _ => Self::None,
+        }
+    }
+
+    pub(super) fn location(&self) -> EeUnitsLocationGoal {
+        match self {
+            Self::Location(l) => *l,
+            _ => EeUnitsLocationGoal::default(),
+        }
+    }
+
+    fn movement(&self, kind: u8) -> Option<EeUnitsLocationGoal> {
+        use crate::combat::goal_heal::GOAL_HEAL_UNIT;
+        match (kind, self) {
+            (GOAL_LOCATION, _) => Some(self.location()),
+            (GOAL_HEAL_UNIT, Self::Heal(bits)) => {
+                Some(EeUnitsLocationGoal { location: bits.map(f32::from_bits), ..Default::default() })
+            }
+            (GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn movement(goal: u64) -> EeUnitsLocationGoal {
     if goal == 0 {
         return EeUnitsLocationGoal::default();
     }
-    read_order(goal, OrderKind::Movement).1
+    let order = GoalOrder::read(goal);
+    order.base.and_then(|b| order.point.movement(b.kind)).unwrap_or_default()
 }
 
 pub(super) fn movement_of(record: &crate::world::Goal) -> Option<EeUnitsLocationGoal> {
-    match (record.kind, &record.state) {
-        (GOAL_LOCATION, GoalKind::Location(l)) => Some(*l),
-        (crate::combat::goal_heal::GOAL_HEAL_UNIT, GoalKind::Heal(h)) => {
-            Some(EeUnitsLocationGoal { location: h.location.map(f32::from_bits), ..Default::default() })
-        }
-        (GOAL_LOCATION | crate::combat::goal_heal::GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
-        _ => None,
-    }
-}
-
-enum OrderKind {
-    Location,
-    Movement,
-}
-
-fn read_order(goal: u64, order: OrderKind) -> (bool, EeUnitsLocationGoal) {
-    with_goals(|goals| {
-        if let Some(record) = goals.get_raw(goal) {
-            let location = match order {
-                OrderKind::Location => match &record.state {
-                    GoalKind::Location(l) => *l,
-                    _ => EeUnitsLocationGoal::default(),
-                },
-                OrderKind::Movement => movement_of(record).unwrap_or_default(),
-            };
-            return (record.b1c, location);
-        }
-        #[cfg(test)]
-        if let (OrderKind::Location, Some(GoalKind::Location(l))) = (order, goals.kind_state(goal)) {
-            return (false, *l);
-        }
-        Default::default()
-    })
+    OrderPoint::from_state(&record.state).movement(record.kind)
 }
 
 /// Apply an order to its live goal. In particular, a queued formation
