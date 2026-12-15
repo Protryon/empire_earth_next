@@ -1901,8 +1901,10 @@ fn with_command(
                     x::form_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
                 }
                 _ => {
-                    let u = ee_sim::units::ffi::UnitLookup::Live
-                        .resolve(unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32);
+                    let id = unit_ref(w.get(2).map_or("", |s| s.as_str())) as u32;
+                    let u = target().0.inspect(std::panic::Location::caller(), |world| {
+                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
+                    });
                     if u != 0 && w1 == "add" {
                         x::form_call(EE_SCREENS_SEFM_SELECT_UNIT, 0, u, None);
                     } else if u != 0 {

@@ -550,9 +550,9 @@ pub(crate) fn after_load_ghosts(queue: &LoadQueue) {
 
 /// Run both batches in order. Restoring the active list updates the tick's
 /// World order directly. Reentrant fixups for the current batch wait for the next tick.
-fn run_after_load(queue: &LoadQueue) {
+fn run_after_load(owner: &crate::sim_world::WorldCell, queue: &LoadQueue) {
     queue.run(|mut task| {
-        while let Some(next) = crate::sim_world::with_world_mut(|world| task.apply(world)) {
+        while let Some(next) = owner.update(std::panic::Location::caller(), |world| task.apply(world)) {
             let Some(edit) = next() else { break };
             task = WorldFixup::Apply(edit);
         }
@@ -1140,7 +1140,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     }
     restore_loaded_seed(object(p));
     let fixups = object(p).shared.fixups.clone();
-    run_after_load(&fixups);
+    run_after_load(frame.owner, &fixups);
     report_statistics(frame);
     let r = p;
     if get!(r, mTicksToProcess) == 0 {
@@ -1153,7 +1153,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         || get!(r, mGameOver)
         || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
     {
-        crate::gamecpp::camera_host::update(&session, crate::gamecpp::records::physics_rts(p).mSpeed);
+        crate::gamecpp::camera_host::update(frame.owner, &session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;

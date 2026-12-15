@@ -124,7 +124,7 @@ impl MsgHost for Network<'_> {
         msg_sound(sound);
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
-        msg_body(body, message as P, self.shared);
+        msg_body(self.owner, body, message as P, self.shared);
     }
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
         msg_select_list(player as P, how, ids);

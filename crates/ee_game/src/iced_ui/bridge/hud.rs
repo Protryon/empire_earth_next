@@ -217,8 +217,9 @@ pub(crate) fn dispatch_hud_action(action: hud::Action) {
             );
         }
         hud::Action::CancelPortrait { top } => {
+            let Some(manager) = crate::screens::ui_objects::manager() else { return };
             if let Some(id) = mailbox(|m| m.hud.portrait.unit_id) {
-                crate::screens::portrait_ffi::cancel_hud(id, top);
+                crate::screens::portrait_ffi::cancel_hud(manager.owner, id, top);
             }
         }
         hud::Action::Upgrade { control, right_button } => {

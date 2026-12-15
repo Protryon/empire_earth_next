@@ -177,7 +177,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, thread: &EeTsThread, skip_game
     }
     let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
     let created =
-        crate::gamecpp::state::ee_gamecpp_state_create(state, options.0 as *mut c_void, error.0 as *mut c_void);
+        crate::gamecpp::state::ee_gamecpp_state_create(owner, state, options.0 as *mut c_void, error.0 as *mut c_void);
     drop(scope);
     if created {
         if clear_world {

@@ -453,7 +453,11 @@ fn immediate_cargo_unload(m: P) {
 
 /// With the flag set, the graphics thread restarted and waited for; otherwise paused, the game (or scenario editor)
 /// screen shown and the server answered with a load-main-screen response.
-fn load_main_screen(m: P, session: &ee_sim::world::game_hooks::SharedWorld) {
+fn load_main_screen(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: P,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     if get_byte(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
@@ -479,7 +483,7 @@ fn load_main_screen(m: P, session: &ee_sim::world::game_hooks::SharedWorld) {
         } else {
             md::ui_swap_to_scenario_editor();
         }
-        super::camera_host::update(session, 1.0);
+        super::camera_host::update(owner, session, 1.0);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local
         // player's slot, its index}), kSlotServer)
         let response = super::mrecord::new_record(
@@ -597,7 +601,11 @@ fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) 
 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
-fn saved_group_select(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
+fn saved_group_select(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: P,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     use ee_sim::units::group_obj::GroupHost;
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
@@ -623,7 +631,7 @@ fn saved_group_select(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
         if unit != 0 {
             if get_bool(m, 2) {
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
-                let mut camera = super::camera_io::CameraIoHost(&shared.camera);
+                let mut camera = super::camera_io::CameraIoHost::new(owner, &shared.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh();
@@ -741,17 +749,22 @@ fn improve_unit(m: P) {
 }
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
-pub fn msg_body(index: GameMessage, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn msg_body(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    index: GameMessage,
+    m: P,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(m),
         GameMessage::ImproveUnit => improve_unit(m),
-        GameMessage::LoadMainScreen => load_main_screen(m, shared),
+        GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(m),
-        GameMessage::SavedGroupSelect => saved_group_select(m, shared),
+        GameMessage::SavedGroupSelect => saved_group_select(owner, m, shared),
         GameMessage::SendFlare => send_flare(m),
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(m),
         GameMessage::StartLoading => {
@@ -850,7 +863,7 @@ pub fn msg_world_act(
             *flags = (flags.wrapping_add(1)) % 16;
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost(&shared.camera).set_zoom(zoom);
+            super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback

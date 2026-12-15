@@ -118,8 +118,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_MD_CAMERA => {
-            if let Some(session) = &rec.session {
-                let mut camera = crate::gamecpp::camera_io::CameraIoHost(&session.camera);
+            if let (Some(owner), Some(session)) = (rec.owner, &rec.session) {
+                let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(owner, &session.camera);
                 if a == 0 {
                     camera.clear_targets();
                 } else {

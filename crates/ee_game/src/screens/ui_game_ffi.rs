@@ -29,7 +29,9 @@ impl ui_game::CivilizationBuilder for GameHost<'_> {
 
 impl ui_game::UiQueue for GameHost<'_> {
     fn update_camera(&mut self, seconds: f32) {
-        crate::gamecpp::with_world_read_lock(|| crate::gamecpp::camera_host::update(&self.0.session, seconds));
+        crate::gamecpp::with_world_read_lock(|| {
+            crate::gamecpp::camera_host::update(self.0.owner, &self.0.session, seconds)
+        });
     }
 
     fn free_camera(&mut self) -> bool {

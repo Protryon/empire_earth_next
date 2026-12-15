@@ -22,34 +22,34 @@ use super::P;
 /// float as the C++ did).
 const CAMERA_FIELD_OF_VIEW: f32 = 0.017453292f32 * 30.0f32;
 
-/// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
-/// centre just above the terrain.
-pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
-    // Neither the render model lookup nor the terrain query may retain the world borrow.
-    enum Focus {
-        Tile(i32, i32),
-        Model {
-            model: Option<ee_sim::geom::model_handle::ModelHandle>,
-            volumes: Option<ee_sim::world::unit::ModelVolumes>,
-            scale: f32,
-            focus: f32,
-            location: ee_base::math::types::GeTransformation,
-        },
-    }
-    let focus = super::records::read_unit(key, |world, unit| {
-        let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
-            return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
-        };
-        let pm = &complex.physical_model;
-        let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
-        Some(Focus::Model {
-            model: pm.model,
-            volumes: pm.built_volumes,
-            scale: pm.scale,
-            focus: stats.fields.mCameraFocus,
-            location: pm.location,
-        })
-    });
+// Neither the render model lookup nor the terrain query may retain the world borrow.
+enum Focus {
+    Tile(i32, i32),
+    Model {
+        model: Option<ee_sim::geom::model_handle::ModelHandle>,
+        volumes: Option<ee_sim::world::unit::ModelVolumes>,
+        scale: f32,
+        focus: f32,
+        location: ee_base::math::types::GeTransformation,
+    },
+}
+
+fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option<Focus> {
+    let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
+        return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
+    };
+    let pm = &complex.physical_model;
+    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+    Some(Focus::Model {
+        model: pm.model,
+        volumes: pm.built_volumes,
+        scale: pm.scale,
+        focus: stats.fields.mCameraFocus,
+        location: pm.location,
+    })
+}
+
+fn resolve_focus_point(focus: Option<Focus>) -> Ge3DPoint {
     match focus {
         None => Ge3DPoint::default(),
         Some(Focus::Tile(tx, ty)) => {
@@ -74,6 +74,21 @@ pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
     }
 }
 
+/// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
+/// centre just above the terrain.
+#[cfg(not(test))]
+pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
+    resolve_focus_point(super::records::read_unit(key, read_focus))
+}
+
+pub(super) fn unit_point_in(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    key: super::records::UnitKey,
+) -> Ge3DPoint {
+    let focus = owner.inspect(|world| read_focus(world, key.resolve(world)?));
+    resolve_focus_point(focus)
+}
+
 /// `EEWorld::SetCameraTransformation`: the world's and the viewport's camera, unless a scenario camera move is
 /// running: the transformation, its view line, yaw and pitch.
 fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_sim::geom::viewport::GeViewport) {
@@ -96,9 +111,9 @@ fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_s
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
 /// world and the viewport (the orthographic size, the field of view, the clipping distances) and the mini map's
 /// view; CAMU before and after (TEST ONLY).
-pub(crate) fn update(session: &SharedWorld, elapsed: f32) {
+pub(crate) fn update(owner: &dyn ee_sim::world::game_hooks::GameWorld, session: &SharedWorld, elapsed: f32) {
     let targets = &session.camera;
-    let mut host = CameraIoHost(targets);
+    let mut host = CameraIoHost::new(owner, targets);
     capture(session, &host, 0, elapsed);
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {

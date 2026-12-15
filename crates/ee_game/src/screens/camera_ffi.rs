@@ -15,7 +15,7 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
         return None;
     }
     let Some(owner) = super::ui_objects::manager() else { return Some(0) };
-    let camera = crate::gamecpp::camera_io::CameraIoHost(&owner.session.camera);
+    let camera = crate::gamecpp::camera_io::CameraIoHost::new(owner.owner, &owner.session.camera);
     super::camera::dispatch(&mut Input { form: host, camera }, &GRABS, event)
 }
 

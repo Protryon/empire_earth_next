@@ -67,7 +67,8 @@ impl SepHost for Host<'_> {
         if let Some(r) = editor_seax::sep(&mut Seax(self.world()), op, t, i, f) {
             return r;
         }
-        crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEP + op, p, 0, Some(t), i, f) as i32
+        crate::screens::editor_seax_ffi::host(self.world(), editor_seax::EE_SCREENS_SEAX_SEP + op, p, 0, Some(t), i, f)
+            as i32
     }
 }
 
@@ -93,7 +94,8 @@ impl SewHost for Host<'_> {
         if let Some(r) = editor_seax::sew(&mut Seax(self.world()), op, p, i, f) {
             return r;
         }
-        crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEW + op, p, 0, None, i, f) as i32
+        crate::screens::editor_seax_ffi::host(self.world(), editor_seax::EE_SCREENS_SEAX_SEW + op, p, 0, None, i, f)
+            as i32
     }
     fn delete(&mut self, what: crate::screens::editor_actions::SeuDelete) {
         crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);
@@ -181,7 +183,7 @@ pub fn ee_screens_sew_pick_up(
 ) {
     action.with(|a| {
         action.retain_placement(&placement);
-        a.pick_up(&mut Host::default(), id);
+        a.pick_up(&mut Host(Some(placement), None), id);
     });
 }
 
@@ -195,7 +197,7 @@ pub fn ee_screens_sew_put_down(action: &SewActionRef, placement: crate::gamecpp:
 
 /// `EESEAMoveUnit::Cancel`.
 pub fn ee_screens_sew_cancel(action: &SewActionRef) {
-    action.with(|a| a.cancel(&mut Host::default()));
+    action.with(|a| a.cancel(&mut Host(action.placement(), None)));
 }
 
 /// The move's `mIsMoving`: 1 while a unit is picked up.

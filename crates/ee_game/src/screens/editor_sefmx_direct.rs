@@ -103,7 +103,12 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
-            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mTileNode.is_some()) as i32);
+            let placed = super::editor_form_ffi::editor_owner(p[1]).is_some_and(|owner| {
+                owner.inspect(std::panic::Location::caller(), |w| {
+                    w.units().get_by_handle(p[0] as u64).is_some_and(|u| u.rts.mTileNode.is_some())
+                })
+            });
+            return Some(placed as i32);
         }
         _ => return objects(op, p, i, f),
     }
@@ -229,24 +234,41 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
         // ---- the units
         EE_SCREENS_SEFMX_RESOLVE => {
-            SEFX_UNIT.store(ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32), Ordering::Relaxed)
+            let unit = super::editor_form_ffi::editor_owner(p[1]).map_or(0, |owner| {
+                owner.inspect(std::panic::Location::caller(), |w| {
+                    ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i[0] as u32)
+                })
+            });
+            SEFX_UNIT.store(unit, Ordering::Relaxed);
         }
         EE_SCREENS_SEFMX_RESOLVED => return Some(out(i, SEFX_UNIT.load(Ordering::Relaxed))),
         EE_SCREENS_SEFMX_UNIT_ID => {
             if p[0] == 0 {
                 return Some(-1);
             }
-            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
+            let id = super::editor_form_ffi::editor_owner(p[1])
+                .and_then(|owner| {
+                    owner.inspect(std::panic::Location::caller(), |w| {
+                        Some(w.units().get_by_handle(p[0] as u64)?.rts.mUnitID as i32)
+                    })
+                })
+                .unwrap_or(-1);
+            return Some(id);
         }
         EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
-            let cx = crate::gamecpp::records::complex_of(p[0] as usize);
-            let n = crate::gamecpp::records::with_unit(cx, |c| {
-                if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
-                    c.complex.mCargoRoom as i64
-                } else {
-                    c.complex.mCargo.len() as i64
-                }
-            });
+            let n = super::editor_form_ffi::editor_owner(p[1])
+                .and_then(|owner| {
+                    owner.inspect(std::panic::Location::caller(), |w| {
+                        let unit = w.units().get_by_handle(p[0] as u64)?;
+                        let c = w.units().get(unit.unit.mComplexUnit?)?;
+                        Some(if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
+                            c.complex.mCargoRoom as i64
+                        } else {
+                            c.complex.mCargo.len() as i64
+                        })
+                    })
+                })
+                .unwrap_or(0);
             return Some((n > 0) as i32);
         }
         EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),

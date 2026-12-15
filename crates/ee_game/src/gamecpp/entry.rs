@@ -399,7 +399,11 @@ fn load_game(name: &[u8]) {
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
 /// the game should quit (update_saved_games).
-pub fn ee_gamecpp_entry_parse_command_line(line: &[u8], session: &ee_sim::world::game_hooks::SharedWorld) -> bool {
+pub fn ee_gamecpp_entry_parse_command_line(
+    owner: &crate::sim_world::WorldCell,
+    line: &[u8],
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> bool {
     let commands = entry_commands(line);
     let mut result = true;
     for command in &commands {
@@ -409,7 +413,7 @@ pub fn ee_gamecpp_entry_parse_command_line(line: &[u8], session: &ee_sim::world:
                 host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries))
             }
             EntryCommand::UpdateSavedGames => {
-                super::saved_games::ee_gamecpp_update_saved_games(session);
+                super::saved_games::ee_gamecpp_update_saved_games(owner, session);
                 result = false;
             }
             EntryCommand::LoadGame(name) => load_game(name),
@@ -619,13 +623,13 @@ pub fn run(command_line: &str) -> i32 {
             }
             if initialized {
                 let shared = session.shared.clone();
-                super::startup::ee_gamecpp_startup_menu_screen(&shared.camera);
+                super::startup::ee_gamecpp_startup_menu_screen(world, &shared.camera);
                 super::startup::ee_gamecpp_startup_part2(world, session.shared);
                 crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }
-                if ee_gamecpp_entry_parse_command_line(command_line.as_bytes(), &shared) {
+                if ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared) {
                     #[cfg(not(test))]
                     {
                         initialized =

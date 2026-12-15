@@ -23,12 +23,16 @@ mod sys {
 use super::hud_views::{dispatch, ScreenWorld};
 
 impl ScreenWorld<'_> {
+    fn action_owner(&self) -> &crate::sim_world::WorldCell {
+        self.owner.expect("camera operation without a session owner")
+    }
+
     fn action_session(&self) -> &SharedWorld {
         self.queued_session.expect("camera operation outside the UI action queue")
     }
 
     fn action_camera(&self) -> CameraIoHost<'_> {
-        CameraIoHost(&self.action_session().camera)
+        CameraIoHost::new(self.action_owner(), &self.action_session().camera)
     }
 }
 
@@ -352,7 +356,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         _ if key == EE_SCREENS_GAH_CAM_UPDATE => {
-            crate::gamecpp::camera_host::update(screen.action_session(), f[0]);
+            crate::gamecpp::camera_host::update(screen.action_owner(), screen.action_session(), f[0]);
             0
         }
         (EE_SCREENS_GA_OP_MINI_MAP, EE_SCREENS_GA_MM_REFRESH) => {

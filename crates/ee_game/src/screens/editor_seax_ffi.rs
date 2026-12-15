@@ -21,6 +21,7 @@ mod sys {
 /// An op of the C++'s merged hosts in `ee_screenscpp_seax` (`EE_SCREENS_SEAX_SEA` + an `EE_SCREENS_SEA_*` op, `_SEW` +
 /// `EE_SCREENS_SEW_OP_*`, `_SEP` + `EE_SCREENS_SEP_*`, `_SEU` + `EE_SCREENS_SEU_*`).
 pub(crate) fn host(
+    owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
     p: usize,
     q: usize,
@@ -32,13 +33,15 @@ pub(crate) fn host(
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_seax_native::native(op, p, q, t.as_deref_mut(), i, f) {
+    let owner = owner.or_else(|| crate::screens::editor_form_ffi::editor_owner(0));
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f) {
         return r;
     }
     if let Some(r) = crate::screens::editor_tech::seax(op, p) {
         return r;
     }
-    sys::ee_screenscpp_seax(op, p as *mut c_void, q as *mut c_void, t, i, f)
+    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f)
 }
 
 /// Resolve class handles through the registered class table. An expired ghost
@@ -234,6 +237,6 @@ impl SeaxHost for Seax<'_> {
             }
             _ => {}
         }
-        host(op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f)
+        host(self.0, op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f)
     }
 }
