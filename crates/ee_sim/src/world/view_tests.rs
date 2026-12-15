@@ -509,21 +509,22 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let (classes_guard, classes) =
         crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new()), None, Some(UnitClass::new())]);
-    let t = read_token();
     let world = WorldView::fixture(&w);
     assert_eq!(world.handle(), addr(&*w) as u64);
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
     assert!(world.player(1).unwrap().has_computer_player());
-    assert_eq!(ClassView::count(&t), 3);
-    assert_eq!(ClassView::by_index(&t, 0).unwrap().handle(), classes[0]);
-    assert!(ClassView::by_index(&t, 1).is_none());
-    assert_eq!(ClassView::by_index(&t, 2).unwrap().handle(), classes[2]);
-    assert!(ClassView::by_index(&t, 3).is_none());
+    crate::world::unit_class::with_class_table(|table| {
+        assert_eq!(table.len(), 3);
+        assert_eq!(table.handle_at(0), Some(classes[0]));
+        assert!(table.at(1).is_none());
+        assert_eq!(table.handle_at(2), Some(classes[2]));
+        assert!(table.at(3).is_none());
+    });
     // no registered table: an empty one
     drop(classes_guard);
     let (_empty_guard, _) = crate::world::unit_class::install_test_classes(Vec::new());
-    assert_eq!(ClassView::count(&t), 0);
+    crate::world::unit_class::with_class_table(|table| assert!(table.is_empty()));
 }
 
 /// The HUD's reads (the UI thread lane): a selected group's units in place, the stats' own class and button.
@@ -533,9 +534,10 @@ fn group_and_stats_links() {
     let empty = crate::units::group_obj::detached(&[]);
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
-    let (_classes_guard, classes) = crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new())]);
-    let class = classes[0];
-    let mut s = UnitClassUpgrade::new(Some(crate::ids::ClassId::new(0)));
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let class = world.unit_classes_mut().insert(id, UnitClass::new());
+    let mut s = UnitClassUpgrade::new(Some(id));
     s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);
@@ -551,8 +553,9 @@ fn group_and_stats_links() {
     assert!(group.is_empty());
     assert_eq!(group.first_unit_handle(), 0);
     let stats = { super::view::StatsView::of(&t, addr(&*s) as u64) }.unwrap();
-    assert_eq!(stats.class_handle(), class);
-    assert_eq!(stats.class().unwrap().handle(), class);
+    let owner = stats.upgrade().class_id().unwrap();
+    assert_eq!(owner, id);
+    assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
     assert!(player.selected_group().is_none());

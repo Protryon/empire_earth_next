@@ -266,11 +266,6 @@ pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
-/// Raw pointer to a `UnitClass` from its handle (null for 0).
-pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
-    at_head(uc, 0)
-}
-
 /// A player's `RTSPlayer` record.
 pub fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
     at_head(pl, core::mem::offset_of!(Player, rts))
