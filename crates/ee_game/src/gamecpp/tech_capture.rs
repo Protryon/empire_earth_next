@@ -14,16 +14,17 @@ fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<
     classes
 }
 
-/// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
-pub fn ee_gamecpp_tech_capture_sweep() {
-    let players = crate::gamecpp::records::PublishedWorld::capture();
+/// TSWP (EETechCaptureSweep) over an explicit simulation owner and read token.
+pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &ee_sim::world::WorldRead) {
+    let Some(view) = token.view() else { return };
+    let count = view.num_players() as usize;
     let mut classes = None;
-    for p in 1..players.count {
-        let player = players.at(p as i64);
+    for p in 1..count {
+        let player = view.player(p).map_or(0, |pl| pl.handle() as usize);
         if player == 0 {
             continue;
         }
-        let Some((mut sweep, tech_sum)) = ee_sim::tech::store::with(|_, world| {
+        let Some((mut sweep, tech_sum)) = owner.inspect(|world| {
             classes.get_or_insert_with(|| class_technologies(world.unit_classes()));
             Sweep::prepare(world, player, p as i32)
         }) else {
@@ -35,9 +36,18 @@ pub fn ee_gamecpp_tech_capture_sweep() {
         checksum.add(b"EETechTree", tech_sum.verified());
         sweep.write_header(checksum.total());
         for &id in sweep.ids() {
-            ee_sim::tech::store::with(|_, world| sweep.write_node(world, id, classes));
+            owner.inspect(|world| sweep.write_node(world, id, classes));
         }
     }
+}
+
+/// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
+pub fn ee_gamecpp_tech_capture_sweep() {
+    crate::sim_world::WorldScope::with_current(|scope| {
+        if let Some(owner) = scope.owner {
+            capture_sweep(owner, scope.token());
+        }
+    });
 }
 
 #[cfg(test)]

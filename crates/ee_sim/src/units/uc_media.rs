@@ -180,16 +180,28 @@ impl ClassMedia {
             Self::Base(base) => return base_media(shared, base, player, load),
             Self::Buttons { tree, research, commands } => (tree, research, commands),
         };
+        #[cfg(not(test))]
+        struct ResearchButton {
+            tree: Option<crate::ids::TechTreeId>,
+            technology: i32,
+        }
+        #[cfg(not(test))]
+        impl super::player::PlayerQuery for ResearchButton {
+            type Output = Option<(ButtonHandle, Option<u32>)>;
+            fn read(self, world: &crate::World, _: u64) -> Self::Output {
+                let store = world.tech();
+                let node = store.tree_get(self.tree?, self.technology)?;
+                let button = store.fields(node).mButton;
+                let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
+                Some((button, calamity))
+            }
+        }
         research_assets(
             &research,
             commands,
             |technology| {
-                crate::tech::store::with(|store, _| {
-                    let node = store.tree_get(tree?, technology)?;
-                    let button = store.fields(node).mButton;
-                    let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
-                    Some((button, calamity))
-                })
+                use super::player::PlayerQuery;
+                ResearchButton { tree, technology }.query(player)
             },
             || kind_of(player) == EeUnitsPlayerKindTag::Human,
             |asset| match asset {

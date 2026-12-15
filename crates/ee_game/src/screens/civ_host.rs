@@ -15,12 +15,24 @@ use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 /// database query. A subsequent operation observes any intervening reload.
 #[derive(Default)]
 pub(crate) struct Host {
+    owner: Option<&'static crate::sim_world::WorldCell>,
     files: std::cell::OnceCell<CivilizationFiles>,
 }
 
 impl Host {
+    #[allow(dead_code)]
+    pub(crate) fn for_owner(owner: &'static crate::sim_world::WorldCell) -> Self {
+        Self { owner: Some(owner), files: std::cell::OnceCell::new() }
+    }
+
     pub(super) fn files(&self) -> &CivilizationFiles {
-        self.files.get_or_init(|| ee_sim::tech::store::with(|_, world| CivilizationFiles::from_world(world)))
+        let caller = std::panic::Location::caller();
+        self.files.get_or_init(|| {
+            let owner = self.owner.unwrap_or_else(|| {
+                crate::sim_world::WorldScope::with_current(|scope| scope.owner.expect("live civilization world"))
+            });
+            owner.inspect(caller, CivilizationFiles::from_world)
+        })
     }
 
     pub(super) fn tables(&self) -> &civ::CivTables {

@@ -325,3 +325,71 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     assert!(f.lists().history.is_empty());
     drop(old);
 }
+
+#[test]
+fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
+    use crate::cp::{Change, Owner, Selection};
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let make_cp = |land: u32| {
+        let mut p = Box::new(crate::world::Player::new_computer());
+        p.rts.mPlayerID = 1;
+        let f = &mut p.computer_mut().unwrap().fields;
+        f.mFavoriteLandType = land;
+        f.mLists = Some(Box::default());
+        p
+    };
+
+    let first_live = make_cp(11);
+    let first_live_handle = first_live.as_handle();
+    first.set_player(slot, first_live);
+    let first_staged_handle = first.register_unplaced_player(make_cp(12));
+
+    let second_staged_handle = second.register_unplaced_player(make_cp(22));
+    second.stage_player(slot, second_staged_handle as usize);
+
+    // Same slot index in both worlds resolves only installed players for `Slot`/`Installed`,
+    // while `Owner::Player` also finds staged players in its owning world only.
+    assert_eq!(Owner::Slot(1).select_in(&first).unwrap().as_handle(), first_live_handle);
+    assert!(Owner::Slot(1).select_in(&second).is_none());
+    assert!(Owner::Installed(second_staged_handle).select_in(&second).is_none());
+    assert_eq!(
+        Owner::Player(first_staged_handle).select_in(&first).unwrap().computer().unwrap().fields.mFavoriteLandType,
+        12
+    );
+    assert!(Owner::Player(first_staged_handle).select_in(&second).is_none());
+
+    second.install_player_from_handle(slot, second_staged_handle);
+    LoadedPlayer {
+        player: first_live_handle,
+        snapshot: EeCpFields { mFavoriteLandType: 51, mLists: Some(Box::default()), ..Default::default() },
+        loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 61, ..Default::default() },
+        live: true,
+    }
+    .apply_in(&mut first)
+    .enqueue();
+    LoadedPlayer {
+        player: second_staged_handle,
+        snapshot: EeCpFields { mFavoriteLandType: 71, mLists: Some(Box::default()), ..Default::default() },
+        loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 81, ..Default::default() },
+        live: true,
+    }
+    .apply_in(&mut second)
+    .enqueue();
+
+    first.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
+    second.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
+    let first_fixups = first.shared.fixups.clone();
+    first_fixups.run(|task| assert!(task.apply(&mut first).is_none()));
+    // Running `first`'s fixup queue leaves `second`'s pending restore untouched.
+    assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);
+    assert_eq!(first.computer_player(slot).unwrap().fields.mPopulationCap, 61);
+    assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 0);
+
+    let second_fixups = second.shared.fixups.clone();
+    second_fixups.run(|task| assert!(task.apply(&mut second).is_none()));
+    assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 71);
+    assert_eq!(second.computer_player(slot).unwrap().fields.mPopulationCap, 81);
+    assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);
+}

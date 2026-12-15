@@ -95,9 +95,13 @@ pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) 
 
 /// The epoch's name (the current epoch's, or `epoch`'s) posted, then the group panel refreshed.
 fn show_epoch_name(tree: P, epoch: Option<i64>) {
-    let epoch = epoch.unwrap_or_else(|| ob::with_tree(tree, |t| t.mCurrentEpoch as i64));
-    let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as i32;
-    ob::with_tree_mut(tree, |t| t.mEpochNameID = title);
+    let id = ob::live_tree(tree);
+    ob::write_tech(|w| {
+        let s = w.tech_mut();
+        let epoch = epoch.unwrap_or_else(|| s.tree_fields(id).mCurrentEpoch as i64);
+        let title = s.epoch_title_id(epoch as i32);
+        s.tree_fields_mut(id).mEpochNameID = title;
+    });
     // gUserInterface->PostShowEpochName()
     crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
@@ -119,7 +123,7 @@ fn verify_failed(line: i64) {
 pub struct Game;
 impl Game {
     pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
-        store::with(|_, world| ee_sim::tech::nodes::TreeWalk::new(self, world, ob::live_tree(tree)))
+        ee_sim::tech::nodes::TreeWalk::in_owner(self, ob::owner_cell(), ob::live_tree(tree))
     }
 }
 
@@ -207,13 +211,13 @@ pub(crate) fn load_database(cell: &crate::sim_world::WorldCell, file: P) -> i32 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
 pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
     let tree = ob::live_tree(tree);
-    store::with(|s, _| s.node_keys(tree, (!all).then_some(epoch)).collect())
+    ob::read_tech(|w| w.tech().node_keys(tree, (!all).then_some(epoch)).collect())
 }
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
 /// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
 pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32, out: *mut c_void) {
-    let (carbon, price) = store::with(|_, world| {
+    let (carbon, price) = ob::read_tech(|world| {
         let carbon = ee_sim::world::WorldView::from_world(world).is_some_and(|v| v.using_carbon());
         (carbon, PreparedCost::in_world(world, node, unit_class))
     });
@@ -224,16 +228,18 @@ pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32
     crate::gamecpp::wstr::assign(out as P, &text);
 }
 
-pub(crate) use ee_sim::tech::tree_objects::tree_player;
+pub(crate) fn tree_player(tree: P) -> P {
+    ob::read_tech(|w| ee_sim::tech::tree_objects::tree_owner_in(w, ob::live_tree(tree)) as P)
+}
 
 /// Changes the epoch's lists (no host call inside `f`).
 fn with_lists<R>(epoch: TechNodeId, f: impl FnOnce(&mut store::EpochLists) -> R) -> R {
-    store::with_mut(|s| f(s.lists_mut(epoch).expect("an epoch's lists")))
+    ob::write_tech(|w| f(w.tech_mut().lists_mut(epoch).expect("an epoch's lists")))
 }
 
 /// The epoch's nodes, in their map's order.
 pub(crate) fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
-    store::epoch_nodes(epoch)
+    ob::read_tech(|w| w.tech().epoch_nodes(epoch))
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.
@@ -246,7 +252,7 @@ pub fn node_ids(tree: P) -> Vec<i32> {
 pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) {
     let player = player as P;
     for node in epoch_nodes(epoch) {
-        if let Some(unit_class) = store::with(|_, world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
+        if let Some(unit_class) = ob::read_tech(|world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
             crate::preload::set_unit_class_media(player, unit_class as i64);
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }

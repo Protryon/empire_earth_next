@@ -80,6 +80,16 @@ impl store::TechStore {
         self.epochs.count
     }
 
+    /// `EETechTreeEpochOf` in this database: an epoch's own id, else the block the node was loaded in, else -1.
+    pub fn epoch_of(&self, id: i32) -> i32 {
+        self.epochs.epoch_of(id)
+    }
+
+    /// Loaded title string, default epoch name, or the game options' random epoch in this database.
+    pub fn epoch_title_id(&self, epoch: i32) -> i32 {
+        self.epochs.title_id(epoch)
+    }
+
     /// Keep the previous epoch count until the entire file has been read.
     pub fn begin_database(&mut self) {
         self.epochs.node_epochs.clear();
@@ -170,7 +180,7 @@ impl EpochCatalog {
 
 /// Loaded title string, default epoch name, or the game options' random epoch.
 pub fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
-    store::with(|s, _| s.epochs.title_id(epoch))
+    store::with(|s, _| s.epoch_title_id(epoch))
 }
 
 #[cfg(test)]

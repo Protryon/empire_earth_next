@@ -8,10 +8,10 @@
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
-use crate::tech::nodes::{ActiveTree, BoundTree, EeTechNodeDataFields};
+use crate::tech::nodes::{ActiveTree, BoundTree, EeTechNodeDataFields, EeTechNodeFields};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
-use crate::units::player::PlayerQuery;
+use crate::units::player::{PlayerMutation, PlayerQuery};
 use crate::units::player_units::{Roster, UnitQuery};
 use crate::units::rec;
 use crate::units::rust_goal::GoalOp;
@@ -26,10 +26,64 @@ fn h(n: Option<TechNodeId>) -> i64 {
     to::handle(n)
 }
 
+enum NodeRead {
+    BuildTime(TechNodeId),
+    Fields(TechNodeId),
+    Data(TechNodeId),
+    Available(TechNodeId),
+    NewClass(TechNodeId),
+}
+
+struct NodeAnswer {
+    number: i64,
+    flag: bool,
+    fields: Option<EeTechNodeFields>,
+    data: EeTechNodeDataFields,
+}
+
+impl PlayerQuery for NodeRead {
+    type Output = NodeAnswer;
+    fn read(self, world: &crate::World, _: u64) -> NodeAnswer {
+        let mut out = NodeAnswer { number: 0, flag: false, fields: None, data: EeTechNodeDataFields::default() };
+        match self {
+            Self::BuildTime(node) => out.number = i64::from(to::build_time(world, node)),
+            Self::Fields(node) => out.fields = Some(*world.tech().fields(node)),
+            Self::Data(node) => {
+                if let Some(d) = world.tech().node_data(node) {
+                    out.data = d.fields;
+                }
+            }
+            Self::Available(node) => out.flag = world.tech().is_available(node),
+            Self::NewClass(node) => {
+                let effect = world
+                    .tech()
+                    .research_step(node, Some(0), None)
+                    .1
+                    .and_then(|step| step.effect)
+                    .expect("researched event effect");
+                out.number = i64::from(effect.mNewUnitClass);
+            }
+        }
+        out
+    }
+}
+
+struct SetNodeAllowed {
+    node: TechNodeId,
+    allowed: bool,
+}
+
+impl PlayerMutation for SetNodeAllowed {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        world.tech_mut().fields_mut(self.node).mIsAllowed = self.allowed;
+    }
+}
+
 /// `node->GetBuildTime()`.
 fn build_time(n: Option<TechNodeId>) -> i64 {
     #[cfg(not(test))]
-    return crate::tech::store::with(|_, world| i64::from(to::build_time(world, n.expect("a live tech node"))));
+    return NodeRead::BuildTime(n.expect("a live tech node")).query(0).number;
     #[cfg(test)]
     {
         let _ = n;
@@ -38,23 +92,36 @@ fn build_time(n: Option<TechNodeId>) -> i64 {
 }
 
 /// Changes a node's record (the statements pass a live node).
-fn update<R>(n: Option<TechNodeId>, f: impl FnOnce(&mut crate::tech::nodes::EeTechNodeFields) -> R) -> R {
-    to::with_node_mut(n.expect("a live tech node"), f)
+fn set_allowed(n: Option<TechNodeId>, allowed: bool) {
+    SetNodeAllowed { node: n.expect("a live tech node"), allowed }.apply();
 }
 
 /// A node's record (a copy; the statements pass a live node).
-fn fields(n: Option<TechNodeId>) -> crate::tech::nodes::EeTechNodeFields {
-    to::with_node(n.expect("a live tech node"), |f| *f)
-}
-
-/// `player->mTechnologies->Get(id)`.
-fn node_of(player: usize, id: i64) -> Option<TechNodeId> {
-    crate::tech::nodes::PlayerTechnology(id as i32).query(player as u64)
+fn fields(n: Option<TechNodeId>) -> EeTechNodeFields {
+    NodeRead::Fields(n.expect("a live tech node")).query(0).fields.expect("live tech node fields")
 }
 
 /// `node->mData` (zeroed without node or data).
 fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
-    n.and_then(crate::tech::store::data_fields).unwrap_or_default()
+    n.map_or_else(EeTechNodeDataFields::default, |id| NodeRead::Data(id).query(0).data)
+}
+
+struct PlayerTechAvailable(i32);
+
+impl PlayerQuery for PlayerTechAvailable {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech().is_available(n))
+    }
+}
+
+struct PlayerHasTree;
+
+impl PlayerQuery for PlayerHasTree {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        crate::tech::nodes::active_tree(world, player).is_some()
+    }
 }
 
 struct ResearchOwner {
@@ -132,7 +199,7 @@ pub(crate) fn research_unit(unit: u64, tech: i64) {
 
 /// `node->GetIsAvailable()` (the statements pass a live node).
 fn available(n: Option<TechNodeId>) -> bool {
-    to::is_available(n.expect("a live tech node"))
+    NodeRead::Available(n.expect("a live tech node")).query(0).flag
 }
 
 /// `node->mData->mUnitClass`.
@@ -246,7 +313,7 @@ impl ResearchHost for crate::units::cu_body::game::Game {
         build_time(nd(node)) as i32
     }
     fn set_node_allowed(&mut self, _unit: u64, node: u64, allowed: bool) {
-        update(nd(node), |f| f.mIsAllowed = allowed);
+        set_allowed(nd(node), allowed);
     }
     fn node_allowed(&mut self, _unit: u64, node: u64) -> bool {
         fields(nd(node)).mIsAllowed
@@ -390,19 +457,40 @@ const UCA_FIGHTERS: [i32; 3] =
 
 /// Select a carrier fighter only if the player's technology is both available and allowed.
 pub(crate) fn carrier_fighter(player: i32, priority: usize) -> Option<usize> {
-    let node = crate::tech::nodes::PlayerTechnology(*UCA_FIGHTERS.get(priority)?).query(Roster::Slot(player as usize));
-    (available(node) && fields(node).mIsAllowed).then(|| node_class(node) as usize)
+    struct CarrierFighter(i32);
+    impl PlayerQuery for CarrierFighter {
+        type Output = Option<usize>;
+        fn read(self, world: &crate::World, player: u64) -> Option<usize> {
+            let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
+            let tech = world.tech();
+            (tech.is_available(node) && tech.fields(node).mIsAllowed)
+                .then(|| tech.node_data(node).map_or(0, |d| d.fields.mUnitClass as usize))
+        }
+    }
+    CarrierFighter(*UCA_FIGHTERS.get(priority)?).query(Roster::Slot(player as usize))
 }
 
 /// A missing technology drops the order. A missing class only disallows the node.
 pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
-    let Product { node: Some(node), class, .. } = TechnologyClass(tech).query(Roster::OwnerOf(unit)) else {
-        return false;
-    };
-    if check_class && class.unwrap_or(0) == 0 {
-        to::with_node_mut(node, |f| f.mIsAllowed = false);
+    struct RepairTechnology {
+        unit: u64,
+        tech: i32,
+        check_class: bool,
     }
-    true
+    impl PlayerMutation for RepairTechnology {
+        type Output = bool;
+        fn apply_in(self, world: &mut crate::World) -> bool {
+            let player = Roster::OwnerOf(self.unit).resolve(world);
+            let Product { node: Some(node), class, .. } = TechnologyClass(self.tech).read(world, player) else {
+                return false;
+            };
+            if self.check_class && class.unwrap_or(0) == 0 {
+                world.tech_mut().fields_mut(node).mIsAllowed = false;
+            }
+            true
+        }
+    }
+    RepairTechnology { unit, tech, check_class }.apply()
 }
 
 /// Keep the index when the technology exists but its calamity slot is empty.
@@ -445,7 +533,7 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
         GoalOp::TechTreeGet => UnitQuery::Unit(a)
             .read(|world, handle| Some(h(ResearchOwner::read(world, handle)?.technology(world, i0 as i32))))??,
-        GoalOp::PlayerHasTech => i64::from(to::player_tree(a as usize) != 0),
+        GoalOp::PlayerHasTech => i64::from(PlayerHasTree.query(a)),
         GoalOp::ResearchClass => {
             let (tree, tech) = UnitQuery::Unit(b).read(|world, handle| {
                 let tree = ActiveTree.read(world, a);
@@ -457,18 +545,8 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
             }
             0
         }
-        GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
-        GoalOp::NodeNewClass => {
-            let node = nd(a).expect("a live tech node");
-            crate::tech::store::with(|store, _| {
-                let effect = store
-                    .research_step(node, Some(0), None)
-                    .1
-                    .and_then(|step| step.effect)
-                    .expect("researched event effect");
-                i64::from(effect.mNewUnitClass)
-            })
-        }
+        GoalOp::PlayerTechAvailable => i64::from(PlayerTechAvailable(i0 as i32).query(a)),
+        GoalOp::NodeNewClass => NodeRead::NewClass(nd(a).expect("a live tech node")).query(0).number,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
         GoalOp::NodeId => data(nd(a)).mID as i64,
         GoalOp::NodeKind => data(nd(a)).mKind as i64,
@@ -479,7 +557,7 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
 
 #[cfg(not(test))]
 pub(super) fn tech_available(player: u64, technology: i64) -> bool {
-    available(node_of(player as usize, technology))
+    PlayerTechAvailable(technology as i32).query(player)
 }
 
 /// Both the command's range and the goal's class come from the caster's
@@ -508,7 +586,7 @@ impl Caster {
 }
 
 pub(super) fn space_wall_available(player: u64) -> bool {
-    available(node_of(player as usize, T::kTechWallSpace as i64))
+    PlayerTechAvailable(T::kTechWallSpace as i32).query(player)
 }
 
 #[cfg(test)]

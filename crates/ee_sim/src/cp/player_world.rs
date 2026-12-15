@@ -83,11 +83,12 @@ pub(super) fn can_move_on(unit: u64, terrain: i32) -> bool {
 }
 
 pub(super) fn obsolete(unit: u64) -> bool {
-    let node = super::read_unit(unit, |w, u| {
+    super::read_unit(unit, |w, u| {
         let tree = u.player_in(w)?.player().objects.mTechnologies?;
         let class = u.class_in(w)?;
-        w.tech().tree_get(tree, class.unit_class().fields.mTechnology)
+        let node = w.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        Some(w.tech().is_obsolete(node))
     })
-    .flatten();
-    node.is_some_and(crate::tech::tree_objects::is_obsolete)
+    .flatten()
+    .unwrap_or(false)
 }

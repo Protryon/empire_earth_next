@@ -122,7 +122,7 @@ impl World {
     }
     fn rec(&mut self, id: i32) -> RecMut {
         let n = self.find(id);
-        let (f, d) = (rd(n), data(n));
+        let (f, d) = (self.node_fields(n), self.node_data(n));
         RecMut { id: n, f, d, was: (f, d) }
     }
     fn with_tree<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
@@ -130,6 +130,9 @@ impl World {
     }
     fn with_tree_mut<R>(&mut self, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
         store::with_tree_mut(self.tree, f)
+    }
+    fn saved_copy(&self) -> EeTechTreeSaved {
+        self.with_tree(|t| t.mSaved.as_deref().cloned().unwrap_or_default())
     }
     fn epoch_index(&self, n: TechNodeId) -> Option<usize> {
         self.epochs.iter().position(|&e| e == n)
@@ -180,9 +183,10 @@ impl TechHost for World {
         2
     }
     fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-        self.log.push(format!("research {}", id_of(n)));
+        let id = self.node_id(n);
+        self.log.push(format!("research {id}"));
         if self.epoch_index(n).is_some() {
-            epoch_research(self, self.t(), n, id_of(n), unit)
+            epoch_research(self, self.t(), n, id, unit)
         } else {
             node_research(self, n, unit)
         }
@@ -206,7 +210,8 @@ impl TechHost for World {
         self.log.push(format!("step {id} {action}"))
     }
     fn walk(&mut self, kind: i32, with_tree: bool, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
-        self.log.push(format!("walk {kind} {a} {b} {result} {} {}", i32::from(with_tree), node.map_or(-1, id_of)))
+        let node_id = node.map_or(-1, |n| self.node_id(n));
+        self.log.push(format!("walk {kind} {a} {b} {result} {} {node_id}", i32::from(with_tree)))
     }
     fn capture_epochs(&mut self, change: EpochChange) {
         self.log.push(format!("epochs {change:?}"))
@@ -228,13 +233,15 @@ impl TechHost for World {
         if !self.media_effects.is_empty() {
             return self.media_effects.len() as i32;
         }
-        self.effects.get(&id_of(n)).map_or(0, |v| v.len() as i32)
+        let id = self.node_id(n);
+        self.effects.get(&id).map_or(0, |v| v.len() as i32)
     }
     fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
         if !self.media_effects.is_empty() {
             return self.media_effects[index as usize];
         }
-        let [mKind, mUnitClass, mTechnology] = self.effects[&id_of(n)][index as usize];
+        let id = self.node_id(n);
+        let [mKind, mUnitClass, mTechnology] = self.effects[&id][index as usize];
         crate::scenario::event::EeScenarioEvEffect { mKind, mUnitClass, mTechnology, ..Default::default() }
     }
     fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
@@ -265,7 +272,7 @@ impl TechHost for World {
         self.log.push(format!("show epoch {id}"))
     }
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
-        data(node).mUnitClass == 77
+        self.node_data(node).mUnitClass == 77
     }
     fn media(&mut self, _: &crate::tech::area_records::AreaRecords, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
@@ -469,7 +476,7 @@ fn a_saved_tree_loads_and_applies_back() {
     let bt = b.t();
     assert_eq!(tree_load(&mut b, bt, 0, 0x118), 0);
     assert!(b.with_tree(|t| t.mIsLoaded));
-    let saved = bt.saved_copy();
+    let saved = b.saved_copy();
     assert_eq!(saved.researched, vec![0, 1000, 0]);
     assert_eq!(saved.obsolete, vec![1001]);
     assert_eq!(saved.editor_obsoleted, vec![2000]);
@@ -508,7 +515,7 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     assert_eq!(tree_load(&mut w, t, 0, 0xe9), 0);
     assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 2);
     assert_eq!(w.rec(2).f.mCurrentSOL, 9);
-    assert_eq!(w.t().saved_copy().researched, vec![0, 1, 2]);
+    assert_eq!(w.saved_copy().researched, vec![0, 1, 2]);
     // the wonders' read fails: nothing more
     let mut b = game();
     b.file = VecDeque::from(vec![3, 1, 0]);
@@ -746,4 +753,239 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
     assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
     assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
     store::remove_tree(id);
+}
+
+#[test]
+fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_isolated() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel, UpgradePlan};
+    use crate::tech::civilization::UpgradeBudget;
+    use crate::tech::pricing::PreparedCost;
+    use crate::tech::tech_ids::DatabaseEntry;
+    use crate::units::player_objects::HumanPlayerHandle;
+    use crate::units::player_save::SaveCtx;
+    use crate::world::game_hooks::{GameWorld, WorldAccess};
+    use crate::world::unit_class_fields::ButtonHandle;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+    use std::sync::{Arc, Mutex};
+
+    struct TestOwner(Mutex<WorldAccess>);
+    impl TestOwner {
+        fn new() -> Self {
+            Self(Mutex::new(WorldAccess::new(crate::World::new())))
+        }
+    }
+    impl GameWorld for TestOwner {
+        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.lock().unwrap().read(caller, f);
+        }
+        fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.0.lock().unwrap().write(caller, f);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct RecordingGame {
+        researched: Arc<Mutex<Vec<(TechTreeId, i32)>>>,
+    }
+    impl std::fmt::Debug for RecordingGame {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("RecordingGame")
+        }
+    }
+    impl TechGame for RecordingGame {
+        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
+        fn update_interface(&self, _: TechTreeId, _: bool) {}
+        fn on_researched(&self, tree: TechTreeId, id: i32) {
+            self.researched.lock().unwrap().push((tree, id));
+        }
+        fn count_research(&self, _: TechTreeId) {}
+        fn count_epoch(&self, _: TechTreeId) {}
+        fn set_epoch_stat(&self, _: TechTreeId, _: i32) {}
+        fn unload_unit_media(&self, _: TechTreeId, _: i32) {}
+        fn is_local(&self, _: TechTreeId) -> bool {
+            false
+        }
+        fn show_epoch_name(&self, _: TechTreeId, _: i32) {}
+        fn verify_failed(&self, line: i32) {
+            panic!("unexpected tech verify failure at {line}");
+        }
+        fn media(&self, _: &crate::tech::area_records::AreaRecords, _: usize, _: Media, _: i32, _: bool) {}
+    }
+
+    fn install_catalog(world: &mut crate::World, base_food: i32, civ_base_cost: i32, title: i32) {
+        world.unload_technology_database();
+        let store = world.tech_mut();
+        let global = store.global_tree();
+        store.begin_database();
+        for epoch_id in [0, 1] {
+            let epoch = store.prepare_epoch(global, epoch_id as usize);
+            store.load_database_epoch(
+                epoch,
+                DatabaseEntry {
+                    record: EeTechTreeRecord {
+                        mID: epoch_id,
+                        mEpoch: epoch_id,
+                        mObsoleteEpoch: 14,
+                        mRequiredSOL: 1,
+                        mTitleID: title + epoch_id,
+                        mCost2: 500 + base_food,
+                        ..Default::default()
+                    },
+                    classes: Vec::new(),
+                    button: ButtonHandle::NONE,
+                },
+            );
+            if epoch_id == 0 {
+                let node = store.prepare_node(epoch);
+                store.load_database_node(
+                    node,
+                    DatabaseEntry {
+                        record: EeTechTreeRecord {
+                            mID: 1074,
+                            mObsoleteEpoch: 14,
+                            mCost2: base_food,
+                            mFactor1: 0.5,
+                            mUnitClass: 1,
+                            mMakesUnit: 1,
+                            mCountsTowardEpoch: 1,
+                            mAvailableWithEpoch: 1,
+                            mKind: 2,
+                            mPrerequisite1: 0,
+                            mPrerequisite2: -1,
+                            mPrerequisite3: -1,
+                            mPrerequisite4: -1,
+                            ..Default::default()
+                        },
+                        classes: vec![1, 2],
+                        button: ButtonHandle::NONE,
+                    },
+                );
+                store.index_database_node(epoch, 0, node);
+            }
+        }
+        store.finish_database(global, 2);
+        let civ = store.civ_mut();
+        civ.categories = vec![EeTechCivCategory { mNameID: title, mCost: 10, mUnitSet: 0, ..Default::default() }];
+        civ.levels = vec![vec![EeTechCivLevel { mValue: 0.25, mBonus: civ_base_cost as f32 / 100.0 }]];
+    }
+
+    fn setup_players(
+        world: &mut crate::World,
+        game: Arc<dyn TechGame>,
+        live_scale: f32,
+        staged_scale: f32,
+    ) -> (u64, TechTreeId, u64, TechTreeId) {
+        let mut building = UnitClass::new();
+        building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        building.fields.mDomains = 1;
+        building.fields.mCanSetRallyPoint = true;
+        world.unit_classes_mut().insert(ClassId::new(1), building);
+
+        let make_player = |world: &mut crate::World, scale: f32, points: u32| {
+            let mut up = UnitClassUpgrade::new(Some(ClassId::new(1)));
+            up.fields.mCostScale = scale;
+            let up_handle = world.register_upgrade(up);
+            let tree = world.tech_mut().create_player_tree(Some(game.clone()));
+            assert!(world.tech_mut().begin_copy(tree).is_none());
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.fields.mJITManufacturing = false;
+            pl.civilization.mAvailablePoints = points;
+            pl.objects.upgrades = vec![0, up_handle];
+            pl.objects.mTechnologies = Some(tree);
+            (pl, tree)
+        };
+
+        let slot = PlayerId::new(1).unwrap();
+        let (live_box, live_tree) = make_player(world, live_scale, 40);
+        let live_handle = live_box.as_handle();
+        world.set_player(slot, live_box);
+        world.tech_mut().tree_fields_mut(live_tree).mPlayerIndex = 1;
+
+        let (staged_box, staged_tree) = make_player(world, staged_scale, 40);
+        let staged_handle = world.register_unplaced_player(staged_box);
+        let tf = world.tech_mut().tree_fields_mut(staged_tree);
+        tf.mPlayerIndex = 1;
+        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle as usize);
+
+        (live_handle, live_tree, staged_handle, staged_tree)
+    }
+
+    let first_game = Arc::new(RecordingGame::default());
+    let second_game = Arc::new(RecordingGame::default());
+    let first = TestOwner::new();
+    let second = TestOwner::new();
+    let first_owner: &dyn GameWorld = &first;
+    let second_owner: &dyn GameWorld = &second;
+
+    // Load an initial catalog into `first`, then reload a different catalog with the same IDs.
+    first_owner.update(|w| install_catalog(w, 60, 15, 41000));
+    first_owner.update(|w| install_catalog(w, 100, 35, 42000));
+    second_owner.update(|w| install_catalog(w, 240, 25, 43000));
+
+    let (first_live, first_live_tree, first_staged, first_staged_tree) =
+        first_owner.update(|w| setup_players(w, first_game.clone(), 1.5, 2.0));
+    let (second_live, second_live_tree, second_staged, second_staged_tree) =
+        second_owner.update(|w| setup_players(w, second_game.clone(), 0.5, 3.0));
+    // Identical arena indices in independent worlds must stay strictly isolated.
+    assert_eq!(first_live_tree, second_live_tree);
+    assert_eq!(first_staged_tree, second_staged_tree);
+
+    // Interleave tree walks across the two independent worlds without touching any global world.
+    TreeWalk::in_owner(first_game.as_ref(), first_owner, first_live_tree).set_epoch(0);
+    TreeWalk::in_owner(second_game.as_ref(), second_owner, second_live_tree).set_epoch(0);
+    TreeWalk::in_owner(first_game.as_ref(), first_owner, first_live_tree).research(1074, None);
+
+    first_owner.inspect(|w| {
+        let live_node = w.tech().tree_get(first_live_tree, 1074).unwrap();
+        let staged_node = w.tech().tree_get(first_staged_tree, 1074).unwrap();
+        assert!(w.tech().fields(live_node).mIsResearched);
+        assert!(!w.tech().fields(staged_node).mIsResearched);
+        assert_eq!(w.tech().epoch_title_id(0), 42000);
+        // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 150);
+        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(2, 1.0), 75);
+        // Staged player in the same slot index uses its own upgrade scale (2.0 -> 200), not the live player's.
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 200);
+        assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
+        assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
+        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+    });
+
+    second_owner.inspect(|w| {
+        let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
+        let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
+        // Researching 1074 in `first` must not affect `second`, even though tree/node IDs match.
+        assert!(!w.tech().fields(live_node).mIsResearched);
+        assert!(!w.tech().fields(staged_node).mIsResearched);
+        assert_eq!(w.tech().epoch_title_id(0), 43000);
+        // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 120);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 720);
+        assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
+        assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
+    });
+
+    // Save from `first` and load into `second`'s staged tree through explicit owners.
+    let mut file = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+    assert_eq!(save_player_tree_in(first_owner, first_live_tree, SaveCtx::from_ptr(&mut file)), 0);
+    file.state_mut().set_position(0, 0);
+    assert_eq!(
+        load_player_tree_in(
+            second_owner,
+            second_staged_tree,
+            SaveCtx::from_ptr(&mut file),
+            crate::save_versions::CURRENT
+        ),
+        0
+    );
+    TreeWalk::in_owner(second_game.as_ref(), second_owner, second_staged_tree).apply_saved_state(false, true);
+    second_owner.inspect(|w| {
+        let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
+        let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
+        assert!(!w.tech().fields(live_node).mIsResearched);
+        assert!(w.tech().fields(staged_node).mIsResearched);
+    });
 }

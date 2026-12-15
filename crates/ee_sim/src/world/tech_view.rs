@@ -13,6 +13,7 @@ use crate::world::view::{PlayerView, Record, RecordRead};
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
     id: TechTreeId,
+    store: Option<&'t store::TechStore>,
     _t: PhantomData<&'t RecordRead>,
 }
 
@@ -21,14 +22,20 @@ pub struct TechTreeView<'t> {
 #[derive(Clone, Copy)]
 pub struct NodeView<'t> {
     id: TechNodeId,
+    store: Option<&'t store::TechStore>,
     _t: PhantomData<&'t RecordRead>,
 }
 
 impl<'t> PlayerView<'t> {
+    /// `mTechnologies` bound to `world`'s technology store.
+    pub fn tech_tree_in(&self, world: &'t crate::World) -> Option<TechTreeView<'t>> {
+        let id = self.player().objects.mTechnologies?;
+        Some(TechTreeView::from_world(world, id))
+    }
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
         let id = self.player().objects.mTechnologies?;
-        Some(TechTreeView { id, _t: PhantomData })
+        Some(TechTreeView { id, store: None, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     pub fn computer_fields(&self) -> Record<'t, EeCpFields> {
@@ -38,10 +45,18 @@ impl<'t> PlayerView<'t> {
 }
 
 impl<'t> TechTreeView<'t> {
+    /// The view of the tree `id` in `store`.
+    pub fn from_store(store: &'t store::TechStore, id: TechTreeId) -> Self {
+        TechTreeView { id, store: Some(store), _t: PhantomData }
+    }
+    /// The view of the tree `id` in `world`.
+    pub fn from_world(world: &'t crate::World, id: TechTreeId) -> Self {
+        Self::from_store(world.tech(), id)
+    }
     /// The view of the tree `id`.
     pub fn of_id(token: &'t RecordRead, id: TechTreeId) -> Self {
         let _ = token;
-        TechTreeView { id, _t: PhantomData }
+        TechTreeView { id, store: None, _t: PhantomData }
     }
     /// The view of the tree `handle` ([`TechTreeId::to_raw`]; None for 0).
     pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
@@ -54,29 +69,56 @@ impl<'t> TechTreeView<'t> {
     pub fn handle(&self) -> u64 {
         self.id.to_raw()
     }
+    /// Reads the tree's record (`EeTechTreeFields`) from `world`.
+    pub fn with_fields_in<R>(&self, world: &crate::World, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+        f(world.tech().tree_fields(self.id))
+    }
     /// Reads the tree's record (`EeTechTreeFields`) in a short window.
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-        store::with_tree(self.id, f)
+        match self.store {
+            Some(s) => f(s.tree_fields(self.id)),
+            None => store::with_tree(self.id, f),
+        }
     }
     /// Changes the tree's record (a write through a view: the scenario hosts' statements).
     pub fn update<R>(&self, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
         store::with_tree_mut(self.id, f)
     }
+    /// `mCurrentEpoch` in `world`.
+    pub fn current_epoch_in(&self, world: &crate::World) -> i64 {
+        world.tech().tree_fields(self.id).mCurrentEpoch as i64
+    }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
-        store::with_tree(self.id, |t| t.mCurrentEpoch as i64)
+        self.with_fields(|t| t.mCurrentEpoch as i64)
+    }
+
+    pub fn node_in(&self, world: &'t crate::World, id: i64) -> Option<NodeView<'t>> {
+        world.tech().tree_get(self.id, id as i32).map(|id| NodeView::from_world(world, id))
     }
 
     pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
-        store::tree_get(self.id, id as i32).map(|id| NodeView { id, _t: PhantomData })
+        let found = match self.store {
+            Some(s) => s.tree_get(self.id, id as i32),
+            None => store::tree_get(self.id, id as i32),
+        };
+        found.map(|id| NodeView { id, store: self.store, _t: PhantomData })
     }
 }
 
 impl<'t> NodeView<'t> {
+    /// The view of the node `id` in `store`.
+    pub fn from_store(store: &'t store::TechStore, id: TechNodeId) -> Self {
+        NodeView { id, store: Some(store), _t: PhantomData }
+    }
+    /// The view of the node `id` in `world`.
+    pub fn from_world(world: &'t crate::World, id: TechNodeId) -> Self {
+        Self::from_store(world.tech(), id)
+    }
     /// The view of the node `id`.
     pub fn of_id(token: &'t RecordRead, id: TechNodeId) -> Self {
         let _ = token;
-        NodeView { id, _t: PhantomData }
+        NodeView { id, store: None, _t: PhantomData }
     }
     /// The view of the node a host call names by its handle ([`TechNodeId::to_raw`]; None for 0).
     pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
@@ -90,17 +132,31 @@ impl<'t> NodeView<'t> {
     pub fn handle(&self) -> u64 {
         self.id.to_raw()
     }
+    /// The node's record (`EeTechNodeFields`, a copy) in `world`.
+    pub fn fields_in(&self, world: &crate::World) -> EeTechNodeFields {
+        *world.tech().fields(self.id)
+    }
     /// The node's record (`EeTechNodeFields`, a copy)
     pub fn fields(&self) -> EeTechNodeFields {
-        store::fields(self.id)
+        match self.store {
+            Some(s) => *s.fields(self.id),
+            None => store::fields(self.id),
+        }
     }
     /// Changes the node's record (a write through a view: the scenario hosts' statements).
     pub fn update<R>(&self, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
         store::update(self.id, f)
     }
+    /// `mData`'s record (`EeTechNodeDataFields`, a copy) in `world`.
+    pub fn data_in(&self, world: &crate::World) -> Option<EeTechNodeDataFields> {
+        world.tech().node_data(self.id).map(|d| d.fields)
+    }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy; None while the node has no data)
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
-        store::data_fields(self.id)
+        match self.store {
+            Some(s) => s.node_data(self.id).map(|d| d.fields),
+            None => store::data_fields(self.id),
+        }
     }
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {

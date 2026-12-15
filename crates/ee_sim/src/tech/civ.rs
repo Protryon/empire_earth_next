@@ -764,28 +764,26 @@ pub struct UpgradePlan {
 }
 
 impl UpgradePlan {
+    pub fn in_world(world: &crate::World, upgrade: EeTechCivUpgrade) -> Self {
+        let changes =
+            find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
+        let tables = &world.tech().civ;
+        let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
+            let level = tables.lookup_level(upgrade)?;
+            let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
+            Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
+        });
+        Self {
+            index: upgrade & LEVEL_MASK,
+            targets,
+            capture: world.shared.recording.active().then(|| super::capture_rec::CivilizationFiles::from_world(world)),
+        }
+    }
+
     pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
         // Rules and database tables are immutable during play. Release both
         // guards before calling the class, sight and research services.
-        let changes =
-            find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
-        super::store::with(|store, world| {
-            let tables = &store.civ;
-            let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
-                let level = tables.lookup_level(upgrade)?;
-                let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
-                Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
-            });
-            Self {
-                index: upgrade & LEVEL_MASK,
-                targets,
-                capture: world
-                    .shared
-                    .recording
-                    .active()
-                    .then(|| super::capture_rec::CivilizationFiles::from_world(world)),
-            }
-        })
+        super::store::with(|_, world| Self::in_world(world, upgrade))
     }
 
     pub fn unit_types(&self) -> &[u32] {

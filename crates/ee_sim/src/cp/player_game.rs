@@ -25,7 +25,6 @@ use super::{read_unit, UnitKey};
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
-use crate::world::tech_view::NodeView;
 use crate::world::view::{ClassView, PlayerView, RecordRead, UnitView, WorldView};
 
 use super::player_world as pw;
@@ -38,8 +37,10 @@ fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<
     RecordRead::scope(|t| crate::cp::cp_class_view(t, class).map(f))
 }
 
-fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| crate::units::rec::node_view(t, node).map(f))
+fn is_node_epoch(world: &crate::World, node: u64) -> bool {
+    crate::ids::TechNodeId::from_raw(node)
+        .and_then(|n| world.tech().node_data(n))
+        .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
 }
 
 fn ptr_mut<T>(h: u64) -> *mut T {
@@ -67,6 +68,7 @@ impl Cp {
     fn with_player<R>(&self, f: impl FnOnce(&crate::world::player::Player) -> R) -> R {
         crate::units::player::with_player(self.ctx.player, f).expect("ee_sim::cp: null player handle")
     }
+    #[allow(dead_code)]
     fn with_player_mut<R>(&self, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> R {
         crate::units::player::with_player_mut(self.ctx.player, f).expect("ee_sim::cp: null player handle")
     }
@@ -82,12 +84,6 @@ impl Cp {
         super::Owner::Player(self.me())
             .read(|w, owner| PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect())
             .unwrap_or_default()
-    }
-    fn has_tree(&self) -> bool {
-        self.with_player(|p| p.objects.mTechnologies.is_some())
-    }
-    fn is_epoch(&self, id: i64) -> bool {
-        pw::is_epoch(id as i32)
     }
     fn cheat_on(&self, cheat: i64) -> bool {
         self.session().switches().cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
@@ -133,10 +129,16 @@ impl Cp {
             .flatten()
     }
     fn scope(&self, method: u32) -> Scope {
-        Scope::open(&self.ctx, method, true)
+        Scope::open_in(&self.ctx, None, method, true)
+    }
+    fn scope_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope {
+        Scope::open_in(&self.ctx, Some(owner), method, true)
     }
     fn place_scope(&self, method: u32) -> Scope {
-        Scope::open(&self.ctx, method, false)
+        Scope::open_in(&self.ctx, None, method, false)
+    }
+    fn place_scope_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope {
+        Scope::open_in(&self.ctx, Some(owner), method, false)
     }
     fn placement(&self) -> Option<std::sync::Arc<super::placement::EeCpPlacementObj>> {
         self.cp_objects().placement
@@ -174,11 +176,25 @@ struct Scope {
 }
 
 impl Scope {
-    fn open(ctx: &EeCpPlaceCtx, method: u32, events: bool) -> Scope {
+    fn open_in(
+        ctx: &EeCpPlaceCtx,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        method: u32,
+        events: bool,
+    ) -> Scope {
         Scope {
-            s: std::cell::RefCell::new(pc::scope_begin(&ctx.session.shared.recording, ctx.player, method, events)),
+            s: std::cell::RefCell::new(pc::scope_begin_in(
+                owner,
+                &ctx.session.shared.recording,
+                ctx.player,
+                method,
+                events,
+            )),
             events,
         }
+    }
+    fn close_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        pc::scope_end_in(Some(owner), self.s.get_mut().take(), self.events);
     }
     fn i(&self, w: i64) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
@@ -293,13 +309,11 @@ pub fn ee_cp_pl_construct(player: u64) {
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
 
-fn set_combat_state(cp: &Cp, state: u32) {
-    cp.with_player_mut(|p| {
-        if state != p.saved.mCombatState {
-            p.computer_mut().expect("computer player").fields.mNextEnableTime = 0;
-        }
-        p.saved.mCombatState = state;
-    });
+fn set_combat_state_on(p: &mut crate::world::player::Player, state: u32) {
+    if state != p.saved.mCombatState {
+        p.computer_mut().expect("computer player").fields.mNextEnableTime = 0;
+    }
+    p.saved.mCombatState = state;
 }
 
 /// `SetCitizenPercentage`.
@@ -401,16 +415,34 @@ fn work_out_population(cp: &Cp) {
     pg::work_out_population(&cp.ctx);
 }
 
+fn work_out_population_in(cp: &Cp, owner: &dyn crate::world::game_hooks::GameWorld) {
+    let s = cp.scope_in(owner, cpev::WORK_OUT_POPULATION);
+    pg::work_out_population(&cp.ctx);
+    s.close_in(owner);
+}
+
 fn regroup(cp: &Cp) {
     let _s = cp.scope(cpev::REGROUP);
     // SAFETY: as above
     pg::regroup(&cp.ctx);
 }
 
+fn regroup_in(cp: &Cp, owner: &dyn crate::world::game_hooks::GameWorld) {
+    let s = cp.scope_in(owner, cpev::REGROUP);
+    pg::regroup(&cp.ctx);
+    s.close_in(owner);
+}
+
 fn update_groups(cp: &Cp) {
     let _s = cp.scope(cpev::UPDATE_GROUPS);
     // SAFETY: as above
     pg::update_groups(&cp.ctx);
+}
+
+fn update_groups_in(cp: &Cp, owner: &dyn crate::world::game_hooks::GameWorld) {
+    let s = cp.scope_in(owner, cpev::UPDATE_GROUPS);
+    pg::update_groups(&cp.ctx);
+    s.close_in(owner);
 }
 
 fn center_count(cp: &Cp) -> usize {
@@ -484,27 +516,24 @@ pub fn ee_cp_pl_avoids_enemies(player: u64, unit: u64) -> bool {
     r
 }
 
-/// Tech node `node`'s `mData->mID` (-1: no data; the node is its Rust record).
-fn tech_id(node: u64) -> i64 {
-    with_node_view(node, |n| n.id()).unwrap_or(-1)
-}
-
 /// `CanAfford` (`EECPNextCanAfford`): an epoch is free with the epochs cheat, else EEPlayer's check.
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
 pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
-    let (player_id, has_tree, difficulty, session) = super::Owner::Player(player)
+    let (player_id, has_tree, difficulty, session, epoch) = super::Owner::Player(player)
         .read(|world, p| {
             let difficulty =
                 crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
-            (p.raw_id() as u64, p.objects.mTechnologies.is_some(), difficulty, p.ai_session().clone())
+            (
+                p.raw_id() as u64,
+                p.objects.mTechnologies.is_some(),
+                difficulty,
+                p.ai_session().clone(),
+                is_node_epoch(world, node),
+            )
         })
         .expect("ee_sim::cp: null player handle");
-    let epoch = node != 0 && {
-        let id = tech_id(node);
-        id >= 0 && id < crate::tech::tech_ids::ee_tech_epoch_count() as i64
-    };
     if epoch && has_tree && session.switches().cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
         return true;
     }
@@ -758,7 +787,9 @@ pub fn ee_cp_pl_pay_improvement(player: u64, class: u64, improvement: i32) {
 /// As [`ee_cp_pl_set_combat_state`]; `tech` is a live technology.
 pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
     let cp = Cp::of(player);
-    let epoch = cp.is_epoch(tech_id(tech));
+    let (epoch, before) = super::Owner::Player(player)
+        .read(|world, p| (is_node_epoch(world, tech), p.saved.mResourceCaps))
+        .expect("ee_sim::cp: null player handle");
     if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
         return;
     }
@@ -766,7 +797,6 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
         pk::own_pay(player, tech, unit_type, fraction);
         return;
     }
-    let before = cp.with_player(|p| p.saved.mResourceCaps);
     pk::own_pay(player, tech, unit_type, fraction);
     let (cost, facts) = super::Owner::Player(player)
         .read(|world, owner| {
@@ -1003,22 +1033,28 @@ struct EpochWalk {
 }
 
 impl PlayerMutation for ReachEpoch {
-    type Output = Option<EpochWalk>;
+    type Output = (bool, Option<EpochWalk>);
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        let tree = w.player_by_handle(self.player)?.objects.mTechnologies?;
-        let loading = WorldView::from_world(w).is_some_and(|v| v.loading_saved_game());
-        let tech = w.tech_mut();
-        if !loading {
-            let epoch = tech.tree_fields(tree).mCurrentEpoch;
-            if let Some(node) = tech.tree_get(tree, epoch) {
-                tech.fields_mut(node).mCurrentSOL = 0;
+        if !(0..w.tech().epoch_count()).contains(&self.epoch) {
+            return (false, None);
+        }
+        let walk = (|| {
+            let tree = w.player_by_handle(self.player)?.objects.mTechnologies?;
+            let loading = WorldView::from_world(w).is_some_and(|v| v.loading_saved_game());
+            let tech = w.tech_mut();
+            if !loading {
+                let epoch = tech.tree_fields(tree).mCurrentEpoch;
+                if let Some(node) = tech.tree_get(tree, epoch) {
+                    tech.fields_mut(node).mCurrentSOL = 0;
+                }
             }
-        }
-        let id = tech.tree_get(tree, self.epoch)?;
-        if !tech.node(id)?.is_epoch() {
-            return None;
-        }
-        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
+            let id = tech.tree_get(tree, self.epoch)?;
+            if !tech.node(id)?.is_epoch() {
+                return None;
+            }
+            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
+        })();
+        (true, walk)
     }
 }
 
@@ -1048,9 +1084,8 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::EPOCH_REACHED);
     s.i(epoch as i64);
-    let real = cp.is_epoch(epoch as i64);
+    let (real, node) = (ReachEpoch { player, epoch }).apply();
     if real {
-        let node = ReachEpoch { player, epoch }.apply();
         enter_epoch(&cp, epoch, node);
     }
 }
@@ -1061,27 +1096,24 @@ pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
     let cp = Cp::of(player);
-    if cp.is_epoch(epoch as i64) {
-        use crate::units::player::PlayerQuery;
-        struct MediaEpoch(i32);
-        impl PlayerQuery for MediaEpoch {
-            type Output = Option<(EpochWalk, usize)>;
-            fn read(self, world: &crate::World, player: u64) -> Self::Output {
-                let id = world.player_by_handle(player)?.objects.mTechnologies?;
-                let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
-                let owner = crate::tech::tree_objects::TreeOwner(id).read(world, 0);
-                let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
-                Some((EpochWalk { tree, node }, owner as usize))
+    use crate::units::player::PlayerQuery;
+    struct MediaEpoch(i32);
+    impl PlayerQuery for MediaEpoch {
+        type Output = Option<(EpochWalk, usize)>;
+        fn read(self, world: &crate::World, player: u64) -> Self::Output {
+            if !(0..world.tech().epoch_count()).contains(&self.0) {
+                return None;
             }
-        }
-        if let Some((walk, owner)) = MediaEpoch(epoch).query(cp.ctx.player) {
-            walk.tree.walk().epoch_media(walk.node, 7, loaded, owner);
+            let id = world.player_by_handle(player)?.objects.mTechnologies?;
+            let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
+            let owner = crate::tech::tree_objects::tree_owner_in(world, id);
+            let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
+            Some((EpochWalk { tree, node }, owner as usize))
         }
     }
-}
-
-fn civ_name(cp: &Cp) -> Vec<u8> {
-    cp.with_player(|p| p.names.mCivilizationFile.bytes_vec())
+    if let Some((walk, owner)) = MediaEpoch(epoch).query(cp.ctx.player) {
+        walk.tree.walk().epoch_media(walk.node, 7, loaded, owner);
+    }
 }
 
 struct CivilizationChoice {
@@ -1089,11 +1121,12 @@ struct CivilizationChoice {
     file: Option<&'static [u8]>,
 }
 
-fn choose_civilization(cp: &Cp) -> CivilizationChoice {
-    let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
-    let (epoch, waterless, space) = super::Owner::Player(cp.me())
-        .read(|world, owner| {
-            let epoch = owner.objects.mTechnologies.map_or(100000, |id| world.tech().tree_fields(id).mCurrentEpoch);
+fn choose_civilization(cp: &Cp, owner: &dyn crate::world::game_hooks::GameWorld) -> CivilizationChoice {
+    let s = cp.scope_in(owner, cpev::CHOOSE_CIVILIZATION);
+    let (epoch, waterless, space) = owner
+        .inspect(|world| {
+            let player = super::Owner::Player(cp.me()).select_in(world)?;
+            let epoch = player.objects.mTechnologies.map_or(100000, |id| world.tech().tree_fields(id).mCurrentEpoch);
             let map = WorldView::from_world(world).and_then(|header| header.map());
             let (waterless, space) = map
                 .map(|view| {
@@ -1102,7 +1135,7 @@ fn choose_civilization(cp: &Cp) -> CivilizationChoice {
                     (flags & ops::MAP_WATERLESS == ops::MAP_WATERLESS, map.terrain.is_space_map())
                 })
                 .unwrap_or_default();
-            (epoch, waterless, space)
+            Some((epoch, waterless, space))
         })
         .expect("registered player");
     let file = pg::choose_civilization(&cp.ctx, epoch, waterless, space);
@@ -1117,12 +1150,13 @@ fn trace_manager(cp: &Cp, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
+fn trace_start(cp: &Cp, owner: &dyn crate::world::game_hooks::GameWorld, entries: &[crate::ai::manifest::Entry]) {
     if !cp.trace_on() {
         return;
     }
     let id = cp.id();
-    let (difficulty, cheating, cost100, aggression, extra) = cp.ctx.read_fields(|f| {
+    let (difficulty, cheating, cost100, aggression, extra) = owner.inspect(|w| {
+        let f = &w.player_by_handle(cp.me()).expect("registered player").computer().expect("computer player").fields;
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     });
     let cheats = cp.session().switches().cheats(id, cp.ctx.lobby_options().mDifficulty);
@@ -1153,26 +1187,52 @@ fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     crate::ai::next_game::next_state_get(cp.me_ptr());
-    if cp.placement().is_none() || !cp.has_tree() {
+    let (ready, regroup_pending) = scripts.owner.inspect(|w| {
+        let p = w.player_by_handle(cp.me()).expect("registered player");
+        let computer = p.computer().expect("computer player");
+        (computer.objects.placement.is_some() && p.objects.mTechnologies.is_some(), computer.fields.mRegroupPending)
+    });
+    if !ready {
         return;
     }
-    if cp.ctx.read_fields(|f| f.mRegroupPending) {
-        update_groups(cp);
-        cp.ctx.edit_fields(|f| f.mRegroupPending = false);
+    if regroup_pending {
+        update_groups_in(cp, scripts.owner);
+        scripts.owner.update(|w| {
+            w.player_by_handle_mut(cp.me())
+                .expect("registered player")
+                .computer_mut()
+                .expect("computer player")
+                .fields
+                .mRegroupPending = false;
+        });
     }
-    let (combat, attacks, damaged) = cp.with_player(|p| {
+    let (combat, attacks, damaged) = scripts.owner.inspect(|w| {
+        let p = w.player_by_handle(cp.me()).expect("registered player");
         (p.saved.mCombatState, p.fields.mNumAttacks, p.computer().expect("computer player").fields.mLastDamagedTime)
     });
     if combat == 2 && attacks == 0 && time.wrapping_sub(damaged as u32) > 60000 {
-        set_combat_state(cp, 1);
-        cp.ctx.edit_fields(|f| {
+        scripts.owner.update(|w| {
+            let p = w.player_by_handle_mut(cp.me()).expect("registered player");
+            set_combat_state_on(p, 1);
+            let f = &mut p.computer_mut().expect("computer player").fields;
             f.mBuildingDamaged = false;
             f.mCitizenDamaged = false;
         });
     }
-    if time >= cp.ctx.read_fields(|f| f.mNextPopulationTime) as u32 {
-        work_out_population(cp);
-        cp.ctx.edit_fields(|f| f.mNextPopulationTime = time.wrapping_add(60000) as _);
+    let due_population = scripts.owner.inspect(|w| {
+        let f = &w.player_by_handle(cp.me()).expect("registered player").computer().expect("computer player").fields;
+        time >= f.mNextPopulationTime as u32
+    });
+    if due_population {
+        work_out_population_in(cp, scripts.owner);
+        scripts.owner.update(|w| {
+            w.player_by_handle_mut(cp.me())
+                .expect("registered player")
+                .computer_mut()
+                .expect("computer player")
+                .fields
+                .mNextPopulationTime = time.wrapping_add(60000) as _;
+        });
     }
     crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
@@ -1224,14 +1284,14 @@ impl Update {
             if cp.cheat_on(ops::CHEAT_REVEAL) {
                 crate::units::tile_sight_host::explore_unseen(player);
             }
-            trace_start(&cp, scripts.catalog);
+            trace_start(&cp, scripts.owner, scripts.catalog);
             let regroup_islands =
                 scripts.owner.update(|world| PlayerTimers::StartIslandExpansion(player).apply_in(world));
             if regroup_islands {
-                regroup(&cp);
+                regroup_in(&cp, scripts.owner);
             }
             if cp.ctx.lobby_options().mLoadType == 0 {
-                choice = Some(choose_civilization(&cp));
+                choice = Some(choose_civilization(&cp, scripts.owner));
             }
         }
         Self { cp, saved, starting, choice }
@@ -1246,17 +1306,16 @@ impl Update {
         let player = cp.me();
         if starting {
             if let Some(CivilizationChoice { scope, file }) = choice {
-                if let Some(name) = file {
-                    // As before, remember the selection even if the file couldn't be loaded.
-                    scripts.owner.update(|w| {
-                        w.player_by_handle_mut(player)
-                            .expect("registered player")
-                            .names
-                            .mCivilizationFile
-                            .assign_bytes(name)
-                    });
-                }
-                scope.i(ops::civ_hash(&civ_name(&cp)) as i32 as i64);
+                let civ_bytes = scripts.owner.update(|w| {
+                    let p = w.player_by_handle_mut(player).expect("registered player");
+                    if let Some(name) = file {
+                        // As before, remember the selection even if the file couldn't be loaded.
+                        p.names.mCivilizationFile.assign_bytes(name);
+                    }
+                    p.names.mCivilizationFile.bytes_vec()
+                });
+                scope.i(ops::civ_hash(&civ_bytes) as i32 as i64);
+                scope.close_in(scripts.owner);
             }
             let extra = cp.cheat_on(ops::CHEAT_EXTRA);
             scripts.owner.update(|w| {
@@ -1428,10 +1487,10 @@ fn restore_managers(cp: &Cp, major: u32, minor: u32, result: i32) -> i32 {
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when
 /// the file is closed), in its PLCE scope (TEST ONLY: a load records the result and the state after, a save the state
 /// before and the result).
-fn placement_file(c: &SaveCtx, load: bool) -> i32 {
+fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
     let cp = &c.cp;
-    let placement = cp.placement();
-    let s = cp.place_scope(if load { plce::LOAD } else { plce::SAVE });
+    let placement = cp.ctx.placement.clone();
+    let s = cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
     if !load {
         s.state(placement.as_deref());
     }
@@ -1457,18 +1516,20 @@ fn placement_file(c: &SaveCtx, load: bool) -> i32 {
     if load {
         s.state(placement.as_deref());
     }
+    s.close_in(c.owner);
     result
 }
 
 /// The save's callback context: the player and its file.
-struct SaveCtx {
+struct SaveCtx<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp,
     file: u64,
     major: u32,
     minor: u32,
 }
 
-impl save::Sections for SaveCtx {
+impl save::Sections for SaveCtx<'_> {
     fn load_placement(&mut self, _: &mut SaveFile) -> i32 {
         placement_file(self, true)
     }
@@ -1526,7 +1587,7 @@ pub fn ee_cp_pl_save(
     );
     let (now, snapshot) = file_snapshot(owner, player);
     let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { cp, file, major, minor };
+    let mut c = SaveCtx { owner, cp, file, major, minor };
     let mut sf = SaveFile::new(&mut stream);
     save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
 }
@@ -1549,7 +1610,7 @@ pub fn ee_cp_pl_load(
         game,
     );
     let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { cp, file, major, minor };
+    let mut c = SaveCtx { owner, cp, file, major, minor };
     let mut loaded = EeCpLoaded::default();
     let mut sf = SaveFile::new(&mut stream);
     // File operations call the live placement and centre handlers. Never borrow
@@ -1633,19 +1694,18 @@ pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i
     struct Candidate {
         kind: i32,
         unit_type: i32,
-        node: crate::ids::TechNodeId,
-        scenario_obsolete: bool,
+        node_obsolete: bool,
         first: i32,
-        builder: Option<(crate::ids::TechNodeId, bool)>,
+        builder: Option<bool>,
         eligible: bool,
     }
 
-    let epoch = if (0..crate::tech::tech_ids::epoch_count()).contains(&epoch) { epoch } else { 0 };
     let candidates = super::Owner::Player(ctx.player)
         .read(|w, player| {
             let mut candidates = Vec::new();
             let Some(tree) = player.objects.mTechnologies else { return candidates };
             let tech = w.tech();
+            let epoch = if (0..tech.epoch_count()).contains(&epoch) { epoch } else { 0 };
             for (_, class) in w.classes() {
                 let f = &class.fields;
                 if !f.mIsEnabled {
@@ -1687,7 +1747,7 @@ pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i
                     .ok()
                     .and_then(|index| w.unit_classes().at(index))
                     .and_then(|b| tech.tree_get(tree, b.fields.mTechnology as i32))
-                    .map(|id| (id, tech.fields(id).mScenEditorObsoleted));
+                    .map(|id| tech.is_obsolete(id) || tech.fields(id).mScenEditorObsoleted);
                 let eligible = ops::is_favorite(&facts, domain, |set| {
                     let set = set as i32 as usize;
                     (!crate::app::unit_sets::is_empty_in(w, set))
@@ -1696,8 +1756,7 @@ pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i
                 candidates.push(Candidate {
                     kind: f.mAIKind as i32,
                     unit_type: f.mUnitType as i32,
-                    node,
-                    scenario_obsolete: tech.fields(node).mScenEditorObsoleted,
+                    node_obsolete: tech.is_obsolete(node) || tech.fields(node).mScenEditorObsoleted,
                     first,
                     builder,
                     eligible,
@@ -1712,12 +1771,12 @@ pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i
         .into_iter()
         .filter_map(|c| {
             // Even a class excluded by its unit set still performs the original
-            // technology walks and, if applicable, the PLCE count.
-            if crate::tech::tree_objects::is_obsolete(c.node) || c.scenario_obsolete {
+            // technology checks and, if applicable, the PLCE count.
+            if c.node_obsolete {
                 return None;
             }
-            let (builder, obsolete) = c.builder?;
-            if (crate::tech::tree_objects::is_obsolete(builder) || obsolete) && count_own(&cp, c.first) <= 0 {
+            let builder_obsolete = c.builder?;
+            if builder_obsolete && count_own(&cp, c.first) <= 0 {
                 return None;
             }
             c.eligible.then_some((c.kind, c.unit_type))

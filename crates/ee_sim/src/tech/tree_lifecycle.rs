@@ -39,7 +39,7 @@ impl TechStore {
         id
     }
 
-    fn begin_copy(&mut self, tree: TechTreeId) -> Option<ReplaceEpoch> {
+    pub(crate) fn begin_copy(&mut self, tree: TechTreeId) -> Option<ReplaceEpoch> {
         let source = self.global_tree();
         assert_ne!(tree, source);
         let src = self.tree_fields(source);
@@ -133,7 +133,7 @@ impl crate::World {
     }
 }
 
-struct ReplaceEpoch {
+pub(crate) struct ReplaceEpoch {
     source: TechTreeId,
     remaining: std::ops::Range<usize>,
     dst: TechNodeId,
@@ -149,43 +149,82 @@ impl ReplaceEpoch {
 }
 
 #[cfg(not(test))]
-pub(crate) fn copy_database(tree: TechTreeId) {
-    let mut pending = store::with_mut(|s| s.begin_copy(tree));
+#[derive(Clone, Copy)]
+struct LifecycleAccess<'a>(Option<&'a dyn crate::world::game_hooks::GameWorld>);
+
+#[cfg(not(test))]
+impl LifecycleAccess<'_> {
+    fn read<R>(self, f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
+        match self.0 {
+            Some(owner) => owner.inspect(|w| f(w.tech(), w)),
+            None => store::with(f),
+        }
+    }
+
+    fn write<R>(self, f: impl FnOnce(&mut TechStore) -> R) -> R {
+        match self.0 {
+            Some(owner) => owner.update(|w| f(w.tech_mut())),
+            None => store::with_mut(f),
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn copy_database_with(access: LifecycleAccess<'_>, tree: TechTreeId) {
+    let mut pending = access.write(|s| s.begin_copy(tree));
     while let Some(epoch) = pending {
         for &node in &epoch.old {
-            delete_node(node);
+            delete_node(access, node);
         }
-        pending = store::with_mut(|s| epoch.resume(s, tree));
+        pending = access.write(|s| epoch.resume(s, tree));
     }
+}
+
+#[cfg(not(test))]
+#[allow(dead_code)]
+pub(crate) fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
+    copy_database_with(LifecycleAccess(Some(owner)), tree);
+}
+
+#[cfg(not(test))]
+pub(crate) fn copy_database(tree: TechTreeId) {
+    copy_database_with(LifecycleAccess(None), tree);
 }
 
 /// Release the children first, then unload this record's media and restore
 /// its class buttons. Re-resolve the player after each external operation.
 #[cfg(not(test))]
-fn delete_node(id: TechNodeId) {
-    if is_epoch(id) {
-        for child in store::epoch_nodes(id) {
-            delete_node(child);
+fn delete_node(access: LifecycleAccess<'_>, id: TechNodeId) {
+    let children = access.read(|s, _| s.node(id).is_some_and(store::TechNode::is_epoch).then(|| s.epoch_nodes(id)));
+    if let Some(children) = children {
+        for child in children {
+            delete_node(access, child);
         }
-        store::with_mut(|s| s.lists_mut(id).expect("epoch").nodes.clear());
+        access.write(|s| s.lists_mut(id).expect("epoch").nodes.clear());
     }
-    let node = store::fields(id);
-    if node.mIsUnitMediaLoaded {
-        let player = TreeOwner(node.mTree.expect("player tree")).query(0);
-        if player != 0 {
-            let class = store::data_fields(id).expect("loaded unit technology").mUnitClass;
-            crate::units::host_fwd::player_class_media(
-                player,
-                class as i32,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
+    let loaded_media = access.read(|s, world| {
+        let node = s.fields(id);
+        if !node.mIsUnitMediaLoaded {
+            return None;
         }
+        let player = tree_owner_in(world, node.mTree.expect("player tree"));
+        (player != 0).then(|| (player, s.node_data(id).expect("loaded unit technology").fields.mUnitClass))
+    });
+    if let Some((player, class)) = loaded_media {
+        crate::units::host_fwd::player_class_media(
+            player,
+            class as i32,
+            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+        );
     }
-    let classes = with_node_data(id, |d| d.unit_classes().to_vec()).unwrap_or_default();
+    let classes = access.read(|s, _| s.node_data(id).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
     for class in classes {
-        let player = TreeOwner(node.mTree.expect("player tree")).query(0);
-        if player != 0 {
-            let button = store::fields(id).mButton.raw();
+        let button_swap = access.read(|s, world| {
+            let node = s.fields(id);
+            let player = tree_owner_in(world, node.mTree.expect("player tree"));
+            (player != 0).then_some((player, node.mButton.raw()))
+        });
+        if let Some((player, button)) = button_swap {
             crate::units::player_body::swap_class_button_media(
                 &mut crate::units::group_host::GameGroups,
                 player,
@@ -195,19 +234,31 @@ fn delete_node(id: TechNodeId) {
             );
         }
     }
-    store::with_mut(|s| s.retire_node(id));
+    access.write(|s| s.retire_node(id));
 }
 
 #[cfg(not(test))]
-pub(crate) fn delete_tree(id: TechTreeId) {
-    let epochs = store::with_tree_mut(id, |tree| {
+fn delete_tree_with(access: LifecycleAccess<'_>, id: TechTreeId) {
+    let epochs = access.write(|s| {
+        let tree = s.tree_fields_mut(id);
         tree.mSaved = None;
         tree.take_epochs()
     });
     for epoch in epochs {
-        delete_node(epoch);
+        delete_node(access, epoch);
     }
-    store::remove_tree(id);
+    access.write(|s| s.remove_tree(id));
+}
+
+#[cfg(not(test))]
+#[allow(dead_code)]
+pub(crate) fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechTreeId) {
+    delete_tree_with(LifecycleAccess(Some(owner)), id);
+}
+
+#[cfg(not(test))]
+pub(crate) fn delete_tree(id: TechTreeId) {
+    delete_tree_with(LifecycleAccess(None), id);
 }
 
 #[cfg(test)]
