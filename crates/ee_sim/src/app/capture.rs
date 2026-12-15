@@ -262,6 +262,36 @@ mod tests {
     }
 
     #[test]
+    fn damage_rows_and_effect_points_replay_from_their_supplied_recording() {
+        use crate::combat::{
+            capture::{records, replay, tag},
+            captured::effect_weapon_point,
+            damage_table::prepare_damage_tables,
+            geometry::{EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_POINT},
+            DAMAGE_COLUMNS,
+        };
+        let bytes = recorded(|owner| {
+            let rows = [[7; DAMAGE_COLUMNS], [23; DAMAGE_COLUMNS]];
+            prepare_damage_tables(owner, &rows, 0.01, 0.75, 1.25);
+            let input = EeCombatWeaponIn {
+                kind: EE_COMBAT_WEAPON_KIND_POINT,
+                list_present: 1,
+                chain: 1,
+                scale: 2.,
+                point: [3., 1., 4.],
+                ..Default::default()
+            };
+            effect_weapon_point(owner, 3, &input, &[[1.; 16], [2.; 16]], &mut [0.; 3]);
+        });
+        let records = records(&bytes).unwrap();
+        assert_eq!(records.iter().map(|r| r.tag).collect::<Vec<_>>(), [tag(b"CBDT"), tag(b"CBDT"), tag(b"CBEW")]);
+        assert_eq!(&records[2].payload[..4], &3i32.to_le_bytes());
+        for record in &records {
+            assert_eq!(replay(record), Some(Ok(true)));
+        }
+    }
+
+    #[test]
     fn held_combat_records_never_reach_the_writer() {
         let bytes = recorded(|owner| {
             owner.with_stream(|s| s.filters.held = true);
