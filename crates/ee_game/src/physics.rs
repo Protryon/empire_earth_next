@@ -468,11 +468,6 @@ fn cstr(text: &str) -> Vec<u8> {
     bytes
 }
 
-/// `physics->mRandom.SetSeed(seed)` (no 0 -> 1 fix-up; a seed is taken as its low 32 bits).
-pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
-    object(physics as P).shared.random.set_seed(seed);
-}
-
 macro_rules! get {
     ($p:expr, $f:ident) => {
         object($p).shared.clock.saved().$f
