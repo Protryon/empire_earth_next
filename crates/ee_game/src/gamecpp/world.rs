@@ -348,7 +348,7 @@ fn world_clear(w: P) {
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(w);
+        super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);

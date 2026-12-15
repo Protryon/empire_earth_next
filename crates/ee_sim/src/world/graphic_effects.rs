@@ -195,6 +195,19 @@ impl GraphicEffects {
         let Some(index) = kind.media_index() else { return Vec::new() };
         self.by_kind.read().unwrap().get(index).cloned().unwrap_or_default()
     }
+    /// An explicit graphic takes precedence. Otherwise draw once even if
+    /// the kind has no media. Release the table locks before the draw,
+    /// which can invoke a trace observer.
+    pub fn media(&self, effect: usize, random: &ee_base::random::RandomStream) -> usize {
+        let (object, kind) = self.read(effect, |row| (row.object, row.fields.mKind)).unwrap_or_default();
+        if object != 0 {
+            return object;
+        }
+        let list = self.kind_list(GraphicKind(kind));
+        let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
+        list.get(pick as usize).copied().unwrap_or(0)
+    }
+
     pub fn ids(&self) -> Vec<u32> {
         self.ids.lock().unwrap().iter().copied().collect()
     }
@@ -252,4 +265,20 @@ fn capture_restores_the_latest_detail_for_its_own_catalog() {
     });
     assert_eq!(left.detail(), 0);
     assert_eq!(right.detail(), 1);
+}
+
+#[test]
+fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
+    let table = GraphicEffects::default();
+    let random = ee_base::random::RandomStream::default();
+    let mut expected = ee_base::random::EeURandom::default();
+    let direct = table.fixture(Default::default(), 31);
+    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    assert_eq!(table.media(direct, &random), 31);
+    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(table.media(fallback, &random), 0);
+    assert_eq!(random.seed(), expected.next_in_series());
+    table.file_media(&[(32, Some(5)), (33, Some(4))]);
+    assert_eq!(table.media(fallback, &random), 33);
+    assert_eq!(random.seed(), expected.next_in_series());
 }

@@ -119,7 +119,7 @@ pub fn ee_sim_driver_start() {
 }
 
 /// After every communications tick (gPlatSimAfterTick: the physics thread, under the world's write lock).
-pub fn ee_sim_driver_after_tick() {
+pub fn ee_sim_driver_after_tick(random: &ee_base::random::RandomStream) {
     if let Some(d) = driver::driver() {
         // the sounds' mixer and scavenger run on the game's clock, so a channel is free at the same game time in
         // every run
@@ -127,7 +127,7 @@ pub fn ee_sim_driver_after_tick() {
         if physics.present {
             ee_audio::sound::managerobj::advance_game_clock(i64::from(physics.game_ms));
         }
-        d.after_tick();
+        d.after_tick(random);
     }
 }
 

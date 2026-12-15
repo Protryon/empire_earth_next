@@ -41,11 +41,11 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep() {
+pub fn ee_gamecpp_capture_statistics_sweep(random: &ee_base::random::RandomStream) {
     if !capture_record::active() || super::records::g_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world());
+    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world(), random);
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::new(u32::from_le_bytes(*b"WSTA"));

@@ -25,10 +25,6 @@ pub fn world_stats_suffix(suffix: i32) -> String {
     }
 }
 
-fn random(low: f32, high: f32) -> f32 {
-    crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[low, high]) as f32
-}
-
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
 /// screen.
 fn record_flags(w: P) -> u32 {
@@ -90,7 +86,7 @@ fn record_of(w: P, o: &Score, history_end_time: i32) -> StatsRecord {
 }
 
 /// EEWorld::RecordStatistics on `world`.
-pub fn ee_gamecpp_world_record_statistics(world: P) {
+pub fn ee_gamecpp_world_record_statistics(world: P, random: &ee_base::random::RandomStream) {
     let w = world;
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
@@ -125,8 +121,12 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
         end_time,
         ..Default::default()
     };
-    let mut scoring =
-        Scoring { slots: Vec::with_capacity(count), time: end_time as u32, flags: record_flags(w), random };
+    let mut scoring = Scoring {
+        slots: Vec::with_capacity(count),
+        time: end_time as u32,
+        flags: record_flags(w),
+        random: |low: f32, high: f32| random.generate() * (high - low) + low,
+    };
     for i in 0..count {
         let handle = super::records::g_player(i) as u64;
         let (player, data) = with_player(handle, |pl| {
