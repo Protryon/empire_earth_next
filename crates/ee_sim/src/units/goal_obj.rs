@@ -251,16 +251,55 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    allocate(|_| Some((kind, arg, ()))).expect("a resolved goal needs no targets").0
+    allocate(|_| Some((GoalSeed::Bare(kind), arg, ()))).expect("a resolved goal needs no targets").0
 }
 
-/// Resolve the constructor inputs and stamp the new arena entry in one
-/// borrow. A missing required target must not consume a goal number.
-pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(u8, bool, T)>) -> Option<(u64, T)> {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let (kind, arg, inputs) = prepare(world)?;
+/// Constructors with no external callbacks initialize the arena record at
+/// allocation. The others need an address before they can acquire references.
+pub(super) enum GoalSeed {
+    Bare(u8),
+    Ground([f32; 3]),
+    Location(crate::units::location::EeUnitsLocationGoal),
+    Explore,
+    Patrol,
+    Saved(u8),
+}
+
+impl GoalSeed {
+    pub(super) fn insert_in(self, world: &mut World, arg: bool, registered: bool) -> Option<u64> {
+        use crate::units::rust_goal::{GOAL_EXPLORE, GOAL_PATROL};
+        use crate::world::GoalKind;
+        let loading = matches!(self, Self::Saved(_));
+        let (kind, state) = match self {
+            Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::Ground(point) => (
+                crate::combat::goal_dispatch::GOAL_ATTACK_GROUND,
+                GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target: point.map(f32::to_bits) }),
+            ),
+            Self::Location(record) => (GOAL_LOCATION, GoalKind::Location(record)),
+            Self::Explore => (GOAL_EXPLORE, GoalKind::Explore(Default::default())),
+            Self::Patrol => (GOAL_PATROL, crate::units::goal_calls::empty_goal(world, GOAL_PATROL, registered)?),
+            Self::Saved(kind) => (kind, crate::units::goal_calls::empty_goal(world, kind, registered)?),
+        };
         let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
-        Some((goal_new_in(world, kind, arg, time), inputs))
+        let goal = goal_new_in(world, kind, arg, time);
+        let goals = world.goals_mut();
+        if registered && !matches!(state, GoalKind::Empty) {
+            goals.set_kind_state(goal, state);
+        }
+        if loading {
+            goals.return_load_id(goal);
+        }
+        Some(goal)
+    }
+}
+
+/// Resolve constructor inputs and stamp the new arena entry in one borrow.
+/// A missing required target or unknown save kind consumes no goal number.
+pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(GoalSeed, bool, T)>) -> Option<(u64, T)> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let (seed, arg, inputs) = prepare(world)?;
+        Some((seed.insert_in(world, arg, registered().is_some())?, inputs))
     })
 }
 
