@@ -1062,6 +1062,12 @@ impl<'t> PlayerView<'t> {
     pub fn from_world(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
         world.player(id).map(Self::from_player)
     }
+    /// Resolve a published slot while a save is being loaded. Prefer an installed
+    /// player, then validate the staged handle against the world's live players.
+    pub fn from_slot_in(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
+        let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+        Some(Self::from_player(player))
+    }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
         if handle == 0 {
