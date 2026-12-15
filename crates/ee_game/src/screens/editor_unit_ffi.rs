@@ -414,7 +414,7 @@ pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
 pub(crate) fn ee_screens_seun_new(shell: usize, form: usize, index: &mut u32) -> Arc<UnitTab> {
-    let (model, session) = crate::screens::editor_form_ffi::building_tab(form);
+    let (model, _, session) = crate::screens::editor_form_ffi::building_tab(form);
     Arc::new(UnitTab::new(&mut Host(&session), shell, form, index, model, session.clone()))
 }
 

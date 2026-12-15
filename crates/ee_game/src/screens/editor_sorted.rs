@@ -79,9 +79,12 @@ fn technology_rows<'a>(
 }
 
 #[cfg(not(test))]
-pub(crate) fn technologies(kept: &[i32], condition: bool) -> Vec<(i32, Vec<u8>)> {
+pub(crate) fn technologies(
+    kept: &[i32],
+    condition: bool,
+    classes: &ee_sim::units::uc_rest::ScenarioUnitCatalog,
+) -> Vec<(i32, Vec<u8>)> {
     use crate::tech_tree::objects::{get, global_tree, nd};
-    let classes = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot();
     let tree = global_tree();
     technology_rows(
         kept,
