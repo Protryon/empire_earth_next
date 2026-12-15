@@ -573,7 +573,7 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// Follow owned part IDs without releasing the arena between the read and write.
-fn set_opacity(units: &mut crate::world::unit::Units, unit: u64, value: f32) {
+pub(super) fn set_opacity(units: &mut crate::world::unit::Units, unit: u64, value: f32) {
     let mut next = units.id_of_handle(unit);
     while let Some(part) = next.and_then(|id| units.get_mut(id)) {
         if part.complex.mOpacity == value {
@@ -582,11 +582,6 @@ fn set_opacity(units: &mut crate::world::unit::Units, unit: u64, value: f32) {
         part.complex.mOpacity = value;
         next = part.complex.mNextPart;
     }
-}
-
-#[cfg(not(test))]
-pub(crate) fn opacity_chain(unit: u64, value: f32) {
-    crate::units::rec::with_units_mut(|units| set_opacity(units, unit, value));
 }
 
 #[cfg(not(test))]

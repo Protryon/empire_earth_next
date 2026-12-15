@@ -647,12 +647,14 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
 
 /// One chain change, also used in pairs to reset camouflage without releasing the arena.
 pub enum CloakChange {
+    Opacity(f32),
     Cloakable(bool),
     Cloaked(bool),
 }
 impl CloakChange {
     pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
+            Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
             Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
         }

@@ -697,11 +697,6 @@ pub struct EeUnitsBuildUnit {
     pub animation: i32,
 }
 
-/// Runs `f` under a `WorldRead` token (a goal body runs on the simulation thread, which holds the world).
-fn with_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
-
 /// Runs `f` on a live `PlayerView` (returns default when `player == 0`).
 fn read_player<R: Default>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> R {
     crate::units::rec::with_player(player, f).unwrap_or_default()
@@ -1699,10 +1694,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn halt(&mut self, unit: u64, action: i64) {
         // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        with_read(|token| {
-            let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
-            crate::units::update_views::halt(&u, Some(action as i32 as u32));
-        });
+        crate::units::step::UnitStep::live(unit, |step| step.halt_goal(action as i32 as u32));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         crate::units::world::site_taken(self, target, player, target_type)
