@@ -200,11 +200,6 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
     false
 }
 
-/// Player `p`'s statistics (`&mSavedGroups`, an `EEPlayerStatistics*`: its record is the class).
-pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerStatistics {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, statistics)) as *mut _
-}
-
 enum PlayerText {
     Name,
     HumanName,
