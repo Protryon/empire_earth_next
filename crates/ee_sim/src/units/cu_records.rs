@@ -174,7 +174,8 @@ pub enum Query {
     Planet,
     Technology(usize),
     Cargo(usize),
-    CargoId(usize),
+    Passenger(i64),
+    PassengerIndex(i64),
     BuildTarget(usize),
     Held(usize),
     HeldByUnit(usize),
@@ -333,7 +334,7 @@ impl Query {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
-                Self::FindHeld(_) => -1,
+                Self::FindHeld(_) | Self::PassengerIndex(_) => -1,
                 _ => 0,
             };
         };
@@ -482,9 +483,8 @@ impl Query {
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
             Self::Technology(index) => i64::from(cx.mBuildQueue[index].mTechnology),
             Self::Cargo(index) => linked(cx.mCargo[index]),
-            Self::CargoId(index) => {
-                cx.mCargo[index].and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID))
-            }
+            Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
+            Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
             Self::Held(index) => linked(cx.mHeldUnits[index]),
             Self::HeldByUnit(index) => i64::from(
@@ -523,6 +523,7 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    ReleaseExiting(u64),
     /// Remove the slot, credit its weight and return whether a reference
     /// besides the transport remains before notifying the selected player.
     UnloadCargo {
@@ -598,6 +599,15 @@ pub enum Field {
     RemoveContact(u64),
 }
 
+/// Match the first passenger in cargo order. A vacant or stale link has
+/// the same zero ID and null handle as the individual cargo reads.
+fn passenger(units: &crate::world::unit::Units, carrier: &crate::world::Unit, saved: i64) -> Option<(usize, u64)> {
+    carrier.complex.mCargo.iter().enumerate().find_map(|(i, &link)| {
+        let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID));
+        (candidate == saved).then(|| (i, units.handle_of_opt(link)))
+    })
+}
+
 impl Change {
     #[cfg(not(test))]
     pub(super) fn commit(self, unit: u64) -> bool {
@@ -614,6 +624,21 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::ReleaseExiting(plane) => {
+                let units = world.units_mut();
+                let Some(airport) = units.get(id) else {
+                    return false;
+                };
+                let exiting = airport.complex.mExitingUnitID;
+                if airport.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                    return false;
+                }
+                if passenger(units, airport, i64::from(exiting as u32)).map_or(0, |(_, handle)| handle) != plane {
+                    return false;
+                }
+                units.get_mut(id).expect("live airport").complex.mExitingUnitID = -1;
+                return true;
+            }
             Self::UnloadCargo { cargo, index } => {
                 let keep = retained(cargo);
                 let weight = Query::Class(ClassField::Weight).get(world, cargo) as i32;
@@ -1157,6 +1182,7 @@ mod recording {
         PeerLink(Link),
         PreviousNext,
         InitializeClass,
+        ReleaseExiting,
         HeroesInProduction,
         Stop,
         SetSound,
@@ -1352,9 +1378,13 @@ mod recording {
                     b = value as i64;
                     Query::Cargo(0)
                 }
-                Query::CargoId(value) => {
-                    b = value as i64;
-                    Query::CargoId(0)
+                Query::Passenger(value) => {
+                    b = value;
+                    Query::Passenger(0)
+                }
+                Query::PassengerIndex(value) => {
+                    b = value;
+                    Query::PassengerIndex(0)
                 }
                 Query::BuildTarget(value) => {
                     b = value as i64;
@@ -1383,6 +1413,7 @@ mod recording {
                 Self::UnloadCargo { cargo, index } => (Trace::UnloadCargo, cargo, index as i64, 0),
                 Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
+                Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
@@ -1474,6 +1505,31 @@ mod tests {
         assert!(!remove().apply(&mut world, 0));
         assert!(remove().apply(&mut world, source));
         assert!(!remove().apply(&mut world, source));
+    }
+
+    #[test]
+    fn passenger_lookup_and_clearance_use_the_first_matching_unsigned_id() {
+        let mut world = World::new();
+        let mut passenger = Box::new(Unit::new(true));
+        passenger.rts.mUnitID = u32::MAX - 1;
+        let (pid, plane) = world.units_mut().insert(passenger, true);
+        let mut other = Box::new(Unit::new(true));
+        other.rts.mUnitID = u32::MAX - 1;
+        let (other_id, other) = world.units_mut().insert(other, true);
+        let mut airport = Box::new(Unit::new(true));
+        airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.complex.mCargo = vec![None, Some(pid), Some(other_id)];
+        airport.complex.mExitingUnitID = -2;
+        let (id, carrier) = world.units_mut().insert(airport, true);
+        assert_eq!(Query::PassengerIndex(0).get(&world, carrier), 0);
+        assert_eq!(Query::PassengerIndex(-2).get(&world, carrier), -1);
+        let saved = i64::from(u32::MAX - 1);
+        assert_eq!(Query::PassengerIndex(saved).get(&world, carrier), 1);
+        assert_eq!(Query::Passenger(saved).get(&world, carrier) as u64, plane);
+        assert!(!Change::ReleaseExiting(other).apply(&mut world, carrier));
+        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -2);
+        assert!(Change::ReleaseExiting(plane).apply(&mut world, carrier));
+        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -1);
     }
 
     #[test]
