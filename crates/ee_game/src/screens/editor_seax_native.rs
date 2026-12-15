@@ -445,14 +445,6 @@ pub(crate) fn native(
             crate::rts::graphics::request_pause(false);
             0
         }
-        EE_SCREENS_SEAX_GHOST_ENTER => {
-            crate::sim_world::shared().ghost_units.enter();
-            0
-        }
-        EE_SCREENS_SEAX_GHOST_LEAVE => {
-            crate::sim_world::shared().ghost_units.leave();
-            0
-        }
         EE_SCREENS_SEAX_BUILD_GATE => {
             ee_sim::units::ucb_gate::game::build(
                 [i(0) as i32, i(1) as i32],

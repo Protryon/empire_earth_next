@@ -252,10 +252,11 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session);
         })
     }
-    pub fn ee_screens_sew_put_down(action: usize) {
+    pub fn ee_screens_sew_put_down(action: usize, session: &ee_sim::world::game_hooks::SharedWorld) {
+        let _ = session;
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a);
+            crate::screens::editor_whole_ffi::ee_screens_sew_put_down(&a, session);
         })
     }
     pub fn ee_screens_sew_wall(action: usize, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
@@ -264,15 +265,30 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology);
         })
     }
-    pub fn ee_screens_sew_gate(action: usize, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8 {
+    pub fn ee_screens_sew_gate(
+        action: usize,
+        x: i32,
+        y: i32,
+        player: i32,
+        technology: i32,
+        direction: i32,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    ) -> u8 {
+        let _ = session;
         let _ = (action, x, y, player, technology, direction);
         fwd!(sew_ref(action).map_or(0, |a| {
-            crate::screens::editor_whole_ffi::ee_screens_sew_gate(&a, x, y, player, technology, direction)
+            crate::screens::editor_whole_ffi::ee_screens_sew_gate(&a, x, y, player, technology, direction, session)
         }))
     }
-    pub fn ee_screens_sew_place_unit(action: usize, player: i32) -> u8 {
+    pub fn ee_screens_sew_place_unit(
+        action: usize,
+        player: i32,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    ) -> u8 {
+        let _ = session;
         let _ = (action, player);
-        fwd!(sew_ref(action).map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player)))
+        fwd!(sew_ref(action)
+            .map_or(0, |a| crate::screens::editor_whole_ffi::ee_screens_sew_place_unit(&a, player, session)))
     }
     pub fn ee_screens_sew_cancel(action: usize) {
         let _ = action;
