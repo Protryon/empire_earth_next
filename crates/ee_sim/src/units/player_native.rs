@@ -237,15 +237,16 @@ impl Areas for EeUnitsPlayerRefs {
             }
         }
     }
-    fn holder(&self, unit: u64) -> u64 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| {
-                crate::world::UnitView::from_world_handle(w, h).map_or(0, |u| w.units().handle_of_opt(u.holder_id()))
-            })
-            .unwrap_or(0)
-    }
-    fn random(&mut self, hi: i32) -> i32 {
-        super::uc_view::physics_random_range(0, hi)
+    fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64 {
+        let Some((holder, random)) = super::player_units::UnitQuery::Unit(unit).read(|w, h| {
+            let holder =
+                crate::world::UnitView::from_world_handle(w, h).map_or(0, |u| w.units().handle_of_opt(u.holder_id()));
+            (holder, w.shared.random.clone())
+        }) else {
+            // Without a registered game the original draw returned zero.
+            return candidates.first().copied().unwrap_or(0);
+        };
+        super::player_areas::select_herd(candidates, holder, herd_game::has_unit, |hi| random.generate_int(0, hi))
     }
     fn tiles(&self, area: u64) -> i32 {
         crate::astar::cm_io::area_tile_count(area)

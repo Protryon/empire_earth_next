@@ -213,13 +213,19 @@ fn can_gather(
 /// tile is also the fallback when the footprint lies outside the map.
 fn find_area_tile(
     origin: (i64, i64),
+    complex_origin: Option<(i64, i64)>,
     size: i64,
     range: i64,
     bounds: (u32, u32),
     mut matches: impl FnMut(i32, i32) -> bool,
 ) -> (i64, i64) {
-    let (tx, ty) = origin;
-    if size > 1 && !matches(tx as i32, ty as i32) {
+    // Complex units look up the initial continent even at size one.
+    // On a sparse map that lookup can emit hull capture records.
+    let (tx, ty) = complex_origin.unwrap_or(origin);
+    if complex_origin.is_none() && size <= 1 {
+        return origin;
+    }
+    if !matches(origin.0 as i32, origin.1 as i32) && size > 1 {
         for x in tx - range..tx + size + range {
             if x as u32 >= bounds.0 {
                 continue;
@@ -232,6 +238,35 @@ fn find_area_tile(
         }
     }
     origin
+}
+
+/// The complex-unit overload uses the carrier's tile and footprint for
+/// the initial check, but searches around the passenger's original tile.
+pub(super) fn area_tile_in(
+    world: &crate::World,
+    cm: &crate::astar::cm::EeAStarCmRecord,
+    unit: u64,
+    land: bool,
+    range: i64,
+    complex: bool,
+) -> (i64, i64) {
+    let unit = world.units().get_by_handle(unit);
+    let carrier = if complex { unit.and_then(|u| world.units().get(u.complex.mContainer?)) } else { None };
+    let source = carrier.or(unit);
+    let coords =
+        |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+    let size = source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| i64::from(c.fields.mTileSize));
+    find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
+        cm.category_at(world, x, y) == Some(u8::from(land))
+    })
+}
+
+#[cfg(not(test))]
+pub(super) fn area_tile(unit: u64, land: bool, range: i64, complex: bool) -> (i64, i64) {
+    crate::astar::world_view::with_manager(|world, manager| {
+        let cm = manager.record().expect("the continent manager's record is registered");
+        area_tile_in(world, cm, unit, land, range, complex)
+    })
 }
 
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
@@ -334,17 +369,7 @@ pub mod game {
     }
 
     pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {
-        let (origin, size) = crate::units::rec::with_unit_and_class(unit, |_, u, class| {
-            ((i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)), class.map_or(0, |c| c.fields.mTileSize as i64))
-        })
-        .unwrap_or_default();
-        let cm = crate::units::host_fwd::cm();
-        find_area_tile(origin, size, range, (cm.width as u32, cm.height as u32), |x, y| {
-            let continent = cm.continent_at(x, y);
-            continent != 0
-                && i64::from(crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0))
-                    == i64::from(land)
-        })
+        super::area_tile(unit, land, range, false)
     }
 
     fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {

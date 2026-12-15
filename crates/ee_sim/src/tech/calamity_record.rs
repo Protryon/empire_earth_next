@@ -159,14 +159,14 @@ impl CastOrder {
                 return None;
             }
             let order = order(world)?;
-            let cast = db.prepare(world, order).map(|(row, cast)| (db.clone(), row, cast));
+            let cast = db.prepare(world, order).map(|(row, cast)| (world.shared.environment.clone(), row, cast));
             Some((order, cast))
         }) else {
             return false;
         };
         let ok = cast.is_some();
-        if let Some((db, row, cast)) = cast {
-            row.start(&db, cast);
+        if let Some((env, row, cast)) = cast {
+            row.start(&env, cast);
         }
         if crate::app::capture::ee_app_capture_active() {
             let (kind, id, x, y) = match order.target {
@@ -184,7 +184,7 @@ impl CastOrder {
 /// The record is released on the game's explicit database destruction pass.
 pub trait CalamityClass: std::fmt::Debug + Send + Sync {
     fn snapshot(&self) -> ClassSnapshot;
-    fn start(&self, db: &Calamities, request: ResolvedCast);
+    fn start(&self, env: &crate::world::environment::Environment, request: ResolvedCast);
 }
 
 /// Only the simulation can borrow a class for a synchronous cast. All other
@@ -317,7 +317,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
         fn snapshot(&self) -> ClassSnapshot {
             self.0
         }
-        fn start(&self, _: &Calamities, _: ResolvedCast) {
+        fn start(&self, _: &crate::world::environment::Environment, _: ResolvedCast) {
             unreachable!()
         }
     }

@@ -61,11 +61,14 @@ pub fn hull_contains(r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
 }
 
 pub(crate) fn hull_contains_with_capture(r: &EeAStarAreaRecord, p: EeHullPoint, capture: GeometryCapture) -> bool {
+    contains_recorded(r, p, || capture.begin(Geometry::HullContains))
+}
+fn contains_recorded(r: &EeAStarAreaRecord, p: EeHullPoint, begin: impl FnOnce() -> Option<Record>) -> bool {
     if !r.hull_bounds.contains(p) {
         return false;
     }
     let result = hull::contains(r.hull_points(), p);
-    if let Some(mut record) = capture.begin(Geometry::HullContains) {
+    if let Some(mut record) = begin() {
         points(&mut record, r.hull_points(), false);
         point(&mut record, p);
         record.i32(result as i32);
@@ -89,14 +92,48 @@ pub(crate) fn hull_closest_outline_point_with_capture(
     p: EeHullPoint,
     capture: GeometryCapture,
 ) -> EeHullPoint {
+    closest_recorded(r, p, || capture.begin(Geometry::ClosestOutline))
+}
+
+fn closest_recorded(r: &EeAStarAreaRecord, p: EeHullPoint, begin: impl FnOnce() -> Option<Record>) -> EeHullPoint {
     let result = hull::closest_outline_point(r.hull_points(), p);
-    if let Some(mut record) = capture.begin(Geometry::ClosestOutline) {
+    if let Some(mut record) = begin() {
         points(&mut record, r.hull_points(), false);
         point(&mut record, p);
         point(&mut record, result);
         record.commit();
     }
     result
+}
+
+/// The fallback sector walk tests the hull before consulting its sparse tiles.
+pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: EePoint) -> bool {
+    let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), handle) else {
+        return false;
+    };
+    contains_recorded(&area.area, EeHullPoint::new(p.x, p.y), || {
+        world.recording.active().then(|| Record::geometry(Geometry::HullContains, world.recording.clone()))
+    }) && area.tiles.set.contains(p)
+}
+
+/// The first containing town ends a nearest-town search. For other
+/// towns return the closest point, including the origin for missing areas.
+/// Record against the same world that supplied the hull.
+pub(crate) fn town_outline(
+    world: &crate::World,
+    town: u64,
+    p: EeHullPoint,
+    capture: GeometryCapture,
+) -> Option<EeHullPoint> {
+    let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), town) else {
+        return Some(EeHullPoint::default());
+    };
+    let begin = |kind| {
+        (capture == GeometryCapture::TopLevel && world.recording.active())
+            .then(|| Record::geometry(kind, world.recording.clone()))
+    };
+    (!contains_recorded(&area.area, p, || begin(Geometry::HullContains)))
+        .then(|| closest_recorded(&area.area, p, || begin(Geometry::ClosestOutline)))
 }
 
 /// `SetHullPoints(points)`: `SetPoints(points, false)` (HULL 1).
