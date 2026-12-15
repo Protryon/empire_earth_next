@@ -972,15 +972,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn tech_null(&mut self, _player: u64) {
         self.log.push("body tech_null 0x0 0 0".to_owned());
     }
-    fn atc_new(&mut self) -> u64 {
-        self.log.push("body atc_new 0x0 0 0".to_owned());
-        self.answer("atc_new") as u64
-    }
-    fn atc_set(&mut self, _player: u64, control: u64, index: usize) {
-        self.log.push(format!("body atc_set {:#x} {} 0", control, index));
+    fn initialize_air_traffic(&mut self, _player: u64) {
+        for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
+            self.log.push("body atc_new 0x0 0 0".to_owned());
+            let control = self.answer("atc_new") as u64;
+            self.log.push(format!("body atc_set {:#x} {} 0", control, index));
+        }
     }
     fn atc_delete(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body atc_delete 0x0 {} 0", index));
+        self.log.push(format!("body atc_set 0x0 {} 0", index));
     }
     fn atc_repair(&mut self, _player: u64, index: usize) -> i32 {
         self.log.push(format!("body atc_repair 0x0 {} 0", index));

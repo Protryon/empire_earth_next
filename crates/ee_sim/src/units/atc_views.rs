@@ -154,12 +154,24 @@ mod tests {
     }
 
     #[test]
+    fn every_traffic_type_gets_its_own_live_controller() {
+        let mut world = crate::World::new();
+        let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+        initialize_player(&mut world, player);
+        let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+        for (index, id) in controls.iter().enumerate() {
+            assert!(!controls[..index].contains(id));
+            assert_eq!(world.atcs().get(id.unwrap()).unwrap().slot_count(), 0);
+        }
+    }
+
+    #[test]
     fn entry_points_retain_and_release_the_airport() {
         let (id, handle) =
             rec::with_units_mut(|units| units.insert(Box::new(crate::world::unit::Unit::new(true)), false));
         let airport = handle as usize as Unit;
         let holders = || rec::with_units(|units| units.holders(id));
-        let p = ee_units_atc_new_game();
+        let p = alloc_atc(EeUnitsAtc::default());
         host_add_airport(p, airport);
         assert_eq!(holders(), Some(2));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));

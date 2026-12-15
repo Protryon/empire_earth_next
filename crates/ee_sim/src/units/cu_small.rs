@@ -184,35 +184,43 @@ pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64)
     h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
 }
 
+/// Snapshot slot order once. A destructor may retire other units and even
+/// allow reuse of their slots, so only keep their generational keys.
+#[derive(Default)]
+struct ReleaseOrder {
+    remaining: Option<Vec<crate::ids::UnitId>>,
+}
+
+impl ReleaseOrder {
+    fn next(&mut self, units: &mut crate::world::unit::Units) -> Option<(crate::ids::UnitId, u64, bool)> {
+        let ids = self.remaining.get_or_insert_with(|| units.iter().map(|(id, _)| id).collect());
+        while let Some(id) = ids.pop() {
+            if let Some(unit) = units.get(id) {
+                return Some((id, unit.as_handle(), unit.is_complex_alloc()));
+            }
+        }
+        // Reset pool storage and the unit chain only once all entries are gone.
+        if units.is_empty() {
+            units.drain_all();
+        }
+        None
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
 
-    /// Destructors use the arena, and releasing one unit's references may
-    /// retire another. Snapshot keys in slot order and recheck each generation
-    /// before running its destructor, outside the arena borrow.
     pub fn release_pool() {
-        let ids = rec::with_units(|units| units.iter().map(|(id, _)| id).collect::<Vec<_>>());
-        for id in ids.into_iter().rev() {
-            let Some((unit, complex)) = rec::with_units(|units| {
-                let u = units.get(id)?;
-                Some((u.as_handle(), u.is_complex_alloc()))
-            }) else {
-                continue;
-            };
+        let mut order = ReleaseOrder::default();
+        while let Some((id, unit, complex)) = rec::with_units_mut(|units| order.next(units)) {
             if complex {
                 destroy_complex(&mut Game::default(), id, unit);
             } else {
                 crate::units::eu_more::retire_unit(id);
             }
         }
-        // Reset pool storage and the unit chain only once all entries are gone.
-        rec::with_units_mut(|units| {
-            if units.is_empty() {
-                units.drain_all();
-            }
-        });
     }
 }
 
@@ -252,6 +260,24 @@ mod tests {
 
     fn ops(r: &Rec) -> Vec<Trace> {
         r.log.iter().map(|e| e.0).collect()
+    }
+
+    #[test]
+    fn pool_release_skips_reused_slots_and_preserves_reverse_order() {
+        use crate::world::unit::{Unit, Units};
+        let mut units = Units::new();
+        let (first, a) = units.insert(Box::new(Unit::new(false)), false);
+        let (middle, _) = units.insert(Box::new(Unit::new(false)), false);
+        let (last, b) = units.insert(Box::new(Unit::new(true)), false);
+        let mut order = ReleaseOrder::default();
+        assert_eq!(order.next(&mut units), Some((last, b, true)));
+        units.remove(middle).unwrap();
+        let (replacement, _) = units.insert(Box::new(Unit::new(false)), false);
+        units.remove(last).unwrap();
+        assert_eq!(order.next(&mut units), Some((first, a, false)));
+        units.remove(first).unwrap();
+        assert_eq!(order.next(&mut units), None);
+        assert!(units.contains(replacement));
     }
 
     #[test]

@@ -55,8 +55,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn tech_copy(&mut self, player: u64);
     fn tech_delete(&mut self, player: u64);
     fn tech_null(&mut self, player: u64);
-    fn atc_new(&mut self) -> u64;
-    fn atc_set(&mut self, player: u64, control: u64, index: usize);
+    fn initialize_air_traffic(&mut self, player: u64);
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
     fn world_long(&mut self, row: u32) -> i32;
@@ -386,10 +385,7 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
     }
     h.create_tech_tree(p);
     h.tech_copy(p);
-    for a in 0..4 {
-        let atc = h.atc_new();
-        h.atc_set(p, atc, a);
-    }
+    h.initialize_air_traffic(p);
     let citizens = h.world_long(WORLD_STARTING_CITIZENS);
     let mining = h.world_long(WORLD_GATHERERS_MAX);
     h.reset_fields(p, citizens, mining);
@@ -447,7 +443,6 @@ pub fn destroy<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.tech_null(p);
     for a in 0..4 {
         h.atc_delete(p, a);
-        h.atc_set(p, 0, a);
     }
     for c in 0..h.unit_class_count() {
         h.destroy_upgrade(p, c);
@@ -1071,18 +1066,14 @@ pub mod game {
                 pl.objects.mTechnologies = None;
             });
         }
-        fn atc_new(&mut self) -> u64 {
-            crate::units::atc::ee_units_atc_new_game().to_raw()
-        }
-        fn atc_set(&mut self, player: u64, control: u64, index: usize) {
-            with_player_mut(player, |pl| {
-                pl.objects.mAirTraffic[index] = crate::ids::AtcId::from_raw(control);
-            });
+        fn initialize_air_traffic(&mut self, player: u64) {
+            crate::world::game_hooks::with_world_mut(|world| crate::units::atc::initialize_player(world, player));
         }
         fn atc_delete(&mut self, player: u64, index: usize) {
             if let Some(id) = with_player(player, |p| p.objects.mAirTraffic[index]).flatten() {
                 crate::units::atc::delete(id);
             }
+            with_player_mut(player, |pl| pl.objects.mAirTraffic[index] = None);
         }
         fn atc_repair(&mut self, player: u64, index: usize) -> i32 {
             with_player(player, |p| p.objects.mAirTraffic[index])
