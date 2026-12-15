@@ -44,9 +44,8 @@ pub trait RestHost {
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn next_unit(&mut self, player: u64, previous: u64) -> u64;
     fn finish_load(&mut self, unit: u64, version: (i32, i32));
-    fn class_count(&mut self) -> usize;
-    fn class_stats(&mut self, player: u64, class: usize) -> u64;
-    fn preload_count(&mut self, stats: u64, buttons: bool) -> i32;
+    fn loaded_media(&mut self, player: u64, start: usize) -> Option<(usize, u64)>;
+    fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
     fn load_media(&mut self, stats: u64);
     fn stats_type(&mut self, stats: u64) -> u64;
     fn unload_media(&mut self, index: usize);
@@ -152,7 +151,6 @@ pub trait RestHost {
     fn player_id(&mut self, p: u64) -> u32;
     /// unit `u`'s `mPlayer`
     fn unit_player(&mut self, u: u64) -> u64;
-    fn class_name(&mut self, p: u64, class: i32) -> Vec<u8>;
     fn chat_result(&mut self, title: &[u8], line: &[u8]);
     fn media_count(&mut self, upgrade: u64) -> Option<(String, i32)>;
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
@@ -256,14 +254,11 @@ pub fn finish_units_load<H: RestHost + ?Sized>(h: &mut H, p: u64, major: i32, mi
 /// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
 pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
-    while i < h.class_count() {
-        let stats = h.class_stats(p, i);
-        if stats != 0 && h.preload_count(stats, false) != 0 {
-            h.load_media(stats);
-            let unit_type = h.stats_type(stats);
-            h.list_add(p, PlayerList::SoundClasses, unit_type);
-        }
-        i += 1;
+    while let Some((index, stats)) = h.loaded_media(p, i) {
+        h.load_media(stats);
+        let unit_type = h.stats_type(stats);
+        h.list_add(p, PlayerList::SoundClasses, unit_type);
+        i = index + 1;
     }
 }
 
@@ -528,17 +523,9 @@ impl TechTreeReload {
 /// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
 /// the media dump when the class's buttons (media) were not preloaded for the player.
 pub fn media_check<H: RestHost + ?Sized>(h: &mut H, p: u64, class: i32, buttons: bool) {
-    let stats = h.class_stats(p, class as u32 as usize);
-    if stats == 0 {
-        return;
+    if let Some(text) = h.missing_media(p, class, buttons) {
+        h.media_warning(p, text);
     }
-    let loads = h.preload_count(stats, buttons);
-    if loads != 0 {
-        return;
-    }
-    let name = h.class_name(p, class);
-    let text = media_warning(&name, buttons, h.player_id(p));
-    h.media_warning(p, text);
 }
 
 /// The warning's text, NUL-terminated (the original's `sprintf`; the id as `%ld`).
@@ -702,7 +689,6 @@ pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
-    pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
 
     use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
@@ -774,21 +760,13 @@ pub mod game {
             use crate::units::unit_calls as vc;
             vc::game::finish_load(unit, major, minor);
         }
-        fn class_count(&mut self) -> usize {
-            crate::units::player_upgrades::class_slot(0, 0).count
+        fn loaded_media(&mut self, player: u64, start: usize) -> Option<(usize, u64)> {
+            use crate::units::player::PlayerQuery;
+            crate::units::player_upgrades::LoadedMedia(start).query(player)
         }
-        fn class_stats(&mut self, player: u64, class: usize) -> u64 {
-            crate::units::player_upgrades::class_slot(class, player).upgrade
-        }
-        fn preload_count(&mut self, stats: u64, buttons: bool) -> i32 {
-            rec::with_stats(stats, |s| {
-                if buttons {
-                    s.fields().get().mButtonLoadCount
-                } else {
-                    s.fields().get().mMediaCount
-                }
-            })
-            .unwrap_or_default()
+        fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+            use crate::units::player::PlayerQuery;
+            crate::units::player_upgrades::MissingMedia { class, buttons }.query(player)
         }
         fn load_media(&mut self, stats: u64) {
             if let Some(class) = crate::world::unit_class_upgrade::upgrade_class_handle(stats) {
@@ -802,7 +780,8 @@ pub mod game {
             .unwrap_or_default()
         }
         fn unload_media(&mut self, index: usize) {
-            let class = crate::units::player_upgrades::class_slot(index, 0).handle;
+            use crate::units::player::PlayerQuery;
+            let class = crate::units::player_upgrades::SlotAt(index).query(0).handle;
             crate::units::uc_media::class_media(class, false);
         }
         fn finish_goal(&mut self, unit: u64) -> u64 {
@@ -942,7 +921,7 @@ pub mod game {
             });
         }
         fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString> {
-            crate::units::player_lists::with_lists_mut(p, |l| l.warnings.clone())
+            crate::units::player_lists::with_player_lists(p, |l| l.warnings.clone()).expect("live player for mLists")
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
@@ -1064,13 +1043,6 @@ pub mod game {
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
             crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
                 .unwrap_or_else(|| (Vec::new(), Vec::new()))
-        }
-        fn class_name(&mut self, _p: u64, class: i32) -> Vec<u8> {
-            let Ok(id) = u16::try_from(class) else { return Vec::new() };
-            crate::world::game_hooks::with_world(|w| {
-                w.class(crate::ids::ClassId::new(id)).map(|c| c.name_str().as_bytes().to_vec())
-            })
-            .unwrap_or_default()
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);

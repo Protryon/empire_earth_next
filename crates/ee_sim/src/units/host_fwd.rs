@@ -281,19 +281,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, unit_position_in).unwrap_or_default()
-}
-
-fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32; 3] {
-    if let Some(cid) = u.unit.mComplexUnit {
-        w.units().get(cid).map_or([0.0; 3], |cu| {
-            let m = &cu.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-    } else {
-        let h = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
-    }
+    with_world_unit(unit, super::uu_cases::unit_position_in).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -366,33 +354,7 @@ pub(crate) fn graphic_effect(index: u32) -> u64 {
     crate::world::game_hooks::shared().graphic_effects.get(index) as u64
 }
 
-/// `uc_rest::last_linked` only follows next-part links. A stale id resolves
-/// to a null handle and ends the walk just like a missing link.
-pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::world::Unit) -> &'a crate::world::Unit {
-    while let Some(next) = part.complex.mNextPart.and_then(|id| world.units().get(id)) {
-        part = next;
-    }
-    part
-}
-
-/// Spot 13 is the carrier of the last part, spot 14 the last part itself.
-pub(super) fn gate_position_in(world: &crate::World, unit: &crate::world::Unit, carrier: bool) -> [f32; 3] {
-    let mut head = unit;
-    while let Some(id) = head.complex.mPreviousPart {
-        let Some(previous) = world.units().get(id) else {
-            // OutermostCarrier returns its original unit on a stale link.
-            head = unit;
-            break;
-        };
-        head = previous;
-    }
-    let last = linked_tail_in(world, head);
-    if carrier {
-        last.complex.mPreviousPart.and_then(|id| world.units().get(id)).map_or([0.; 3], |u| unit_position_in(world, u))
-    } else {
-        unit_position_in(world, last)
-    }
-}
+pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
 const POWER_INSURANCE: i32 = 45;
@@ -504,11 +466,6 @@ pub(super) fn node_kind(unit: u64) -> i32 {
         Some(node.data()?.mKind)
     })
     .unwrap_or(-1)
-}
-
-/// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
-fn behavior(i: i64) -> usize {
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
 }
 
 /// `GetGoal()`: the unit's `mGoalState`
@@ -810,11 +767,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         cm().continent_id_at(x as i32, y as i32)
     }
     fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-        crate::units::uu_body::waiting_gatherer(
-            &mut crate::units::uu_body::game::host(),
-            crate::units::rec::unit_handle(gathered),
-        )
+        let gathered =
+            crate::units::rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mGatheredResource))
+                .unwrap_or(0);
+        crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), gathered)
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -1051,13 +1007,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
         crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
-    }
-    fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool {
-        let beh = with_unit(unit, |u| u.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_handle(beh) as usize == self::behavior(behavior)
-    }
-    fn behavior_table(&mut self, _unit: u64, behavior: i64) -> u64 {
-        self::behavior(behavior) as u64
     }
     fn continent_by_id(&mut self, _unit: u64, continent: u16) -> u64 {
         continent_by_id(continent)

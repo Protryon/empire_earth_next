@@ -126,7 +126,7 @@ pub(super) fn enemy_near_all(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = crate::cp::ffi::influence_enemies(table, g.world.handle(), pid, regions, true, true);
+    let count = crate::cp::ffi::influence_enemies(table, &g.world, pid, regions, true, true);
     if count <= 0 {
         return count;
     }

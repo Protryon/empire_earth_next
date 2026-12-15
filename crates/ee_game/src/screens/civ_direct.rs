@@ -132,13 +132,12 @@ pub(crate) fn aec_player(index: u64) -> usize {
 /// `player->mFirstUnit`.
 pub(crate) fn aec_first_unit(player: usize) -> usize {
     let t = token();
-    // SAFETY: a live player
-    { PlayerView::of(&t, player as u64) }.and_then(|p| p.first_unit()).map_or(0, |u| u.handle() as usize)
+    PlayerView::of(&t, player as u64).and_then(|p| p.first_unit()).map_or(0, |u| u.handle() as usize)
 }
 
 /// `unit->mNext`.
 pub(crate) fn aec_next_unit(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.next().map_or(0, |n| n.handle() as usize))
+    crate::gamecpp::records::unit_next(unit)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
@@ -180,7 +179,7 @@ pub(crate) fn civh_next_unit(unit: usize) -> usize {
 
 /// `unit->mUnitClass->mUnitType`.
 pub(crate) fn civh_unit_type(unit: usize) -> u64 {
-    with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_type()))
+    crate::gamecpp::records::try_with_unit_class(unit, |c| c.fields.mUnitType as u64).unwrap_or(0)
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
@@ -223,7 +222,7 @@ pub(crate) fn aeh_position_y(t: usize) -> f32 {
 
 /// `(EEComplexUnit*)t->mComplexUnit`.
 pub(crate) fn aeh_carrier(t: usize) -> usize {
-    with_unit(t, 0, |u| u.complex_unit_handle() as usize)
+    crate::gamecpp::records::complex_of(t)
 }
 
 /// `t->mUnitClass->GetUnitType()`.
@@ -258,12 +257,12 @@ pub(crate) fn aeh_leadership(owner: usize) -> f32 {
 
 /// `owner->mUnitClass->mGarrisonBonus`.
 pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.class().map_or(0.0, |c| c.unit_class().fields.mGarrisonBonus))
+    crate::gamecpp::records::try_with_unit_class(owner, |c| c.fields.mGarrisonBonus).unwrap_or_default()
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
 pub(crate) fn aes_unit_complex(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.complex_unit_handle() as usize)
+    crate::gamecpp::records::complex_of(unit)
 }
 
 /// `unit->GetUnitID()`.
@@ -621,7 +620,7 @@ pub(crate) fn civh_node_set_obsolete(node: usize) {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
 pub(crate) fn aeh_tech_node(player: i32, t: usize) -> usize {
-    let technology = with_unit(t, 0, |u| u.class().map_or(0, |c| c.technology()));
+    let technology = crate::gamecpp::records::try_with_unit_class(t, |c| c.fields.mTechnology as i64).unwrap_or(0);
     civh_node(player, technology)
 }
 

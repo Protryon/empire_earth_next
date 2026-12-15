@@ -730,27 +730,18 @@ pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.
 pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 {
-    let s = &mut S { h, unit };
-    let count = s.h.read_record(s.unit, Query::CargoCount);
-    for i in 0..count {
-        if id == s.h.read_record(s.unit, Query::CargoId(i as u32 as usize)) {
-            return s.h.read_record(s.unit, Query::Cargo(i as u32 as usize)) as u64;
-        }
-    }
-    0
+    h.read_record(unit, Query::Passenger(id)) as u64
 }
 
 /// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location; what `UnloadCargoAt` answers,
 /// or 0.
 pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
-    let s = &mut S { h, unit };
-    let count = s.h.read_record(s.unit, Query::CargoCount);
-    for i in 0..count {
-        if id == s.h.read_record(s.unit, Query::CargoId(i as u32 as usize)) {
-            return s.h.unload_cargo_at_index(unit, i, location);
-        }
+    let index = h.read_record(unit, Query::PassengerIndex(id));
+    if index < 0 {
+        0
+    } else {
+        h.unload_cargo_at_index(unit, index, location)
     }
-    0
 }
 
 /// `SetRandomReloadTimer(reload)`: the reload timer set to a reload time scaled by a random factor of the world

@@ -648,14 +648,6 @@ impl<'t> UnitView<'t> {
     pub fn launcher_class_id(&self) -> Option<crate::ids::ClassId> {
         self.complex_fields().mLauncherClass
     }
-    /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
-    /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
-    pub fn launcher_class_handle(&self) -> u64 {
-        self.complex_fields()
-            .mLauncherClass
-            .and_then(|cid| crate::world::unit_class::class_handle_at(cid.index()))
-            .unwrap_or(0)
-    }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
         self.complex_fields().mPatrolGroup
     }
@@ -1061,6 +1053,12 @@ impl<'t> PlayerView<'t> {
     /// Safe view of a player in `world` by its typed [`crate::ids::PlayerId`].
     pub fn from_world(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
         world.player(id).map(Self::from_player)
+    }
+    /// Resolve a published slot while a save is being loaded. Prefer an installed
+    /// player, then validate the staged handle against the world's live players.
+    pub fn from_slot_in(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
+        let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+        Some(Self::from_player(player))
     }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {

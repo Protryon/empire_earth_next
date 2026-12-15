@@ -8,8 +8,17 @@ pub struct Links {
     pub player: Option<u64>,
     pub tile: Option<u64>,
 }
+/// The fields needed immediately after updating links. A simple image has no
+/// model tail; a complex one carries the transform and any pre-existing values
+/// required by partial file reads.
+#[derive(Default)]
+pub struct LinkedImage {
+    pub unit: u64,
+    pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
+}
+
 pub trait ImageRecord: DmHost {
-    fn update(&mut self, image: u64, links: Links);
+    fn update(&mut self, image: u64, links: Links) -> LinkedImage;
     fn reference(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn media(&mut self, unit: u64, load: bool);
@@ -18,11 +27,10 @@ pub trait ImageRecord: DmHost {
     fn write_id(&mut self, id: u32) -> i64;
 }
 
-pub fn reset<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
-    h.update(d, Links { unit: Some(0), player: Some(0), tile: Some(0) });
-}
-
-pub fn clear<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
+pub fn clear<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
     let image = h.read(|v| v.image(d));
     if image.unit != 0 {
         if !image.complex {
@@ -30,13 +38,12 @@ pub fn clear<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
         }
         h.release(image.unit);
     }
-    reset(h, d);
+    h.update(d, Links { unit: Some(0), player: Some(0), tile: Some(0) }).complex.map(|c| c.mModel)
 }
 
 pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) {
-    h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
-    let image = h.read(|v| v.image(d));
-    if !image.complex {
+    let image = h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
+    if image.complex.is_none() {
         h.media(image.unit, true)
     }
     h.reference(unit);
@@ -48,23 +55,22 @@ pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, p
     let unit = h.read(|v| v.image(other).unit);
     h.reference(unit);
     let source = h.read(|v| v.image(other));
-    h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
-    let image = h.read(|v| v.image(d));
-    if !image.complex {
+    let image = h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
+    if image.complex.is_none() {
         h.media(image.unit, true)
     }
 }
 
-pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> i64 {
+pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, LinkedImage) {
     let status = h.set_file(file);
     if status != 0 {
-        return status;
+        return (status, LinkedImage::default());
     }
     let id = h.read_value();
     h.update(d, Links { unit: Some(u64::from(id)), ..Default::default() });
     let (status, index) = h.read_coordinate();
-    h.update(d, Links { player: Some(index as u64), ..Default::default() });
-    status
+    let image = h.update(d, Links { player: Some(index as u64), ..Default::default() });
+    (status, image)
 }
 
 pub fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64) -> i64 {

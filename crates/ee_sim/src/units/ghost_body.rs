@@ -18,7 +18,7 @@ pub struct Class {
 pub struct Placement {
     pub class: Class,
     pub tile: [i32; 2],
-    pub position: [f32; 3],
+    pub transformation: ee_base::math::types::GeTransformation,
     pub player: u64,
     pub player_id: Option<u32>,
     pub free_camera: bool,
@@ -26,6 +26,12 @@ pub struct Placement {
     pub no_media: bool,
     pub upgrade: Option<u64>,
     pub model: Option<u64>,
+}
+
+impl Placement {
+    pub(super) fn position(&self) -> [f32; 3] {
+        std::array::from_fn(|i| self.transformation.m[i][3])
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -198,7 +204,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
                         border += 1;
                     }
                 } else {
-                    let cell = t.is_some() && h.can_place(g, p.position, x as i32, y as i32);
+                    let cell = t.is_some() && h.can_place(g, p.position(), x as i32, y as i32);
                     h.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, cell));
                     valid &= cell;
                 }
@@ -255,7 +261,7 @@ fn plain<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, volcano: bool) 
             let index = i * ROW + j;
             let cell = if h.terrain(x, y).is_some() {
                 let (tx, ty) = (x as i32, y as i32);
-                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position, tx, ty) };
+                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position(), tx, ty) };
                 sample(h, g, index, x, y, false);
                 allowed && (!volcano || (!h.edge(tx, ty) && !h.volcano_blocked(g, [tx, ty])))
             } else {

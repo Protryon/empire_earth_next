@@ -40,12 +40,9 @@ impl ShotHost for Mock {
         self.shots.events.push(Event::Pitch(to));
         (true, 0.)
     }
-    fn launch_speed(&mut self, _: u64) -> f32 {
-        self.shots.speed
-    }
-    fn launcher(&mut self, _: u64) -> (u64, f32) {
+    fn launcher(&mut self, _: u64) -> crate::units::player_upgrades::Launcher {
         self.shots.events.push(Event::Launcher);
-        (0, self.shots.pitch)
+        crate::units::player_upgrades::Launcher { unit_type: 0, pitch: self.shots.pitch, speed: Some(self.shots.speed) }
     }
     fn trail(&mut self, _: u64) -> u64 {
         self.shots.trail

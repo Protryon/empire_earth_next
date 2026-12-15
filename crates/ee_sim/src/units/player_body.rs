@@ -12,8 +12,8 @@ use crate::world::group::GroupKind;
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
-const WORLD_STARTING_CITIZENS: u32 = 48;
-const WORLD_GATHERERS_MAX: u32 = 22;
+pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
+pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
 /// the effects every player loads (`sPlayerEffects`, 0x4429c0)
 const PLAYER_EFFECTS: [i64; 3] = [271, 274, 275];
 /// `kTechTownCenter`, `kTechSettlement`, `kTechCapitol`
@@ -43,11 +43,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn unbuilt_wall(&mut self, unit: u64) -> bool;
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
-    fn clear_statistics(&mut self, player: u64);
-    fn copy_statistics_name(&mut self, player: u64);
-    fn store_player_table(&mut self, player: u64);
     fn unit_class_count(&mut self) -> usize;
-    fn upgrades_resize(&mut self, player: u64, size: usize);
     fn create_upgrade(&mut self, player: u64, index: usize);
     fn destroy_upgrade(&mut self, player: u64, index: usize);
     fn upgrades_clear(&mut self, player: u64);
@@ -55,11 +51,10 @@ pub trait PlayerBodyHost: SelectionHost {
     fn tech_copy(&mut self, player: u64);
     fn tech_delete(&mut self, player: u64);
     fn tech_null(&mut self, player: u64);
-    fn initialize_air_traffic(&mut self, player: u64);
+    fn reset_controls(&mut self, player: u64);
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
     fn world_long(&mut self, row: u32) -> i32;
-    fn healed_clear(&mut self, player: u64);
     fn graphic_effect(&mut self, id: i64) -> u64;
     fn media_load(&mut self, media: u64);
     fn media_unload(&mut self, media: u64);
@@ -131,8 +126,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     fn reset_record(&mut self, player: u64);
     fn reset_trade_and_buildings(&mut self, player: u64);
-    /// `ee_units_player_fields_reset(fields, citizens, mining)` (player.rs)
-    fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32);
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
@@ -375,21 +368,12 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::clear_selections(h, p);
     drop_viewed(h, p);
     h.reset_record(p);
-    h.clear_statistics(p);
-    h.copy_statistics_name(p);
-    h.store_player_table(p);
-    let classes = h.unit_class_count();
-    h.upgrades_resize(p, classes);
     for c in 0..h.unit_class_count() {
         h.create_upgrade(p, c);
     }
     h.create_tech_tree(p);
     h.tech_copy(p);
-    h.initialize_air_traffic(p);
-    let citizens = h.world_long(WORLD_STARTING_CITIZENS);
-    let mining = h.world_long(WORLD_GATHERERS_MAX);
-    h.reset_fields(p, citizens, mining);
-    h.healed_clear(p);
+    h.reset_controls(p);
     h.clear_events(p, true);
     h.reset_trade_and_buildings(p);
     load_player_effects(h, p);
@@ -1014,25 +998,11 @@ pub mod game {
         fn clear_events(&mut self, player: u64, owned: bool) {
             player_events::clear(player, owned);
         }
-        fn clear_statistics(&mut self, player: u64) {
-            with_player_mut(player, po::clear_statistics);
-        }
-        fn copy_statistics_name(&mut self, player: u64) {
-            with_player_mut(player, |pl| {
-                pl.statistics.mName.assign(&pl.names.mName);
-            });
-        }
-        fn store_player_table(&mut self, player: u64) {
-            crate::units::us_fill::game::ee_units_store_player_table(player);
-        }
         fn unit_class_count(&mut self) -> usize {
-            player_upgrades::class_slot(0, 0).count
-        }
-        fn upgrades_resize(&mut self, player: u64, size: usize) {
-            player_upgrades::resize(player, size);
+            player_upgrades::SlotAt(0).query(0).count
         }
         fn create_upgrade(&mut self, player: u64, index: usize) {
-            let class = player_upgrades::class_slot(index, 0).handle;
+            let class = player_upgrades::SlotAt(index).query(0).handle;
             let upgrade = if class == 0 { 0 } else { upgrade_media::game::create_upgrade(class) };
             with_player_mut(player, |pl| pl.objects.upgrades[index] = upgrade).expect("live player");
         }
@@ -1066,8 +1036,8 @@ pub mod game {
                 pl.objects.mTechnologies = None;
             });
         }
-        fn initialize_air_traffic(&mut self, player: u64) {
-            crate::world::game_hooks::with_world_mut(|world| crate::units::atc::initialize_player(world, player));
+        fn reset_controls(&mut self, player: u64) {
+            native::PlayerEdit::ResetControls { player }.apply();
         }
         fn atc_delete(&mut self, player: u64, index: usize) {
             if let Some(id) = with_player(player, |p| p.objects.mAirTraffic[index]).flatten() {
@@ -1083,11 +1053,6 @@ pub mod game {
         fn world_long(&mut self, row: u32) -> i32 {
             ee_data::tables::ee_data_world_entry(row).mLongValue
         }
-        fn healed_clear(&mut self, player: u64) {
-            with_player_mut(player, |pl| {
-                pl.objects.mHealedUnitSet = po::UnitSetHandle::NONE;
-            });
-        }
         fn graphic_effect(&mut self, id: i64) -> u64 {
             crate::units::host_fwd::graphic_effect(id as u32) as u64
         }
@@ -1101,13 +1066,10 @@ pub mod game {
             player_units::repair_pointers(player, version);
         }
         fn make_saved_towns(&mut self, player: u64) -> bool {
-            with_player(player, crate::world::Player::raw_id)
-                .is_some_and(|id| crate::units::town_save::repair(player, id, false))
+            crate::units::town_save::repair(player, false)
         }
         fn apply_saved_towns(&mut self, player: u64) {
-            if let Some(id) = with_player(player, crate::world::Player::raw_id) {
-                crate::units::town_save::repair(player, id, true);
-            }
+            crate::units::town_save::repair(player, true);
         }
         fn next_player_unit(&mut self, player: u64, previous: u64) -> u64 {
             player_units::next(player, previous)
@@ -1259,7 +1221,7 @@ pub mod game {
             rec::with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
         }
         fn class_stats(&mut self, player: u64, class: i64) -> u64 {
-            player_upgrades::class_slot(class as u32 as usize, player).upgrade
+            player_upgrades::SlotAt(class as u32 as usize).query(player).upgrade
         }
         fn terrain_mask(&mut self, stats: u64) -> u32 {
             rec::with_stats(stats, |s| s.fields().get().mTerrainMask).unwrap_or_default()
@@ -1360,18 +1322,10 @@ pub mod game {
             }
         }
         fn reset_record(&mut self, player: u64) {
-            with_player_mut(player, |p| {
-                let id = p.raw_id();
-                crate::units::player_tick::reset(&mut p.saved, id);
-            });
+            native::PlayerEdit::ResetRecord { player }.apply();
         }
         fn reset_trade_and_buildings(&mut self, player: u64) {
             with_player_mut(player, |p| crate::units::player_tick::reset_trade_and_buildings(&mut p.saved));
-        }
-        fn reset_fields(&mut self, player: u64, starting_citizens: i32, mining_limit: i32) {
-            crate::units::player::with_player_mut(player, |pl| {
-                crate::units::player::reset_fields(&mut pl.fields, starting_citizens, mining_limit);
-            });
         }
         fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, list, op)

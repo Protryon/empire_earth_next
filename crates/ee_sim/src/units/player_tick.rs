@@ -27,19 +27,26 @@ use std::ops::Bound::{Excluded, Unbounded};
 /// `kPlayerHealInterval` (ms)
 pub const EE_UNITS_PLAYER_HEAL_INTERVAL: f32 = 10000.0;
 
+/// A list entry and its live area fields captured together. The index can
+/// resolve to a different herd after an update, so re-read it before killing.
+pub struct HerdTick {
+    pub handle: u64,
+    pub due: bool,
+    pub ended: bool,
+}
+
 /// Snapshot only one phase at a time. Events and improvements may change
 /// the queue, the active unit list, or the next operation's inputs.
 pub trait PlayerTickHost {
-    fn viewed_alone(&self, selected: bool) -> bool;
+    fn viewed_alone(&self) -> (bool, bool);
     fn unview(&mut self);
     fn unselect_viewed(&mut self);
     fn validate_groups(&mut self);
     fn herd_count(&self) -> i32;
     fn game_time(&self) -> u32;
-    fn herd_due(&self, index: usize, time: u32) -> bool;
-    fn update_herd(&mut self, index: usize, time: u32);
-    fn herd_ended(&self, index: usize) -> bool;
-    fn kill_herd(&mut self, index: usize);
+    fn herd(&self, index: usize, time: u32) -> Option<HerdTick>;
+    fn update_herd(&mut self, handle: u64, time: u32);
+    fn kill_herd(&mut self, handle: u64);
     fn update_air_traffic(&mut self);
     fn tick_events(&mut self);
     fn tick_time(&self) -> f32;
@@ -78,13 +85,16 @@ pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
 /// The herds from the last: each one due and active updated at the game time, each one in state 0xb ended.
 fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
     for herd in (0..h.herd_count()).rev() {
-        let herd = herd as usize;
+        let index = herd as usize;
         let time = h.game_time();
-        if h.herd_due(herd, time) {
-            h.update_herd(herd, time);
+        let Some(mut entry) = h.herd(index, time) else { continue };
+        if entry.due {
+            h.update_herd(entry.handle, time);
+            let Some(current) = h.herd(index, time) else { continue };
+            entry = current;
         }
-        if h.herd_ended(herd) {
-            h.kill_herd(herd);
+        if entry.ended {
+            h.kill_herd(entry.handle);
         }
     }
 }
@@ -149,10 +159,13 @@ fn tick_heal<H: PlayerTickHost + ?Sized>(h: &mut H) {
 
 /// `UpdatePlayer` over the host.
 pub fn update_player<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    if h.viewed_alone(false) {
+    let (viewed, mut selected) = h.viewed_alone();
+    if viewed {
         h.unview();
+        // Unview can release references to the selected unit.
+        selected = h.viewed_alone().1;
     }
-    if h.viewed_alone(true) {
+    if selected {
         h.unselect_viewed();
     }
     h.validate_groups();
@@ -213,12 +226,43 @@ struct LivePlayer {
 }
 
 #[cfg(not(test))]
-impl LivePlayer {
-    fn herd(&self, index: usize) -> u64 {
-        use crate::units::player_lists::{player_op, ListOp, PlayerList};
-        player_op(self.player, PlayerList::Herds, ListOp::At(index))
-    }
+struct ViewedUnits;
 
+#[cfg(not(test))]
+impl super::player::PlayerQuery for ViewedUnits {
+    type Output = (bool, bool);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let Some(p) = world.player_by_handle(player) else { return (false, false) };
+        let alone = |unit: usize| {
+            crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id)) == Some(1)
+        };
+        (alone(p.objects.mViewedUnit.raw()), alone(p.objects.mSelectedViewedUnit.raw()))
+    }
+}
+
+#[cfg(not(test))]
+struct HerdAt {
+    index: usize,
+    time: u32,
+}
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for HerdAt {
+    type Output = Option<HerdTick>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let lists = world.player_by_handle(player)?.lists.as_deref()?;
+        let handle = *lists[super::player_lists::PlayerList::Herds].get(self.index)?;
+        let h = world.areas().herd_fields(handle)?;
+        Some(HerdTick {
+            handle,
+            due: h.mNextUpdateTime as u32 <= self.time && h.mIsActive,
+            ended: h.mState as u32 == 0xb,
+        })
+    }
+}
+
+#[cfg(not(test))]
+impl LivePlayer {
     fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
         crate::units::rec::with_player_mut(self.player, |p| f(&mut p.fields.mQueued))
     }
@@ -270,14 +314,9 @@ impl PlayerTickHost for LivePlayer {
             q.map.remove(&key);
         });
     }
-    fn viewed_alone(&self, selected: bool) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            let Some(p) = w.player_by_handle(self.player) else {
-                return false;
-            };
-            let unit = if selected { p.objects.mSelectedViewedUnit.raw() } else { p.objects.mViewedUnit.raw() };
-            crate::units::rec::unit_id_in(w, unit as u64).and_then(|id| w.units().holders(id)) == Some(1)
-        })
+    fn viewed_alone(&self) -> (bool, bool) {
+        use super::player::PlayerQuery;
+        ViewedUnits.query(self.player)
     }
     fn unview(&mut self) {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
@@ -295,18 +334,15 @@ impl PlayerTickHost for LivePlayer {
     fn game_time(&self) -> u32 {
         self.tick.game_time
     }
-    fn herd_due(&self, index: usize, time: u32) -> bool {
-        crate::astar::objects::with_herd_fields(self.herd(index), |h| h.mNextUpdateTime as u32 <= time && h.mIsActive)
-            .unwrap_or(false)
+    fn herd(&self, index: usize, time: u32) -> Option<HerdTick> {
+        use super::player::PlayerQuery;
+        HerdAt { index, time }.query(self.player)
     }
-    fn update_herd(&mut self, index: usize, time: u32) {
-        crate::cp::herd_game::update(self.herd(index), time);
+    fn update_herd(&mut self, handle: u64, time: u32) {
+        crate::cp::herd_game::update(handle, time);
     }
-    fn herd_ended(&self, index: usize) -> bool {
-        crate::astar::objects::with_herd_fields(self.herd(index), |h| h.mState as u32 == 0xb).unwrap_or(false)
-    }
-    fn kill_herd(&mut self, index: usize) {
-        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, self.herd(index), false);
+    fn kill_herd(&mut self, handle: u64) {
+        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, handle, false);
     }
     fn update_air_traffic(&mut self) {
         crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);

@@ -74,17 +74,8 @@ impl AtcHost for Live {
     }
     #[cfg(not(test))]
     fn release_exiting(&mut self, airport: Unit, plane: Unit) {
-        let handle = airport as u64;
-        let Some(exiting) = read(airport, |u| Some(u.complex_fields().mExitingUnitID as i64)) else {
-            return;
-        };
-        if exiting == -1 {
-            return;
-        }
-        let passenger =
-            super::cu_world::find_passenger(&mut super::cu_body::game::Game::default(), handle, exiting as u32 as i64);
-        if passenger == plane as u64 {
-            rec::with_unit_mut(handle, |u| u.complex.mExitingUnitID = -1);
+        if crate::world::game_hooks::is_installed() {
+            super::cu_records::Change::ReleaseExiting(plane as u64).commit(airport as u64);
         }
     }
     fn tile(&mut self, unit: Unit) -> (i64, i64) {

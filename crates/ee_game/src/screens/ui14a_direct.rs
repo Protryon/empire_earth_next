@@ -255,11 +255,6 @@ pub(crate) fn unit_class_count() -> u32 {
     let t = crate::gamecpp::records::world_read();
     ee_sim::world::view::ClassView::count(&t) as u32
 }
-/// `gUnitClassTable[kind] != NULL`.
-pub(crate) fn unit_class_exists(kind: u32) -> bool {
-    r::uc_at(kind as usize) != 0
-}
-
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
 /// `unit->mUnitClass->GetUnitType()` (a `long`).

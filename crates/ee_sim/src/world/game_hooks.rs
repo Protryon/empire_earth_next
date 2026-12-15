@@ -45,6 +45,35 @@ pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn Fn
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
 pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
+/// Work that must run without the World borrow, before the next queued
+/// restore. A caller can return a final edit after this work re-enters gameplay.
+pub type AfterWorld = Box<dyn FnOnce() -> Option<AfterLoadWorldFn> + Send>;
+pub type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
+
+/// A single first-tick queue entry. Pure edits need no continuation.
+pub enum WorldFixup {
+    Apply(AfterLoadWorldFn),
+    Then(WorldStep),
+}
+
+impl WorldFixup {
+    pub fn queue(self) {
+        if let Some(h) = hooks() {
+            (h.after_load_world)(self);
+        }
+    }
+
+    pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
+        match self {
+            Self::Apply(f) => {
+                f(world);
+                None
+            }
+            Self::Then(f) => f(world),
+        }
+    }
+}
+
 /// Owners must restore their saved requests before graph searches attach to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadPhase {
@@ -59,7 +88,7 @@ pub struct GameHooks {
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
     pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
-    pub after_load_world: fn(AfterLoadWorldFn),
+    pub after_load_world: fn(WorldFixup),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
     pub rts_free_node: fn(u64),
     /// `RTSUnit::Reset()` on a unit (ee_game rts/units.rs `reset`; units round 20: the hosts' `Reset()` calls)
@@ -414,9 +443,7 @@ pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
 
 /// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
 pub fn after_load_world(f: AfterLoadWorldFn) {
-    if let Some(h) = hooks() {
-        (h.after_load_world)(f);
-    }
+    WorldFixup::Apply(f).queue();
 }
 
 /// `RTSUnit::FreeNode()` on `unit` (unregistered: nothing).

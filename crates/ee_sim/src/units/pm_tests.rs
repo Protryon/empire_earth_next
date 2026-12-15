@@ -40,6 +40,7 @@ struct MockUnit {
 
 #[derive(Default)]
 struct World {
+    mirror: Box<crate::World>,
     units: Vec<Box<MockUnit>>,
     /// tiles that exist (x, y) -> (terrain, units on it)
     tiles: BTreeMap<(i32, i32), (i32, Vec<u64>)>,
@@ -329,11 +330,44 @@ impl PmHost for World {
     fn can_stand_on(&mut self, _obj: u64, x: i32, y: i32) -> bool {
         self.tiles.get(&(x, y)).map(|t| t.1.is_empty()).unwrap_or(false)
     }
-    fn friendly(&mut self, obj: u64, other: u64) -> bool {
-        self.u(obj).player == self.u(other).player
+    fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
+        PushInputs {
+            motion: self.collision_motion(obj),
+            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.path_start(obj)),
+            friendly: self.u(obj).player == self.u(other).player,
+        }
     }
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
+    }
+    fn push_motion(
+        &mut self,
+        obj: u64,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
+        let unit = self.u(obj);
+        let id = unit.rts.mUnitID;
+        let input = crate::units::motion::EeUnitsPushIn {
+            period: tick.collision_period,
+            max_velocity: speed,
+            tick_seconds: tick.tick_seconds,
+            loc_x: unit.location.x(),
+            loc_y: unit.location.y(),
+            push_x: unit.cx.mPushVelocityX,
+            push_y: unit.cx.mPushVelocityY,
+        };
+        let result =
+            self.mirror.with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, id, obj, &input));
+        (input, result)
+    }
+    fn level_roll(&mut self, obj: u64, before: f32, elapsed: f32) -> f32 {
+        let id = self.u(obj).rts.mUnitID;
+        let roll = self
+            .mirror
+            .with_unit_store_ctx(|s, d| crate::units::motion::step_roll(s, &mut d.reads, id, obj, before, elapsed));
+        self.u(obj).cx.mRoll = roll;
+        roll
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         self.u(obj).contacts.clone()
@@ -446,6 +480,27 @@ fn the_kinds_are_the_singletons_order() {
         assert_eq!(model_kind_of_raw(address + 1), None);
     }
     assert!(Kind::SeaAnimal.is_submerged() && Kind::SubmergedNaval.is_submerged() && !Kind::Naval.is_submerged());
+}
+
+#[test]
+fn live_motion_reads_the_owner_and_records_unmirrored_members() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 13;
+    unit.physical_model.location = at(9., 7., 1., 0.);
+    unit.complex.mPushVelocityX = 3.;
+    unit.complex.mPushVelocityY = -1.;
+    unit.complex.mRoll = 0.25;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    let tick = EeUnitsPmTick { tick_seconds: 0.025, collision_period: 2, ..Default::default() };
+    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(2., &tick);
+    assert_eq!([input.push_x, input.push_y, input.loc_x, input.loc_y], [3., -1., 9., 7.]);
+    assert_eq!(push, crate::units::motion::push(3., -1., 2, 2., 0.025, 9., 7.));
+    let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
+    assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
+    assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
+    assert_eq!(world.unit_diagnostics.reads.unrecorded, 2);
 }
 
 #[test]
@@ -848,6 +903,34 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 }
 
 #[test]
+fn push_inputs_track_the_last_waypoint_and_directional_relations() {
+    let mut world = crate::World::new();
+    let mine = crate::ids::PlayerId::new(1).unwrap();
+    let theirs = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.saved.mEnemies[2] = 1;
+    world.set_player(mine, player);
+    let mut other = Box::new(crate::world::Player::new());
+    other.rts.mPlayerID = 2;
+    world.set_player(theirs, other);
+    let mut unit = crate::world::Unit::new(true);
+    unit.rts.mPlayer = Some(mine);
+    unit.waypoints = Some(Box::default());
+    unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
+    let mut other = Box::new(crate::world::Unit::new(true));
+    other.rts.mPlayer = Some(theirs);
+    let (_, peer) = world.units_mut().insert(other, true);
+    let a = PushInputs::read(&world, &unit, None, peer);
+    assert!(!a.friendly);
+    assert_eq!(a.final_waypoint.unwrap().x, 3.);
+    world.player_mut(mine).unwrap().saved.mEnemies[2] = 0;
+    unit.waypoints.as_mut().unwrap().add([8., 5., 0.], [0.; 3]);
+    let b = PushInputs::read(&world, &unit, None, peer);
+    assert!(b.friendly && b.final_waypoint.is_none());
+}
+
+#[test]
 fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
     let mut w = World::new();
     let obj = w.add(ident(), 0.5);
@@ -871,4 +954,23 @@ fn collision_rest_threshold_is_strict_for_mobile_units() {
     assert!(linear_rest(&cx, 1.));
     cx.mVelocity = 0.5;
     assert!(!linear_rest(&cx, 0.));
+}
+
+#[test]
+fn step_snapshot_uses_the_selected_model_and_the_live_units_action() {
+    use crate::world::unit_class_fields::PhysicsModelHandle;
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(ee_units_pm_model(Kind::Naval as i32) as usize);
+    let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCurrentPhysicsAction = 3;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let (kind, input) = StepInputs::for_class(&world, selected, handle).unwrap();
+    assert_eq!(kind, Kind::Naval);
+    assert_eq!(input.action, 3);
+    assert!(input.stationary);
+    assert!(StepInputs::for_class(&world, 0, handle).is_none());
+    world.units_mut().remove(id);
+    assert_eq!(StepInputs::for_class(&world, selected, handle).unwrap().1.action, 0);
 }

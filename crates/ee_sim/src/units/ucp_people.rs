@@ -342,11 +342,16 @@ pub(super) enum TimerStep {
 }
 
 impl TimerStep {
+    #[cfg(test)]
     fn apply_in(self, w: &mut crate::World, handle: u64, capture: bool) -> Option<i32> {
+        self.advance(crate::units::step::UnitStep::new(w, handle, capture))
+    }
+
+    fn advance(self, frame: crate::units::step::UnitStep<'_>) -> Option<i32> {
         use crate::units::step;
-        let key = w.units().id_of_handle(handle)?;
+        let step::UnitStep { world: w, handle, key, id, capture } = frame;
+        let key = key?;
         let unit = w.units().get(key)?;
-        let id = unit.rts.mUnitID;
         match self {
             Self::Combat(tick) => {
                 let reload = unit.complex.mReloadTimer;
@@ -450,15 +455,14 @@ impl TimerStep {
 
     #[cfg(not(test))]
     fn apply(handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let capture = w.recording.active();
+        crate::units::step::UnitStep::live(handle, |frame| {
             // Both addresses come from the installed world and physics records.
             // The address getters perform no simulation work or registration.
-            let (ms, seconds) = crate::world::WorldView::from_world(w)
+            let (ms, seconds) = crate::world::WorldView::from_world(frame.world)
                 .and_then(|view| view.physics())
                 .map(|p| (p.get().mTickTimeMs as i32, p.get().mTickTime))
                 .unwrap_or_default();
-            step(ms, seconds).apply_in(w, handle, capture).unwrap_or(0)
+            step(ms, seconds).advance(frame).unwrap_or(0)
         })
     }
 }
@@ -514,7 +518,7 @@ pub mod game {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
         }
         fn fanaticism(&mut self, unit: u64) {
-            crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), unit);
+            crate::units::cu_life::pulse_live_colors(unit);
         }
         fn current_research(&self, unit: u64) -> i64 {
             crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mCurrentResearch)).unwrap_or_default()

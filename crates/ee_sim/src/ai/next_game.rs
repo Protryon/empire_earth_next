@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::too_many_arguments)]
 
-use super::next_scan::next_matching;
+use super::next_scan::Scan;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 
@@ -102,11 +102,6 @@ pub mod next_host;
 fn cstr(b: &[u8]) -> CString {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     CString::new(&b[..end]).unwrap_or_default()
-}
-
-pub(super) fn now() -> u32 {
-    // gPhysics->mGameTime
-    crate::ai::ai_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()) as u32)
 }
 
 /// Emit under the supplied manager or the current manager of this player.
@@ -285,15 +280,18 @@ fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
 
 /// Visit living complex units in list order. The visitor must only read the
 /// supplied world and local data. Walks that invoke the host run separately.
-fn visit_living(player: &PlayerView<'_>, mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>)) {
-    crate::ai::ai_world(|world| {
-        for u in player.units_in(world) {
-            if hp(&u) > 0 {
-                if let Some(c) = u.complex_unit_in(world) {
-                    visit(world, u, c);
-                }
+fn visit_living(
+    token: &WorldRead,
+    player: &PlayerView<'_>,
+    mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>),
+) {
+    Scan::new(token, player).next_matching(|world, u| {
+        if hp(&u) > 0 {
+            if let Some(c) = u.complex_unit_in(world) {
+                visit(world, u, c);
             }
         }
+        None::<()>
     });
 }
 
@@ -570,7 +568,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
 fn assigned(g: &G<'_>, resource: u64) -> i32 {
     let mut n = 0;
-    visit_living(&g.me, |world, u, c| {
+    visit_living(g.t, &g.me, |world, u, c| {
         if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
             return;
         }
@@ -618,7 +616,7 @@ fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
 /// the size
 fn ready_drops(g: &G<'_>, food: bool) -> Vec<i32> {
     let mut out = Vec::new();
-    visit_living(&g.me, |world, u, complex| {
+    visit_living(g.t, &g.me, |world, u, complex| {
         let Some(c) = u.class_in(world) else { return };
         let t = c.unit_type();
         if t != TYPE_TOWN_CENTER && t != TYPE_CAPITOL && t != TYPE_SETTLEMENT && !(food && t == TYPE_GRANARY) {
@@ -689,7 +687,7 @@ fn forest_point(i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
 /// `EECPNextSortForests`
 fn sort_forests(g: &G<'_>, s: &mut NextState) {
     let Some(town) = town(g.me_ptr) else { return };
-    let now = now();
+    let now = g.world.game_time() as u32;
     if !s.forests.is_empty()
         && s.forests_x == town.0
         && s.forests_y == town.1
@@ -802,8 +800,8 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
     let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
-        let mut cursor = o.first_unit();
-        while let Some((u, k)) = next_matching(&mut cursor, |world, u| {
+        let mut cursor = Scan::new(g.t, &o);
+        while let Some((u, k)) = cursor.next_matching(|world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0
                 || !g.seen(&u.tile_in(world)?)
@@ -873,7 +871,7 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
     let key = g.me.player().computer().and_then(|cp| cp.objects.mUnitsState);
     v.free_soldiers = 0;
     v.free_strength = 0;
-    visit_living(&g.me, |world, u, _| {
+    visit_living(g.t, &g.me, |world, u, _| {
         if !u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) {
             return;
         }
@@ -922,7 +920,7 @@ fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
 fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let me = g.me_ptr;
     let tree = g.tree();
-    let now = now();
+    let now = g.world.game_time() as u32;
     s.update_threats(now as i32);
     update_home(g, s);
     let mut v = View::default();
@@ -955,8 +953,8 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
     let mut built: BTreeMap<i32, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
-    let mut cursor = g.me.first_unit();
-    while let Some((u, c, k)) = next_matching(&mut cursor, |world, u| {
+    let mut cursor = Scan::new(g.t, &g.me);
+    while let Some((u, c, k)) = cursor.next_matching(|world, u| {
         if hp(&u) <= 0 {
             return None;
         }
@@ -1044,7 +1042,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         let Some(o) = g.enemy(p) else { continue };
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
-        visit_living(&o, |world, u, _| {
+        visit_living(g.t, &o, |world, u, _| {
             if !u.tile_in(world).is_some_and(|tile| g.seen(&tile)) {
                 return;
             }
@@ -1290,9 +1288,9 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     if town.is_some() {
         let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
         if let Some(gaia) = g.world.player(0) {
-            let mut cursor = gaia.first_unit();
+            let mut cursor = Scan::new(g.t, &gaia);
             while v.hunt < HUNT_MAX {
-                let Some(a) = next_matching(&mut cursor, |world, a| {
+                let Some(a) = cursor.next_matching(|world, a| {
                     if a.class_in(world)?.family() != FAMILY_ANIMAL
                         || a.resource_type() as i32 != RESOURCE_FOOD
                         || a.resource_amount() <= 0
@@ -1495,7 +1493,7 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
         if !is_own && p > 0 && g.is_ally(&o) {
             continue;
         }
-        visit_living(&o, |world, u, c| {
+        visit_living(g.t, &o, |world, u, c| {
             if u.stats().is_none()
                 || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
                 || xy(&u).0 == NO_TILE
@@ -1567,7 +1565,7 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
         if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || xy(&u).0 == NO_TILE {
             return;
         }
-        let now = now() as i32;
+        let now = g.world.game_time() as i32;
         let (x, y) = xy(&u);
         let unit_id = u.id() as i32;
         // (the reset first, then the scan of the world, as the C++)
@@ -1628,7 +1626,7 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
             return;
         }
         let boat = category == CAT_NAVAL_CITIZEN;
-        let now = now() as i32;
+        let now = g.world.game_time() as i32;
         with_losses(id as usize, now, |_| ());
         let (x, y) = xy(&u);
         let killer = g.unit(c.last_attacker_handle());
@@ -1798,9 +1796,9 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
     if let Some(s) = s {
         s.errors += 1;
     }
-    let id = player_id(me);
-    let t = now();
-    if !trace_line(me, NEXT, "next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
+    let sample = super::trace_line::TraceSample::capture(me);
+    let (t, id) = (sample.time, sample.id);
+    if !sample.write(NEXT, b"next.error", format!("in={what} status={status} msg={message}").as_bytes()) {
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
@@ -2117,7 +2115,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         let saved = scope(session, "next");
         let view = with_next_mut(me, |s| {
             // the army's step: the scouting memory, the losses' incidents (under "next")
-            let now = now() as i32;
+            let now = g.world.game_time() as i32;
             scan(&g, s, now);
             trace_incidents(session, me, id, now);
             // one strategy step on a fresh view
@@ -2319,39 +2317,34 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The micro step (EECPUnitsMicroTick)
 
-use crate::ai::units_state::{MICRO_BUDGET, MICRO_NONE};
+use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
-/// Prepare or run a seat's Lua VM only after releasing the schedule borrow.
-fn micro_script(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>, cp: CpHandle, deadline: i32, due: bool) {
-    match with_next_mut(cp, |s| micro_vm(s, due)) {
-        MicroVm::Wait => return,
-        MicroVm::Restore if !ee_ai_next_prepare(session, cp, scripts) => return,
-        MicroVm::Ready | MicroVm::Restore => {}
-    }
-    crate::ai::units_bind::set_micro_next(cp, deadline);
-    if !due {
-        return;
-    }
+/// Run only after the scheduler commits the next deadline and releases the World.
+fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
-    let Some(mut lua) = with_next_mut(cp, |s| s.lua.take()) else { return };
+    let mut lua = with_next_mut(cp, |s| s.lua.take())?;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
     with_next_mut(cp, |s| s.lua = Some(lua));
     if let Some((st, e)) = err {
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        if trace_on(session) {
-            trace_line(cp, NEXT, "next.error", format!("in=micro status={status} msg={msg}").as_bytes());
+        let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        let trace = trace_on(session);
+        if trace || sim {
+            let sample = super::trace_line::TraceSample::capture(cp);
+            let (time, id) = (sample.time, sample.id);
+            if trace {
+                sample.write(NEXT, b"next.error", format!("in=micro status={status} msg={msg}").as_bytes());
+            }
+            if sim {
+                next_host::stderr_write(&format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n"));
+            }
         }
-        if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-            let id = player_id(cp);
-            next_host::stderr_write(&format!("SIM next.error p{id} t={} in=micro status={status} msg={msg}\n", now()));
-        }
-    } else if !found {
-        crate::ai::units_bind::set_micro_next(cp, MICRO_NONE);
     }
+    (ok && !found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

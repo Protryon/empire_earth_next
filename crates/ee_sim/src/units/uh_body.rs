@@ -59,7 +59,7 @@ pub trait UnitOrders {
     fn node_makes_unit(&mut self, node: u64) -> bool;
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn patrol_origin(&mut self, town: u64, unit: u32) -> Option<(u64, [i32; 2])>;
+    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn patrol_goal(&mut self, id: u32) -> u64;
     fn load_gather_goal(&mut self, id: u32) -> u64;
@@ -94,8 +94,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
-    /// `ee_units_pg_nearest(group, x, y)`
-    fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64;
     /// `ee_units_pg_new()`
     fn pg_new(&mut self) -> u64;
     /// `ee_units_pg_add_point(group, x, y, player)`
@@ -163,9 +161,7 @@ pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) ->
     if site == 0 {
         return None;
     }
-    let (group, [x, y]) = h.patrol_origin(site, unit)?;
-    let nearest = h.pg_nearest(group, x, y);
-    Some(if nearest != 0 { h.object_id(nearest) } else { NONE })
+    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
@@ -545,9 +541,6 @@ pub(crate) mod game {
                 0,
             ) as u64
         }
-        fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
-            crate::units::patrol_group::ee_units_pg_nearest(group, (x, y))
-        }
         fn pg_new(&mut self) -> u64 {
             crate::units::patrol_group::ee_units_pg_new()
         }
@@ -585,7 +578,6 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::sort_load_units(units);
             crate::units::goal_calls::new_load(kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {

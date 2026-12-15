@@ -4,7 +4,7 @@
 
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
-use crate::units::step::{store_step_camouflage, store_step_power, CamouflageEvent, EeUnitsPowerIn, EeUnitsPowerOut};
+use crate::units::step::{self, UnitStep};
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -35,9 +35,6 @@ impl StatusHost for ClsGame {
     }
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
         crate::units::host_fwd::unit_stats_fields(unit)
-    }
-    fn land_building(&mut self, class: u64) -> bool {
-        self.0.class(class).land_building != 0
     }
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
@@ -73,41 +70,28 @@ impl StatusHost for ClsGame {
         crate::units::uu_direct::with_game(|g| g.random_float(min, max))
     }
     fn camouflage_start(&mut self, unit: u64) -> st::CamouflageStart {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::units::host_fwd::with_unit_and_class(unit, |w, u, cls| {
-                // The player can be staged during load. Preserve player_handle's fallback.
-                let handle = w.player_handle(u.rts.mPlayer.expect("a unit's player"));
-                let owner = crate::world::view::PlayerView::of(t, handle).expect("a unit's player");
-                st::CamouflageStart {
-                    id: u.rts.mUnitID,
-                    unit_type: cls.map_or(0, |c| c.fields.mUnitType as u64),
-                    timer: u.complex.mCamouflageTimer,
-                    second: u.complex.mU32C,
-                    no_vital: owner.player().saved.mNumVitalBuildings < 1,
-                }
-            })
-            .expect("a live unit")
+        UnitStep::live(unit, |frame| {
+            let UnitStep { world, handle, key, id, .. } = frame;
+            let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
+            // A player can be staged during load. Resolve through the staged handle.
+            let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
+            let no_vital = crate::units::goal_obj::with_world_read(|t| {
+                crate::world::view::PlayerView::of(t, owner).expect("a unit's player").player().saved.mNumVitalBuildings
+                    < 1
+            });
+            let unit_type =
+                unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.mUnitType));
+            let timer = unit.complex.mCamouflageTimer;
+            let second = unit.complex.mU32C;
+            let tick_ms = clock_in(crate::world::WorldView::from_world(world).expect("the world")).tick_ms;
+            let events = world.with_unit_store_ctx(|s, d| {
+                step::step_camouflage(s, &mut d.reads, id, handle, timer, second, no_vital, tick_ms)
+            });
+            st::CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events }
         })
     }
     fn clock(&mut self) -> Clock {
-        // gPhysics' mTickTimeMs, GetTickTime(), mGameTime
-        crate::units::goal_obj::with_world_read(|t| {
-            let w = crate::world::WorldView::global(t).expect("the world");
-            let Some(physics) = w.physics() else {
-                return Clock { cinematic: w.in_cinematic(), ..Default::default() };
-            };
-            let p = physics.get();
-            Clock {
-                tick_ms: i64::from(p.mTickTimeMs),
-                tick_time: p.mTickTime,
-                game_time: i64::from(p.mGameTime),
-                cinematic: w.in_cinematic(),
-            }
-        })
-    }
-    fn power_interval(&mut self) -> i64 {
-        // `EEGetRules().mCombat.mPowerRegenerationInterval` (the C++ rules mirror these)
-        i64::from(crate::tech::civ::rules().combat.power_regeneration_interval)
+        crate::units::goal_obj::with_world_read(|t| clock_in(crate::world::WorldView::global(t).expect("the world")))
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
         let Some(current) = crate::units::goal_obj::with_world_read(|t| {
@@ -140,28 +124,18 @@ impl StatusHost for ClsGame {
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
         crate::units::notes::step(kind, id, words);
     }
-    fn step_camouflage(
-        &mut self,
-        id: u32,
-        unit: u64,
-        timer: u32,
-        second: u32,
-        no_vital: bool,
-        tick_ms: i64,
-    ) -> Vec<CamouflageEvent> {
-        store_step_camouflage(id, unit, timer, second, no_vital, tick_ms)
-    }
-    fn step_power(
-        &mut self,
-        id: u32,
-        unit: u64,
-        power: i64,
-        timer: i64,
-        built: bool,
-        land: bool,
-        inp: &EeUnitsPowerIn,
-    ) -> EeUnitsPowerOut {
-        store_step_power(id, unit, power, timer, built, land, inp)
+}
+
+fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
+    let Some(physics) = world.physics() else {
+        return Clock { cinematic: world.in_cinematic(), ..Default::default() };
+    };
+    let p = physics.get();
+    Clock {
+        tick_ms: i64::from(p.mTickTimeMs),
+        tick_time: p.mTickTime,
+        game_time: i64::from(p.mGameTime),
+        cinematic: world.in_cinematic(),
     }
 }
 
@@ -176,7 +150,11 @@ pub fn ee_units_st_camouflage(class: u64, unit: u64) {
 
 /// `EEUnitClass::RegeneratePower(unit)`.
 pub fn ee_units_st_power(class: u64, unit: u64) {
-    st::regenerate_power(&mut game(), class, unit);
+    let interval = i64::from(crate::tech::civ::rules().combat.power_regeneration_interval);
+    UnitStep::live(unit, |frame| {
+        let clock = clock_in(crate::world::WorldView::from_world(frame.world).expect("the world"));
+        frame.power(class, clock, interval);
+    });
 }
 
 /// `EEUnitClass::UpdateCloakDetection(unit)`.

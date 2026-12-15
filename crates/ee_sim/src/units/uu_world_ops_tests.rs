@@ -150,6 +150,11 @@ impl Records for Mock {
     fn is_ambient(&mut self, unit: u64) -> bool {
         self.record(IsAmbient, unit, 0) != 0
     }
+    fn gate_positions(&mut self, unit: u64) -> [[f32; 3]; 2] {
+        self.record_point(GateCarrierPosition, unit);
+        self.record_point(GateLinkedPosition, unit);
+        [[7., 8., 9.], [4., 5., 6.]]
+    }
     fn scale(&mut self, unit: u64) -> f32 {
         self.record_point(Scale, unit);
         2.
@@ -182,8 +187,12 @@ impl UuOps for Mock {
     fn tile_remove(&mut self, tile: u64, _unit: u64) {
         self.record(TileRemove, tile, 0);
     }
-    fn clear_resource_amount(&mut self, unit: u64) {
-        self.record(ClearResourceAmount, unit, 0);
+    fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
+        let Some(has_resource) = self.read(|r| ambient_resource(r, unit)) else { return false };
+        if has_resource {
+            self.record(ClearResourceAmount, unit, 0);
+        }
+        true
     }
     fn kill(&mut self, unit: u64) {
         self.record(Kill, unit, 0);
@@ -224,8 +233,10 @@ impl UuOps for Mock {
     fn space_energy_wall(&mut self, unit: u64) {
         self.record(SpaceEnergyWall, unit, 0);
     }
-    fn set_paid(&mut self, unit: u64) {
-        self.record(SetPaid, unit, 0);
+    fn ensure_paid(&mut self, unit: u64) {
+        if !self.read(|r| r.paid(unit)) {
+            self.record(SetPaid, unit, 0);
+        }
     }
     fn path_area(&mut self, x: i32, _y: i32) -> u64 {
         self.record(PathArea, 0, x)
@@ -239,15 +250,6 @@ impl UuOps for Mock {
     fn position(&mut self, unit: u64) -> [f32; 3] {
         self.record_point(Position, unit);
         [7., 8., 9.]
-    }
-    fn gate_position(&mut self, unit: u64, carrier: bool) -> [f32; 3] {
-        if carrier {
-            self.record_point(GateCarrierPosition, unit);
-            [7., 8., 9.]
-        } else {
-            self.record_point(GateLinkedPosition, unit);
-            [4., 5., 6.]
-        }
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         self.record_point(BoxTop, unit);
@@ -399,4 +401,5 @@ fn path_area_and_gate_ends() {
     assert_eq!(m.log.last().unwrap(), &('s', PathAreaId, 0x1234, 0));
     let mut m = Mock::default();
     assert_eq!(gate_ends(&mut m, 5), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(m.reads, 1);
 }

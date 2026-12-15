@@ -776,6 +776,22 @@ pub fn finish_fractions(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsFinish
     cx.mPower = amount(f, f * input.power as f32);
 }
 
+impl super::step::UnitStep<'_> {
+    /// Finish the base unit after complex load callbacks. The saved fraction
+    /// is untouched until both class and per-player stats can be resolved.
+    pub(super) fn finish_load(self) {
+        let Some(id) = self.key else { return };
+        let Some(unit) = self.world.units().get(id) else { return };
+        if unit.unit.mUnitClass.and_then(|class| self.world.class(class)).is_none() {
+            return;
+        }
+        let Some(stats) = self.world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)) else { return };
+        let max_hp = stats.fields.mMaxHitPoints;
+        let unit = self.world.units_mut().get_mut(id).expect("resolved unit");
+        finish_hit_points(&mut unit.unit, max_hp);
+    }
+}
+
 /// `EEUnit::FinishLoad`'s hit points (0x629973): rounded by `UMFloatToLong` (the UCRT's `lrintf`), unlike the four.
 pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: i32) {
     let f = bits_of(unit.mHitPoints);

@@ -523,7 +523,6 @@ fn read_from(
 #[derive(Default)]
 pub(super) struct ScenarioContext {
     pub manager: Option<crate::ids::ScenarioManagerId>,
-    pub speed: f32,
     pub time_of_day: f32,
     pub cinematic: bool,
     pub players: usize,
@@ -534,7 +533,6 @@ impl From<WorldView<'_>> for ScenarioContext {
         let fields = w.fields().get();
         Self {
             manager: crate::ids::ScenarioManagerId::from_raw(fields.mScenarioManager as u64),
-            speed: w.game_speed(),
             time_of_day: fields.mTimeOfDay,
             cinematic: w.in_cinematic(),
             players: w.num_players() as usize,
@@ -551,24 +549,18 @@ pub fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock() -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
-    let Some((mut state, environment)) = with_read(|t| {
-        let w = WorldView::global(t)?;
-        let fields = w.fields().get();
-        Some((
-            CaptureClock {
-                time: fields.mTimeOfDay,
-                speed: w.game_speed(),
-                running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
-                cinematic: w.in_cinematic(),
-                ..Default::default()
-            },
-            fields.mEnvironmentManager as u64,
-        ))
-    }) else {
-        return CaptureClock::default();
+    let Some(w) = world else { return CaptureClock::default() };
+    let fields = w.fields().get();
+    let mut state = CaptureClock {
+        time: fields.mTimeOfDay,
+        speed: w.game_speed(),
+        running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
+        cinematic: w.in_cinematic(),
+        ..Default::default()
     };
+    let environment = fields.mEnvironmentManager as u64;
     state.weather = environment != 0 && environment_enabled(environment).unwrap_or(false);
     if let Some(camera) = CAMERA.get() {
         (state.keys, state.path) = (camera.path_progress)();
@@ -848,25 +840,13 @@ fn environment_enabled(manager: u64) -> Option<bool> {
 }
 
 #[cfg(not(test))]
-pub(super) fn set_in_cinematic(enabled: bool) {
-    with_read(|t| {
-        if let Some(w) = WorldView::global(t) {
-            put_rec(w.fields(), |f| f.mInCinematic = enabled);
-        }
-    });
+pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
+    put_rec(view.fields(), |f| f.mInCinematic = enabled);
 }
 #[cfg(not(test))]
-pub(super) fn human_playing(index: u32) -> bool {
-    read_world(|world| {
-        published_player_in(world, index.into())
-            .and_then(|handle| world.player_by_handle(handle))
-            .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
-    })
-}
-#[cfg(not(test))]
-pub(super) fn copy_selection(index: u32) {
+pub(super) fn copy_selection(view: WorldView<'_>, index: u32) {
     let groups = read_world(|world| {
-        let handle = published_player_in(world, index.into())?;
+        let handle = view.player(index as usize)?.handle();
         let o = &world.player_by_handle(handle)?.objects;
         Some((o.mSelectedGroup, o.mActiveGroup))
     });

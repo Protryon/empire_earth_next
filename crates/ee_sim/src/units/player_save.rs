@@ -6,8 +6,9 @@
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
 //!
-//! Each primitive read copies the record and stores it back before the next
-//! call, so no player borrow survives a callback.
+//! Primitive reads operate on copies, so no player borrow survives a callback.
+//! Diplomacy and chat flags are committed together with the combat table,
+//! including the successfully read prefix when a file ends early.
 //! Kept quirks: the results the original ignored (the upgrades' count, a real upgrade's load, `RTSPlayer`'s
 //! record, the saved groups, the population count, the save's air traffic and per-id writes), `theCount`,
 //! `theColumns` and the scratch words carried from one read to the next, the queued improvements' loop that runs
@@ -88,7 +89,7 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn has_tech(&mut self) -> bool;
     fn load_tech(&mut self) -> i32;
     fn save_tech(&mut self) -> i32;
-    fn store_player_table(&mut self);
+    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]);
     fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
     fn patrol_kind(&mut self, index: u32) -> Option<Patrol>;
@@ -288,15 +289,19 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
     h.load_saved_groups();
     rec.read(h, |h, s| h.read_long(&mut s.mPopulationCount));
     result = rec.read(h, |h, s| h.read_long(&mut s.mEndOfGameCount));
-    i = 0;
-    while i < 17 && result == OK {
-        result = rec.read(h, |h, s| h.read_ulong(&mut s.mEnemies[i as usize]));
-        if result == OK {
-            result = rec.read(h, |h, s| h.read_bool(&mut s.mSendChatMessage[i as usize]));
+    let saved = rec.get();
+    let mut enemies = saved.mEnemies;
+    let mut send_chat = saved.mSendChatMessage;
+    for (stance, chat) in enemies.iter_mut().zip(&mut send_chat) {
+        if result != OK {
+            break;
         }
-        i += 1;
+        result = h.read_ulong(stance);
+        if result == OK {
+            result = h.read_bool(chat);
+        }
     }
-    h.store_player_table();
+    h.store_player_table(&mut rec, enemies, send_chat);
     if result == OK {
         result = h.read_ulong(&mut count);
     }

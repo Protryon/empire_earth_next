@@ -274,11 +274,14 @@ impl ContagionWorld for GameContagion {
     }
     fn distance_squared(&mut self, a: u64, b: u64) -> f32 {
         use ee_base::math::types::GeTransformation;
-        // SAFETY: a read of two live complex units (the contagion's units)
-        let t = crate::gamecpp::records::world_read();
-        // SAFETY: as above
-        let at = |u: u64| { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
-        GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
+        super::records::with_units(|units| {
+            let at = |handle| {
+                units
+                    .get_by_handle(handle)
+                    .map_or(GeTransformation { m: [[0.; 4]; 4] }, |unit| unit.physical_model.location)
+            };
+            at(a).distance_squared_to(&at(b))
+        })
     }
 
     fn unit_by_id(&mut self, id: u32) -> u64 {

@@ -257,11 +257,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
             0
         }
-        EE_SCREENS_MF_OP_INFO_HAS_BUTTON => {
-            // (a class past the table is no portrait)
-            let kind = c.mf_info_unit_type(rec);
-            (kind < c.unit_class_count() && c.unit_class_exists(kind) && c.player_class_has_button(kind)) as i64
-        }
+        EE_SCREENS_MF_OP_INFO_HAS_BUTTON => c.mf_info_has_button(rec) as i64,
         EE_SCREENS_MF_OP_INFO_PORTRAIT => {
             let id = c.mf_info_portrait_id(rec);
             crate::iced_ui::hud_model::record_dialog_portrait(id);

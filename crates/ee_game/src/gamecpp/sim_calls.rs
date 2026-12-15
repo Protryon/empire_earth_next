@@ -19,11 +19,6 @@ pub fn create_unit_classes() {
     ee_sim::units::uc_class::game::load_classes(objects, &mut super::unit_ai_host::UnitScript::default());
 }
 
-/// `EEUnitClass::ReleaseUnitClasses()`
-pub fn release_unit_classes() {
-    ee_sim::units::uc_rest::game::release_classes();
-}
-
 pub fn cu_set_scaled_model(complex: P, model: P) {
     ee_sim::units::u12a_small::set_scaled_model(
         &mut ee_sim::units::cu_body::game::Game::default(),

@@ -1,7 +1,7 @@
 //! Complex-unit diagnostics. Snapshot the fixed fields together and release the
 //! world before each goal callback. Callbacks can change the live queue.
 
-use crate::ids::{AreaEffectHandle, GoalId, GroupId};
+use crate::ids::{AreaEffectHandle, GoalId};
 use crate::units::{goal_calls, goal_obj, goals, rec, script};
 
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
@@ -26,7 +26,8 @@ fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::uni
 struct Report {
     parts: [String; 2],
     goal: Option<GoalId>,
-    group: Option<GroupId>,
+    action: u32,
+    group_action: Option<i32>,
     affecting: Vec<AreaEffectHandle>,
     generated: Vec<AreaEffectHandle>,
 }
@@ -46,12 +47,42 @@ fn write_location(text: &mut String, goal: u64, point: &mut [f32; 3]) {
 }
 
 impl Report {
+    fn snapshot(w: &crate::World, unit: u64) -> Option<Self> {
+        let record = crate::units::rec::unit_in(w, unit)?;
+        if record.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let class = w.class(record.unit.mUnitClass?)?;
+        let stats = w.upgrade(record.unit.mStats?.raw_u64())?;
+        let input = dump_fill(w, record);
+        let parts = std::array::from_fn(|part| {
+            crate::units::unit_bulk::dump(
+                part as u32,
+                &record.rts,
+                &record.unit,
+                &record.complex,
+                &class.fields,
+                &stats.fields,
+                &input,
+            )
+        });
+        Some(Report {
+            parts,
+            goal: record.complex.mGoalState,
+            action: crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
+            group_action: record
+                .complex
+                .mActiveGroup
+                .map(|group| w.groups().get(group).map_or(0, |g| g.fields.mAction)),
+            affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
+            generated: record.complex.mAreaEffects.items().to_vec(),
+        })
+    }
     fn render(self, unit: u64, format_goal: impl Fn(usize) -> String) -> String {
         let [mut text, tail] = self.parts;
-        let action = crate::units::unit_geom::with_unit(unit, |u| u.command_type()).unwrap_or(0);
+        let action = self.action;
         text.push_str(&format!("OUT OF SYNCH DUMP:  Action:             {}({})\n", action_name(action), action as i32));
-        if let Some(group) = self.group {
-            let action = crate::units::group_obj::active_group_fields(group.to_raw()).mAction;
+        if let Some(action) = self.group_action {
             text.push_str(&format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n"));
         } else {
             text.push_str("OUT OF SYNCH DUMP:  This unit has no active group\n");
@@ -155,46 +186,19 @@ pub mod game {
     use super::*;
     /// Format one live complex unit. Release the world before formatting goals.
     pub fn unit_dump(unit: u64, format_goal: impl Fn(usize) -> String) -> Option<String> {
-        let report = crate::world::game_hooks::with_world(|w| {
-            let record = crate::units::rec::unit_in(w, unit)?;
-            if record.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                return None;
-            }
-            let class = w.class(record.unit.mUnitClass?)?;
-            let stats = w.upgrade(record.unit.mStats?.raw_u64())?;
-            let input = dump_fill(w, record);
-            let parts = std::array::from_fn(|part| {
-                crate::units::unit_bulk::dump(
-                    part as u32,
-                    &record.rts,
-                    &record.unit,
-                    &record.complex,
-                    &class.fields,
-                    &stats.fields,
-                    &input,
-                )
-            });
-            Some(Report {
-                parts,
-                goal: record.complex.mGoalState,
-                group: record.complex.mActiveGroup,
-                affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
-                generated: record.complex.mAreaEffects.items().to_vec(),
-            })
-        })?;
+        let report = crate::world::game_hooks::with_world(|w| Report::snapshot(w, unit))?;
         Some(report.render(unit, format_goal))
     }
 
     /// `EEComplexUnit::Describe(text)` on `unit`.
     pub fn ee_units_cu_describe(unit: crate::ids::UnitId, text: &mut ee_base::ustring::EeUWideStringObj) {
-        use crate::units::eu_describe::game::ee_units_eu_describe;
-        ee_units_eu_describe(unit, text, false);
-        let Some((unit, has_cmd, tile, collision_state, velocity, goal)) = crate::world::game_hooks::with_world(|w| {
-            let unit = w.units().handle_of(unit)?;
-            let cx = &crate::units::rec::unit_in(w, unit)?.complex;
+        use crate::units::eu_describe;
+        let Some((base, action, tile, collision_state, velocity, goal)) = crate::world::game_hooks::with_world(|w| {
+            let record = w.units().get(unit)?;
+            let cx = &record.complex;
             Some((
-                unit,
-                cx.mCommand.is_some(),
+                eu_describe::DescribeFields::read(w, record, false),
+                cx.mCommand.map(|_| crate::world::UnitView::from_world_id(w, unit).map_or(0, |u| u.command_type())),
                 (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
                 cx.mCollisionState,
                 cx.mVelocity,
@@ -203,8 +207,8 @@ pub mod game {
         }) else {
             return;
         };
-        let action =
-            has_cmd.then(|| action_name(crate::units::unit_geom::with_unit(unit, |u| u.command_type()).unwrap_or(0)));
+        text.append_str(&eu_describe::describe_text(&base));
+        let action = action.map(action_name);
         text.append_str(&describe_text(action.as_deref(), collision_state, tile, velocity));
         if let Some(goal) = goal {
             use crate::units::rust_goal::EeUnitsGoalContext;
@@ -242,7 +246,8 @@ mod tests {
         });
         let report = Report {
             parts: ["first section\n".into(), "second section\n".into()],
-            group: Some(group),
+            action: 0,
+            group_action: Some(77),
             goal: None,
             affecting: Vec::new(),
             generated: Vec::new(),
@@ -261,7 +266,7 @@ mod tests {
         assert_eq!(text.matches("Goal Location (x)").count(), 2);
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
         assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 2);
-        assert_eq!(text.matches("This unit has an active group").count(), 1);
+        assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
         assert!(!text.contains("Unit Area Effects Generated"));
         with_world_mut(|w| {
             w.units_mut().remove(id);
@@ -269,6 +274,32 @@ mod tests {
             w.goals_mut().remove(a);
             w.goals_mut().remove(b);
         });
+    }
+
+    #[test]
+    fn snapshot_reads_action_and_class_data_from_the_same_world() {
+        let mut w = crate::World::new();
+        let group = w.groups_mut().alloc(Default::default());
+        w.groups_mut().get_mut(group).unwrap().fields.mAction = -7;
+        let class = crate::ids::ClassId::new(2);
+        let mut item = crate::world::UnitClass::new();
+        item.fields.mUnitType = 42;
+        w.unit_classes_mut().insert(class, item);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxHitPoints = 75;
+        let upgrade = w.register_upgrade(stats);
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.mUnitClass = Some(class);
+        record.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        record.complex.mActiveGroup = Some(group);
+        let (id, unit) = w.units_mut().insert(record, false);
+        let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
+        assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
+        let report = Report::snapshot(&w, unit).unwrap();
+        w.groups_mut().remove(group);
+        assert_eq!(report.group_action, Some(-7));
+        assert_eq!(report.action, 0);
     }
 
     #[test]

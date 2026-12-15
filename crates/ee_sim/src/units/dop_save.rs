@@ -3,22 +3,33 @@ use crate::units::save_prim::SaveIo;
 use crate::units::waypoints::EeUnitsWaypoint;
 use crate::world::unit_fields::EeUnitsIgnoredTarget;
 
-pub(super) fn citizen_id(w: &crate::World, handle: u64, slot: usize) -> Option<u32> {
-    let unit = crate::units::rec::unit_in(w, handle)?;
-    let citizen = w.units().get(unit.complex.mCitizenBuildQueue[slot]?)?;
+pub(super) fn citizen_id(w: &crate::World, id: Option<crate::ids::UnitId>) -> Option<u32> {
+    let citizen = w.units().get(id?)?;
     citizen.rts.mIsValid.then_some(citizen.rts.mUnitID)
 }
 
-/// Count valid citizens first. Recheck each slot on the second pass since
-/// writing the count and each individual ID can re-enter simulation.
-pub(super) fn citizens(file: &mut impl SaveIo, n: usize, mut get: impl FnMut(usize) -> Option<u32>) -> i32 {
-    let count = (0..n).filter(|&i| get(i).is_some()).count();
-    let mut r = file.write_long(count as i32);
-    for i in 0..n {
+#[derive(Default)]
+pub(super) struct CitizenCount {
+    slots: usize,
+    valid: usize,
+}
+
+pub(super) fn citizen_count(w: &crate::World, queue: &[Option<crate::ids::UnitId>]) -> CitizenCount {
+    CitizenCount { slots: queue.len(), valid: queue.iter().filter(|&&id| citizen_id(w, id).is_some()).count() }
+}
+
+/// Recheck each slot since writing the count and each individual ID can re-enter simulation.
+pub(super) fn citizens<H: SaveIo>(
+    file: &mut H,
+    count: CitizenCount,
+    mut get: impl FnMut(&H, usize) -> Option<u32>,
+) -> i32 {
+    let mut r = file.write_long(count.valid as i32);
+    for i in 0..count.slots {
         if r != 0 {
             break;
         }
-        if let Some(id) = get(i) {
+        if let Some(id) = get(file, i) {
             r = file.write_ulong(id);
         }
     }

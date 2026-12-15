@@ -417,8 +417,32 @@ pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
 /// also identify a dying unit still held by the caller.
 pub(crate) enum UnitKey {
+    Id(ee_sim::ids::UnitId),
     Handle(P),
     Active(u32),
+    PlayerBucket { player: P, id: u32 },
+}
+
+impl UnitKey {
+    /// Network messages follow RTSWorld::GetUnit through the player slot
+    /// encoded in the high byte, including during a staged reload.
+    pub(crate) fn message(id: u32) -> Option<Self> {
+        let roster = g_rts();
+        let slot = id >> 24;
+        if slot >= roster.mNumPlayers {
+            return None;
+        }
+        Some(Self::PlayerBucket { player: *roster.mPlayers.get(slot as usize)? as P, id })
+    }
+
+    pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
+        match self {
+            Self::Id(id) => world.units().get(id),
+            Self::Handle(handle) => world.units().get_by_handle(handle as u64),
+            Self::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
+            Self::PlayerBucket { player, id } => ee_sim::units::player_units::player_unit_in(world, player as u64, id),
+        }
+    }
 }
 
 /// Resolve the unit and all associated records under one shared borrow.
@@ -428,10 +452,7 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
         return None;
     }
     crate::sim_world::with_world(|world| {
-        let unit = match key {
-            UnitKey::Handle(handle) => world.units().get_by_handle(handle as u64),
-            UnitKey::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
-        }?;
+        let unit = key.resolve(world)?;
         read(world, unit)
     })
 }
@@ -439,6 +460,16 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
 pub fn unit_player(u: P) -> P {
     read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
+}
+
+/// Resolve the unit, its class and the set's family rules in one snapshot.
+/// Contagion checks use type zero even when there is no live unit.
+pub(crate) fn unit_in_set(handle: P, set: usize) -> bool {
+    read_unit(UnitKey::Handle(handle), |world, unit| {
+        let kind = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mUnitType);
+        Some(ee_sim::app::unit_sets::contains_in(world, set, kind))
+    })
+    .unwrap_or_else(|| ee_sim::app::unit_sets::ee_unit_sets_contains(set, 0))
 }
 
 /// Preserve staged player handles while reading the class of the same unit.

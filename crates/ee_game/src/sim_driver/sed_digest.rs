@@ -139,7 +139,7 @@ pub fn selection_line() -> String {
 /// area, the save's body. Under the world's write lock (a step).
 pub fn digest(label: &str, out: &mut Vec<String>) {
     out.push(format!("digest {label}"));
-    if !super::digest::world_digest(h(O::WorldMap, 0, &[]) as usize, out) {
+    if !super::digest::world_digest(out) {
         return;
     }
     out.push(selection_line());

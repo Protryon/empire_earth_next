@@ -162,7 +162,7 @@ mod stubs {
         unreachable!("GroupTell: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_launcher_class(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
 
@@ -524,7 +524,6 @@ mod imp {
     use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
     use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
-    use ee_sim::world::view::{UnitView, WorldRead};
 
     use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
@@ -812,17 +811,16 @@ mod imp {
         }
     }
 
-    /// `CxNumGoalQueues`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_num_goal_queues(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                let t = WorldRead::begin();
-                UnitView::of(&t, p as u64).map_or(0, |u| u.goal_queues().len()) as u32 as i64
+    /// Count live queues without copying their handles.
+    pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32]) -> i64 {
+        rec::try_with_unit(p, |unit| {
+            if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                i64::from(unit.goal_queues().len() as u32)
+            } else {
+                0
             }
-        }
+        })
+        .unwrap_or(0)
     }
 
     /// `CxClearGoalQueue`.
@@ -1076,17 +1074,9 @@ mod imp {
         0
     }
 
-    /// `CxSetLauncherClass`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_launcher_class(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mLauncherClass = ee_sim::world::unit_class::class_id_of_handle(a[0] as u64);
-                0
-            }
-        }
+    pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
+        let id = rec::read_class(rec::ClassKey::Handle(class), ee_sim::world::UnitClass::id);
+        rec::cx(unit).mLauncherClass = id;
     }
 
     /// `CxSetOwner`.

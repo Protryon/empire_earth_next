@@ -67,11 +67,11 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
         ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
-            let inside = crate::scenario::world_views::player_handle(a as i64).and_then(|player| {
-                crate::units::player_lists::with_player_town(player, b as usize, |area| {
-                    crate::astar::area_ops::ee_astar_area_hull_contains(area, pt)
-                })
-            });
+            let inside = crate::units::player_lists::with_player_town(
+                crate::units::player_units::Roster::Slot(a as usize),
+                b as usize,
+                |area| crate::astar::area_ops::ee_astar_area_hull_contains(area, pt),
+            );
             i64::from(inside.unwrap_or(false))
         }
         ScenarioRead::UnitSeenBy(a, b) => {
@@ -178,7 +178,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
     }
     fn queue_load(&mut self) {
         let cx = crate::units::rec::complex_handle(self.unit);
-        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
+        let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &mut Vec::new());
         crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
     }
     fn wait_for_cost(&mut self) {

@@ -84,9 +84,8 @@ pub trait WorldHost: SaveIo {
     fn forest_at(&self, x: i32, y: i32) -> u64;
     fn set_renewal(&mut self, forest: u64, time: u32);
     fn forest_size(&self, forest: u64) -> usize;
-    /// Next player, scheduled time and total players.
-    fn ai_schedule(&self) -> (u32, u32, u32);
-    fn set_ai_schedule(&mut self, next: u32, time: u32);
+    fn ai_schedule(&self) -> SavedSchedule;
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
     fn tile_count(&self) -> u32;
     fn tile_units(&self, index: u32) -> Vec<u64>;
     fn set_tile_units(&mut self, index: u32, units: &[u64]);
@@ -95,7 +94,7 @@ pub trait WorldHost: SaveIo {
     /// Complex ghosts precede simple ghosts. Return their count with the list.
     fn ghosts(&self) -> (Vec<u64>, usize);
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
-    fn dereference(&mut self, unit: u64);
+    fn after_load_ghosts(&mut self);
     fn player_count(&self) -> u32;
     fn player_units(&self, player: u32) -> Vec<u64>;
     fn player_unit(&self, player: u32, id: u32) -> u64;
@@ -128,14 +127,10 @@ pub enum Pending {
     UnitOrder(Vec<u32>, [Vec<u32>; 3]),
     /// each forest's renewal and tiles
     Forests(Vec<(u32, Vec<(i32, i32)>)>),
-    /// the next player and its update time
-    AiSchedule(u32, u32),
     /// each tile's index and its units' ids
     TileOrder(Vec<(u32, Vec<u32>)>),
     /// each region's index and its units' ids
     RegionOrder(Vec<(u32, Vec<u32>)>),
-    /// the ghosts' made units dereferenced, their records dropped
-    Ghosts,
     /// each player's unit ids in order
     PlayerUnitOrder(Vec<Vec<u32>>),
 }
@@ -213,6 +208,26 @@ fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     result
 }
 
+/// The save records a roster index and deadline. The loaded game supplies
+/// its own player count and interval when it rebuilds the roster.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SavedSchedule {
+    pub next_player: u32,
+    pub next_time: u32,
+}
+
+impl SavedSchedule {
+    pub(crate) fn restore(&mut self, saved: Self, players: usize) -> Result<(), &'static str> {
+        if saved.next_player as usize >= players {
+            return Err(
+                "EEPWorldHelper: the loaded computer players are not the saved ones: their schedule is the load's\n",
+            );
+        }
+        *self = saved;
+        Ok(())
+    }
+}
+
 /// `LoadAISchedule`.
 fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     let (mut next, mut time): (u32, u32) = (0, 0);
@@ -221,7 +236,7 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
         result = h.read_ulong(&mut time);
     }
     if result == OK {
-        h.after_load(Pending::AiSchedule(next, time));
+        h.after_load_ai_schedule(SavedSchedule { next_player: next, next_time: time });
     }
     result
 }
@@ -306,7 +321,7 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
     }
     if result == OK {
         crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records = records);
-        h.after_load(Pending::Ghosts);
+        h.after_load_ghosts();
     }
     result
 }
@@ -466,9 +481,9 @@ fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveAISchedule` (its writes' results ignored).
 fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) {
-    let (next, time, _) = h.ai_schedule();
-    h.write_ulong(next);
-    h.write_ulong(time);
+    let saved = h.ai_schedule();
+    h.write_ulong(saved.next_player);
+    h.write_ulong(saved.next_time);
 }
 
 /// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
@@ -662,16 +677,6 @@ fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, 
     }
 }
 
-/// The schedule when the loaded game has the saved player.
-fn restore_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, next: u32, time: u32) {
-    let players = h.ai_schedule().2;
-    if next < players {
-        h.set_ai_schedule(next, time);
-    } else {
-        h.debug("EEPWorldHelper: the loaded computer players are not the saved ones: their schedule is the load's\n");
-    }
-}
-
 /// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
 fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
     let count = h.tile_count();
@@ -784,14 +789,15 @@ fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids:
     h.set_player_buckets(player, &heads);
 }
 
-/// The ghosts made from the records are dereferenced (the loaded units' references keep them from here on) and the
-/// records dropped.
-fn restore_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
-    let made = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.world_save_ghosts.made));
-    for unit in made {
-        h.dereference(unit as u64);
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records.clear());
+/// Transfer temporary references to the first-tick owner. Releasing each unit
+/// can re-enter the simulation, so the records must stay available until then.
+pub fn take_ghost_references(world: &mut crate::World) -> Vec<usize> {
+    std::mem::take(&mut world.world_save_ghosts.made)
+}
+
+/// Only discard the records after all previous references have been released.
+pub fn clear_ghost_records(world: &mut crate::World) {
+    world.world_save_ghosts.records.clear();
 }
 
 /// One part put back at the first tick.
@@ -799,10 +805,8 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
     match pending {
         Pending::UnitOrder(chain, lists) => restore_unit_order(h, chain, lists),
         Pending::Forests(forests) => restore_forests(h, forests),
-        Pending::AiSchedule(next, time) => restore_ai_schedule(h, *next, *time),
         Pending::TileOrder(tiles) => restore_tile_order(h, tiles),
         Pending::RegionOrder(regions) => restore_region_order(h, regions),
-        Pending::Ghosts => restore_ghosts(h),
         Pending::PlayerUnitOrder(orders) => {
             for (p, ids) in orders.iter().enumerate() {
                 restore_player_unit_order(h, p as u32, ids);

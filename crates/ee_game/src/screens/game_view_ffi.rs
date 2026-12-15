@@ -18,19 +18,13 @@ impl ViewHost for Form {
     fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView {
         // the C++ reads (game_view_calls.rs over EEScreens.cpp's shims)
         let mut v = crate::screens::game_view_calls::view(&mut crate::screens::game_cpp::Ffi, group, arg);
-        // the world's and a player's members from the world's views (the C++ fill keeps the camera, the game
-        // options, the world table, the main game form and the selected group's airport)
+        // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {
-            // SAFETY: the screens read the world on the UI thread with the world's lock held or no game running
-            // (the token takes none: docs/progress/obj-lane-s.md "Threads")
-            let t = crate::gamecpp::records::world_read();
-            if let Some(w) = WorldView::global(&t) {
-                world_view(&w, group, arg, &mut v);
-            }
-            if group == EE_SCREENS_VIEW_PLAYER {
-                // the selected group's airport (hud_views)
-                let index = (arg != EE_SCREENS_VIEW_CURRENT).then_some(arg as usize);
-                v.airport_selected = crate::screens::hud_views::airport_selected(index);
+            // The UI can already hold the frame lock. Reuse its access
+            // rather than acquiring a fresh world lock on this path.
+            let token = crate::gamecpp::records::world_read();
+            if let Some(world) = WorldView::global(&token) {
+                world_view(&token, &world, group, arg, &mut v);
             }
         }
         v
@@ -91,7 +85,7 @@ fn view_player<'t>(w: &WorldView<'t>, arg: u32) -> Option<PlayerView<'t>> {
 }
 
 /// The world group's and the player group's members the views hold, over the C++ fill's record.
-fn world_view(w: &WorldView<'_>, group: u32, arg: u32, v: &mut EeScreensGameView) {
+fn world_view(token: &ee_sim::world::WorldRead, w: &WorldView<'_>, group: u32, arg: u32, v: &mut EeScreensGameView) {
     if group == EE_SCREENS_VIEW_WORLD {
         v.ghosts = w.ghost_units_len() as u32;
         v.has_player = view_player(w, EE_SCREENS_VIEW_CURRENT).is_some();
@@ -107,5 +101,6 @@ fn world_view(w: &WorldView<'_>, group: u32, arg: u32, v: &mut EeScreensGameView
         v.observer = p.observer();
         v.chat_type = p.player().saved.mChatType;
         v.colour = p.color();
+        v.airport_selected = crate::screens::hud_views::airport_selected(token, p);
     }
 }

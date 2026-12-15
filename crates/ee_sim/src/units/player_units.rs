@@ -277,12 +277,23 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
-pub(super) enum UnitQuery {
+pub(crate) enum UnitQuery {
     Unit(u64),
-    Next { player: u64, previous: u64 },
-    Pending { player: u64, index: usize },
+    #[cfg(not(test))]
+    ComplexById(u32),
+    Next {
+        player: u64,
+        previous: u64,
+    },
+    Pending {
+        player: u64,
+        index: usize,
+    },
     Previous(u64),
-    ById { player: u64, id: u32 },
+    ById {
+        player: u64,
+        id: u32,
+    },
 }
 
 impl UnitQuery {
@@ -290,6 +301,11 @@ impl UnitQuery {
         let units = world.units();
         match *self {
             Self::Unit(handle) => Some(handle),
+            #[cfg(not(test))]
+            Self::ComplexById(id) => {
+                let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;
+                Some(units.get(unit.unit.mComplexUnit?)?.as_handle())
+            }
             Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
@@ -307,6 +323,23 @@ impl UnitQuery {
         crate::world::game_hooks::with_world(|world| self.resolve(world).map(|handle| project(world, handle)))
     }
 
+    /// Resolve the owner, current viewer and live group under the same read.
+    /// Queue panel notifications only after the group borrow is gone.
+    #[cfg(not(test))]
+    pub(crate) fn locally_selected(self) -> bool {
+        self.read(|world, unit| {
+            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+            let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
+            if world.player_handle(owner) != local {
+                return None;
+            }
+            let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
+            Some(world.groups().get_raw(group as u64)?.units.contains(&unit))
+        })
+        .flatten()
+        .unwrap_or(false)
+    }
+
     pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {
         self.read(unit_record).flatten()
     }
@@ -314,6 +347,12 @@ impl UnitQuery {
 
 fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
+}
+
+/// Look up the player's unit in an existing simulation snapshot.
+pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&crate::world::unit::Unit> {
+    let handle = UnitQuery::ById { player, id }.resolve(world)?;
+    world.units().get_by_handle(handle)
 }
 
 /// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
@@ -412,16 +451,52 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
     out.add(b"RTSPlayer", value);
 }
 
-/// List order at the start of a utility query. Only handles cross the next callback.
-#[cfg(not(test))]
-pub fn player_unit_handles(player: crate::world::PlayerView<'_>, complex: bool) -> Vec<u64> {
-    crate::world::game_hooks::with_world(|w| {
+/// Resolve the header slot or staged player, then follow generational links
+/// in the same world. No borrowed unit escapes into the next callback.
+pub enum Roster {
+    Player(u64),
+    Slot(usize),
+}
+
+struct UnitList {
+    source: Roster,
+    complex: bool,
+}
+
+impl super::player::PlayerQuery for UnitList {
+    type Output = Vec<u64>;
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        let player = match self.source {
+            Roster::Player(handle) => w.player_by_handle(handle).map(crate::world::PlayerView::from_player),
+            Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
+        };
+        let Some(player) = player else { return Vec::new() };
         player
             .units_in(w)
-            .map(|u| if complex { u.complex_unit_handle_in(w) } else { u.handle() })
+            .map(|u| if self.complex { u.complex_unit_handle_in(w) } else { u.handle() })
             .filter(|&x| x != 0)
             .collect()
-    })
+    }
+}
+
+impl Roster {
+    pub fn handles(self, complex: bool) -> Vec<u64> {
+        use super::player::PlayerQuery;
+        UnitList { source: self, complex }.query(0)
+    }
+}
+
+pub(super) struct ImprovedUnits(pub u32);
+impl super::player::PlayerQuery for ImprovedUnits {
+    type Output = Vec<(u64, EeUnitsPlayerUnit)>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let Some(p) = w.player_by_handle(player) else { return Vec::new() };
+        crate::world::PlayerView::from_player(p)
+            .units_in(w)
+            .map(|u| (u.handle(), crate::units::player_views::unit_info(w, u.handle())))
+            .filter(|(_, info)| info.unit_type == self.0)
+            .collect()
+    }
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
@@ -937,15 +1012,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the player's units of unit type `unit_type`, in list order (taken before the walk's calls: none of them adds
     /// or removes a unit)
     fn units_of(&mut self, unit_type: u32) -> Vec<(u64, EeUnitsPlayerUnit)> {
-        let mut units = Vec::new();
-        let mut previous = 0;
-        while let Some((x, u)) = self.h.next_unit_info(previous) {
-            previous = x;
-            if u.unit_type == unit_type {
-                units.push((x, u));
-            }
-        }
-        units
+        self.h.improved_units(unit_type)
     }
     fn complex_sight(&mut self, unit_type: u32, on: bool) {
         for (x, u) in self.units_of(unit_type) {

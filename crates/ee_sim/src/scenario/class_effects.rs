@@ -249,15 +249,16 @@ mod live {
                 target.update_sight(change);
                 return true;
             }
-            with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
+            let updated = with_upgrade_and_classes_mut(target.upgrade, |u, (class, projectile)| {
                 apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+                (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
             });
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
-                let herds =
-                    crate::units::player_lists::herds_of_type(target.player, target.unit_type().unwrap_or(0) as i32);
-                if !herds.is_empty() {
+                let (ty, active) = updated.unwrap_or_default();
+                if let Some(animal) = ee_data::db_tables::find_animal_id(ty as i32) {
                     write_world(|w| {
-                        let active = w.upgrade(target.upgrade).is_some_and(|u| u.fields.mIsInitialized);
+                        let Some(player) = w.player_by_handle(target.player) else { return };
+                        let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
                         set_herd_activity(w, &herds, active);
                     });
                 }

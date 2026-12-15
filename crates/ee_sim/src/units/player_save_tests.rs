@@ -241,7 +241,11 @@ impl PlayerArchive for Mock {
         }
         OK
     }
-    fn store_player_table(&mut self) {
+    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
+        let mut saved = rec.get();
+        saved.mEnemies = enemies;
+        saved.mSendChatMessage = send_chat;
+        rec.put(&saved);
         self.log.push((Trace::StorePlayerTable, 0, 0));
     }
     fn clear_patrols(&mut self) {

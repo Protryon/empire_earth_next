@@ -4,7 +4,6 @@
 //! Microsoft library prints it (13 hex digits, a zero as `0x0.0000000000000p+0`), the FNV-1a hashes of the C++.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_sim::terrain::TerrainField;
 use ee_sim::world::WorldView;
 
 /// The digests' 64-bit FNV-1a hash and a count.
@@ -61,11 +60,12 @@ pub fn msvc_a(value: f64) -> String {
 
 /// The map's lines (`map size=.. tiles=..`, `mesh points=..`) and the units' (`unit ..` per unit, `units N hash`);
 /// false (with `map none`) without a map.
-fn world_lines(world: &WorldView, terrain: Option<&TerrainField>, out: &mut Vec<String>) -> bool {
+fn world_lines(world: &WorldView, out: &mut Vec<String>) -> bool {
     let Some(map) = world.map() else {
         out.push("  map none".into());
         return false;
     };
+    let terrain = &map.as_map().terrain;
     let size = map.size();
     let mut tiles = Hash::default();
     let mut points = Hash::default();
@@ -79,7 +79,6 @@ fn world_lines(world: &WorldView, terrain: Option<&TerrainField>, out: &mut Vec<
                 tiles.float(t.height());
                 tiles.long(t.ai_value() as i64);
             }
-            let Some(terrain) = terrain else { continue };
             let (ux, uy) = (x as u32, y as u32);
             if terrain.is_valid_tile(ux, uy) {
                 let tile = terrain.tile(ux, uy);
@@ -142,12 +141,11 @@ fn world_lines(world: &WorldView, terrain: Option<&TerrainField>, out: &mut Vec<
 }
 
 /// The world's digest lines (the editor's `Digest`, under the world's write lock: a step); false without a map.
-/// `map` is the world's map (its terrain; 0 without a map).
-pub fn world_digest(map: usize, out: &mut Vec<String>) -> bool {
-    // SAFETY: the caller (a step) holds the world
+pub fn world_digest(out: &mut Vec<String>) -> bool {
+    // An editor step already holds the world for writing.
     let token = crate::gamecpp::records::world_read();
     match WorldView::global(&token) {
-        Some(world) => world_lines(&world, (map != 0).then(|| crate::gamecpp::rast::terrain_of(map)), out),
+        Some(world) => world_lines(&world, out),
         None => {
             out.push("  map none".into());
             false

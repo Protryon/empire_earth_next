@@ -44,16 +44,14 @@ fn target(world: &WorldView, x: i64, y: i64) -> Option<u32> {
 pub fn run(class_enum: i64, offset: i64) {
     let mut result = "no-class";
     let (mut x, mut y) = (0i64, 0i64);
-    host::with_write_lock(|| {
+    host::with_write_lock(|scope| {
         let count = Call::new(Op::CalamityCount).go();
         for row in 0..count {
             let c = Call::new(Op::CalamityClass).i(&[row]).run();
             if c.result == 0 || c.i(1) != class_enum {
                 continue;
             }
-            // SAFETY: the world's write lock is held
-            let t = crate::gamecpp::records::world_read();
-            let Some(world) = WorldView::global(&t) else { break };
+            let Some(world) = scope.view() else { break };
             let Some(caster) = caster(&world).filter(|_| world.map().is_some()) else {
                 result = "no-caster";
                 break;
@@ -82,7 +80,7 @@ pub fn run(class_enum: i64, offset: i64) {
     }
     for _ in 0..90 {
         host::sleep_ms(1000);
-        let alive = host::with_read_lock(|| Call::new(Op::CalamityAlive).i(&[class_enum]).go()).unwrap_or(-1);
+        let alive = host::with_read_lock(|_| Call::new(Op::CalamityAlive).i(&[class_enum]).go()).unwrap_or(-1);
         if alive < 0 {
             host::stderr(&format!("TEST UI calamity {class_enum} ended\n"));
             return;
