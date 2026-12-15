@@ -221,13 +221,20 @@ pub(crate) fn cell() -> &'static WorldCell {
 
 /// Records that remain available during drawing and reentrant teardown.
 pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
-    #[cfg(not(test))]
-    {
-        std::sync::Arc::clone(&cell().shared)
-    }
-    #[cfg(test)]
-    {
-        ee_sim::world::game_hooks::test_shared()
+    cell().shared()
+}
+
+impl WorldCell {
+    /// Session identity remains available even during reentrant callbacks.
+    pub(crate) fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        #[cfg(not(test))]
+        {
+            self.shared.clone()
+        }
+        #[cfg(test)]
+        {
+            ee_sim::world::game_hooks::test_shared()
+        }
     }
 }
 
