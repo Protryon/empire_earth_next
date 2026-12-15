@@ -190,12 +190,6 @@ impl MoveHost for ClsGame {
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
     }
-    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
-        crate::units::goal_calls::ee_units_location_goal_of(goal)
-    }
-    fn set_group_path_state(&mut self, goal: u64, state: u8) {
-        crate::units::goal_calls::set_group_path_state(goal, state);
-    }
     fn gathers_wood(&mut self, goal: u64) -> bool {
         if goal == 0 || goal_obj::goal_kind_at(goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
             return false;
@@ -290,18 +284,11 @@ impl MoveHost for ClsGame {
     fn cancel_paths(&mut self, unit: u64) {
         crate::units::waypoints::cancel_paths(unit);
     }
-    fn set_initial_contact_location(&mut self, unit: u64, p: Ge3DPoint) {
-        self.edit_cx(unit, |cx| {
-            if cx.mInitialContactLocation != p {
-                cx.mInitialContactLocation = p;
-            }
-        });
-    }
-    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, revs: i32, graph: bool, arg8: bool) {
-        // `PathToGoal`'s request: an enemy avoidance modifier for a unit its player keeps from enemies, the goal's
-        // attempt counted, `RequestUnitPath(unit, its tile, to, false, revs, graph, modifier, arg8)`
+    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
-        let avoids = crate::units::player_kind::avoids_enemies(rec::unit_player_handle(unit), unit);
+        let (player, mv::PathOptions { revs, graph, arg8 }) =
+            crate::units::step::UnitStep::live(unit, |step| step.begin_path_request(goal, location));
+        let avoids = crate::units::player_kind::avoids_enemies(player, unit);
         let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
         let from = crate::world::game_hooks::with_world_mut(|world| {
             goal_obj::goal_add_path_attempts_in(world, goal, 1);
