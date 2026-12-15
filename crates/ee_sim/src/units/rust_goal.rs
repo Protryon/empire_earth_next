@@ -534,6 +534,37 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
     Active(bool),
+    Attempts { value: i32, has_host: bool },
+    ExploreStep(crate::units::explore::Explore),
+}
+
+impl GoalUpdate {
+    pub(super) fn apply(self, goal: u64) {
+        goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
+    }
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+        match self {
+            Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
+            Self::ExploreStep(state) => {
+                goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
+                goal_obj::update_attempts(goals, goal, 0, None, true);
+            }
+            Self::Active(active) => {
+                if let Some(g) = goals.get_raw_mut(goal) {
+                    g.is_active = active
+                }
+            }
+            Self::Restore(f) => {
+                let Some(g) = goals.get_raw_mut(goal) else { return };
+                g.action = f.action;
+                g.b1c = f.b1c;
+                g.id = f.id;
+                g.b1d = f.b1d;
+                g.start_time = f.start_time;
+                g.creation_time = f.creation_time;
+            }
+        }
+    }
 }
 
 impl OpHost<'_> {
@@ -548,23 +579,6 @@ impl OpHost<'_> {
             creation_time: g.creation_time,
         }
     }
-    pub(super) fn update_goal(&self, goal: u64, change: GoalUpdate) {
-        goal_obj::with_goals_mut(|goals| {
-            let Some(g) = goals.get_raw_mut(goal) else { return };
-            match change {
-                GoalUpdate::Active(active) => g.is_active = active,
-                GoalUpdate::Restore(f) => {
-                    g.action = f.action;
-                    g.b1c = f.b1c;
-                    g.id = f.id;
-                    g.b1d = f.b1d;
-                    g.start_time = f.start_time;
-                    g.creation_time = f.creation_time;
-                }
-            }
-        })
-    }
-
     /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
     fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64) -> i32 {
         let mut f = self.base_fields(goal);
@@ -572,7 +586,7 @@ impl OpHost<'_> {
             return base_save(self, &f);
         }
         let result = base_load(self, a as u32, b as u32, &mut f);
-        self.update_goal(goal, GoalUpdate::Restore(f));
+        GoalUpdate::Restore(f).apply(goal);
         result
     }
 }
@@ -907,7 +921,7 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |_, u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        goal_obj::set_path_attempts(goal, 0, None, Some(self.0));
+        GoalUpdate::Attempts { value: 0, has_host: true }.apply(goal);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action]);
@@ -1134,6 +1148,9 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
+    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
+        GoalUpdate::ExploreStep(state).apply(goal);
+    }
     fn player_human(&mut self, unit: u64) -> bool {
         player_human(unit)
     }
@@ -1851,7 +1868,7 @@ impl GatherHost for OpHost<'_> {
         })
     }
     fn set_active(&mut self, goal: u64, active: bool) {
-        self.update_goal(goal, GoalUpdate::Active(active));
+        GoalUpdate::Active(active).apply(goal);
     }
     fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
         self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
@@ -1909,7 +1926,7 @@ impl GatherHost for OpHost<'_> {
             crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
                 .unwrap_or(0);
         if active != 0 {
-            goal_obj::set_path_attempts(active, 0, None, None);
+            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
         }
     }
 }
