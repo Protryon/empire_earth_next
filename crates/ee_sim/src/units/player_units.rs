@@ -277,12 +277,23 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
-pub(super) enum UnitQuery {
+pub(crate) enum UnitQuery {
     Unit(u64),
-    Next { player: u64, previous: u64 },
-    Pending { player: u64, index: usize },
+    #[cfg(not(test))]
+    ComplexById(u32),
+    Next {
+        player: u64,
+        previous: u64,
+    },
+    Pending {
+        player: u64,
+        index: usize,
+    },
     Previous(u64),
-    ById { player: u64, id: u32 },
+    ById {
+        player: u64,
+        id: u32,
+    },
 }
 
 impl UnitQuery {
@@ -290,6 +301,11 @@ impl UnitQuery {
         let units = world.units();
         match *self {
             Self::Unit(handle) => Some(handle),
+            #[cfg(not(test))]
+            Self::ComplexById(id) => {
+                let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;
+                Some(units.get(unit.unit.mComplexUnit?)?.as_handle())
+            }
             Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
@@ -305,6 +321,23 @@ impl UnitQuery {
             return None;
         }
         crate::world::game_hooks::with_world(|world| self.resolve(world).map(|handle| project(world, handle)))
+    }
+
+    /// Resolve the owner, current viewer and live group under the same read.
+    /// Queue panel notifications only after the group borrow is gone.
+    #[cfg(not(test))]
+    pub(crate) fn locally_selected(self) -> bool {
+        self.read(|world, unit| {
+            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+            let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
+            if world.player_handle(owner) != local {
+                return None;
+            }
+            let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
+            Some(world.groups().get_raw(group as u64)?.units.contains(&unit))
+        })
+        .flatten()
+        .unwrap_or(false)
     }
 
     pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {

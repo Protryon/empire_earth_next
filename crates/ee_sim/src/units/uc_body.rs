@@ -1432,12 +1432,8 @@ pub trait UcHost {
     fn refresh_active_group(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let owner = crate::units::rec::unit_player_handle(unit);
-            if owner != 0 && Some(owner) == crate::units::cu_view::current_player() {
-                let group = crate::units::player_lists::active_group(owner);
-                if crate::units::group_obj::contains(group.cast(), unit) {
-                    crate::world::game_hooks::shared().ui.reset_panel();
-                }
+            if crate::units::player_units::UnitQuery::Unit(unit).locally_selected() {
+                crate::world::game_hooks::shared().ui.reset_panel();
             }
         }
         #[cfg(test)]

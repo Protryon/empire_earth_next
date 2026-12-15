@@ -689,7 +689,6 @@ pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
-    pub use crate::units::player_lists::herds_of_type;
     use std::ffi::c_void;
 
     use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};

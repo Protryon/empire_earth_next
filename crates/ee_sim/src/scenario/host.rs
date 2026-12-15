@@ -308,13 +308,12 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
-        crate::scenario::world_views::player_handle(i64::from(player))
-            .and_then(|player| {
-                crate::units::player_lists::with_player_town(player, town as u32 as usize, |t| {
-                    (t.hull_center.x, t.hull_center.y)
-                })
-            })
-            .unwrap_or_default()
+        crate::units::player_lists::with_player_town(
+            crate::units::player_units::Roster::Slot(player as usize),
+            town as u32 as usize,
+            |t| (t.hull_center.x, t.hull_center.y),
+        )
+        .unwrap_or_default()
     }
 
     fn context_tile(&mut self) -> (i32, i32) {
