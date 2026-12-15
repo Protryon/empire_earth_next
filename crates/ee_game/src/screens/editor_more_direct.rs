@@ -77,12 +77,14 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
             crate::screens::editor_selt_direct::post_editor(0x403, i[0] as isize as usize, (i[1] != 0) as usize)
         }
         EE_SCREENS_SEPX_TT_LAND_BUILDING => {
-            return Some(
-                crate::gamecpp::records::with_class_at(i[0] as usize, |class| {
-                    i32::from(super::editor_selt::is_land_building(class.category() as u32))
-                })
-                .unwrap_or(0),
-            )
+            let check = |class: ee_sim::world::view::ClassView<'_>| {
+                i32::from(super::editor_selt::is_land_building(class.category() as u32))
+            };
+            let res = match super::editor_form_ffi::editor_owner(0) {
+                Some(owner) => crate::gamecpp::records::with_class_at_in(owner, i[0] as usize, check),
+                None => crate::gamecpp::records::with_class_at(i[0] as usize, check),
+            };
+            return Some(res.unwrap_or(0));
         }
         _ => return None,
     }
@@ -224,7 +226,13 @@ pub(crate) fn seltx(
 }
 
 /// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases).
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn seunx(
+    owner: &crate::sim_world::WorldCell,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     match op {
         EE_SCREENS_SEUNX_POST_402 => {
@@ -243,10 +251,11 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             *f = [point.x, point.y, point.z, 0.0];
         }
         EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {
-            let Some(tech) = crate::gamecpp::records::try_with_unit_class(p[2], |c| c.fields.mTechnology) else {
+            let Some(tech) = crate::gamecpp::records::try_with_unit_class_in(owner, p[2], |c| c.fields.mTechnology)
+            else {
                 return Some(0);
             };
-            let pl = crate::gamecpp::records::unit_player(p[2]);
+            let pl = crate::gamecpp::records::unit_player_in(owner, p[2]);
             if pl == 0 {
                 return Some(0);
             }

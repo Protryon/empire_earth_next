@@ -84,6 +84,10 @@ impl UiHost for GameHost<'_> {
             crate::gamecpp::world::clear_g_world(self.0.owner);
             return 0;
         }
+        if op == ui_game::EE_SCREENS_UG_OP_STATE_CLEAR {
+            crate::gamecpp::sim_calls::game_state_clear(self.0.owner);
+            return 0;
+        }
         let ui = core::ptr::from_ref(self.0).cast_mut().cast::<c_void>();
         if let Some(r) = crate::screens::ui_objects_ffi::ui_game(ui, op, a) {
             return r;

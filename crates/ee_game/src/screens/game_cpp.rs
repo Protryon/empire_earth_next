@@ -1957,7 +1957,6 @@ shims! {
     fn ug_max_players() = cpp_direct::ug_max_players;
     fn ug_apply_engines() = cpp_direct::ug_apply_engines;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_state_clear() = cpp_direct::ug_state_clear;
     fn ug_stop_sounds() = crate::gamecpp::startup::ee_gamecpp_startup_stop_sounds;
     fn ug_options_defaults() = uit_world::ug_options_defaults;
     fn ug_file_name_length(file: usize) -> u64 = ui15a_direct::ug_file_name_length;

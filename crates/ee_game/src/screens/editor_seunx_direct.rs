@@ -8,7 +8,7 @@ use core::ffi::c_void;
 
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
 
-use crate::gamecpp::records::{g_player, g_world, try_with_unit};
+use crate::gamecpp::records::{g_player, g_world, try_with_unit_in};
 use crate::gamecpp::{h, O};
 
 /// cbindgen:ignore
@@ -153,7 +153,7 @@ pub(crate) fn seunx(
             }));
         }
         EE_SCREENS_SEUNX_CARGO_UNITS => {
-            return Some(try_with_unit(p[1], |u| u.complex.mCargo.len() as i32).unwrap_or(0))
+            return Some(try_with_unit_in(owner, p[1], |u| u.complex.mCargo.len() as i32).unwrap_or(0))
         }
         EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
         EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[1] as _),
@@ -170,7 +170,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_CURRENT_PLAYER => {
             return Some(crate::screens::hud_views::local_player_id());
         }
-        _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
+        _ => return crate::screens::editor_more_direct::seunx(owner, op, p, i, f),
     }
     Some(0)
 }

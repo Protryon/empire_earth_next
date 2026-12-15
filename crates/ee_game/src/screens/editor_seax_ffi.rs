@@ -4,7 +4,10 @@
 use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
-use crate::gamecpp::records::{g_fields, try_with_unit, unit_handle_opt, with_unit_mut};
+use crate::gamecpp::records::{
+    complex_of, complex_of_in, g_fields, try_with_class, try_with_class_in, try_with_unit, try_with_unit_in,
+    unit_handle_opt, unit_handle_opt_in, with_unit_mut, with_unit_mut_in,
+};
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
 use crate::screens::editor_whole::{
@@ -29,11 +32,11 @@ pub(crate) fn host(
     i: &[i32],
     f: &mut [f32],
 ) -> isize {
-    if let Some(r) = record(op, p, i[0]) {
-        return r;
-    }
     #[cfg(not(test))]
     let owner = owner.or_else(|| crate::screens::editor_form_ffi::editor_owner(0));
+    if let Some(r) = record(owner, op, p, i[0]) {
+        return r;
+    }
     #[cfg(not(test))]
     if let Some(r) = crate::screens::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f) {
         return r;
@@ -46,12 +49,18 @@ pub(crate) fn host(
 
 /// Resolve class handles through the registered class table. An expired ghost
 /// or class has no attributes.
-fn class_value(op: u32, handle: u64) -> isize {
-    crate::gamecpp::records::try_with_class(handle as usize, |class| class_member(op, class)).flatten().unwrap_or(0)
+fn class_value(owner: Option<&crate::sim_world::WorldCell>, op: u32, handle: u64) -> isize {
+    let read = |class: &ee_sim::world::UnitClass| class_member(op, class);
+    match owner {
+        Some(owner) => try_with_class_in(owner, handle as usize, read),
+        None => try_with_class(handle as usize, read),
+    }
+    .flatten()
+    .unwrap_or(0)
 }
 
 /// Record statements use unit handles and do not keep borrows across callbacks.
-fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
+fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i32) -> Option<isize> {
     const IN_EDITOR: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_IN_EDITOR;
     const MAP_SIZE: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAP_SIZE;
     const MAX_PLAYERS: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAX_PLAYERS;
@@ -63,7 +72,22 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    let linked = |part| unit_handle_opt(part) as isize;
+    let linked = |part| match owner {
+        Some(owner) => unit_handle_opt_in(owner, part) as isize,
+        None => unit_handle_opt(part) as isize,
+    };
+    let read_u = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<isize>| match owner {
+        Some(owner) => try_with_unit_in(owner, u, f).flatten(),
+        None => try_with_unit(u, f).flatten(),
+    };
+    let read_part = |u: usize, f: fn(&ee_sim::world::unit::Unit) -> Option<ee_sim::ids::UnitId>| match owner {
+        Some(owner) => try_with_unit_in(owner, u, f).flatten(),
+        None => try_with_unit(u, f).flatten(),
+    };
+    let complex_handle = |u: usize| match owner {
+        Some(owner) => complex_of_in(owner, u),
+        None => complex_of(u),
+    };
     Some(match op {
         // the actions' and events' references (UReferenceCounter's: Rust's)
         #[cfg(not(test))]
@@ -89,13 +113,13 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             0
         }
         IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => {
-            try_with_unit(p, |u| u.rts.mIsEditorSelected as isize).unwrap_or(0)
+            read_u(p, |u| Some(u.rts.mIsEditorSelected as isize)).unwrap_or(0)
         }
-        NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => linked(try_with_unit(p, |u| u.complex.mNextPart).flatten()),
-        CONTAINER => linked(try_with_unit(p, |u| u.complex.mContainer).flatten()),
+        NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => linked(read_part(p, |u| u.complex.mNextPart)),
+        CONTAINER => linked(read_part(p, |u| u.complex.mContainer)),
         EE_SCREENS_SEAX_UNIT_PREVIOUS_PART => {
-            let complex = crate::gamecpp::records::complex_of(p);
-            linked(try_with_unit(complex, |u| u.complex.mPreviousPart).flatten())
+            let complex = complex_handle(p);
+            linked(read_part(complex, |u| u.complex.mPreviousPart))
         }
         #[cfg(not(test))]
         EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
@@ -114,13 +138,19 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             }
             0
         }
-        EE_SCREENS_SEAX_UNIT_COMPLEX => crate::gamecpp::records::complex_of(p) as isize,
-        EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
-            try_with_unit(p, |u| unit_member(op, u)).flatten().unwrap_or(0)
+        EE_SCREENS_SEAX_UNIT_COMPLEX => complex_handle(p) as isize,
+        EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => match owner {
+            Some(owner) => try_with_unit_in(owner, p, |u| unit_member(op, u)),
+            None => try_with_unit(p, |u| unit_member(op, u)),
         }
-        EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(op, p as u64),
+        .flatten()
+        .unwrap_or(0),
+        EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(owner, op, p as u64),
         EE_SCREENS_SEAX_SET_FACING => {
-            with_unit_mut(p, |u| set_facing(u, i0));
+            match owner {
+                Some(owner) => with_unit_mut_in(owner, p, |u| set_facing(u, i0)),
+                None => with_unit_mut(p, |u| set_facing(u, i0)),
+            };
             0
         }
         _ => return None,

@@ -20,7 +20,7 @@ use ee_sim::app::active_ffi;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::{regions_order, regions_restore};
+use ee_sim::combat::regions::{regions_order_in, regions_restore_in};
 use ee_sim::cp::player_game::{apply_loaded_zones, experiment_timers, resource_state, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
@@ -618,11 +618,23 @@ impl WorldHost for PwCtx<'_> {
     }
     fn region_order(&self) -> Vec<u32> {
         let m = map();
-        regions_order((m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref()))
+        let table = (m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref());
+        self.owner().inspect(std::panic::Location::caller(), |world| regions_order_in(world, table))
     }
     fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32 {
         let m = map();
-        regions_restore((m != 0).then(|| crate::rts::map::map_mut(m)).and_then(|m| m.unit_regions_mut()), index, ids)
+        let mut cloned = (m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref()).cloned();
+        let res = self
+            .owner()
+            .inspect(std::panic::Location::caller(), |world| regions_restore_in(world, cloned.as_mut(), index, ids));
+        if res == 1 {
+            if let Some(restored) = cloned {
+                if let Some(live) = (m != 0).then(|| crate::rts::map::map_mut(m)).and_then(|m| m.unit_regions_mut()) {
+                    *live = restored;
+                }
+            }
+        }
+        res
     }
     fn ghosts(&self) -> (Vec<u64>, usize) {
         let (dead, simple) = gather_ghosts();

@@ -137,7 +137,10 @@ pub fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: i32) {
 
 /// Set up the base terrain and render resources before publishing the map.
 /// The grid constructor requires an installed handle for its terrain edits.
-fn alloc_map_base(terrain: Option<i32>) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+fn alloc_map_base(
+    owner: &crate::sim_world::WorldCell,
+    terrain: Option<i32>,
+) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = crate::rts::map::new_map(0.40824828f32);
     super::rast::attach_render_terrain(&mut map);
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
@@ -152,32 +155,33 @@ fn alloc_map_base(terrain: Option<i32>) -> (*mut c_void, std::sync::Arc<ee_sim::
     if let Some(terrain) = terrain {
         map.fields.mU195650 = terrain as u32;
     }
-    crate::sim_world::with_world_mut(|w| (w.install_map(map) as *mut c_void, w.shared.clone()))
+    owner.update(std::panic::Location::caller(), |w| (w.install_map(map) as *mut c_void, w.shared.clone()))
 }
 
-/// Allocates and constructs an empty `Map` owned by `ee_sim::World`.
-pub fn map_new_empty() -> *mut c_void {
-    alloc_map_base(None).0
+/// Allocates and constructs an empty `Map` owned by `owner`'s `ee_sim::World`.
+pub fn map_new_empty(owner: &crate::sim_world::WorldCell) -> *mut c_void {
+    alloc_map_base(owner, None).0
 }
 
-/// Allocates and constructs a `Map(width, height, players, terrain)` owned by `ee_sim::World`.
+/// Allocates and constructs a `Map(width, height, players, terrain)` owned by `owner`'s `ee_sim::World`.
 pub fn map_new(
+    owner: &crate::sim_world::WorldCell,
     width: i32,
     height: i32,
     players: u32,
     terrain: i32,
 ) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-    let (map, session) = alloc_map_base(Some(terrain));
+    let (map, session) = alloc_map_base(owner, Some(terrain));
     ee_gamecpp_mx_create_map(map, width, height, players);
     fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
 
-/// Destroys and frees the `Map` owned by `ee_sim::World`.
+/// Destroys and frees the `Map` owned by `owner`'s `ee_sim::World`.
 ///
 /// # Safety
-/// `map` is NULL or came from `map_new`/`map_new_empty` and is not used after.
-pub fn map_delete(map: *mut c_void) {
+/// `map` is NULL or came from `map_new`/`map_new_empty` on `owner` and is not used after.
+pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void) {
     if map.is_null() {
         return;
     }
@@ -185,7 +189,7 @@ pub fn map_delete(map: *mut c_void) {
     // the terrain's render state (its texture sets, then its frame's textures released)
     crate::rts::map::map_mut(map as usize).render.clear();
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
-    let _ = crate::sim_world::with_world_mut(|w| w.remove_map(map as u64));
+    let _ = owner.update(std::panic::Location::caller(), |w| w.remove_map(map as u64));
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)

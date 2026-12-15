@@ -892,21 +892,22 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         put(file, &pm_dump);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
+        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
             .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
-    use crate::gamecpp::records::{read_unit, UnitKey};
+    use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
-    let mut next = read_unit(UnitKey::FirstPlaced, UnitDump::first);
+    let owner = object(p).owner;
+    let mut next = read_unit_in(owner, UnitKey::FirstPlaced, UnitDump::first);
     while let Some(report) = next {
         let id = report.id();
         let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);
         put(file, &text);
-        next = read_unit(UnitKey::Id(id), UnitDump::following);
+        next = read_unit_in(owner, UnitKey::Id(id), UnitDump::following);
     }
     let r = p;
     put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
@@ -991,7 +992,10 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if flags & 4 != 0 {
         let map = frame.world.rts().get().mMap as usize;
         let recording = object(p).shared.recording.clone();
-        add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(&recording, map as *mut c_void) as i64);
+        add(
+            &mut sum,
+            crate::gamecpp::map::ee_gamecpp_map_checksum(object(p).owner, &recording, map as *mut c_void) as i64,
+        );
     }
     if flags & 0x100 != 0 {
         add(&mut sum, continent_checksum() as i64);

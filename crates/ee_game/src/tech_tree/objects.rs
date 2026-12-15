@@ -181,12 +181,18 @@ pub(crate) fn save_version() -> (u32, u32) {
 
 /// `gUnitClassTable[i]` (0: none).
 pub(crate) fn class_at(i: i64) -> P {
-    usize::try_from(i).map_or(0, crate::gamecpp::records::uc_at)
+    usize::try_from(i)
+        .ok()
+        .and_then(ee_sim::units::rec::ClassRef::at)
+        .and_then(|key| read_tech(|w| key.resolve(w).map(|c| c.as_handle() as P)))
+        .unwrap_or(0)
 }
 
 #[cfg(not(test))]
 pub(crate) fn class_type(class: P) -> i64 {
-    crate::gamecpp::records::try_with_class(class, |c| i64::from(c.fields.mUnitType)).unwrap_or(0)
+    read_tech(|w| {
+        ee_sim::units::rec::ClassRef::Handle(class as u64).resolve(w).map_or(0, |c| i64::from(c.fields.mUnitType))
+    })
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).

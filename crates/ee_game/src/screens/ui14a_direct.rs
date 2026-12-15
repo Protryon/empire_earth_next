@@ -262,12 +262,19 @@ pub(crate) fn uh_local_player() -> i32 {
 pub(crate) fn up_unit_type(unit: usize) -> i64 {
     r::uc(class_of(unit)).mUnitType as i32 as i64
 }
+fn screen_uc_at(index: usize) -> usize {
+    match super::editor_form_ffi::editor_owner(0).or_else(|| super::ui_objects::ui().map(|ui| ui.owner)) {
+        Some(owner) => r::uc_at_in(owner, index),
+        None => r::uc_at(index),
+    }
+}
+
 pub(crate) fn up_class_exists(unit_type: i64) -> bool {
-    r::uc_at(unit_type as i32 as usize) != 0
+    screen_uc_at(unit_type as i32 as usize) != 0
 }
 /// `gUnitClassTable[unit_type]->GetTechnology()`.
 pub(crate) fn up_class_technology(unit_type: i64) -> i64 {
-    r::uc(r::uc_at(unit_type as i32 as usize)).mTechnology as i64
+    r::uc(screen_uc_at(unit_type as i32 as usize)).mTechnology as i64
 }
 
 // ---- the status box's (EEUIFMGStatusBox.cpp)
@@ -841,7 +848,7 @@ pub(crate) fn pt_name_node(node: usize) {
     load_string(tt::nd(tt::live(node)).mNameID as i64, &mut pt_name())
 }
 pub(crate) fn pt_name_unit_class(node: usize) {
-    let class = r::uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
+    let class = screen_uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
     load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead) {

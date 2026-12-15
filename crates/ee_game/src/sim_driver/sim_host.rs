@@ -696,7 +696,7 @@ fn missile_sweep(
 }
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
-pub fn sight_capture_sweep(recording: &cap::Recording) {
+pub fn sight_capture_sweep(arena: &dyn ee_sim::world::game_hooks::GameWorld, recording: &cap::Recording) {
     if !recording.active() || gc::records::g_rts().mMap.is_null() {
         return;
     }
@@ -726,7 +726,7 @@ pub fn sight_capture_sweep(recording: &cap::Recording) {
     let bands = (map_size + 63) / 64;
     let map = crate::gamecpp::map::world_map() as *mut c_void;
     for _ in 0..2 * bands * bands + 1 {
-        crate::gamecpp::map::ee_gamecpp_map_checksum(recording, map);
+        crate::gamecpp::map::ee_gamecpp_map_checksum(arena, recording, map);
     }
 }
 
@@ -808,7 +808,7 @@ pub(super) fn end_sweep(
         recording.flush_combat();
         capture_only_list(recording, &[tag(b"MAPS"), tag(b"MAPK"), tag(b"TSGT")]);
         recording.exclusive(true);
-        sight_capture_sweep(recording);
+        sight_capture_sweep(arena, recording);
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(recording, tag(b"WSTA"));

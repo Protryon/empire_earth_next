@@ -191,6 +191,7 @@ pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
 /// before calls which can replace either the map or any player.
 #[derive(Default)]
 pub(crate) struct PublishedWorld {
+    pub owner: Option<&'static crate::sim_world::WorldCell>,
     pub map: P,
     slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
@@ -202,12 +203,20 @@ impl PublishedWorld {
     pub fn capture() -> Self {
         crate::sim_world::WorldScope::with_current(|scope| {
             let Some(view) = scope.view() else { return Self::default() };
-            Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer)
+            let mut out = Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer);
+            out.owner = scope.owner;
+            out
         })
     }
 
     fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
-        Self { map: rts.mMap as P, slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index }
+        Self {
+            owner: None,
+            map: rts.mMap as P,
+            slots: rts.mPlayers.map(|p| p as P),
+            count: rts.mNumPlayers,
+            current_index,
+        }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -237,15 +246,47 @@ fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
     assert_eq!((second.map, second.at(16), second.current()), (0, 0, 0));
 }
 
-use ee_sim::units::rec::{with_class_ref, ClassRef};
+use ee_sim::units::rec::ClassRef;
 
+#[track_caller]
+pub(crate) fn with_class_at_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    k: usize,
+    read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R,
+) -> Option<R> {
+    let key = ClassRef::at(k)?;
+    let caller = std::panic::Location::caller();
+    owner.inspect(caller, |world| key.resolve(world).map(|class| read(ee_sim::world::ClassView::from_class(class))))
+}
+
+#[track_caller]
 pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    with_class_ref(ClassRef::at(k)?, |class, _| read(ee_sim::world::ClassView::from_class(class)))
+    let key = ClassRef::at(k)?;
+    let caller = std::panic::Location::caller();
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let owner = scope.owner?;
+        owner.inspect(caller, |world| key.resolve(world).map(|class| read(ee_sim::world::ClassView::from_class(class))))
+    })
+}
+
+#[track_caller]
+pub(crate) fn try_with_class_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    handle: P,
+    read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
+) -> Option<R> {
+    let caller = std::panic::Location::caller();
+    owner.inspect(caller, |world| ClassRef::Handle(handle as u64).resolve(world).map(read))
 }
 
 #[cfg(not(test))]
+#[track_caller]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    with_class_ref(handle as u64, |c, _| read(c))
+    let caller = std::panic::Location::caller();
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let owner = scope.owner?;
+        owner.inspect(caller, |world| ClassRef::Handle(handle as u64).resolve(world).map(read))
+    })
 }
 
 #[test]
@@ -260,7 +301,14 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     assert!(ClassRef::Handle(handle).resolve(&world).is_none());
 }
 
+/// `gUnitClassTable[k]` in `owner` (0 for an empty slot or past the table).
+#[track_caller]
+pub fn uc_at_in(owner: &crate::sim_world::WorldCell, k: usize) -> P {
+    with_class_at_in(owner, k, |c| c.handle() as P).unwrap_or(0)
+}
+
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
+#[track_caller]
 pub fn uc_at(k: usize) -> P {
     with_class_at(k, |c| c.handle() as P).unwrap_or(0)
 }
@@ -313,14 +361,52 @@ pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
     read_unit(UnitKey::Handle(handle as P), |world, unit| world.units().id_of_handle(unit.as_handle()))
 }
 
+/// Runs `f` on the `Unit` in `owner`'s `Units` arena for `u` if present.
+#[track_caller]
+pub fn try_with_unit_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    u: P,
+    f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
+) -> Option<R> {
+    read_unit_in(owner, UnitKey::Handle(u), |_, unit| Some(f(unit)))
+}
+
 /// Runs `f` on the `Unit` in the `Units` arena for `u` if present (never hold across host or `with_store` calls).
 pub fn try_with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> Option<R> {
     read_unit(UnitKey::Handle(u), |_, unit| Some(f(unit)))
 }
 
+/// Runs `f` on the live `Unit` in `owner`'s `Units` arena for `u`.
+#[track_caller]
+pub fn with_unit_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    u: P,
+    f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
+) -> R {
+    try_with_unit_in(owner, u, f).expect("live unit")
+}
+
 /// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R {
     try_with_unit(u, f).expect("live unit")
+}
+
+/// Resolve the source and its related records in `owner` before borrowing the edit
+/// target mutably. Neither closure may call back into the game.
+#[track_caller]
+pub(crate) fn edit_unit_in<T, R>(
+    owner: &crate::sim_world::WorldCell,
+    source: P,
+    prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
+    apply: impl FnOnce(&mut Unit, T) -> R,
+) -> Option<R> {
+    let caller = std::panic::Location::caller();
+    owner.update(caller, |world| {
+        let id = world.units().id_of_handle(source as u64)?;
+        let (target, value) = prepare(world, id)?;
+        let target = world.units_mut().get_mut(target)?;
+        Some(apply(target, value))
+    })
 }
 
 /// Resolve the source and its related records before borrowing the edit
@@ -337,6 +423,12 @@ pub(crate) fn edit_unit<T, R>(
         let target = world.units_mut().get_mut(target)?;
         Some(apply(target, value))
     })
+}
+
+/// Edit a live unit in `owner` without following any links.
+#[track_caller]
+pub fn with_unit_mut_in<R>(owner: &crate::sim_world::WorldCell, u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
+    edit_unit_in(owner, u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
 }
 
 /// Edit a live unit without following any links.
@@ -367,12 +459,30 @@ pub(super) fn outer_carrier(
     cur_id
 }
 
+/// Resolves an `Option<UnitId>` in `owner` to its transitional handle (`0` when `None` or absent).
+#[track_caller]
+pub fn unit_handle_opt_in(owner: &crate::sim_world::WorldCell, id: Option<ee_sim::ids::UnitId>) -> P {
+    let Some(id) = id else {
+        return 0;
+    };
+    read_unit_in(owner, UnitKey::Id(id), |_, unit| Some(unit.as_handle() as P)).unwrap_or(0)
+}
+
 /// Resolves an `Option<UnitId>` to its transitional handle (`0` when `None` or absent).
 pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
     let Some(id) = id else {
         return 0;
     };
     read_unit(UnitKey::Id(id), |_, unit| Some(unit.as_handle() as P)).unwrap_or(0)
+}
+
+/// `u->mComplexUnit` in `owner` as a transitional handle (`0` when `u == 0` or not a complex unit).
+#[track_caller]
+pub fn complex_of_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+    read_unit_in(owner, UnitKey::Handle(u), |world, unit| {
+        world.units().handle_of(unit.unit.mComplexUnit?).map(|h| h as P)
+    })
+    .unwrap_or(0)
 }
 
 /// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
@@ -419,6 +529,24 @@ impl UnitKey {
     }
 }
 
+/// Resolve the unit and all associated records in `owner` under one shared borrow.
+/// Return copied facts before any callback that might update the world.
+#[track_caller]
+pub(crate) fn read_unit_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    key: UnitKey,
+    read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>,
+) -> Option<R> {
+    if matches!(key, UnitKey::Handle(0)) {
+        return None;
+    }
+    let caller = std::panic::Location::caller();
+    owner.inspect(caller, |world| {
+        let unit = key.resolve(world)?;
+        read(world, unit)
+    })
+}
+
 /// Resolve the unit and all associated records under one shared borrow.
 /// Return copied facts before any callback that might update the world.
 pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>) -> Option<R> {
@@ -448,6 +576,13 @@ pub(crate) fn visit_player_units(
     });
 }
 
+/// `u->mPlayer` in `owner` as a transitional handle (`0` when `None` or absent).
+#[track_caller]
+pub fn unit_player_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+    read_unit_in(owner, UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P))
+        .unwrap_or(0)
+}
+
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
 pub fn unit_player(u: P) -> P {
     read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
@@ -471,10 +606,27 @@ pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
     })
 }
 
+/// Read the class while its unit and class table are borrowed together in `owner`.
+/// Finish the read before calling back into the game or simulation.
+#[track_caller]
+pub(crate) fn try_with_unit_class_in<R>(
+    owner: &crate::sim_world::WorldCell,
+    u: P,
+    read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
+) -> Option<R> {
+    read_unit_in(owner, UnitKey::Handle(u), |world, unit| world.class(unit.unit.mUnitClass?).map(read))
+}
+
 /// Read the class while its unit and class table are borrowed together.
 /// Finish the read before calling back into the game or simulation.
 pub(crate) fn try_with_unit_class<R>(u: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
     read_unit(UnitKey::Handle(u), |world, unit| world.class(unit.unit.mUnitClass?).map(read))
+}
+
+/// `u->mUnitClass` in `owner` as a transitional handle (`0` when `None` or absent).
+#[track_caller]
+pub fn unit_class_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+    try_with_unit_class_in(owner, u, |class| class.as_handle() as P).unwrap_or(0)
 }
 
 /// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
@@ -488,6 +640,18 @@ pub fn unit_tile(u: P) -> P {
         world.map()?.tile_at_pos(unit.rts.mTile?).map(|tile| tile.as_handle() as P)
     })
     .unwrap_or(0)
+}
+
+/// Snapshot the complex part's transform in `owner` for placement and aiming.
+#[track_caller]
+pub(crate) fn complex_location_in(
+    owner: &crate::sim_world::WorldCell,
+    unit: P,
+) -> ee_base::math::types::GeTransformation {
+    read_unit_in(owner, UnitKey::Handle(unit), |world, u| {
+        Some(world.units().get(u.unit.mComplexUnit?)?.physical_model.location)
+    })
+    .expect("live complex unit")
 }
 
 /// Snapshot the complex part's transform for placement and aiming.
@@ -733,7 +897,6 @@ mod tests {
 pub mod dop {
     use super::P;
     use ee_sim::ids::DoppelgangerId;
-    use ee_sim::units::dm_body::{self, DmHost};
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
     #[derive(Clone, Copy)]
@@ -775,8 +938,10 @@ pub mod dop {
         }
     }
 
-    pub fn image(id: DoppelgangerId) -> Image {
-        dm_body::game::Game::default().read(|world| {
+    #[track_caller]
+    pub fn image(owner: &crate::sim_world::WorldCell, id: DoppelgangerId) -> Image {
+        let caller = std::panic::Location::caller();
+        owner.inspect(caller, |world| {
             let Some(&object) = world.doppelganger(id) else { return Image::default() };
             let unit = world.units().get_by_handle(object.base.mUnit.raw() as u64);
             let owner = unit.and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));

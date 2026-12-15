@@ -121,9 +121,26 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
                 _ => o.mCheatCodes as i32,
             }
         }),
-        EE_SCREENS_SEPX_TT_CLASS_EXISTS => (records::uc_at(i[0] as usize) != 0) as i32,
+        EE_SCREENS_SEPX_TT_CLASS_EXISTS => {
+            #[cfg(not(test))]
+            let c = match super::editor_form_ffi::editor_owner(0) {
+                Some(owner) => records::uc_at_in(owner, i[0] as usize),
+                None => records::uc_at(i[0] as usize),
+            };
+            #[cfg(test)]
+            let c = records::uc_at(i[0] as usize);
+            (c != 0) as i32
+        }
         EE_SCREENS_SEPX_TT_AI_KIND => {
-            records::with_class_at(i[0] as usize, |c| c.unit_class().fields.mAIKind as i32).unwrap_or(0)
+            let read = |c: ee_sim::world::view::ClassView<'_>| c.unit_class().fields.mAIKind as i32;
+            #[cfg(not(test))]
+            let kind = match super::editor_form_ffi::editor_owner(0) {
+                Some(owner) => records::with_class_at_in(owner, i[0] as usize, read),
+                None => records::with_class_at(i[0] as usize, read),
+            };
+            #[cfg(test)]
+            let kind = records::with_class_at(i[0] as usize, read);
+            kind.unwrap_or(0)
         }
         EE_SCREENS_SEPX_CAP => {
             with_player_fields(player(), |_, saved| saved.mResourceCaps.get(i[2] as usize).copied().unwrap_or(0))

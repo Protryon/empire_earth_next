@@ -256,9 +256,9 @@ pub fn ee_gamecpp_state_reset(st: *mut c_void) {
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
-pub fn ee_gamecpp_state_clear(st: *mut c_void) {
+pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_void) {
     let st = st as P;
-    super::app_direct_ops::st_delete_map(tail(st).mMap as P);
+    super::app_direct_ops::st_delete_map(owner, tail(st).mMap as P);
     tail(st).mMap = core::ptr::null_mut();
     super::app_direct_ops::st_delete_scenario(tail(st).mScenarioManager as P);
     tail(st).mScenarioManager = core::ptr::null_mut();
@@ -270,7 +270,7 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
-    let session = crate::sim_world::shared();
+    let session = owner.shared();
     session.restorables.clear();
     session.fixups.discard();
     let mut i: u32 = 0;
@@ -455,7 +455,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
 }
 
 /// A new game's players, teams, managers and (for a random map) map made from the options (`mLoadType` 0, 3).
-fn create_new(st: P, opt: P, l: &Locals) {
+fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     crate::screens::ui_objects::ui_set_loading_text(IDS_CREATING_WORLD as i32);
     let mut used = [false; 16];
@@ -594,7 +594,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     };
     let (width, height) = super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void);
     let terrain = super::globals::get!(gDefaultTerrain);
-    let (map, session) = super::map_more::map_new(width, height, player_count(st), terrain);
+    let (map, session) = super::map_more::map_new(owner, width, height, player_count(st), terrain);
     tail(st).mMap = map.cast();
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
@@ -736,7 +736,7 @@ pub fn ee_gamecpp_state_create(
     if load_type != 0 && load_type != 3 && load_type != 5 {
         result = create_loaded(st, opt, err, &mut file, &l);
     } else {
-        create_new(st, opt, &l);
+        create_new(owner, st, opt, &l);
     }
     super::file_spec_delete(file);
     drop(l);

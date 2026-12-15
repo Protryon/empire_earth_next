@@ -517,7 +517,8 @@ fn load_game_state(state: P, file: P) -> i64 {
 /// it (the scenario editor and the multiplayer reload).
 fn reload_saved_game(file: P) -> i64 {
     let st = game_state();
-    super::state::ee_gamecpp_state_clear(st as *mut c_void);
+    let owner = crate::sim_world::cell();
+    super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
     let Some(owner) = loader_load(st, file) else { return PS_NOT_LOADED };
     if tail(st).mIsLoadedGame {
         if !crate::screens::ui_objects::editor_form().is_null() {
@@ -753,6 +754,9 @@ pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
 
 fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let header = super::persist_parts::Header::new();
+    // The destination owns every restored chunk and, on a reload,
+    // the subsequent teardown and installation of the new game.
+    let owner = crate::sim_world::cell();
     let mut result = None;
     super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
     super::state::ee_gamecpp_state_init(st as *mut c_void);
@@ -771,9 +775,6 @@ fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world
         let tags = header_tags(header.0);
         // port (decision D6): the chunks of a save older than 0.255 hold Windows-1252 text, converted as it loads
         ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin));
-        // The destination owns every restored chunk and, on a reload,
-        // the subsequent teardown and installation of the new game.
-        let owner = crate::sim_world::cell();
         if restore_persistents(owner, st, &tags, file) == PF_OK {
             result = Some(owner);
         }
@@ -782,7 +783,7 @@ fn load_game(st: P, header_file: P, file: P) -> Option<&'static crate::sim_world
     }
     if result.is_none() {
         super::utilities::ee_gamecpp_report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
-        super::state::ee_gamecpp_state_clear(st as *mut c_void);
+        super::state::ee_gamecpp_state_clear(owner, st as *mut c_void);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
@@ -861,7 +862,7 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
                 }
             }
             PS_TAG_MAP => {
-                super::app_direct_ops::st_delete_map(tail(st).mMap as P);
+                super::app_direct_ops::st_delete_map(owner, tail(st).mMap as P);
                 tail(st).mMap = super::persistent::chunk_object(c) as *mut _;
                 super::persistent::chunk_unown(c);
             }

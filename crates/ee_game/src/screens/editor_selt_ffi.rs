@@ -32,7 +32,13 @@ impl Drop for WorldWriteIfUnlocked {
 }
 
 /// Dispatch one synchronous operation while its borrowed inputs and outputs are live.
-fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64 {
+fn statement(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: [usize; 2],
+    a: [i64; 2],
+    transfer: Transfer<'_>,
+) -> i64 {
     use ee_base::util::fp;
     match op {
         EE_SCREENS_SELTX_TERRAIN => {
@@ -45,18 +51,20 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         EE_SCREENS_SELTX_CLASS => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            i64::from(
-                crate::gamecpp::records::with_class_at(a[0] as usize, |class| {
-                    if let Transfer::Class(out) = transfer {
-                        *out = PlacementClass {
-                            name_id: class.fields().get().mNameStringID as i64,
-                            unit_type: class.unit_type() as i64,
-                            land_building: is_land_building(class.category() as u32),
-                        };
-                    }
-                })
-                .is_some(),
-            )
+            let project = |class: ee_sim::world::view::ClassView<'_>| PlacementClass {
+                name_id: class.fields().get().mNameStringID as i64,
+                unit_type: class.unit_type() as i64,
+                land_building: is_land_building(class.category() as u32),
+            };
+            let found = match owner.or_else(|| super::editor_form_ffi::editor_owner(0)) {
+                Some(owner) => crate::gamecpp::records::with_class_at_in(owner, a[0] as usize, project),
+                None => crate::gamecpp::records::with_class_at(a[0] as usize, project),
+            };
+            let present = found.is_some();
+            if let (Some(info), Transfer::Class(out)) = (found, transfer) {
+                *out = info;
+            }
+            i64::from(present)
         }
         EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
@@ -314,7 +322,7 @@ pub(crate) fn run_worker(
                 );
                 0
             } else {
-                statement(op, p, a, transfer)
+                statement(Some(owner), op, p, a, transfer)
             }
         },
         inbox,
@@ -322,17 +330,17 @@ pub(crate) fn run_worker(
 }
 
 pub(crate) fn discard_post(thread: usize, item: queue::Command) {
-    discard(&mut statement, thread, item);
+    discard(&mut |op, p, a, t| statement(None, op, p, a, t), thread, item);
 }
 
 pub(crate) fn run_localization(job: &Localization) {
-    job.run(&mut statement);
+    job.run(&mut |op, p, a, t| statement(None, op, p, a, t));
 }
 
 pub(crate) fn import_localization(form: usize) {
-    import_event(&mut statement, form);
+    import_event(&mut |op, p, a, t| statement(None, op, p, a, t), form);
 }
 
 pub(crate) fn export_localization(form: usize) {
-    export_event(&mut statement, form);
+    export_event(&mut |op, p, a, t| statement(None, op, p, a, t), form);
 }

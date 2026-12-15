@@ -45,7 +45,7 @@ impl GaCpp for ScreenWorld<'_> {
         if let Some(v) = direct_case(self, key, r, p, i, f) {
             return v;
         }
-        sys::ee_screenscpp_ga(key, r, p, i, f)
+        sys::ee_screenscpp_ga(self.owner, key, r, p, i, f)
     }
 }
 

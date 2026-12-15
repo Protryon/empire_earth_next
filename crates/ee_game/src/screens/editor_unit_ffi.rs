@@ -75,7 +75,7 @@ fn record(
     f: &mut [f32; 4],
     out: &mut usize,
 ) -> Option<i32> {
-    use crate::gamecpp::records::{try_with_unit, try_with_unit_class};
+    use crate::gamecpp::records::{try_with_unit_class_in, try_with_unit_in, unit_class_in};
     use crate::screens::editor_seunx::*;
     // the node p1's data (a copy)
     let node = || crate::tech_tree::objects::nd(crate::tech_tree::objects::live(p[1]));
@@ -113,16 +113,18 @@ fn record(
                 i32::from(world.unit_classes().by_handle(p[1] as u64).is_some_and(|class| placement_flag(op, class)))
             }),
         EE_SCREENS_SEUNX_UNIT_IS_GATE => {
-            i32::from(try_with_unit_class(p[1], |c| placement_flag(op, c)).unwrap_or(false))
+            i32::from(try_with_unit_class_in(owner, p[1], |c| placement_flag(op, c)).unwrap_or(false))
         }
         // the gate placement from the unit p2: its class's technology, its class, its player's id
         EE_SCREENS_SEUNX_GATE_TECH_OF_UNIT => {
-            let Some(tech) = try_with_unit_class(p[2], |c| c.fields.mTechnology as i32) else { return Some(0) };
+            let Some(tech) = try_with_unit_class_in(owner, p[2], |c| c.fields.mTechnology as i32) else {
+                return Some(0);
+            };
             gate().set(|tool| tool.technology = tech);
             0
         }
         EE_SCREENS_SEUNX_GATE_CLASS_OF_UNIT => {
-            let class = crate::gamecpp::records::unit_class(p[2]);
+            let class = unit_class_in(owner, p[2]);
             gate().set(|tool| tool.unit_class = class);
             0
         }
@@ -187,7 +189,7 @@ fn record(
         }
         EE_SCREENS_SEUNX_NODE_KIND => node().mKind as i32,
         EE_SCREENS_SEUNX_NODE_ID => node().mID as i32,
-        EE_SCREENS_SEUNX_UNIT_ID => try_with_unit(p[1], |u| u.rts.mUnitID as i32).unwrap_or(-1),
+        EE_SCREENS_SEUNX_UNIT_ID => try_with_unit_in(owner, p[1], |u| u.rts.mUnitID as i32).unwrap_or(-1),
         _ => return None,
     })
 }

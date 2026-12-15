@@ -175,13 +175,13 @@ mod rts {
     use crate::rts::world::ffi as world;
 
     /// `RTSWorld::Clear`: the players and the map deleted.
-    pub fn clear(w: P) {
-        world::clear_direct(w);
+    pub fn clear(owner: &crate::sim_world::WorldCell, w: P) {
+        world::clear_direct(owner, w);
     }
 
     /// `RTSWorld::Reset`.
-    pub fn reset(w: P) {
-        world::reset_direct(w);
+    pub fn reset(owner: &crate::sim_world::WorldCell, w: P) {
+        world::reset_direct(owner, w);
     }
 
     /// `RTSWorld::SetNumPlayers`.
@@ -203,10 +203,10 @@ mod rts {
 #[cfg(test)]
 mod rts {
     use super::P;
-    pub fn clear(_: P) {
+    pub fn clear(_: &crate::sim_world::WorldCell, _: P) {
         panic!("no host in the tests")
     }
-    pub fn reset(_: P) {
+    pub fn reset(_: &crate::sim_world::WorldCell, _: P) {
         panic!("no host in the tests")
     }
     pub fn set_num_players(_: P, _: u32) {
@@ -394,7 +394,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         }
         pfields(player(w, i)).mHackUnitClass = 0xffff_ffff; // kNoUnitClass
     }
-    rts::clear(w);
+    rts::clear(owner, w);
     if crate::gamecpp::globals::have!(gUserInterface) {
         ui_post_update_background();
     }
@@ -739,7 +739,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     );
     ee_sim::units::uu_cases::set_sight_updates(false);
     set_ui_seed(sf(st).mRandomSeed);
-    super::world_set_map(w, sf(st).mMap as P);
+    super::world_set_map(owner, w, sf(st).mMap as P);
     super::graphics_release_scene();
     super::app_direct_ops::w_set_effect_manager(w, sf(st).mEffectManager as P);
     if sf(st).mInScenarioEditor == true {
@@ -1212,7 +1212,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    rts::reset(w);
+    rts::reset(world, w);
 }
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.

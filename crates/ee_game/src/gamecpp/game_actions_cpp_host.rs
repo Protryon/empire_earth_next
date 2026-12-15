@@ -258,6 +258,7 @@ const fn ga_k(op: u32, field: i64) -> u32 {
 /// cbindgen:ignore
 #[allow(unused_variables)]
 pub(crate) fn ga(
+    owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
     r: &mut crate::screens::game_actions::EeScreensGaFields,
     p: usize,
@@ -376,11 +377,11 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            rec::dop::image(dop).owner as i64
+            owner.map_or(0, |owner| rec::dop::image(owner, dop).owner as i64)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            rec::dop::image(dop).object.base.mUnit.raw() as i64
+            owner.map_or(0, |owner| rec::dop::image(owner, dop).object.base.mUnit.raw() as i64)
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());
@@ -868,7 +869,7 @@ mod hud_action_tests {
         let slot = GameAction::new(EE_SCREENS_GA_SCROLL);
         let address = slot.handle();
         let mut f = [0.; 8];
-        let mut query = |op, r: &mut EeScreensGaFields| super::ga(op, r, 0, &mut [0; 8], &mut f);
+        let mut query = |op, r: &mut EeScreensGaFields| super::ga(None, op, r, 0, &mut [0; 8], &mut f);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut slot.fields()) as usize, address);
         let mut standalone = EeScreensGaFields::zeroed(EE_SCREENS_GA_MINI_MAP);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut standalone), 0);
