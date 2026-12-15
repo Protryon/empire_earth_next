@@ -268,7 +268,7 @@ pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(u8, bool, T)>)
 type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
 static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
-fn registered() -> Option<EeUnitsGoalHostOp> {
+pub(super) fn registered() -> Option<EeUnitsGoalHostOp> {
     REGISTERED.get().copied()
 }
 
