@@ -386,11 +386,10 @@ pub fn turn_turrets<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let (time, step) = h.trail_timer(unit);
-    if time > 0 {
-        let left = time.wrapping_sub(step).max(0);
-        h.edit_unit(unit, UnitEdit::TrailTimer(left));
-    } else if let Some(duration) = h.emit_trail(class, unit) {
+    if h.advance_trail(unit) {
+        return;
+    }
+    if let Some(duration) = h.emit_trail(class, unit) {
         h.edit_unit(unit, UnitEdit::TrailTimer(duration));
     }
 }

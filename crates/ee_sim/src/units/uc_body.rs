@@ -216,6 +216,10 @@ pub(super) fn ready_placed_unit(world: &mut crate::World, unit: u64) -> Option<(
     Some(())
 }
 
+pub(super) fn trail_remaining(time: i32, step: i32) -> i32 {
+    time.wrapping_sub(step).max(0)
+}
+
 impl UnitEdit {
     pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
         let id = world.units().id_of_handle(handle)?;
@@ -935,13 +939,12 @@ pub trait UcHost {
         0
     }
 
-    fn trail_timer(&mut self, unit: u64) -> (i32, i32) {
-        crate::units::rec::with_world_unit(unit, |world, _, u| {
-            let time = u.complex.mTrailEffectTimer;
-            let step = if time > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
-            (time, step)
-        })
-        .unwrap_or_default()
+    /// Returns true while a previous trail is still counting down.
+    #[cfg(not(test))]
+    fn advance_trail(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
+    fn advance_trail(&mut self, unit: u64) -> bool {
+        panic!("unexpected trail tick for {unit}")
     }
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mWakeTimer).unwrap_or_default()
@@ -1389,11 +1392,18 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
-    fn sound_schedule(&self, unit: u64) -> (u32, u32) {
-        crate::units::rec::with_world_unit(unit, |world, _, u| {
-            (world.shared.clock.snapshot().map_or(0, |p| p.mNumTicksDone), u.rts.mUnitID)
-        })
-        .unwrap_or_default()
+    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+        let (audio, clock, id) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let u = target.unit()?;
+            let shared = &target.world.shared;
+            let current = Some(u.complex.mSound?);
+            let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
+            Some((audio, shared.clock.clone(), u.rts.mUnitID))
+        })?;
+        if audio.voice()?.instance() == u32::MAX {
+            return None;
+        }
+        Some((clock.snapshot().map_or(0, |p| p.mNumTicksDone), id, audio))
     }
 
     #[cfg(test)]
@@ -1401,6 +1411,7 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime).unwrap_or_default()
     }
 
+    #[cfg(test)]
     fn instant_build(&self, unit: u64) -> bool {
         super::unit_queries::UnitQueries { unit, class: 0 }
             .inspect_target(|target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
@@ -1457,9 +1468,6 @@ pub trait UcHost {
     }
     fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
         catalog.record(sound as usize).map_or(0, |r| r.snapshot().1)
-    }
-    fn sound_active(&self, unit: u64) -> bool {
-        self.unit_audio(unit).voice().is_some_and(|n| n.instance() != u32::MAX)
     }
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
         audio.voice().map_or(u32::MAX, |n| n.sample())
@@ -1726,14 +1734,12 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
 pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.sound_active(unit) {
+    let Some((tick, id, audio)) = h.sound_schedule(unit) else {
         return;
-    }
-    let (tick, id) = h.sound_schedule(unit);
+    };
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
-    let audio = h.unit_audio(unit);
     let sample = h.playing_sample(&audio);
     if let Some(sound) =
         h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample)
@@ -1789,6 +1795,20 @@ pub(crate) mod game {
     impl UcHost for Game {
         fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
             event.apply(&mut self.records, class);
+        }
+
+        fn advance_trail(&mut self, unit: u64) -> bool {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let Some(id) = world.units().id_of_handle(unit) else { return false };
+                let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
+                if time <= 0 {
+                    return false;
+                }
+                let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+                world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
+                true
+            })
         }
 
         fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {

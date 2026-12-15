@@ -93,8 +93,14 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         self.sounds.push((sound.handle, params));
     }
-    fn work_timer(&self, _: u64) -> (i32, i32) {
-        (self.timer, self.base.clock.ms)
+    fn advance_work(&mut self, unit: u64) -> Option<i32> {
+        advance_work_timer(self.timer, self.base.clock.ms, |value| {
+            self.timer = value;
+            self.edit_unit(unit, UnitEdit::WorkTimer(value));
+        })
+    }
+    fn work_timer(&self, _: u64) -> i32 {
+        self.timer
     }
     fn work(&mut self, goal: u64, unit: u64) {
         assert_eq!((goal, unit), (9, 2));
@@ -104,9 +110,10 @@ impl CitizenHost for Citizen {
     fn fanaticism(&mut self, _: u64) {
         self.fanaticism = true;
     }
-    fn research_step(&self, unit: u64) -> Option<(i32, i32)> {
+    fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
         assert!(self.fanaticism);
-        (self.research != TECH_NONE).then(|| (self.base.production_time(unit), self.base.clock.ms))
+        (self.research != TECH_NONE)
+            .then(|| (self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit)))
     }
     fn due_research(&mut self, _: u64) -> Option<(i64, bool)> {
         self.due_reads += 1;
@@ -136,6 +143,21 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
+}
+
+#[test]
+fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
+    for (timer, tick, stored, due) in [
+        (-1, 10, None, None),
+        (0, 10, None, Some(0)),
+        (1, 0, Some(0), Some(0)),
+        (10, 2, Some(8), None),
+        (10, 12, Some(0), Some(-2)),
+    ] {
+        let mut update = None;
+        assert_eq!(advance_work_timer(timer, tick, |next| update = Some(next)), due);
+        assert_eq!(update, stored);
+    }
 }
 
 #[test]
@@ -284,12 +306,12 @@ impl ConversionHost for Priest {
     fn warn(&mut self, _: u64, target: u64) {
         self.events.push(Warn(target))
     }
-    fn too_soon(&self, _: u64, _: u64) -> bool {
-        !self.late
-    }
-    fn elapsed(&mut self, _: u64) -> (i32, f32) {
+    fn conversion_step(&mut self, _: u64, _: u64) -> Option<(i32, f32)> {
+        if !self.late {
+            return None;
+        }
         self.events.push(Timer);
-        (60, self.base.clock.seconds)
+        Some((60, self.base.clock.seconds))
     }
     fn attempt(
         &self,

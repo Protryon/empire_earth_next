@@ -80,10 +80,11 @@ trait CitizenHost: UcHost {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(params);
     }
-    fn work_timer(&self, unit: u64) -> (i32, i32);
+    fn advance_work(&mut self, unit: u64) -> Option<i32>;
+    fn work_timer(&self, unit: u64) -> i32;
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
-    fn research_step(&self, unit: u64) -> Option<(i32, i32)>;
+    fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)>;
     fn due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
 }
 
@@ -135,20 +136,24 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
     }
 }
 
+/// A positive countdown is clamped in storage. Its signed remainder must be
+/// carried past the goal callback, which can install the next work interval.
+fn advance_work_timer(timer: i32, tick: i32, store: impl FnOnce(i32)) -> Option<i32> {
+    match timer.cmp(&0) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Equal => Some(0),
+        std::cmp::Ordering::Greater => {
+            let step = timer.wrapping_sub(if tick == 0 { 1 } else { tick });
+            store(step.max(0));
+            (step <= 0).then_some(step)
+        }
+    }
+}
+
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let (timer, tick) = h.work_timer(unit);
-    let mut step: i32 = 0;
-    if timer > 0 {
-        step = tick;
-        if step == 0 {
-            step = 1;
-        }
-        step = timer.wrapping_sub(step);
-        h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
-    }
-    if timer == 0 || (timer > 0 && step <= 0) {
+    if let Some(step) = h.advance_work(unit) {
         let action = h.unit_command(unit);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
             let goal = h.current_goal(unit);
@@ -156,7 +161,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 h.work(goal, unit);
             }
             // Goal work may have restarted the timer.
-            let (work, _) = h.work_timer(unit);
+            let work = h.work_timer(unit);
             if work > 0 {
                 let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
                 h.edit_unit(unit, UnitEdit::WorkTimer(value));
@@ -164,13 +169,13 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     }
     h.fanaticism(unit);
-    let Some((production_time, mut frame)) = h.research_step(unit) else { return };
+    let Some((production_time, mut frame, instant)) = h.research_step(unit) else { return };
     if frame == 0 {
         frame = 1;
     }
     let left = production_time.wrapping_sub(frame);
     // under instant build a due research finishes at once (the original's goto)
-    if !h.instant_build(unit) && left > 0 {
+    if !instant && left > 0 {
         return;
     }
     h.edit_unit(unit, UnitEdit::ProductionTime(0));
@@ -220,10 +225,10 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         show_conversion(h, class, unit);
         h.warn(unit, target);
     }
-    if h.cinematic() || h.too_soon(unit, class) {
+    if h.cinematic() {
         return;
     }
-    let (work_timer, tick_seconds) = h.elapsed(unit);
+    let Some((work_timer, tick_seconds)) = h.conversion_step(unit, class) else { return };
     let (i, random, trace) = h.attempt(unit, target, work_timer, tick_seconds);
     let o = trace.conversion(&i);
     let time = o.timer;
@@ -295,8 +300,7 @@ trait ConversionHost: UcHost {
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
     fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
     fn warn(&mut self, unit: u64, target: u64);
-    fn too_soon(&self, unit: u64, class: u64) -> bool;
-    fn elapsed(&mut self, unit: u64) -> (i32, f32);
+    fn conversion_step(&mut self, unit: u64, class: u64) -> Option<(i32, f32)>;
     fn attempt(
         &self,
         unit: u64,
@@ -589,13 +593,18 @@ pub mod game {
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(1., at)
         }
-        fn work_timer(&self, unit: u64) -> (i32, i32) {
-            rec::with_world_unit(unit, |w, _, u| {
-                let timer = u.complex.mWorkTimer;
-                let tick = if timer > 0 { w.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
-                (timer, tick)
+        fn advance_work(&mut self, unit: u64) -> Option<i32> {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let id = world.units().id_of_handle(unit)?;
+                let timer = world.units().get(id)?.complex.mWorkTimer;
+                let tick = if timer > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+                let fields = &mut world.units_mut().get_mut(id)?.complex;
+                advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)
             })
-            .unwrap_or_default()
+        }
+        fn work_timer(&self, unit: u64) -> i32 {
+            rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
         }
         fn work(&mut self, goal: u64, unit: u64) {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
@@ -603,12 +612,17 @@ pub mod game {
         fn fanaticism(&mut self, unit: u64) {
             crate::units::cu_life::pulse_live_colors(unit);
         }
-        fn research_step(&self, unit: u64) -> Option<(i32, i32)> {
-            rec::with_world_unit(unit, |w, _, u| {
-                (i64::from(u.complex.mCurrentResearch) != TECH_NONE)
-                    .then(|| (u.complex.mProductionTime, w.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs)))
+        fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|source| {
+                let u = source.unit()?;
+                (i64::from(u.complex.mCurrentResearch) != TECH_NONE).then(|| {
+                    (
+                        u.complex.mProductionTime,
+                        source.world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs),
+                        source.owner().is_some_and(|p| p.fields.mInstantBuild),
+                    )
+                })
             })
-            .flatten()
         }
         fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
             crate::units::tech_cases::due_research(unit)
@@ -672,20 +686,16 @@ pub mod game {
         fn warn(&mut self, unit: u64, target: u64) {
             crate::units::player_events::UnitAlert::Conversion(unit).post(target);
         }
-        fn too_soon(&self, unit: u64, class: u64) -> bool {
+        fn conversion_step(&mut self, unit: u64, class: u64) -> Option<(i32, f32)> {
             crate::units::unit_queries::UnitQueries { unit, class }.inspect_target(|target| {
-                let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
-                let start = target.unit().map_or(0, |u| u.complex.mConversionStartTime);
+                let tick = target.world.shared.clock.snapshot();
+                let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
+                let source = target.unit()?;
                 let min =
                     target.world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mMinConversionTime as u32);
-                now.wrapping_sub(start) < min
+                (now.wrapping_sub(source.complex.mConversionStartTime) >= min)
+                    .then(|| (source.complex.mWorkTimer, tick.map_or(0., |p| p.mTickSeconds)))
             })
-        }
-        fn elapsed(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_world_unit(unit, |w, _, u| {
-                (u.complex.mWorkTimer, w.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds))
-            })
-            .unwrap_or_default()
         }
         fn attempt(
             &self,
