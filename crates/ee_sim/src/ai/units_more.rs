@@ -177,16 +177,8 @@ fn tree<'t>(g: &Game<'t>) -> Option<TechTreeView<'t>> {
     g.me.tech_tree()
 }
 
-pub(super) fn scale_cost(g: &Game<'_>, v: i32) -> i32 {
-    g.me.player().computer().map_or(0, |cp| cp.fields.scale_cost(v))
-}
-
 fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
     n.data()
-}
-
-fn data_costs(n: &NodeView<'_>) -> [i32; 7] {
-    node_data(n).map_or([0; 7], |d| d.mCosts)
 }
 
 /// The name of a tech into a buffer (the binding pushes it before the buffer goes)
@@ -213,16 +205,17 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 /// `EECPUnitsPushCost`: the node's cost as the player pays it (for the class), then its listed cost scaled
 fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, n: &NodeView<'_>, unit_type: i32) {
     l.create_table(0, 5);
-    let costs = tech_ops::resource_costs(&g.me, n.node_id(), unit_type);
+    let price = tech_ops::Price::for_player(g.me_ptr, n.node_id(), unit_type);
+    let costs = price.paid();
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         l.push_integer(costs[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"cost");
-    let costs = data_costs(n);
+    let costs = price.listed();
     l.create_table(0, 5);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(scale_cost(g, costs[RESOURCE_FOOD as usize + i]) as i64);
+        l.push_integer(costs[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"data_cost");
@@ -340,17 +333,17 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // the cost as the player pays it (0 for a class the player's tree has no node for)
         let node = tree(&g).and_then(|tr| tr.node(c.technology()));
         l.create_table(0, 0);
-        let costs = node.as_ref().map_or([0; 5], |n| tech_ops::resource_costs(&g.me, n.node_id(), TYPE_TOWN_CENTER_L));
+        let price = node.as_ref().map(|n| tech_ops::Price::for_player(g.me_ptr, n.node_id(), TYPE_TOWN_CENTER_L));
+        let costs = price.as_ref().map_or([0; 5], tech_ops::Price::paid);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
             l.push_integer(costs[i] as i64);
             l.set_field(-2, name);
         }
         l.set_field(-2, c"cost");
         l.create_table(0, 0);
-        let listed = node.as_ref().map(data_costs);
+        let listed = price.as_ref().map_or([0; 5], tech_ops::Price::listed);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            let v = listed.as_ref().map_or(0, |costs| scale_cost(&g, costs[RESOURCE_FOOD as usize + i]));
-            l.push_integer(v as i64);
+            l.push_integer(listed[i] as i64);
             l.set_field(-2, name);
         }
         l.set_field(-2, c"data_cost");

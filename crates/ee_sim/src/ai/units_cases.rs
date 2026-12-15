@@ -12,10 +12,18 @@ use crate::ai::units_command::{owns_slot, BORROWED_SLOT};
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
-    let Some(class) = class_at(g, ty) else { return false };
-    let table = class.links().mImprovements.raw();
-    let Some(node) = tech_ops::player_node(&g.me, class.technology() as i32) else { return false };
-    let Some(data) = crate::tech::store::data_fields(node) else { return false };
+    let owner = crate::cp::Owner::Player(g.me_ptr.0);
+    let Some((table, node, costs)) = owner
+        .read(|world, player| {
+            let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
+            let tech = world.tech();
+            let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+            Some((class.links().mImprovements.raw(), node, tech.node_data(node)?.fields.mCosts))
+        })
+        .flatten()
+    else {
+        return false;
+    };
     if !tech_ops::available(node) || crate::tech::tree_objects::is_obsolete(node) {
         return false;
     }
@@ -31,12 +39,16 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
-    let scale = crate::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.fields.mCostScale).unwrap_or(0.0);
-    for i in 0..5 {
-        let base = data.mCosts[2 + i];
-        let value = ee_base::math::um::lrintf(base as f32 * scale * factor);
-        out.cost[i] = more::scale_cost(g, value as i32);
-    }
+    out.cost = crate::cp::Owner::Player(g.me_ptr.0)
+        .read(|world, player| {
+            let scale = world.upgrade(upgrade).map_or(0.0, |u| u.fields.mCostScale);
+            let cp = player.computer();
+            std::array::from_fn(|i| {
+                let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
+                cp.map_or(0, |p| p.fields.scale_cost(value as i32))
+            })
+        })
+        .unwrap_or_default();
     true
 }
 
