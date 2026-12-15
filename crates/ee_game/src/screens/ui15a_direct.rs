@@ -1790,12 +1790,6 @@ pub(crate) fn continents_build_regions() {
     crate::gamecpp::app_direct::continents_build_regions(r::g_rts().mMap as usize);
 }
 
-/// `gWorld.mGameOptions.mMapType = EEShimText(name)`.
-pub(crate) fn world_options_set_map_type(name: EeScreensShimText) {
-    let o = r::world_options_ptr(r::g_world());
-    str_direct::assign_wide_text(o + crate::gamecpp::global_objects::OPT_MAP_TYPE, name);
-}
-
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
 pub(crate) fn options_map_type_from_file(file: usize) {
     es_direct::lobby_options_map_type_from_spec(file);
