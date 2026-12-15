@@ -107,8 +107,14 @@ pub fn target(goal: u64) -> u64 {
     get(goal).target_handle()
 }
 
+impl Patrol {
+    pub(super) fn group_handle(&self) -> u64 {
+        self.group.object()
+    }
+}
+
 pub fn group(goal: u64) -> u64 {
-    get(goal).group.object()
+    get(goal).group_handle()
 }
 
 pub fn forward(goal: u64) -> bool {
