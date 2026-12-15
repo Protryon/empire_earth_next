@@ -46,8 +46,8 @@ fn wall_ghosts_stand_on_the_ground_of_their_tiles() {
     build_wall_ghosts(&mut h, &[[3, 4], [-1, 7]], &[2, 6], 12, 9, 0.);
     assert_eq!(h.corners, [2, 6]);
     assert!(h.changed);
-    assert_eq!(h.placement(1).position, [3.5, 4.5, 3.]);
-    assert_eq!(h.placement(2).position, [-0.5, 7.5, 0.]);
+    assert_eq!(h.placement(1).position(), [3.5, 4.5, 3.]);
+    assert_eq!(h.placement(2).position(), [-0.5, 7.5, 0.]);
     assert!(h.placement(1).placeable);
     assert!(!h.placement(2).placeable);
 }
