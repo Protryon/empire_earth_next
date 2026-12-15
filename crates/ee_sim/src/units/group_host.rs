@@ -89,6 +89,10 @@ impl go::GroupRecords for crate::World {
         crate::units::uu_cases::world_unit_in(self, id)
     }
 
+    fn player_unit(&self, player: u64, id: u32) -> u64 {
+        crate::units::player_units::player_unit_in(self, player, id).map_or(0, |unit| unit.as_handle())
+    }
+
     fn is_complex(&self, unit: u64) -> bool {
         self.units()
             .get_by_handle(unit)
@@ -339,9 +343,6 @@ impl GroupHost for GameGroups {
 }
 
 impl crate::units::selection::SelectionHost for GameGroups {
-    fn player_unit(&mut self, player: u64, id: i64) -> u64 {
-        crate::units::player_units::player_unit(player, id as u32)
-    }
     fn selectable(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| {
             let f = &c.fields;

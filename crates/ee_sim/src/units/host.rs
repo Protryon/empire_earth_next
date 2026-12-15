@@ -851,8 +851,7 @@ pub mod game {
             self.view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
         }
         fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-            use crate::units::player::PlayerQuery;
-            crate::units::players::HostileTo(player).query(owner)
+            self.owner.inspect(|w| crate::units::players::hostile_to(&w.unit_players.players, owner, player))
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
