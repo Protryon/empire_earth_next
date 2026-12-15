@@ -41,11 +41,6 @@ pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
 }
 
-/// Read both fields from the same arena entry. Stale handles give zeros.
-pub(crate) fn kind_id(goal: u64) -> (u8, u32) {
-    goal_base(goal).map_or((0, 0), |base| (base.kind, base.id))
-}
-
 /// A goal object's `mB1C` flag in `w` (false for none/stale).
 pub fn goal_b1c_in(w: &World, goal: u64) -> bool {
     w.goals().get_raw(goal).is_some_and(|x| x.b1c)
@@ -409,6 +404,28 @@ impl GoalCall {
     }
 }
 
+/// Resolve the goal number and the operation against the same generation.
+/// A capture writes the number even if no host can answer the operation.
+fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+    let prepare = |record: Option<&crate::world::Goal>| {
+        let (kind, id) = record.map_or((0, 0), |g| (g.kind, g.id));
+        (kind, id, GoalCall::from_record(goal, action, record))
+    };
+    let Some(id) = crate::ids::GoalId::from_raw(goal) else { return prepare(None) };
+    with_goals(|goals| prepare(goals.get(id)))
+}
+
+#[cfg(not(test))]
+pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
+    let (kind, id, call) = prepare_call(goal, GoalAction::Location);
+    let mut io = EeUnitsGoalIo::default();
+    if let Some(op) = registered() {
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        call.run((0, 0), &mut io, &host);
+    }
+    (kind, id, [io.f[0], io.f[1], io.f[2]])
+}
+
 fn dispatch_goal(
     action: GoalAction,
     goal: u64,
@@ -418,9 +435,8 @@ fn dispatch_goal(
 ) -> i64 {
     let Some(op) = registered() else { return 0 };
     let host = EeUnitsGoalHost { context, op };
-    let dispatch = crate::ids::GoalId::from_raw(goal)
-        .map_or(Dispatch::Kind(0), |id| with_goals(|goals| resolve_dispatch(goals.get(id), action)));
-    GoalCall { goal, action, dispatch }.run(targets, io, &host)
+    let (_, _, call) = prepare_call(goal, action);
+    call.run(targets, io, &host)
 }
 
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
