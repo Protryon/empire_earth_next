@@ -276,10 +276,11 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        crate::scenario::world_views::scenario_context()
-            .manager
-            .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
-            .unwrap_or_default()
+        crate::scenario::world_views::read_world(|world| {
+            let id = crate::scenario::entry::current_manager_in(world)?;
+            Some(world.scenario().manager(id)?.fields.mTime)
+        })
+        .unwrap_or_default()
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -287,15 +288,18 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        use crate::scenario::{entry::current_element, lists::ScenarioElementKind, store};
-        let id = current_element(ScenarioElementKind::Triggers, index as usize)?;
-        store::with_trigger(id, |r| TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
+        use crate::scenario::{entry::current_element_in, lists::ScenarioElementKind, world_views};
+        world_views::read_world(|world| {
+            let id = current_element_in(world, ScenarioElementKind::Triggers, index as usize)?;
+            let r = world.scenario().element(id)?.as_trigger()?;
+            Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
+        })
     }
     fn technology_available(&mut self, player: i32, technology: i32) -> bool {
         crate::scenario::tech_native::technology_available(player, technology)
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-        crate::scenario::world_views::object_unit(crate::scenario::entry::unit_by_id(id as u32 as i64))
+        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::object_unit)
     }
 
     fn continent_center(&mut self, continent: i32) -> (i32, i32) {
@@ -325,21 +329,22 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
-        use crate::scenario::world_views::{advance_player_cursor, with_read};
-        use crate::world::view::PlayerView;
-        let owner = crate::scenario::world_views::player_handle(i64::from(player));
-        with_read(|t| {
-            let first = owner.and_then(|h| PlayerView::of(t, h)).and_then(|p| p.first_unit());
-            advance_player_cursor(self.ctx.host_mut(), first)
+        use crate::scenario::world_views::{advance_player_cursor, read_world};
+        read_world(|world| {
+            let first = crate::world::WorldView::from_world(world)
+                .and_then(|view| view.player(player as usize))
+                .and_then(|owner| owner.first_unit_in(world));
+            advance_player_cursor(world, self.ctx.host_mut(), first)
         })
     }
 
     fn next_player_unit(&mut self) -> Option<(u32, u32)> {
-        use crate::scenario::world_views::{advance_player_cursor, with_read};
+        use crate::scenario::world_views::{advance_player_cursor, read_world};
         use crate::world::view::UnitView;
-        with_read(|t| {
-            let next = UnitView::of(t, self.ctx.host().cursor as u64).and_then(|u| u.next());
-            advance_player_cursor(self.ctx.host_mut(), next)
+        read_world(|world| {
+            let next =
+                UnitView::from_world_handle(world, self.ctx.host().cursor as u64).and_then(|unit| unit.next_in(world));
+            advance_player_cursor(world, self.ctx.host_mut(), next)
         })
     }
 
@@ -348,15 +353,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        crate::scenario::world_views::unit_tile(crate::scenario::entry::unit_by_id(id as u32 as i64))
+        crate::scenario::world_views::read_saved_unit(id, |world, handle| {
+            world.units().get_by_handle(handle).map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+        })
     }
 
     fn line_of_sight(&mut self, id: i32) -> f32 {
-        crate::scenario::world_views::line_of_sight(crate::scenario::entry::unit_by_id(id as u32 as i64))
+        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::line_of_sight)
     }
 
     fn unit_range(&mut self, id: i32) -> f32 {
-        crate::scenario::world_views::unit_range(crate::scenario::entry::unit_by_id(id as u32 as i64))
+        crate::scenario::world_views::read_saved_unit(id, crate::scenario::world_views::unit_range)
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {

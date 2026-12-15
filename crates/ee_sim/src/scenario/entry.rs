@@ -173,14 +173,20 @@ pub mod game {
         });
     }
 
+    pub(crate) fn current_element_in(
+        world: &crate::World,
+        kind: lists::ScenarioElementKind,
+        index: usize,
+    ) -> Option<crate::ids::ScenarioElementId> {
+        let manager = world.scenario().manager(current_manager_in(world)?)?;
+        manager.lists.list(kind).get(index).copied()
+    }
+
     pub(crate) fn current_element(
         kind: lists::ScenarioElementKind,
         index: usize,
     ) -> Option<crate::ids::ScenarioElementId> {
-        v::read_world(|world| {
-            let manager = world.scenario().manager(current_manager_in(world)?)?;
-            manager.lists.list(kind).get(index).copied()
-        })
+        v::read_world(|world| current_element_in(world, kind, index))
     }
     fn unit_id(unit: *mut c_void) -> i32 {
         if unit.is_null() {
@@ -264,7 +270,7 @@ pub mod game {
     }
     impl<G: ScenarioGame> Round for EeScenarioRoundHost<G> {
         fn game_speed(&mut self) -> f32 {
-            v::round_state().speed
+            v::scenario_context().speed
         }
         fn tick_seconds(&mut self) -> f32 {
             G::tick_seconds()
@@ -356,7 +362,7 @@ pub mod game {
             store::with_manager_mut(self.manager, |m| m.messages.erase(index));
         }
         fn num_players(&mut self) -> u32 {
-            v::round_state().players
+            v::scenario_context().players as u32
         }
         fn delay_wonders(&mut self, index: u32, elapsed: i32) {
             if let Some(player) = v::player_handle(i64::from(index)) {
@@ -742,16 +748,26 @@ pub mod game {
 
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: &[u8]) {
-        with_object(o, |obj| obj.mName.assign_bytes(name));
-        if let Some(manager) = current_manager() {
+        let manager = v::write_world(|world| {
+            let obj =
+                world.scenario_mut().element_mut(elem_id(o)).and_then(|e| e.as_object_mut()).expect("live object");
+            obj.mName.assign_bytes(name);
+            current_manager_in(world)
+        });
+        if let Some(manager) = manager {
             lists::rename_object_conditions(&mut LiveLists::new(manager), o);
         }
     }
 
     /// `EESMObject::SetParent` (the manager breaks a cycle).
     pub fn ee_scenario_en_object_set_parent(o: *mut c_void, parent: i32) {
-        with_object(o, |obj| obj.mFields.mParent = parent as u32);
-        if let Some(manager) = current_manager() {
+        let manager = v::write_world(|world| {
+            let obj =
+                world.scenario_mut().element_mut(elem_id(o)).and_then(|e| e.as_object_mut()).expect("live object");
+            obj.mFields.mParent = parent as u32;
+            current_manager_in(world)
+        });
+        if let Some(manager) = manager {
             lists::set_parent(&mut LiveLists::new(manager), o, parent);
         }
     }
@@ -1068,33 +1084,36 @@ pub mod game {
     /// every read restarting the timer and returning a snapshot.
     pub fn ee_scenario_en_area_tiles<G: ScenarioGame>(a: *mut c_void) -> Vec<[i32; 2]> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let tick = v::with_read(|t| {
-            crate::world::view::WorldView::global(t)
+        let (tick, stale) = v::write_world(|world| {
+            let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
-                .map_or(0, |p| p.get().mCurrentTick as u32)
-        });
-        let stale = with_area(a, |area| {
+                .map_or(0, |p| p.get().mCurrentTick as u32);
+            let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
             let count = area.mTiles.len();
-            if area.mFields.tiles_stale(count, tick) {
+            let stale = if area.mFields.tiles_stale(count, tick) {
                 area.mTiles.clear();
                 Some(area.mFields.record())
             } else {
                 None
-            }
+            };
+            (tick, stale)
         });
-        if let Some(record) = stale {
+        let rebuilt = stale.map(|record| {
             let mut ctx = EeScenarioHostContext::default();
             let mut h = host::<G>(&mut ctx);
-            let tiles: Vec<EeScenarioAreaPoint> = area::tiles(&mut h, &record)
+            area::tiles(&mut h, &record)
                 .into_iter()
                 .map(|(x, y)| EeScenarioAreaPoint { mX: x as i32, mY: y as i32 })
-                .collect();
-            with_area(a, |area| area.mTiles.with(|v| v.extend_from_slice(&tiles)));
-        }
+                .collect::<Vec<_>>()
+        });
+        let capturing = active();
         let (tiles_xy, time, hash) = with_area(a, |area| {
+            if let Some(tiles) = rebuilt {
+                area.mTiles.with(|v| v.extend_from_slice(&tiles));
+            }
             area.mFields.mTilesTime = tick;
             let tiles_xy: Vec<[i32; 2]> = area.mTiles.as_slice().iter().map(|p| [p.mX, p.mY]).collect();
-            let hash = if active() {
+            let hash = if capturing {
                 crate::scenario::object_reads::tiles_hash(area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)))
             } else {
                 0

@@ -187,13 +187,18 @@ fn evaluate(
 
 #[cfg(not(test))]
 pub(super) fn evaluate_trigger(host: &mut impl Host, t: ScenarioElementId, time: f32) {
-    for effect in evaluate(host, t, time, super::world_views::in_cinematic) {
-        let m = super::entry::current_manager();
-        let cinematic = store::with_trigger(t, |tr| tr.mFields.mIsInCinematic).unwrap_or(false);
-        if let Some(mid) = m {
-            store::with_manager_mut(mid, |mgr| mgr.timed.add(effect.effect as i32, effect.time, cinematic));
-        }
+    let timed = evaluate(host, t, time, super::world_views::in_cinematic);
+    if timed.is_empty() {
+        return;
     }
+    super::entry::edit_current_scenario(|store, mid| {
+        let cinematic = store.element(t).and_then(|e| e.as_trigger()).is_some_and(|tr| tr.mFields.mIsInCinematic);
+        if let Some(mgr) = store.manager_mut(mid) {
+            for effect in timed {
+                mgr.timed.add(effect.effect as i32, effect.time, cinematic);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -60,14 +60,8 @@ impl CaptureWorld for Table {
     fn seed(&mut self) -> u32 {
         self.seed
     }
-    fn manager(&mut self) -> u64 {
-        self.manager
-    }
-    fn cinematic(&mut self) -> bool {
-        self.clock.cinematic
-    }
-    fn player_count(&mut self) -> usize {
-        self.players
+    fn scene(&mut self) -> CaptureScene {
+        CaptureScene { manager: self.manager, cinematic: self.clock.cinematic, players: self.players }
     }
     fn player(&mut self, _: usize) -> u64 {
         0

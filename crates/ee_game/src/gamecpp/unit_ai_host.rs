@@ -100,9 +100,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
         GoalService::RandomContinent => super::app_direct::goal_random_continent() as i64,
         GoalService::ResearchedClass { node: a } => {
             let node = crate::tech_tree::objects::live(a as usize);
-            let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
-            let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
-            let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
+            let eff = ee_sim::scenario::event::researched_effect(node, 0, None).expect("researched event effect");
             eff.mNewUnitClass as i64
         }
         GoalService::ReplaceUnit { unit: a, class: b } => {

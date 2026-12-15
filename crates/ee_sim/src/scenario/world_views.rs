@@ -61,14 +61,17 @@ pub(super) fn player_handle(index: i64) -> Option<u64> {
     with_read(|t| WorldView::global(t)?.player(usize::try_from(index).ok()?).map(|p| p.handle()))
 }
 
-/// Update a live player after releasing the lookup borrow.
+/// Resolve the published slot first, then validate its handle in this world's player arena.
+#[cfg(not(test))]
+fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
+    Some(WorldView::from_world(world)?.player(usize::try_from(index).ok()?)?.handle())
+}
+
 #[cfg(not(test))]
 pub(super) fn update_player(index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-    let Some(handle) = player_handle(index) else {
-        return;
-    };
-    write_world(|w| {
-        if let Some(player) = w.player_id_of_addr(handle as usize).and_then(|id| w.player_mut(id)) {
+    write_world(|world| {
+        let id = published_player_in(world, index).and_then(|handle| world.player_id_of_addr(handle as usize));
+        if let Some(player) = id.and_then(|id| world.player_mut(id)) {
             update(player);
         }
     });
@@ -345,28 +348,40 @@ impl UnitEdit {
     }
 }
 
-pub(super) fn object_unit(handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
+/// Resolve the player's saved-id bucket and inspect the result under one
+/// arena borrow. Never call game or virtual operations from the inspector.
+#[cfg(not(test))]
+pub(super) fn read_saved_unit<R: Default>(id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
+    if !crate::world::game_hooks::is_installed() {
+        return R::default();
+    }
+    read_world(|world| inspect(world, crate::units::uu_cases::world_unit_in(world, id as u32)))
+}
+
+pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::scenario::host::ObjectUnit> {
     use crate::scenario::host::ObjectUnit;
-    with_read(|t| {
-        let u = UnitView::of(t, handle)?;
-        let alive = u.hit_points() as i32 > 0;
-        let tree = u.class().is_some_and(|k| k.tree());
-        let complex = u.complex_unit();
-        Some(ObjectUnit {
-            alive,
-            tree,
-            complex: complex.is_some(),
-            part: complex.is_some_and(|c| c.previous_part_handle() != 0),
-        })
+    let u = UnitView::from_world_handle(world, handle)?;
+    let alive = u.hit_points() as i32 > 0;
+    let tree = u.class_in(world).is_some_and(|k| k.tree());
+    let complex = u.complex_unit_in(world);
+    Some(ObjectUnit {
+        alive,
+        tree,
+        complex: complex.is_some(),
+        part: complex
+            .and_then(|c| c.previous_part_id())
+            .and_then(|id| world.units().handle_of(id))
+            .is_some_and(|handle| handle != 0),
     })
 }
 
 pub(super) fn advance_player_cursor(
+    world: &crate::World,
     ctx: &mut crate::scenario::entry::EeScenarioHostContext,
     unit: Option<UnitView<'_>>,
 ) -> Option<(u32, u32)> {
     ctx.cursor = core::ptr::with_exposed_provenance_mut(unit.map_or(0, |u| u.handle() as usize));
-    unit.map(|u| (u.id(), u.class().map_or(0, |k| k.unit_type() as u32)))
+    unit.map(|u| (u.id(), u.class_in(world).map_or(0, |k| k.unit_type() as u32)))
 }
 
 pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
@@ -378,16 +393,15 @@ pub(super) fn unit_tile(handle: u64) -> (i32, i32) {
     read_unit(handle, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
 }
 
-pub(super) fn line_of_sight(handle: u64) -> f32 {
-    with_read(|t| {
-        let c = UnitView::of(t, handle)?.complex_unit()?;
-        Some(c.stats()?.upgrade().fields.mLineOfSight + c.sight())
-    })
-    .unwrap_or_default()
+pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
+    let Some(c) = UnitView::from_world_handle(world, handle).and_then(|u| u.complex_unit_in(world)) else {
+        return 0.;
+    };
+    c.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + c.sight())
 }
 
-pub(super) fn unit_range(handle: u64) -> f32 {
-    with_read(|t| UnitView::of(t, handle)?.stats().map(|s| s.range())).unwrap_or_default()
+pub(super) fn unit_range(world: &crate::World, handle: u64) -> f32 {
+    UnitView::from_world_handle(world, handle).and_then(|u| u.stats()).map_or(0., |s| s.range())
 }
 
 /// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
@@ -507,42 +521,33 @@ fn read_from(
 
 /// Round inputs are read afresh after any call that may change the world.
 #[derive(Default)]
-pub(super) struct RoundState {
-    pub speed: f32,
-    pub players: u32,
-    pub cinematic: bool,
-}
-impl From<WorldView<'_>> for RoundState {
-    fn from(w: WorldView<'_>) -> Self {
-        Self { speed: w.game_speed(), players: w.num_players() as u32, cinematic: w.in_cinematic() }
-    }
-}
-pub(super) fn round_state() -> RoundState {
-    with_read(|t| WorldView::global(t).map(RoundState::from).unwrap_or_default())
-}
-pub fn in_cinematic() -> bool {
-    round_state().cinematic
-}
-
-#[cfg(not(test))]
-#[derive(Default)]
 pub(super) struct ScenarioContext {
     pub manager: Option<crate::ids::ScenarioManagerId>,
+    pub speed: f32,
     pub time_of_day: f32,
     pub cinematic: bool,
     pub players: usize,
 }
-#[cfg(not(test))]
-pub(super) fn scenario_context() -> ScenarioContext {
-    with_read(|t| {
-        let Some(w) = WorldView::global(t) else { return ScenarioContext::default() };
-        ScenarioContext {
-            time_of_day: w.fields().get().mTimeOfDay,
-            manager: crate::ids::ScenarioManagerId::from_raw(w.fields().get().mScenarioManager as u64),
+
+impl From<WorldView<'_>> for ScenarioContext {
+    fn from(w: WorldView<'_>) -> Self {
+        let fields = w.fields().get();
+        Self {
+            manager: crate::ids::ScenarioManagerId::from_raw(fields.mScenarioManager as u64),
+            speed: w.game_speed(),
+            time_of_day: fields.mTimeOfDay,
             cinematic: w.in_cinematic(),
             players: w.num_players() as usize,
         }
-    })
+    }
+}
+
+pub(super) fn scenario_context() -> ScenarioContext {
+    with_read(|t| WorldView::global(t).map(ScenarioContext::from).unwrap_or_default())
+}
+
+pub fn in_cinematic() -> bool {
+    scenario_context().cinematic
 }
 
 #[cfg(not(test))]
@@ -852,17 +857,18 @@ pub(super) fn set_in_cinematic(enabled: bool) {
 }
 #[cfg(not(test))]
 pub(super) fn human_playing(index: u32) -> bool {
-    player_handle(i64::from(index))
-        .and_then(|p| crate::units::player::with_player(p, |player| player.is_human() && !player.rts.mObserverMode))
-        .unwrap_or(false)
+    read_world(|world| {
+        published_player_in(world, index.into())
+            .and_then(|handle| world.player_by_handle(handle))
+            .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
+    })
 }
 #[cfg(not(test))]
 pub(super) fn copy_selection(index: u32) {
-    let groups = player_handle(i64::from(index)).and_then(|p| {
-        crate::units::player::with_player(p, |player| {
-            let o = &player.objects;
-            (o.mSelectedGroup, o.mActiveGroup)
-        })
+    let groups = read_world(|world| {
+        let handle = published_player_in(world, index.into())?;
+        let o = &world.player_by_handle(handle)?.objects;
+        Some((o.mSelectedGroup, o.mActiveGroup))
     });
     if let Some((selected, active)) = groups {
         crate::units::group_obj::copy_selection(

@@ -70,6 +70,13 @@ pub enum CaptureSave {
     Groups = 36,
 }
 
+/// One detached sample of scene fields used together by capture records.
+pub struct CaptureScene {
+    pub manager: u64,
+    pub cinematic: bool,
+    pub players: usize,
+}
+
 /// The world as the records read it.
 pub trait CaptureWorld {
     /// The default capture file starts with one 1000-byte block and doubles.
@@ -99,9 +106,7 @@ pub trait CaptureWorld {
     fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R;
 
     fn seed(&mut self) -> u32;
-    fn manager(&mut self) -> u64;
-    fn cinematic(&mut self) -> bool;
-    fn player_count(&mut self) -> usize;
+    fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
     fn group_counts(&mut self, player: u64) -> [u32; 2];
     fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize;
@@ -217,7 +222,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     }
     /// The manager (0: none).
     fn manager(&mut self) -> u64 {
-        self.w.manager()
+        self.w.scene().manager
     }
     /// The manager `m`'s record (`m` its packed id), in the scenario store.
     fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
@@ -338,7 +343,7 @@ pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapT
     r.u32(before.mStart as u32);
     r.f32(time);
     r.u32(t.mConditionDuration as u32);
-    let cinematic = r.w.cinematic();
+    let cinematic = r.w.scene().cinematic;
     r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
 
     let (conditions, effects) = crate::ids::ScenarioElementId::from_raw(trigger)
@@ -449,7 +454,7 @@ pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32,
     } else {
         r.u32(0xffff_ffff);
     }
-    let n = r.w.player_count();
+    let n = r.w.scene().players;
     r.u32(n as u32);
     r.u32(seed);
     let now = r.seed();
@@ -511,11 +516,11 @@ pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u3
     r.u32(seed);
     let now = r.seed();
     r.u32(now);
-    let m = r.manager();
+    let scene = r.w.scene();
+    let m = scene.manager;
     let result = if m != 0 { r.manager_fields(m).mGameResult as i32 } else { 0 };
     r.i32(result);
-    let in_cinematic = r.w.cinematic();
-    r.u32(b(in_cinematic));
+    r.u32(b(scene.cinematic));
     if m != 0 {
         r.timed(m);
     }
@@ -581,7 +586,7 @@ fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: u32) {
 
 /// SMEW: an effect's world after its run.
 pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenarioCapVersion) {
-    let m = w.manager();
+    let m = w.scene().manager;
     if m == 0 {
         return;
     }
@@ -612,7 +617,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
         effect_object(&mut r, m, index);
     }
     // the players
-    let n = r.w.player_count();
+    let n = r.w.scene().players;
     r.u32(n as u32);
     for p in 0..n {
         let player = r.w.player(p);
@@ -707,7 +712,7 @@ pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenar
     let f = r.manager_fields(m);
     r.f32(f.mTime);
     r.f32(f.mTriggerTimer);
-    let cinematic = r.w.cinematic();
+    let cinematic = r.w.scene().cinematic;
     r.u32(
         b(human)
             | (b(cinematic) << 1)

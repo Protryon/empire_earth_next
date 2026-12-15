@@ -80,9 +80,10 @@ pub fn read<G: crate::scenario::entry::ScenarioGame>(
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
-            let mid = crate::scenario::world_views::scenario_context().manager;
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = crate::scenario::store::with(|s| {
+            let (needle, haystack) = crate::scenario::world_views::read_world(|world| {
+                let mid = crate::scenario::entry::current_manager_in(world);
+                let s = world.scenario();
                 let needle = cond
                     .and_then(|id| s.element(id)?.as_condition())
                     .map(|c| c.mChatText.bytes_vec())

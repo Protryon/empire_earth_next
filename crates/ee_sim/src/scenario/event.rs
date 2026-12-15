@@ -241,6 +241,14 @@ impl WalkRecord {
     }
 }
 
+/// One event slot, detached before dispatch so a callback can change later slots.
+#[derive(Clone, Copy)]
+pub struct EventStep {
+    pub key: u32,
+    pub effect: Option<EeScenarioEvEffect>,
+    pub enabled: bool,
+}
+
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
     /// `EESimCaptureRecord::Active()`.
@@ -257,9 +265,7 @@ pub trait EvHost: EventEffects {
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64>;
     /// Snapshot class handles in table order before applying any upgrades.
     fn classes_in_set(&mut self, set: u32) -> Vec<u64>;
-    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool);
-    fn event_count(&mut self, event: i32) -> Option<usize>;
-    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32>;
+    fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>);
     fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32);
     /// `class`'s `EeUnitsUnitClassFields`.
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
@@ -311,24 +317,27 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn trigger(&mut self, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         let mut result = 0;
         let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
-        if let Some(count) = self.h.event_count(event) {
-            for i in 0..count {
-                if let Some(k) = self.h.event_effect(event, i) {
-                    result = self.run_effect(k as u32, player_index, id, player, unit);
-                }
+        // Fix the loop bound once but resolve subsequent slots after each callback.
+        let (count, mut step) = self.h.event_step(event, 0);
+        for i in 0..count {
+            if i != 0 {
+                step = self.h.event_step(event, i).1;
+            }
+            if let Some(slot) = step {
+                result = self.run_effect(slot, player_index, id, player, unit);
             }
         }
         result
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, k: u32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn run_effect(&mut self, step: EventStep, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         if !self.h.capturing() {
-            return self.run_uncaptured(k, index, id, player, unit);
+            return self.run_uncaptured(step, index, id, player, unit);
         }
         let mut r = Record::new(tag(b"EVRN"));
-        r.u32(k as u32);
-        let (e, enabled) = self.h.effect_state(k);
+        let EventStep { key, effect: e, enabled } = step;
+        r.u32(key);
         r.i32(e.map_or(-1, |e| e.mKind));
         r.i32(e.map_or(-1, |e| e.mAttribute));
         r.i32(if player != 0 { self.h.player_id(player) as i32 } else { index as i32 });
@@ -336,16 +345,16 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         r.i32(if unit != 0 { self.h.unit_state(unit).id as i32 } else { -1 });
         let loading = self.h.loading();
         r.u32((if loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
-        let result = self.run_uncaptured(k, index, id, player, unit);
+        let result = self.run_uncaptured(step, index, id, player, unit);
         r.i32(result as i32);
         self.h.commit(&r);
         result
     }
 
     /// `EEEvent::RunEffectUncaptured`: the handler of the effect's kind.
-    fn run_uncaptured(&mut self, k: u32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn run_uncaptured(&mut self, step: EventStep, index: i32, id: i32, player: u64, unit: u64) -> i32 {
         let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
-        let (effect, enabled) = self.h.effect_state(k);
+        let EventStep { key: k, effect, enabled } = step;
         let known = effect.is_some();
         let e = effect.unwrap_or_default();
         let loading = self.h.loading();
@@ -1059,38 +1068,60 @@ impl EvTable {
     pub fn event_by_id(&self, id: i32) -> Option<&EeScenarioEvent> {
         usize::try_from(id).ok().and_then(|i| self.events.get(i))
     }
+
+    fn event_step(&self, id: i32, index: Option<usize>, missing_key: Option<u32>) -> (usize, Option<EventStep>) {
+        let row = self.event_by_id(id);
+        let count = row.map_or(0, |event| event.mNumEffects as usize);
+        let Some(index) = index else { return (count, None) };
+        let key = row
+            .filter(|_| index < count)
+            .and_then(|event| event.effects.get(index))
+            .map(|&id| id as u32)
+            .or(missing_key);
+        (count, key.map(|key| EventStep { key, effect: self.effect_by_index(key), enabled: !self.suppressed }))
+    }
 }
 
-/// Run `f` with shared access to the world's event table.
-fn with_table_read<R>(f: impl FnOnce(&EvTable) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(&w.event_table))
+/// The source of an event ID. Resolve research nodes and the referenced event
+/// in the same world so neither the node nor the table can change mid-query.
+enum EventSource {
+    #[cfg(not(test))]
+    Trigger(i32),
+    Research {
+        node: TechNodeId,
+        missing_key: Option<u32>,
+    },
+}
+
+impl EventSource {
+    fn sample(self, index: Option<usize>) -> (usize, Option<EventStep>) {
+        crate::world::game_hooks::with_world(|world| {
+            let (event, fallback) = match self {
+                #[cfg(not(test))]
+                Self::Trigger(id) => (id, None),
+                Self::Research { node, missing_key } => {
+                    let data = world.tech().node_data(node).expect("a loaded tech node's data");
+                    (data.fields.mResearchedEvent, missing_key)
+                }
+            };
+            world.event_table.event_step(event, index, fallback)
+        })
+    }
+}
+
+pub(crate) fn researched_effect_count(node: TechNodeId) -> i32 {
+    EventSource::Research { node, missing_key: None }.sample(None).0 as i32
+}
+
+/// Tech walks supply a legacy fallback key for absent slots. An invalid
+/// key in an existing slot still denotes a missing effect.
+pub fn researched_effect(node: TechNodeId, index: usize, missing_key: Option<u32>) -> Option<EeScenarioEvEffect> {
+    EventSource::Research { node, missing_key }.sample(Some(index)).1?.effect
 }
 
 /// Run `f` with exclusive access to the world's event table.
 pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
-}
-
-/// `EEEvent::GetEventEffect(index)`: the effect record `index` (None past the table).
-pub fn effect_by_index(index: u32) -> Option<EeScenarioEvEffect> {
-    with_table_read(|t| t.effect_by_index(index))
-}
-
-/// `EEEvent::Get(id)->mNumEffects` (None for an id off the table).
-pub fn event_effect_count(id: i32) -> Option<usize> {
-    with_table_read(|t| t.event_by_id(id).map(|e| e.mNumEffects as usize))
-}
-
-/// `EEEvent::Get(id)->mEffects[index]` (None if the event or index is out of range).
-pub fn event_effect_index(id: i32, index: usize) -> Option<i32> {
-    with_table_read(|t| {
-        let ev = t.event_by_id(id)?;
-        if index < ev.mNumEffects as usize {
-            ev.effects.get(index).copied()
-        } else {
-            None
-        }
-    })
 }
 
 /// Apply live effects and collect capture records for one event.
@@ -1138,14 +1169,8 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
                 .collect()
         })
     }
-    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool) {
-        with_table_read(|t| (t.effect_by_index(k), !t.suppressed))
-    }
-    fn event_count(&mut self, event: i32) -> Option<usize> {
-        event_effect_count(event)
-    }
-    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32> {
-        event_effect_index(event, index)
+    fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>) {
+        EventSource::Trigger(event).sample(Some(index))
     }
     fn set_name(&mut self, upgrade: Option<StatsHandle>, resource: f32) {
         let id = ee_base::random::float_to_long(resource) as u16;
