@@ -1,6 +1,6 @@
 //! Copy only owned placement data before invoking game services.
 use super::ghost_body::*;
-use super::obj_fields::ghost_id;
+use super::obj_fields::{GhostKey, GhostView};
 use crate::World;
 
 impl Class {
@@ -23,14 +23,17 @@ impl Class {
 
 impl Placement {
     pub(crate) fn read(w: &World, g: u64) -> Option<Self> {
-        let o = w.ghost(ghost_id(g)?)?;
+        GhostKey::Handle(g).read(w).map(Self::from_view)
+    }
+
+    fn from_view(view: GhostView<'_>) -> Self {
+        let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let cls = f.mUnitClass.and_then(|id| w.class(id));
         let player = f.mPlayer.raw() as u64;
         let owner = w.player_by_handle(player);
-        let upgrade = cls.and_then(|c| owner?.objects.upgrades.get(c.fields.mUnitType as usize).copied());
-        Some(Self {
-            class: cls.map_or_else(Class::default, |c| Class::from_fields(c.as_handle(), &c.fields)),
+        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
+        Self {
+            class: class.unwrap_or_default(),
             tile: [f.mTileX, f.mTileY],
             transformation: o.transformation,
             player,
@@ -40,12 +43,12 @@ impl Placement {
             no_media: f.mNoMedia,
             upgrade,
             model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
-        })
+        }
     }
 
     #[cfg(not(test))]
     pub(crate) fn get(g: u64) -> Option<Self> {
-        crate::world::game_hooks::with_world(|w| Self::read(w, g))
+        GhostKey::Handle(g).resolve(Self::from_view)
     }
 }
 
@@ -56,7 +59,7 @@ mod live {
     use crate::app::ghosts;
     use crate::units::{
         host_fwd,
-        obj_fields::{self, GhostObj},
+        obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
     impl<C: PlacementQueries> Preview<C> {
@@ -330,12 +333,13 @@ mod tests {
         assert_eq!(p.class.handle, class);
         assert_eq!(p.class.size, 4);
         assert_eq!(p.class.overlap, 17);
-        use crate::units::obj_fields::GhostKey;
         crate::app::ghosts::push_in(&mut world, id);
-        let snapshot = GhostKey::Index(0).read(&world).unwrap();
+        let view = GhostKey::Index(0).read(&world).unwrap();
+        assert_eq!(Placement::from_view(view).class.handle, class);
+        let snapshot = GhostKey::Index(0).read(&world).unwrap().snapshot();
         assert_eq!(snapshot.class.size, 4);
         assert_eq!(snapshot.class.handle, class);
-        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().class.handle, class);
+        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().snapshot().class.handle, class);
         assert!(GhostKey::Index(1).read(&world).is_none());
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());
