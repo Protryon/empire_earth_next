@@ -30,6 +30,68 @@ pub(super) enum Execution {
     BorrowedChecked,
 }
 
+/// Save only the slot and installed player index across the message.
+/// The player's active group can change while the message executes.
+pub(super) struct CommandSlot<'t> {
+    /// Only checked orders have to resolve their sender in the published roster.
+    pub roster: Option<crate::world::WorldView<'t>>,
+    pub player: u64,
+    pub mode: Execution,
+}
+
+pub(super) struct RestoreSlot {
+    saved: Option<(crate::ids::PlayerId, u8)>,
+    selection: Option<u64>,
+}
+
+impl CommandSlot<'_> {
+    pub(super) fn borrow_in(self, world: &mut crate::World) -> (RestoreSlot, bool) {
+        let saved = world.player_id_of_addr(self.player as usize).and_then(|id| {
+            let p = world.player_mut(id)?;
+            Some((id, std::mem::replace(&mut p.rts.mSlot, BORROWED_SLOT)))
+        });
+        let selection = (self.mode == Execution::Selection).then_some(self.player);
+        let accepted = self.mode == Execution::Borrowed
+            || self.roster.is_some_and(|header| {
+                owns_slot(
+                    self.player,
+                    (1..header.num_players()).filter_map(|i| header.player(i as usize)).map(|p| (p.handle(), p.slot())),
+                )
+            });
+        (RestoreSlot { saved, selection }, accepted)
+    }
+}
+
+impl RestoreSlot {
+    pub(super) fn restore_in(
+        self,
+        world: &mut crate::World,
+    ) -> Option<crate::units::player_objects::SelectedGroupHandle> {
+        if let Some((id, slot)) = self.saved {
+            if let Some(p) = world.player_mut(id) {
+                p.rts.mSlot = slot;
+            }
+        }
+        Some(world.player_by_handle(self.selection?)?.objects.mActiveGroup)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for CommandSlot<'_> {
+    type Output = (RestoreSlot, bool);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.borrow_in(world)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for RestoreSlot {
+    type Output = Option<crate::units::player_objects::SelectedGroupHandle>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.restore_in(world)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     I(i64),
@@ -60,6 +122,25 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_restores_slot_and_refreshes_selection_only_for_selection_mode() {
+        let mut world = crate::World::new();
+        let mut p = Box::new(crate::world::Player::new());
+        p.rts.mSlot = 5;
+        let player = p.as_handle();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(id, p);
+        let (restore, allowed) = CommandSlot { roster: None, player, mode: Execution::Borrowed }.borrow_in(&mut world);
+        assert!(allowed);
+        assert_eq!(world.player(id).unwrap().rts.mSlot, BORROWED_SLOT);
+        assert!(restore.restore_in(&mut world).is_none());
+        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
+        let restore = RestoreSlot { saved: Some((id, 5)), selection: Some(player) };
+        world.player_mut(id).unwrap().objects.mActiveGroup =
+            crate::units::player_objects::SelectedGroupHandle::from_raw(14);
+        assert_eq!(restore.restore_in(&mut world).unwrap().raw(), 14);
+    }
 
     #[test]
     fn ai_commands_keep_the_original_wire_ids() {

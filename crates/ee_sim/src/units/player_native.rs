@@ -27,7 +27,7 @@ use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_un
 
 /// Like PlayerQuery, an edit returns owned data. This lets the next phase
 /// invoke the game or resume a roster walk without retaining a world guard.
-pub(super) trait PlayerMutation: Sized {
+pub(crate) trait PlayerMutation: Sized {
     type Output;
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
     fn apply(self) -> Self::Output {

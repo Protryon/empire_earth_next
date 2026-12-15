@@ -7,7 +7,8 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{owns_slot, BORROWED_SLOT};
+use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
+use crate::units::player_native::PlayerMutation;
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -71,37 +72,21 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         return;
     }
 
-    // the computer player's RTSPlayer record (its EEPlayer base at 0)
-    let slot = crate::ai::ai_world_mut(|w| {
-        let pid = w.player_id_of_addr(me as usize)?;
-        let p = w.player_mut(pid)?;
-        let prev = p.rts.mSlot;
-        p.rts.mSlot = BORROWED_SLOT;
-        Some((pid, prev))
-    });
-    if m.mode == Execution::Borrowed
-        || owns_slot(
-            me,
-            (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).map(|p| (p.handle(), p.slot())),
-        )
-    {
+    let (restore, accepted) = CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.apply();
+    if accepted {
         commands.execute(m, BORROWED_SLOT);
     }
-    if let Some((pid, prev)) = slot {
-        crate::ai::ai_world_mut(|w| {
-            if let Some(p) = w.player_mut(pid) {
-                p.rts.mSlot = prev;
-            }
-        });
-    }
-    if m.mode == Execution::Selection {
-        clear_selection(&g.me);
+    if let Some(group) = restore.apply() {
+        clear_group(group);
     }
 }
 
 /// Snapshot just the current group before dispatch. Group updates may re-enter the game.
 pub(super) fn clear_selection(player: &PlayerView<'_>) -> bool {
-    let group = player.player().objects.mActiveGroup;
+    clear_group(player.player().objects.mActiveGroup)
+}
+
+fn clear_group(group: crate::units::player_objects::SelectedGroupHandle) -> bool {
     if group.is_null() {
         return false;
     }
