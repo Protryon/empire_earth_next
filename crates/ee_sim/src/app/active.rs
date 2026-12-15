@@ -123,6 +123,11 @@ pub fn flush_swaps(mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(
 }
 
 impl ActiveLists {
+    fn start(&mut self, order: &mut UpdateOrder, id: u32) {
+        order.push(id);
+        self.active.insert(id);
+    }
+
     pub const fn new() -> Self {
         ActiveLists {
             swaps: Vec::new(),
@@ -131,6 +136,34 @@ impl ActiveLists {
             unborn: Vec::new(),
             placements: Vec::new(),
             active: BTreeSet::new(),
+        }
+    }
+}
+
+/// Rebuild the stepping order after the old queues have released their references.
+/// Walking the placement chain and retaining units never dispatches callbacks.
+pub fn start_placed(world: &mut crate::World) {
+    fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
+        let key = unit.unit.mComplexUnit?;
+        let cx = world.units().get(key)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType
+                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((key, cx.rts.mUnitID))
+    }
+    let mut next = world.units().chain_first;
+    while let Some(unit) = next.and_then(|key| world.units().get(key)) {
+        next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next as u64));
+        if let Some((key, id)) = candidate(world, unit) {
+            world.active_lists.start(&mut world.update_order, id);
+            // The stepped list and active set each hold a reference.
+            world.units_mut().add_holder(key);
+            world.units_mut().add_holder(key);
         }
     }
 }
@@ -308,10 +341,7 @@ impl<'a> Lists<'a> {
     /// A unit stepped from now (`RebuildActiveUnits`' walk): the stepped list's back and the set (the C++ takes two
     /// references).
     pub fn start(&self, id: u32) {
-        self.with_lists(|l, o, _| {
-            o.push(id);
-            l.active.insert(id);
-        });
+        self.with_lists(|l, o, _| l.start(o, id));
     }
 
     /// Copy the list in save and dump order.
@@ -393,6 +423,38 @@ mod swap_tests {
         assert_eq!(classify(&[[1, 3]], 1, facts), 2);
         assert_eq!(classify(&[[2, 4]], 2, facts), 1);
         assert_eq!(classify(&[[2, 4]], 4, facts), 3);
+    }
+
+    #[test]
+    fn rebuild_steps_in_placement_order_and_retains_only_eligible_units() {
+        use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let mut keys = Vec::new();
+        let mut next = 0;
+        // Insertion order and id order both differ from the desired stepping order.
+        for id in 1..=6 {
+            let class = crate::ids::ClassId::new(id);
+            let mut record = UnitClass::new();
+            record.fields.mIsInactive = matches!(id, 2 | 3);
+            record.fields.mUnitType = if id == 4 { 0xdf } else { 1 };
+            world.unit_classes_mut().insert(class, record);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = id as u32;
+            unit.rts.mTileX = if id == 5 { -10000 } else { 1 };
+            unit.unit.mHitPoints = if id == 3 { 0 } else { 1 };
+            unit.unit.mUnitClass = Some(class);
+            unit.tile_node = Some(RtsUnitLink { next, prev: 0 });
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().chain_first = Some(key);
+            next = handle as usize;
+            keys.push(key);
+        }
+        start_placed(&mut world);
+        assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
+        assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
+        let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
+        assert_eq!(holders, [3, 1, 3, 1, 1, 3]);
     }
 
     #[test]

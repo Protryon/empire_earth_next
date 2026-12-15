@@ -44,7 +44,6 @@ const UNLOAD_EFFECTS: [i64; 8] = [0xb8, 0xb9, 0xba, 0xbc, 0x60, 0x62, 0xd2, 0x56
 /// `kSoundButton1`, `kSoundButton2`.
 const BUTTON_SOUNDS: [i64; 2] = [0x207, 0x208];
 /// `kUnitTypePathPoint`.
-const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
 /// `kSlotNone`.
 const SLOT_NONE: u8 = 0xff;
 /// The load progress steps (a unit-local .rdata block of the original).
@@ -981,7 +980,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(28);
     direct::prepare_and_apply_pending(&session);
     progress(29);
-    ee_gamecpp_world_rebuild_active(w as *mut c_void);
+    rebuild_active(owner);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as u32);
     }
@@ -1207,31 +1206,10 @@ pub fn ee_gamecpp_world_queue_born() {
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
-pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
-    let _ = w;
+pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
+    // Releasing the old references can destroy units and reenter the world.
     active_clear();
-    fn candidate(world: &ee_sim::World, unit: &ee_sim::world::Unit) -> Option<(P, u32)> {
-        let cx = world.units().get(unit.unit.mComplexUnit?)?;
-        if cx.complex.mPreviousPart.is_some()
-            || cx.rts.mTileX == -10000
-            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
-            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
-        {
-            return None;
-        }
-        Some((cx.as_handle() as P, cx.rts.mUnitID))
-    }
-    let mut key = super::records::UnitKey::FirstPlaced;
-    while let Some((u, active)) =
-        super::records::read_unit(key, |world, unit| Some((unit.as_handle() as P, candidate(world, unit))))
-    {
-        if let Some((cx, id)) = active {
-            ee_sim::app::active_ffi::ee_app_active_start(id);
-            crate::gamecpp::unit_reference(cx);
-            crate::gamecpp::unit_reference(cx);
-        }
-        key = super::records::UnitKey::Handle(tile_next(u));
-    }
+    owner.update(std::panic::Location::caller(), ee_sim::app::active::start_placed);
 }
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and

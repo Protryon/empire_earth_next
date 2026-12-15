@@ -74,9 +74,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         // ---- the world, the camera and the view
         EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
-        EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS => {
-            crate::gamecpp::world::ee_gamecpp_world_rebuild_active(crate::gamecpp::records::g_world() as *mut c_void)
-        }
         EE_SCREENS_SEFMX_REFRESH_UNITS => {
             crate::gamecpp::world::ee_gamecpp_world_sight_all(crate::gamecpp::records::g_world() as *mut c_void, false)
         }

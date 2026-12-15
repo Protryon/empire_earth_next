@@ -4,15 +4,10 @@ use std::cell::RefCell;
 
 use super::active::{Lists, StepList};
 
-/// [`ee_app_active_activate`] operating directly on `world`.
+/// Activate a unit in the supplied world.
 pub fn activate_in(world: &mut crate::World, id: u32) -> bool {
     let cell = RefCell::new(world);
     Lists::InWorld(&cell).activate(id)
-}
-
-/// `ActivateUnit` after its checks -> true when queued (take a reference).
-pub fn ee_app_active_activate(id: u32) -> bool {
-    Lists::world().activate(id)
 }
 
 /// [`ee_app_active_deactivate`] operating directly on `world`.
@@ -26,17 +21,6 @@ pub fn ee_app_active_deactivate(id: u32) -> bool {
     Lists::world().deactivate(id)
 }
 
-/// [`ee_app_active_start`] operating directly on `world`.
-pub fn start_in(world: &mut crate::World, id: u32) {
-    let cell = RefCell::new(world);
-    Lists::InWorld(&cell).start(id);
-}
-
-/// A unit stepped from now (two references taken by the caller).
-pub fn ee_app_active_start(id: u32) {
-    Lists::world().start(id)
-}
-
 /// [`active_list`] operating directly on `world`.
 pub fn active_list_in(world: &crate::World, list: StepList) -> Vec<u32> {
     list.ids(&world.active_lists, &world.update_order).to_vec()
@@ -45,15 +29,6 @@ pub fn active_list_in(world: &crate::World, list: StepList) -> Vec<u32> {
 /// The list `list`.
 pub fn active_list(list: StepList) -> Vec<u32> {
     Lists::world().list(list)
-}
-
-/// The list `which` into `out` -> its length.
-pub fn ee_app_active_list(which: StepList, out: &mut [u32]) -> usize {
-    let ids = Lists::world().list(which);
-    for (dst, &id) in out.iter_mut().zip(ids.iter()) {
-        *dst = id;
-    }
-    ids.len()
 }
 
 /// [`active_set_list`] operating directly on `world`.
