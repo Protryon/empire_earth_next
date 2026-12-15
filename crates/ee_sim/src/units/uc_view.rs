@@ -62,7 +62,7 @@ impl ClassEffect {
     }
 
     pub(super) fn detailed(&self) -> bool {
-        self.fields().mDetailLevel as u32 <= crate::world::game_hooks::effect_detail()
+        self.fields().mDetailLevel as u32 <= self.catalog.detail()
     }
 }
 

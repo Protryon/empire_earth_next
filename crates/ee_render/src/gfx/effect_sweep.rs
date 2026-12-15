@@ -195,32 +195,31 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     }
     if let Some(first) = units[0] {
         let b = units[1].unwrap_or(first);
-        let detail = (w.effect_detail)(-1);
-        (w.effect_detail)(0xff);
-        for case in SWEEP {
-            let &Case(kind, entry, borrowed, needs_arms) = case;
-            let a = if needs_arms {
-                let Some(armed) = armed else { continue };
-                armed
-            } else {
-                first
-            };
-            let source = if borrowed != 0 { borrowed } else { kind };
-            let mut rows = 0;
-            let count = token.session.graphic_effects.count();
-            let mut row = 0u32;
-            while row < count && rows < 2 {
-                let g = token.session.graphic_effects.get(row) as u64;
-                if g == 0 || token.graphic(g as usize).fields().mKind as i32 != source {
+        token.session.graphic_effects.with_capture_detail(|| {
+            for case in SWEEP {
+                let &Case(kind, entry, borrowed, needs_arms) = case;
+                let a = if needs_arms {
+                    let Some(armed) = armed else { continue };
+                    armed
+                } else {
+                    first
+                };
+                let source = if borrowed != 0 { borrowed } else { kind };
+                let mut rows = 0;
+                let count = token.session.graphic_effects.count();
+                let mut row = 0u32;
+                while row < count && rows < 2 {
+                    let g = token.session.graphic_effects.get(row) as u64;
+                    if g == 0 || token.graphic(g as usize).fields().mKind as i32 != source {
+                        row += 1;
+                        continue;
+                    }
+                    rows += 1;
+                    sweep_case(token, m, kind, entry, g, row, [a, b]);
                     row += 1;
-                    continue;
                 }
-                rows += 1;
-                sweep_case(token, m, kind, entry, g, row, [a, b]);
-                row += 1;
             }
-        }
-        (w.effect_detail)(i64::from(detail));
+        });
     }
     (w.capture)(EeGfxCaptureOp::Exclusive(false));
     (w.capture)(EeGfxCaptureOp::Only(&[]));
