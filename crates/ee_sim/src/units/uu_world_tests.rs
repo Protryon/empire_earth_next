@@ -621,14 +621,18 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut out);
+    let wall = WallClass::read(&mut w, class + 1);
+    assert_eq!(wall.record_type(), 0x60);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut again);
+    let wall = WallClass::read(&mut w, class + 1);
+    assert_eq!(wall.record_type(), 0x60);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, WallPlacement::Foundation, true, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }
@@ -723,19 +727,23 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
         c.mInnerCollisionSphere = 1.0;
     });
     let _ = flag;
+    let can_place = |w: &mut World, ty, at, position| {
+        let site = EditorSite::read(w, ty, position);
+        editor_can_place(w, 1, at, site)
+    };
     // into a transport under the mouse: only the edges count
     w.add(0, 10, 0x70, 1, |_| {});
-    assert!(editor_can_place(&mut w, 1, 0x70, [5.5, 5.5, 0.0], 5, 5));
-    assert!(!editor_can_place(&mut w, 1, 0x70, [0.5, 5.5, 0.0], 0, 5));
+    assert!(can_place(&mut w, 0x70, [5.5, 5.5, 0.0], [5, 5]));
+    assert!(!can_place(&mut w, 0x70, [0.5, 5.5, 0.0], [0, 5]));
     // a complex unit on open ground, then next to another unit
-    assert!(editor_can_place(&mut w, 1, 0x50, [5.5, 5.5, 0.0], 5, 5));
+    assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
     w.add(6, 5, 1, 2, |_| {});
-    assert!(editor_can_place(&mut w, 1, 0x50, [5.5, 5.5, 0.0], 5, 5));
-    assert!(!editor_can_place(&mut w, 1, 0x50, [6.0, 5.5, 0.0], 5, 5));
-    assert!(editor_can_place(&mut w, 1, 0x50, [9.5, 9.5, 0.0], 9, 9));
+    assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
+    assert!(!can_place(&mut w, 0x50, [6.0, 5.5, 0.0], [5, 5]));
+    assert!(can_place(&mut w, 0x50, [9.5, 9.5, 0.0], [9, 9]));
     // off the map: never; the type 0x167 on the map: anywhere but the edges
-    assert!(!editor_can_place(&mut w, 1, 0x50, [20.5, 5.5, 0.0], 20, 5));
-    assert!(editor_can_place(&mut w, 1, 0x167, [5.5, 5.5, 0.0], 5, 5));
+    assert!(!can_place(&mut w, 0x50, [20.5, 5.5, 0.0], [20, 5]));
+    assert!(can_place(&mut w, 0x167, [5.5, 5.5, 0.0], [5, 5]));
 }
 
 #[test]
