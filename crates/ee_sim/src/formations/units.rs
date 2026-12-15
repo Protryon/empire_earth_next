@@ -371,7 +371,12 @@ impl crate::units::group_obj::PathLayout for PathFormation<'_> {
 }
 
 /// Active group placement persists its new centre and optional yaw.
-fn place_at_in(w: &mut crate::World, center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
+pub(crate) fn place_at_in(
+    w: &mut crate::World,
+    center: Vec3,
+    group: u64,
+    yaw: Option<f32>,
+) -> Vec<EeFormationUnitSlot> {
     let formation = crate::units::group_obj::formation_of_in(w, group);
     let fields = formation_fields_mut_in(w, formation);
     fields.mCenter = center;
@@ -382,11 +387,6 @@ fn place_at_in(w: &mut crate::World, center: Vec3, group: u64, yaw: Option<f32>)
         fields.mOrientation = t.m;
     }
     formation_arrange_in(w, formation, group)
-}
-
-#[cfg(not(test))]
-pub(crate) fn place_at(center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world_mut(|w| place_at_in(w, center, group, yaw))
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
