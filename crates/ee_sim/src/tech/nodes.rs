@@ -1814,9 +1814,11 @@ impl TreeWalk<'_> {
     pub(crate) fn make_available(mut self, node: TechNodeId) {
         node_make_available(&mut self, node);
     }
+    #[cfg(not(test))]
     pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32) {
         epoch_research_kind(&mut self, epoch, kind, true);
     }
+    #[cfg(not(test))]
     pub(crate) fn epoch_media(mut self, epoch: TechNodeId, kind: i32, load: bool, player: usize) {
         crate::tech::node_media::epoch_media_of_kind(&mut self, epoch, kind, load, player);
     }

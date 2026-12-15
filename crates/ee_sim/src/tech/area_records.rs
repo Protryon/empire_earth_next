@@ -995,17 +995,21 @@ mod tests {
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
         let owned = std::sync::Arc::downgrade(&a.shared());
         let catalog = std::sync::Arc::downgrade(&a.shared().graphic_effects);
+        let env = a.shared().environment.clone();
         a.update(|world| {
             assert!(std::sync::Arc::ptr_eq(&areas.graphics, &world.shared.graphics));
             assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.graphic_effects));
             assert!(std::sync::Arc::ptr_eq(&areas.sounds, &world.shared.sounds));
-            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.environment.graphic_effects));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, world.shared.environment.graphic_effects()));
         });
         drop(a);
         assert!(owned.upgrade().is_none());
         assert!(!std::sync::Arc::ptr_eq(&areas.graphics, &b.areas().graphics));
-        assert!(!std::sync::Arc::ptr_eq(&areas.graphic_effects, &b.shared().environment.graphic_effects));
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphic_effects, b.shared().environment.graphic_effects()));
+        assert!(std::sync::Arc::ptr_eq(&areas, &env.areas));
         drop(areas);
+        assert!(catalog.upgrade().is_some());
+        drop(env);
         assert!(catalog.upgrade().is_none());
     }
 

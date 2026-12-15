@@ -296,6 +296,7 @@ pub trait UnitActions {
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
+    #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
@@ -347,14 +348,18 @@ pub trait UnitActions {
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
+    #[cfg(test)]
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
+    #[cfg(test)]
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
     fn continent_non_space(&mut self, unit: u64) -> u16;
+    #[cfg(test)]
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
+    #[cfg(test)]
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn add_event(&mut self, unit: u64, event: i32);

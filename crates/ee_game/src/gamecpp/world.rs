@@ -387,7 +387,7 @@ fn world_clear(w: P) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
     if session.environment.calamities.loaded() {
-        super::calamity_objects::calamity_destroy_all(&session.environment.calamities);
+        super::calamity_objects::calamity_destroy_all(&session.environment);
     }
     let n = num_players(w);
     for i in 1..n {
@@ -912,7 +912,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     if let Some(list) = helper.calamities() {
         let v = super::records::state_mut(st);
         let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
-        super::calamity_objects::calamity_restore(&environment.calamities, major, minor, list);
+        super::calamity_objects::calamity_restore(&environment, major, minor, list);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
@@ -1251,7 +1251,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let owner = super::persist_parts::calamity_owner(wf(w).mCalamityHelper as P);
     if let Some(env) = &owner {
         if env.calamities.loaded() {
-            super::calamity_objects::calamity_destroy_all(&env.calamities);
+            super::calamity_objects::calamity_destroy_all(env);
         }
     }
     let helper = super::persist_parts::new_calamities();

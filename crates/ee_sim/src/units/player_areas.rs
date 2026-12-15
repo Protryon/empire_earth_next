@@ -50,6 +50,20 @@ pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::
     (floor(last.x), floor(last.y))
 }
 
+/// Candidates are collected back to front. Search in roster order for the
+/// holder's herd, drawing only if no herd contains the holder.
+pub(super) fn select_herd(
+    candidates: &[u64],
+    holder: u64,
+    mut contains: impl FnMut(u64, u64) -> bool,
+    draw: impl FnOnce(i32) -> i32,
+) -> u64 {
+    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder)).unwrap_or_else(|| {
+        let i = draw(candidates.len() as i32 - 1);
+        candidates.get(i as usize).copied().unwrap_or(0)
+    })
+}
+
 /// Actions that can mutate the set of towns, herds or units must finish before
 /// a new list link is resolved. The host keeps only handles between calls.
 pub trait Areas {
@@ -61,8 +75,7 @@ pub trait Areas {
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
     fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
-    fn holder(&self, unit: u64) -> u64;
-    fn random(&mut self, hi: i32) -> i32;
+    fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64;
     fn tiles(&self, area: u64) -> i32;
     fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool;
     fn area_tile(&mut self, unit: u64) -> (i32, i32);
@@ -224,17 +237,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         match herds.len() {
             0 => self.h.areas().new_area(Herd, unit),
             1 => self.h.areas().add(Herd, herds[0], unit),
-            n => {
-                let holder = self.h.areas().holder(unit);
-                let herd = herds
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&herd| holder != 0 && self.h.areas().herd_has(herd, holder))
-                    .unwrap_or_else(|| {
-                        let i = self.h.areas().random(n as i32 - 1);
-                        herds.get(i as usize).copied().unwrap_or(0)
-                    });
+            _ => {
+                let herd = self.h.areas().choose_herd(unit, &herds);
                 self.h.areas().add(Herd, herd, unit)
             }
         }

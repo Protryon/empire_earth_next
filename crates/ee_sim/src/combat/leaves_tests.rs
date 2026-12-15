@@ -1,3 +1,4 @@
+const PLAYER: u64 = 0x100;
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::Link;
@@ -430,9 +431,9 @@ fn firing_position_ring_at_half_the_range_then_the_target() {
 }
 
 #[test]
+
 fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
     const COMPLEX: u64 = 0x30;
-    const PLAYER: u64 = 0x100;
     const OWNER: u64 = 0x200;
     // no map (or a player without visibility): seen, nothing else asked
     let mut w = World::default();
@@ -461,7 +462,6 @@ fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
 #[test]
 fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     const COMPLEX: u64 = 0x30;
-    const PLAYER: u64 = 0x100;
     let mut w = World { track: true, ..Default::default() };
     w.handles.insert((Link::Complex, TARGET), COMPLEX);
     w.set(Field::TileSize, TARGET, 2);
