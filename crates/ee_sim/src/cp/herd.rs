@@ -277,10 +277,10 @@ pub trait AreaBounds {
     fn hull_bounds(&mut self) -> EeHerdRect;
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn map_tile(&mut self, x: i32, y: i32) -> bool;
+    fn hull_contains(&mut self, x: i32, y: i32) -> bool;
 }
 pub trait AreaHost: AreaBounds {
     fn has_map(&mut self) -> bool;
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool;
     fn base_point(&mut self) -> EeHerdPoint;
 }
 #[derive(Default)]

@@ -103,13 +103,13 @@ impl AreaBounds for World {
         self.tries += 1;
         !self.off_map
     }
+    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
+        self.hull.contains(&(i64::from(x), i64::from(y)))
+    }
 }
 impl AreaHost for World {
     fn has_map(&mut self) -> bool {
         true
-    }
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-        self.hull.contains(&(i64::from(x), i64::from(y)))
     }
     fn base_point(&mut self) -> EeHerdPoint {
         EeHerdPoint { mX: 5, mY: 6 }

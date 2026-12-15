@@ -145,13 +145,13 @@ impl AreaBounds for HullSample<'_> {
     fn map_tile(&mut self, x: i32, y: i32) -> bool {
         self.session.inspect(|w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some())
     }
+    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
+        self.session.inspect(|w| super::area_ops::hull_contains_in(w, self.area, super::hull::EeHullPoint::new(x, y)))
+    }
 }
 impl AreaHost for HullSample<'_> {
     fn has_map(&mut self) -> bool {
         self.session.inspect(|w| w.map().is_some())
-    }
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-        self.session.inspect(|w| super::area_ops::hull_contains_in(w, self.area, super::hull::EeHullPoint::new(x, y)))
     }
     fn base_point(&mut self) -> EeHerdPoint {
         let set = self.session.inspect(|w| tile_set(w, self.area));
