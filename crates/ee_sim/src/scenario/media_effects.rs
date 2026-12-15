@@ -314,20 +314,20 @@ mod live {
 
         fn camera_reset(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::ResetPath);
+                camera.apply(Camera::ResetPath);
             }
         }
 
         fn camera_turn_reset(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::TurnReset);
+                camera.apply(Camera::TurnReset);
             }
         }
 
         fn camera_zoom(&mut self, level: f32) {
-            self.camera_mode();
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::SetZoom(level));
+                camera.apply(Camera::SetMode(3));
+                camera.apply(Camera::SetZoom(level));
             }
         }
 
@@ -345,7 +345,7 @@ mod live {
 
         fn camera_mode(&mut self) {
             if let Some(camera) = G::camera() {
-                (camera.command)(Camera::SetMode(3));
+                camera.apply(Camera::SetMode(3));
             }
         }
 

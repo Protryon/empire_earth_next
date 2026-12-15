@@ -490,7 +490,7 @@ pub mod game {
             G::line_start()
         }
         fn camera_zoom(&mut self) -> f32 {
-            G::camera().map_or(0., |camera| (camera.zoom)())
+            G::camera().map_or(0., |camera| camera.targets.zoom())
         }
         fn side_scroll_speed(&mut self) -> f32 {
             G::side_scroll_speed()

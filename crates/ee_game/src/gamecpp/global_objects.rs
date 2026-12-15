@@ -558,7 +558,7 @@ fn init_game_settings(s: &mut GameSettingsM) {
 /// Constructs all Rust-owned global objects in original link order (was `EE_CONSTRUCT_GLOBAL` in Empire Earth.cpp).
 /// Called once at startup from `ee_rust_init`.
 #[cfg(not(test))]
-pub(crate) unsafe fn init_globals() {
+pub(crate) unsafe fn init_globals(camera: &ee_sim::world::camera_targets::CameraTargets) {
     use core::mem::{align_of, size_of};
     // Every slot starts zeroed, is constructed once, and outlives all game threads.
     // Check capacity and alignment before projecting the concrete startup records.
@@ -591,8 +591,7 @@ pub(crate) unsafe fn init_globals() {
     (*w).reserved_chain_head = 0;
     init_game_options(&mut (*w).mGameOptions);
     init_game_options(&mut (*w).mLobbyOptions);
-    let cam = addr_of_mut!((*w).mCameraControl);
-    crate::gamecpp::camera_io::ee_gamecpp_camera_new(cam.cast(), cam);
+    crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 

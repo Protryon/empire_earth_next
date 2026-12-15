@@ -810,7 +810,7 @@ fn auto_save(_p: P) {
 
 /// `FlushWorld`: the queued placements, every player's pending units, the born units' deactivations, the queued unit
 /// swaps, then every player's killed units removed.
-fn flush_world(frame: PhysicsFrame<'_>) {
+fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
     let players = frame.world.num_players() as usize;
     ee_sim::units::placement::flush_physics();
     for i in 0..players {
@@ -821,7 +821,7 @@ fn flush_world(frame: PhysicsFrame<'_>) {
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();
-    process_unit_swaps(frame);
+    process_unit_swaps(frame, camera);
     for i in 0..players {
         let player = frame.player_at(i);
         if player != 0 {
@@ -1118,7 +1118,8 @@ fn idle(p: P) {
     let scope = WorldScope::write();
     let frame = PhysicsFrame::for_scope(&scope);
     drain_input(p, frame);
-    flush_world(frame);
+    let camera = object(p).shared.camera.clone();
+    flush_world(frame, &camera);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
@@ -1181,12 +1182,13 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         drain_input(p, frame);
         serve_load_save_requests(p, frame);
     }
+    let camera = object(p).shared.camera.clone();
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(0) == 0
+        || crate::gamecpp::camera_io::unit(&camera, 0) == 0
     {
-        crate::gamecpp::camera_io::update(crate::gamecpp::records::physics_rts(p).mSpeed);
+        crate::gamecpp::camera_host::update(&camera, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;
@@ -1297,7 +1299,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     } else if result == 0 {
         end_game(p, new_result == 1, frame);
     }
-    flush_world(frame);
+    let camera = object(p).shared.camera.clone();
+    flush_world(frame, &camera);
     let start = get!(r, mTickStartTime) as u32;
     set!(r, mTickWorkSum, get!(r, mTickWorkSum).wrapping_add((time() as u32).wrapping_sub(start)));
     set!(r, mTickWorkCount, get!(r, mTickWorkCount).wrapping_add(1));
@@ -1530,18 +1533,8 @@ fn queue_message(p: P, message: P) {
 
 /// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
 /// switch to it.
-fn swap_unit(view: WorldView<'_>, old: P, new: P) {
-    let unit_a = crate::gamecpp::camera_io::unit(0);
-    if crate::gamecpp::camera_io::unit(1) == old && unit_a == old {
-        crate::gamecpp::camera_io::follow_swapped(new);
-    } else {
-        if unit_a == old {
-            crate::gamecpp::camera_io::clear_unit_a();
-        }
-        if crate::gamecpp::camera_io::unit(1) == old {
-            crate::gamecpp::camera_io::clear_unit_b();
-        }
-    }
+fn swap_unit(view: WorldView<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
+    crate::gamecpp::camera_io::swap_unit(camera, old, new);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
         &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
@@ -1558,7 +1551,7 @@ fn swap_unit(view: WorldView<'_>, old: P, new: P) {
 }
 
 /// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
-fn process_unit_swaps(frame: PhysicsFrame<'_>) {
+fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
     ee_sim::app::active::flush_swaps(
         |swaps| {
             #[cfg(not(test))]
@@ -1572,7 +1565,7 @@ fn process_unit_swaps(frame: PhysicsFrame<'_>) {
             let _ = (swaps, frame);
         },
         |old, new| {
-            swap_unit(frame.world, old, new);
+            swap_unit(frame.world, camera, old, new);
             ee_sim::units::cu_fwd_view::unit_dereference(old as u64);
             ee_sim::units::cu_fwd_view::unit_dereference(new as u64);
         },
@@ -1744,8 +1737,14 @@ pub fn ee_physics_clear_server_messages(p: *mut c_void) {
     clear_server_messages(this(p))
 }
 
-pub fn ee_physics_flush_world(_p: *mut c_void) {
-    WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope)))
+pub(crate) fn ee_physics_flush_world(p: *mut c_void) {
+    assert!(!p.is_null(), "network flush requires an installed physics worker");
+    let camera = object(this(p)).shared.camera.clone();
+    flush_with_camera(&camera);
+}
+
+pub(crate) fn flush_with_camera(camera: &ee_sim::world::camera_targets::CameraTargets) {
+    WorldScope::with_current(|scope| flush_world(PhysicsFrame::for_scope(scope), camera))
 }
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
