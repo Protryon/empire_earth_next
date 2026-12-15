@@ -39,8 +39,7 @@ pub trait EffectBindings {
     fn load_sound(path: &[u8]) -> (u32, u32);
     fn chat_log(text: &[u8], color: u32);
     fn display(text: &[u8]);
-    fn graphic(index: u32) -> usize;
-    fn load_graphic(graphic: usize);
+    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>)>;
     fn unload_graphic(graphic: usize);
     fn weather(tiles: &[[i32; 2]], graphic: usize);
     fn placed(point: &Ge3DPoint, graphic: usize);

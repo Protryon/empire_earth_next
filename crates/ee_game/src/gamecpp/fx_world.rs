@@ -42,9 +42,9 @@ use super::effect_host::{
     ee_gamecpp_fx_goal_target, ee_gamecpp_fx_goal_unit_location, ee_gamecpp_fx_ground_at, ee_gamecpp_fx_ground_point,
     ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds,
     ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload,
-    ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_storm_ripple,
-    ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
-    ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
+    ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_storm_step_toward,
+    ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece,
+    ee_gamecpp_fx_weapon_point,
 };
 use super::persistent::Pf;
 use super::P;
@@ -107,14 +107,8 @@ fn graphic_effect_load(e: u64, on_demand: bool) {
 fn graphic_effect_unload(e: u64) {
     crate::preload_media::effect_unload(e as P);
 }
-fn graphic_effect_media(e: u64) -> u64 {
-    crate::preload_media::effect_media_of(e as P) as u64
-}
-fn graphic_effect_by_id(id: u32) -> u64 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_get(id) as u64
-}
-fn graphic_effect_count() -> u32 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_count()
+fn graphic_effect_media(table: &ee_sim::world::graphic_effects::GraphicEffects, e: u64) -> u64 {
+    crate::preload_media::effect_media_of(table, e as P) as u64
 }
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
@@ -310,8 +304,6 @@ fn world() -> EeGfxEffectWorld {
         graphic_effect_load,
         graphic_effect_unload,
         graphic_effect_media,
-        graphic_effect_by_id,
-        graphic_effect_count,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,
@@ -336,7 +328,6 @@ fn world() -> EeGfxEffectWorld {
             is_water: ee_gamecpp_fx_storm_is_water,
             ground_z: storm_ground_z,
             step_toward: ee_gamecpp_fx_storm_step_toward,
-            ripple: ee_gamecpp_fx_storm_ripple,
         },
         answers3d: EeGfxEffectAnswers3D {
             animation_sound: ee_gamecpp_fx_animation_sound,
