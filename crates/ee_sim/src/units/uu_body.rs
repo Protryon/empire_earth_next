@@ -152,6 +152,32 @@ pub enum Acquisition {
     Upgrade(u32),
 }
 
+/// Restore the recipient's budget after a grant, using the original source
+/// handle to resolve the sender again in case the grant changed its owner.
+pub struct AdaptationGrant {
+    source: u64,
+    player: u64,
+    points: u32,
+}
+
+impl AdaptationGrant {
+    fn restore(&self, world: &mut crate::World) {
+        if let Some(recipient) = world.player_by_handle_mut(self.player) {
+            recipient.civilization.mAvailablePoints = self.points;
+        }
+    }
+
+    fn sender(&self, step: &crate::units::step::UnitStep<'_>, viewer: u64) -> Option<([f32; 3], Vec<u8>)> {
+        if viewer != self.player {
+            return None;
+        }
+        let owner = step.world.units().get(step.key?)?.rts.mPlayer?;
+        let player = step.world.player_by_handle(step.world.player_handle(owner))?;
+        let c = player.objects.mColor;
+        Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))
+    }
+}
+
 /// Construction and ownership changes may submit local input or grant an
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
@@ -160,8 +186,7 @@ pub trait ConstructionHost: UbHost {
     fn shuffle(&mut self, upgrades: &mut [u32]);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
-    fn restore_points(&mut self, player: u64, points: u32);
-    fn announce(&mut self, unit: u64, name: &[u8]);
+    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]);
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
@@ -442,7 +467,6 @@ pub trait UbHost {
     fn attack_goal(&self, unit: u64) -> u64;
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
-    fn local_player(&self) -> u64;
     fn player_id(&self, player: u64) -> u32;
     fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
@@ -655,10 +679,7 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
     };
     let (upgrade, name) = h.acquisition(kind);
     h.grant(player, upgrade);
-    h.restore_points(player, recipient.points);
-    if h.local_player() == player {
-        h.announce(unit, &name);
-    }
+    h.finish_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, &name);
     true
 }
 
@@ -1129,18 +1150,16 @@ pub mod game {
                 }
             }
         }
-        fn restore_points(&mut self, player: u64, points: u32) {
-            crate::units::player_objects::with_player_civ_mut(player, |_, civ| civ.mAvailablePoints = points);
-        }
-        fn announce(&mut self, unit: u64, acquired: &[u8]) {
-            let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
-            let sender = crate::units::rec::with_world_unit(unit, |world, unit| {
-                let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
-                let c = player.objects.mColor;
-                Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))
-            })
-            .flatten();
+        fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: &[u8]) {
+            let sender = crate::units::step::UnitStep::live(grant.source, |step| {
+                grant.restore(step.world);
+                let viewer = crate::world::WorldView::from_world(step.world)
+                    .and_then(|v| v.current_player())
+                    .map_or(0, |p| p.handle());
+                grant.sender(&step, viewer)
+            });
             if let Some((colour, name)) = sender {
+                let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
                 let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
                 crate::world::game_hooks::shared().ui.post_chat(message);
             }
@@ -1434,9 +1453,6 @@ pub mod game {
                 }
             }
             Slot(index as usize).query(0)
-        }
-        fn local_player(&self) -> u64 {
-            crate::units::cu_view::current_player().unwrap_or(0)
         }
         fn player_id(&self, player: u64) -> u32 {
             crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
