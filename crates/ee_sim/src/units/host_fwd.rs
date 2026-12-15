@@ -6,6 +6,7 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::units::audio::{self, Playback};
+use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -461,9 +462,6 @@ impl ModelSource {
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
-fn unit_sound(unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
-    with_unit(unit, |u| u.complex.mSound).flatten()
-}
 fn area_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
     with_unit(unit, |u| u.complex.mAreaEffects.items()[index]).expect("live effect owner")
 }
@@ -635,23 +633,26 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         ModelSource::Scaled(model).place(unit, ModelChange::Scaled);
     }
     fn dereference_sound(&mut self, unit: u64) {
-        if let Some(id) = unit_sound(unit) {
-            crate::world::game_hooks::shared().sounds.release(id);
+        let audio = audio::PlaybackSource.live(unit);
+        if let Some(id) = audio.current {
+            audio.catalog.release(id);
         }
     }
     fn reference_sound(&mut self, unit: u64) {
-        if let Some(id) = unit_sound(unit) {
-            crate::world::game_hooks::shared().sounds.retain(id);
+        let audio = audio::PlaybackSource.live(unit);
+        if let Some(id) = audio.current {
+            audio.catalog.retain(id);
         }
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        if let Some(node) = unit_sound(unit).and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)) {
+        if let Some(node) = audio::PlaybackSource.live(unit).voice() {
             node.stop(unless_looping && !node.looping());
         }
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let node = audio::referenced(sound, [parameters[0], parameters[1], parameters[2]]);
-        crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, node);
+        let audio = audio::PlaybackSource.live(unit);
+        let node = audio.catalog.referenced(sound as usize, [parameters[0], parameters[1], parameters[2]]);
+        crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
         let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());

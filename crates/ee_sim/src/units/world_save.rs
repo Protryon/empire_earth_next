@@ -91,7 +91,8 @@ pub trait WorldHost: SaveIo {
     /// Complex ghosts precede simple ghosts. Return their count with the list.
     fn ghosts(&self) -> (Vec<u64>, usize);
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
-    fn after_load_ghosts(&mut self);
+    /// Publish the complete block immediately, then schedule first-tick cleanup.
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>);
     fn player_count(&self) -> u32;
     fn player_unit_ids(&self, player: u32) -> Vec<u32>;
     fn restore_player_units(&mut self, player: u32, ids: &[u32]) -> bool;
@@ -138,6 +139,12 @@ pub enum Pending {
 pub(crate) struct Ghosts {
     records: Vec<EeUnitsWorldGhost>,
     made: Vec<usize>,
+}
+
+/// Store successfully decoded records in the destination world. Do not
+/// touch the units retained until the end of the restore pass.
+pub fn install_ghost_records(world: &mut crate::World, records: Vec<EeUnitsWorldGhost>) {
+    world.world_save_ghosts.records = records;
 }
 
 // ---- the load
@@ -318,8 +325,7 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         i += 1;
     }
     if result == OK {
-        crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records = records);
-        h.after_load_ghosts();
+        h.install_ghosts(records);
     }
     result
 }
@@ -979,11 +985,6 @@ pub(super) fn restore_goal_target(id: u32, complex: bool) -> u64 {
     } else {
         handle.unit
     }
-}
-
-#[cfg(test)]
-fn ghost_find(id: u32) -> Option<EeUnitsWorldGhost> {
-    crate::world::game_hooks::with_world(|w| w.world_save_ghosts.records.iter().find(|r| r.id == id).copied())
 }
 
 #[cfg(test)]
