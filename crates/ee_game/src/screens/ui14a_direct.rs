@@ -937,11 +937,6 @@ pub(crate) fn pt_progress(unit: usize) -> f32 {
     super::hud_views::portrait_queue(unit).1
 }
 
-pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
-    let class = tt::nd(tt::live(node)).mUnitClass as u32;
-    r::player_upgrade(r::unit_player(unit), class)
-}
-
 // ---- the map's tiles
 
 /// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).

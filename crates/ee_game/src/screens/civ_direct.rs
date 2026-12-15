@@ -9,7 +9,7 @@ use crate::screens::uit_globals::sound_manager;
 use ee_sim::world::game_hooks::area_records;
 
 use super::hud_views::dispatch;
-use super::uit_direct::with_unit;
+use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -119,12 +119,12 @@ pub(crate) fn aec_next_unit(unit: usize) -> usize {
 
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
 pub(crate) fn aec_cloakable(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.cloakable())
+    try_with_unit(unit, |u| u.complex.mIsCloakable).unwrap_or(false)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloaked`.
 pub(crate) fn aec_cloaked(unit: usize) -> bool {
-    with_unit(unit, false, |u| u.cloaked())
+    try_with_unit(unit, |u| u.complex.mIsCloaked).unwrap_or(false)
 }
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
@@ -188,12 +188,16 @@ pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
 
 /// `t->mIsBuilt`.
 pub(crate) fn aeh_built(t: usize) -> bool {
-    with_unit(t, false, |u| u.is_built())
+    try_with_unit(t, |u| u.complex.mIsBuilt).unwrap_or(false)
 }
 
 /// Copy both coordinates from the same physical-model position.
 pub(crate) fn aeh_position(t: usize, out: &mut [f32; 3]) {
-    *out = with_unit(t, [0.; 3], |u| u.location());
+    *out = try_with_unit(t, |u| {
+        let m = &u.physical_model.location.m;
+        [m[0][3], m[1][3], m[2][3]]
+    })
+    .unwrap_or_default();
 }
 
 pub(crate) fn aeh_carrier(t: usize) -> usize {
@@ -207,27 +211,30 @@ pub(crate) fn aeh_unit_type(t: usize) -> u64 {
 
 /// `t->mPlanetID`.
 pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    with_unit(carrier, 0, |u| u.complex_fields().mPlanetID as i32)
+    try_with_unit(carrier, |u| u.complex.mPlanetID as i32).unwrap_or(0)
 }
 
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
-    with_unit(t, 0, |u| u.hit_points() as i32)
+    try_with_unit(t, |u| u.unit.mHitPoints as i32).unwrap_or(0)
 }
 
 /// `t->mStats->mMaxHitPoints`.
 pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    with_unit(t, 0, |u| u.stats().map_or(0, |s| s.max_hit_points() as i32))
+    read_unit(UnitKey::Handle(t), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32))
+        .unwrap_or(0)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mAreaEffectScale))
+    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale))
+        .unwrap_or(0.0)
 }
 
 /// `owner->mStats->mLeadership`.
 pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mLeadership))
+    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership))
+        .unwrap_or(0.0)
 }
 
 /// `owner->mUnitClass->mGarrisonBonus`.
@@ -242,7 +249,7 @@ pub(crate) fn aes_unit_complex(unit: usize) -> usize {
 
 /// `unit->GetUnitID()`.
 pub(crate) fn aes_unit_id(unit: usize) -> u64 {
-    with_unit(unit, 0, |u| u.id() as u64)
+    try_with_unit(unit, |u| u.rts.mUnitID as u64).unwrap_or(0)
 }
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)

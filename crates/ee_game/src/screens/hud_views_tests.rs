@@ -59,6 +59,7 @@ fn hud_reads_over_the_views() {
     let mut stats = FakeStats::new(Some(base_cid));
     stats.links.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(0xb00);
     stats.fields.mMaxHitPoints = 40;
+    stats.fields.mBuildTimeScale = 0.0;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
     let mut airport_class = FakeClass::new();
@@ -147,9 +148,32 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::units::group_obj::detached(&units);
     ee_sim::world::game_hooks::with_world_mut(|w| {
         let me = w.player_mut(me_id).unwrap();
+        me.objects.upgrades = vec![stats_handle];
         me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
     });
+    {
+        use crate::screens::uit_direct::{portrait_build_scale, portrait_unit_alive};
+        use crate::tech_tree::objects as tt;
+        let unit = citizen_h as usize;
+        assert!(portrait_unit_alive(unit));
+        assert!(!portrait_unit_alive(airport_h as usize));
+        let id = tt::node_new();
+        let node = tt::handle_of(Some(id));
+        assert_eq!(portrait_build_scale(unit, node), None);
+        tt::data_new(id);
+        tt::update_data(id, |d| {
+            d.fields.mUnitClass = 0;
+            d.fields.mMakesUnit = false;
+        });
+        assert_eq!(portrait_build_scale(unit, node), None);
+        tt::update_data(id, |d| d.fields.mMakesUnit = true);
+        assert_eq!(portrait_build_scale(unit, node), Some(0.0));
+        assert_eq!(portrait_build_scale(airport_h as usize, node), None);
+        tt::data_delete(id);
+        ee_sim::tech::tree_objects::node_free(id);
+        assert_eq!(portrait_build_scale(unit, node), None);
+    }
     let c = citizen_h as i64;
     let p = airport_h as i64;
 
@@ -398,6 +422,7 @@ fn hud_reads_over_the_views() {
     // SAFETY: the test's group
     ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);
         w.units_mut().remove(dead_id);
