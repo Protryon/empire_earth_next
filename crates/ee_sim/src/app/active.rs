@@ -53,6 +53,38 @@ pub struct ActiveLists {
     pub active: BTreeSet<u32>,
 }
 
+impl ActiveLists {
+    fn activate(&mut self, id: u32) -> bool {
+        if self.activate.contains(&id) {
+            return false;
+        }
+        self.activate.push(id);
+        true
+    }
+
+    fn deactivate(&mut self, id: u32) -> bool {
+        if self.deactivate.contains(&id) {
+            return false;
+        }
+        self.deactivate.push(id);
+        true
+    }
+
+    /// Even after assignment of an id, the waiting queue keeps its reference
+    /// until it drains at the start of the tick.
+    pub(super) fn deactivate_unit(&mut self, unit: u64, id: u32) -> bool {
+        if self.unborn.contains(&unit) {
+            return false;
+        }
+        if id == u32::MAX {
+            self.unborn.push(unit);
+            true
+        } else {
+            self.deactivate(id)
+        }
+    }
+}
+
 /// The earliest matching pair determines the role, even when a unit is
 /// replaced twice before the world flushes.
 fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bool)) -> i32 {
@@ -123,7 +155,8 @@ pub enum Lists<'a> {
 
 pub(crate) struct Roster<'a> {
     pub(crate) ids: &'a UnitIds,
-    pub(crate) units: &'a crate::world::unit::Units,
+    pub(crate) units: &'a mut crate::world::unit::Units,
+    pub(crate) classes: &'a crate::world::UnitClassTable,
 }
 
 impl<'a> Lists<'a> {
@@ -156,43 +189,34 @@ impl<'a> Lists<'a> {
 
     /// `ActivateUnit` after its checks: queued unless already queued -> true when queued (the C++ takes a reference).
     pub fn activate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.activate.contains(&id) {
-                return false;
-            }
-            l.activate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.activate(id))
     }
 
-    /// `DeactivateUnit` for a unit with an id: queued unless already queued -> true when queued (the C++ takes a
-    /// reference; the queue keeps it).
+    /// Queue a known id. A waiting unit's reference transfers on insertion.
     pub fn deactivate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.deactivate.contains(&id) {
-                return false;
-            }
-            l.deactivate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.deactivate(id))
     }
 
-    /// Check the waiting queue even after an id is assigned. The held reference
-    /// transfers only when the waiting units are drained at the start of a tick.
-    pub(crate) fn deactivate_unit(&self, unit: u64, id: u32) -> bool {
-        self.with_lists(|lists, _, _| {
-            if lists.unborn.contains(&unit) {
-                return false;
+    /// Validate the class, enqueue and retain the same generation before
+    /// releasing the roster. Path points never step. Unassigned units may
+    /// wait for deactivation only.
+    pub(crate) fn queue_unit(&self, handle: u64, activate: bool) {
+        const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
+        self.with_lists(|lists, _, roster| {
+            let Some(roster) = roster else { return };
+            let Some(key) = roster.units.id_of_handle(handle) else { return };
+            let Some(unit) = roster.units.get(key) else { return };
+            let Some(class) = unit.unit.mUnitClass.and_then(|id| roster.classes.get(id)) else { return };
+            if class.fields.mUnitType == UNIT_TYPE_PATH_POINT {
+                return;
             }
-            if id == u32::MAX {
-                lists.unborn.push(unit);
-            } else if lists.deactivate.contains(&id) {
-                return false;
-            } else {
-                lists.deactivate.push(id);
+            let id = unit.rts.mUnitID;
+            let queued =
+                if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(handle, id) };
+            if queued {
+                roster.units.add_holder(key);
             }
-            true
-        })
+        });
     }
 
     /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
