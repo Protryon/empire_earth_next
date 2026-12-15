@@ -63,6 +63,11 @@ fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
+pub(super) fn class_for_slot(index: usize) -> Option<EeUnitsUuClass> {
+    let slot = super::rec::ClassRef::at(index)?;
+    super::rec::with_class_ref(slot, |c, _| class_record(&ClassView::from_class(c)))
+}
+
 /// The game's world.
 pub struct Game;
 
@@ -104,7 +109,7 @@ impl UuHost for Game {
         crate::world::game_hooks::with_world(|world| unit_record(world, obj))
     }
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        read(|t| ClassView::by_index(t, unit_type as usize).map(|c| class_record(&c)).unwrap_or_default())
+        class_for_slot(unit_type as usize).unwrap_or_default()
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         class_read(class_obj, |c| class_record(&c))

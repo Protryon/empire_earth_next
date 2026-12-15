@@ -172,11 +172,6 @@ pub(crate) fn class_of_kind(class: u64, kind: u64) -> u64 {
     }
 }
 
-/// `gUnitClassTable[index]` (0 for none).
-pub(crate) fn class_at(index: usize) -> u64 {
-    crate::world::unit_class::class_handle_at(index).unwrap_or(0)
-}
-
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
 pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
