@@ -30,7 +30,7 @@ pub struct SharedWorld {
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
-    pub sounds: crate::units::audio::Sounds,
+    pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
 /// The game binds its owning cell once. Reads of shared resources and

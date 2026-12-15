@@ -56,7 +56,8 @@ fn goal_point(goal: u64, action: GoalAction) -> Ge3DPoint {
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(obj: u64) -> i32 {
-    crate::world::game_hooks::shared().graphics.turret_count(model_of(obj)) as i32
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.turret_count(model.handle) as i32
 }
 
 /// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
@@ -661,14 +662,12 @@ impl PmHost for Game {
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.map_or(-1, |n| n as i32)
     }
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
         let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
         let Some((mut location, scale, frame)) = with_unit_and_class(carrier, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
@@ -678,7 +677,7 @@ impl PmHost for Game {
             return Ge3DPoint::default();
         };
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
+        location.apply_point(m.assets.models.tag_chain(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::live(obj, |step| step.orient_on_deck(orientation));

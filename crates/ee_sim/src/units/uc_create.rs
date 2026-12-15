@@ -914,17 +914,13 @@ pub mod game {
     impl UcCreateRust for Game {
         fn weapon_points(&mut self, unit: u64) -> Option<usize> {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
-                model.handle,
-                model.animation,
-                crate::geom::graphic::Tags::Weapon,
-            );
+            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
             self.tags = part.points;
             part.tag_count.map(|_| self.tags.len())
         }
         fn turret_part(&mut self, unit: u64) -> Option<u32> {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
+            let part = model.assets.graphics.part(
                 model.handle,
                 model.animation,
                 crate::geom::graphic::Tags::WeaponWithTurrets,
@@ -944,8 +940,8 @@ pub mod game {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
             let tag = *self.tags.get(index)?;
-            let frame = crate::units::host_fwd::unit_frame(unit);
-            Some(crate::world::game_hooks::shared().models.tag_chain(tag, frame))
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            Some(model.assets.models.tag_chain(tag, model.frame))
         }
     }
 

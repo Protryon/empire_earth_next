@@ -546,11 +546,12 @@ pub trait UcHost {
     fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared()
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            model
+                .assets
                 .graphics
                 .part(
-                    model,
+                    model.handle,
                     state as u8 as usize,
                     crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
                 )
@@ -717,12 +718,12 @@ pub trait UcHost {
     fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(unit);
-            let graphics = &crate::world::game_hooks::shared().graphics;
-            (0..graphics.turret_count(model))
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let graphics = &model.assets.graphics;
+            (0..graphics.turret_count(model.handle))
                 .map(|index| {
                     let mut part = crate::units::turret::EeUnitsTurretPart::default();
-                    if let Some(geometry) = graphics.turret(model, index) {
+                    if let Some(geometry) = graphics.turret(model.handle, index) {
                         part.position = geometry.position;
                         part.transform = geometry.transform;
                     }
@@ -1369,7 +1370,8 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            crate::world::game_hooks::shared()
+            model
+                .assets
                 .graphics
                 .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
                 .sounds
@@ -1377,29 +1379,31 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected model sounds on {unit}: {state:?}");
     }
-    fn sample_id(&self, sound: u64) -> u32 {
-        crate::world::game_hooks::shared().sounds.record(sound as usize).map_or(0, |r| r.snapshot().1)
+    fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
+        #[cfg(not(test))]
+        {
+            use crate::units::cu_records::RecordQuery;
+            crate::units::audio::PlaybackSource.live(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected playback source for {unit}")
     }
-    fn unit_sound(&self, unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
-        crate::units::rec::with_unit(unit, |u| u.complex.mSound).flatten()
+    fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
+        catalog.record(sound as usize).map_or(0, |r| r.snapshot().1)
     }
     fn sound_active(&self, unit: u64) -> bool {
-        self.unit_sound(unit)
-            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
-            .is_some_and(|n| n.instance() != u32::MAX)
+        self.unit_audio(unit).voice().is_some_and(|n| n.instance() != u32::MAX)
     }
-    fn playing_sample(&mut self, unit: u64) -> u32 {
-        self.unit_sound(unit)
-            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
-            .map_or(u32::MAX, |n| n.sample())
+    fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
+        audio.voice().map_or(u32::MAX, |n| n.sample())
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        if let Some(n) = self.unit_sound(unit).and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)) {
+        if let Some(n) = self.unit_audio(unit).voice() {
             n.parameters(params);
         }
     }
-    fn stop_unit_sound(&mut self, unit: u64, id: crate::ids::SoundInstanceHandle) {
-        if let Some(n) = crate::world::game_hooks::shared().sounds.voice(id) {
+    fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
+        if let Some(n) = audio.voice() {
             n.stop(!n.looping());
         }
         #[cfg(not(test))]
@@ -1407,23 +1411,25 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected sound stop on {unit}");
     }
-    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3]) {
+    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
         #[cfg(not(test))]
         {
             // SetSound retains its own reference before we release the temporary one.
-            let shared = crate::world::game_hooks::shared();
-            let id = shared.sounds.referenced(sound as usize, params);
+            let id = catalog.referenced(sound as usize, params);
             crate::units::cu_small::set_sound(
                 &mut crate::units::cu_body::game::Game::default(),
                 unit,
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
             if let Some(id) = id {
-                shared.sounds.release(id);
+                catalog.release(id);
             }
         }
         #[cfg(test)]
-        panic!("unexpected playback on {unit}: {sound} {params:?}");
+        {
+            let _ = catalog;
+            panic!("unexpected playback on {unit}: {sound} {params:?}");
+        }
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1661,8 +1667,11 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
-    let sample = h.playing_sample(unit);
-    if let Some(sound) = h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(s) == sample) {
+    let audio = h.unit_audio(unit);
+    let sample = h.playing_sample(&audio);
+    if let Some(sound) =
+        h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample)
+    {
         let params = h.sound_parameters(UnitSound { class, unit, sound });
         h.adjust_sound(unit, params);
     }
@@ -1723,7 +1732,7 @@ pub(crate) mod game {
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            let part = crate::world::game_hooks::shared().graphics.part(
+            let part = model.assets.graphics.part(
                 model.handle,
                 model.animation as u8 as usize,
                 crate::geom::graphic::Tags::Kind(0x22),

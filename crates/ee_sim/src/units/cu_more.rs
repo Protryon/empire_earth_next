@@ -194,7 +194,7 @@ pub mod game {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
             let model = unit_model_state(unit);
             let frame = if current_frame { model.frame } else { 0 };
-            let assets = crate::world::game_hooks::shared();
+            let assets = &model.assets;
             let source = assets.graphics.model(model.handle, model.animation);
             let top = assets.models.frame(source, frame).bounds.top_right_back;
             self.location_transform(unit).apply_point(top).z

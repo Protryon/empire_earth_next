@@ -137,35 +137,44 @@ impl Playback {
     }
 }
 
-#[cfg(not(test))]
-pub fn try_load(handle: usize, load: bool) -> Option<i32> {
-    let row = crate::world::game_hooks::shared().sounds.record(handle)?;
-    Some(if load {
-        row.load()
-    } else {
-        row.unload();
-        0
-    })
-}
-
-#[cfg(not(test))]
-pub fn load_media(handle: usize, load: bool) -> i32 {
-    try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
-}
-
-#[cfg(not(test))]
-pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
-    if let Some(row) = crate::world::game_hooks::shared().sounds.record(handle) {
-        row.one_shot(params);
+impl Sounds {
+    pub fn try_load(&self, handle: usize, load: bool) -> Option<i32> {
+        let row = self.record(handle)?;
+        Some(if load {
+            row.load()
+        } else {
+            row.unload();
+            0
+        })
+    }
+    pub fn load_media(&self, handle: usize, load: bool) -> i32 {
+        self.try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
+    }
+    pub fn one_shot(&self, handle: usize, params: [f32; 3]) {
+        if let Some(row) = self.record(handle) {
+            row.one_shot(params);
+        }
+    }
+    pub fn volume(&self, handle: u64) -> f32 {
+        self.record(handle as usize).map_or_else(|| EeDataSoundFields::default().mVolume, |r| r.snapshot().0.mVolume)
     }
 }
 
 #[cfg(not(test))]
+pub fn try_load(handle: usize, load: bool) -> Option<i32> {
+    crate::world::game_hooks::shared().sounds.try_load(handle, load)
+}
+#[cfg(not(test))]
+pub fn load_media(handle: usize, load: bool) -> i32 {
+    try_load(handle, load).unwrap_or(if load { 9 } else { 0 })
+}
+#[cfg(not(test))]
+pub(crate) fn one_shot(handle: usize, params: [f32; 3]) {
+    crate::world::game_hooks::shared().sounds.one_shot(handle, params)
+}
+#[cfg(not(test))]
 pub(crate) fn volume(handle: u64) -> f32 {
-    crate::world::game_hooks::shared()
-        .sounds
-        .record(handle as usize)
-        .map_or_else(|| EeDataSoundFields::default().mVolume, |r| r.snapshot().0.mVolume)
+    crate::world::game_hooks::shared().sounds.volume(handle)
 }
 
 #[cfg(not(test))]
@@ -173,9 +182,38 @@ pub(crate) fn play(handle: u64, playback: Playback) {
     crate::world::game_hooks::shared().sounds.play(handle as usize, playback);
 }
 
+/// The node ID belongs to this unit's catalog. Keep both together when
+/// leaving the world borrow. The voice is looked up at the actual playback
+/// step so a sound callback can replace or remove it.
+#[derive(Default)]
+pub struct UnitAudio {
+    pub catalog: Arc<Sounds>,
+    pub current: Option<SoundInstanceHandle>,
+}
+
+impl UnitAudio {
+    fn read(world: &crate::World, unit: u64) -> Self {
+        Self {
+            catalog: world.shared.sounds.clone(),
+            current: world.units().get_by_handle(unit).and_then(|u| u.complex.mSound),
+        }
+    }
+
+    pub fn voice(&self) -> Option<Arc<dyn Voice>> {
+        self.catalog.voice(self.current?)
+    }
+}
+
 #[cfg(not(test))]
-pub(crate) fn referenced(handle: u64, params: [f32; 3]) -> u64 {
-    SoundInstanceHandle::opt_u64(crate::world::game_hooks::shared().sounds.referenced(handle as usize, params))
+#[derive(Clone, Copy)]
+pub(super) struct PlaybackSource;
+
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for PlaybackSource {
+    type Value = UnitAudio;
+    fn resolve(self, world: &crate::World, unit: u64) -> UnitAudio {
+        UnitAudio::read(world, unit)
+    }
 }
 
 #[cfg(test)]
@@ -271,6 +309,27 @@ mod tests {
         assert_eq!(Playback::Once(params).resolve(fields), (params, false));
         drop(row);
         assert!(sounds.record(7).is_none());
+    }
+
+    #[test]
+    fn unit_voice_stays_with_its_world_and_is_resolved_after_playback() {
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        let row = install(&first.shared.sounds);
+        row.load();
+        let id = first.shared.sounds.referenced(7, [0.25, -0.5, 1.5]).unwrap();
+        let bind = |world: &mut crate::World| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.complex.mSound = Some(id);
+            let (_, handle) = world.units_mut().insert(unit, false);
+            UnitAudio::read(world, handle)
+        };
+        let a = bind(&mut first);
+        let b = bind(&mut second);
+        assert_eq!(a.voice().unwrap().sample(), 8);
+        assert!(b.voice().is_none());
+        first.shared.sounds.release(id);
+        assert!(a.voice().is_none());
     }
 
     #[test]
