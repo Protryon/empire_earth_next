@@ -21,8 +21,7 @@ pub(crate) enum UnitEdit {
     ClearStats,
     LastAttacker(u64),
     Invalidate,
-    ClearTargetSearchTimer,
-    ClearFlightTime,
+    SurvivedHit(i32),
     FinishCollisionPass,
     QueueShiftBuild,
     Command(u64),
@@ -70,6 +69,17 @@ impl UnitEdit {
             Self::Player(_) => u.rts.mPlayer = owner,
             Self::Tile(..) => u.rts.mTile = pos,
             Self::HitPoints(n) => u.unit.mHitPoints = n,
+            Self::SurvivedHit(points) => {
+                u.unit.mHitPoints = points;
+                let Some(id) = u.unit.mComplexUnit else { return };
+                let Some(class) = w.units().get(id).and_then(|cx| cx.unit.mUnitClass) else { return };
+                let airborne = w.class(class).is_some_and(|c| matches!(c.fields.mCategory, 3 | 0x22));
+                let cx = &mut w.units_mut().get_mut(id).expect("resolved complex unit").complex;
+                cx.mTargetSearchTimer = 0;
+                if airborne && cx.mAmmunition > 0 && points == 1 {
+                    cx.mFlightTime = 0;
+                }
+            }
             Self::ResourceAmount(n) => u.unit.mResourceAmount = n,
             Self::TakeResource(n) => u.unit.mResourceAmount = u.unit.mResourceAmount.wrapping_sub(n),
             Self::CopyResourceType(_) => u.unit.mResourceType = source.0,
@@ -92,15 +102,10 @@ impl UnitEdit {
             Self::ClearCollisionState => u.complex.mCollisionState = 0,
             Self::ClearCollisionCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::NextTriggerTime(time) => u.complex.mNextTriggerTime = time,
-            Self::ClearTargetSearchTimer
-            | Self::ClearFlightTime
-            | Self::QueueShiftBuild
-            | Self::FinishCollisionPass => {
+            Self::QueueShiftBuild | Self::FinishCollisionPass => {
                 let Some(id) = u.unit.mComplexUnit else { return };
                 let Some(cx) = w.units_mut().get_mut(id) else { return };
                 match self {
-                    Self::ClearTargetSearchTimer => cx.complex.mTargetSearchTimer = 0,
-                    Self::ClearFlightTime => cx.complex.mFlightTime = 0,
                     Self::QueueShiftBuild => cx.complex.mHasShiftQueuedBuild = true,
                     Self::FinishCollisionPass => {
                         cx.complex.mF24C = cx.complex.mCollisionResolutionCount;
@@ -152,7 +157,7 @@ mod eu_world_tests {
         assert_eq!((cx.mF24C, cx.mCollisionResolutionCount), (3.0, 0.0));
         assert_eq!(cx.mTargetSearchTimer, 23);
         ClearComplex.apply_in(&mut w, unit);
-        ClearTargetSearchTimer.apply_in(&mut w, unit);
+        SurvivedHit(1).apply_in(&mut w, unit);
         assert_eq!(w.units().get(id).unwrap().unit.mComplexUnit, None);
         assert_eq!(w.units().get(id).unwrap().complex.mTargetSearchTimer, 23);
     }
