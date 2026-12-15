@@ -58,6 +58,7 @@ pub trait UcRegions {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
     foundation: bool,
@@ -91,6 +92,7 @@ impl AnimationSnapshot {
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
         });
         Self {
+            graphics: w.shared.graphics.clone(),
             model,
             fallback_model,
             foundation,
@@ -115,11 +117,13 @@ impl AnimationSnapshot {
         if let Some(model) = before.model {
             // The normal case freezes the entire clock before looking up the graphic.
             // A missing graphic still enters the legacy retry after any reentrant edits.
-            return crate::units::rec::with_graphic_fields(model, |g| before.input(g));
+            return before.graphics.fields(model).map(|g| before.input(&g));
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        crate::units::rec::with_graphic_fields(before.fallback_model, |g| apply_animation_model(&mut input, g));
+        if let Some(graphic) = before.graphics.fields(before.fallback_model) {
+            apply_animation_model(&mut input, &graphic);
+        }
         // Keep the state and pause decision, but read the clock after the lookup.
         let after = Self::sample(class, unit);
         after.complete_late(&mut input);
@@ -189,11 +193,15 @@ fn animation_graphic(
 
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    let model = crate::units::rec::with_unit_and_class(unit, |world, u, _| {
-        animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-    })
-    .unwrap_or(0);
-    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+    let Some((graphics, model)) = crate::units::rec::with_world_unit(unit, |world, _, u| {
+        let model = animation_graphic(world, u, world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        (world.shared.graphics.clone(), model)
+    }) else {
+        return;
+    };
+    if let Some(graphic) = graphics.fields(model) {
+        apply_animation_model(input, &graphic);
+    }
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
@@ -221,8 +229,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         h.edit_unit(unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
-        if let Some(id) = h.unit_sound(unit) {
-            h.stop_unit_sound(unit, id);
+        let audio = h.unit_audio(unit);
+        if audio.current.is_some() {
+            h.stop_unit_sound(unit, &audio);
         }
     }
     if o.idle_pick {
@@ -232,12 +241,8 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse
-            && h.has_breath_tag(unit, i.state)
-            && h.cold_enough_for_breath(unit)
-            && h.seen_by_current(unit)
-        {
-            h.horse_breath(unit);
+        if h.class_profile(class).horse {
+            h.update_horse_breath(unit, i.state);
         }
     }
     let sound = match o.sound {
@@ -251,19 +256,16 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     if sound == 0 {
         return steps;
     }
-    let instance = h.unit_sound(unit);
-    let same = h.sample_id(sound) == h.playing_sample(unit);
-    if !same {
-        if let Some(id) = instance {
-            h.stop_unit_sound(unit, id);
-        }
+    let audio = h.unit_audio(unit);
+    let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
+    if !same && audio.current.is_some() {
+        h.stop_unit_sound(unit, &audio);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
-    if same && instance.and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)).is_some_and(|n| n.looping())
-    {
+    if same && audio.voice().is_some_and(|n| n.looping()) {
         h.adjust_sound(unit, params);
     } else {
-        h.play_animation_sound(unit, sound, params);
+        h.play_animation_sound(unit, sound, params, &audio.catalog);
     }
     steps
 }

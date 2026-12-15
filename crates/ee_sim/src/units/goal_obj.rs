@@ -7,7 +7,6 @@
 use crate::units::rust_goal::GoalAction;
 #[cfg(test)]
 use crate::units::rust_goal::GoalOp;
-use std::sync::OnceLock;
 
 use crate::units::gather::GOAL_GATHER;
 
@@ -91,10 +90,6 @@ pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: 
             _ => g.state = crate::world::GoalKind::AttackUnit(Default::default()),
         }
     }
-}
-
-pub(super) fn has_host() -> bool {
-    registered().is_some()
 }
 
 /// Adds `delta` (wrapping) to a goal object's `mPathAttempts` in `w`.
@@ -202,6 +197,7 @@ fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
 /// and exploration sets are never copied for base or movement queries.
 #[derive(Default)]
 pub(super) struct GoalOrder {
+    service: Option<GoalServiceFn>,
     pub base: Option<GoalBaseSnapshot>,
     pub body: crate::units::rust_goal::BodySnapshot,
 }
@@ -213,20 +209,28 @@ impl GoalOrder {
     }
 
     fn from_record(record: &crate::world::Goal) -> Self {
-        Self { base: Some(snapshot(record)), body: crate::units::rust_goal::BodySnapshot::from_state(&record.state) }
+        Self {
+            service: None,
+            base: Some(snapshot(record)),
+            body: crate::units::rust_goal::BodySnapshot::from_state(&record.state),
+        }
     }
 
     #[inline]
-    fn read_in(goals: &Goals, goal: u64) -> Self {
+    pub(super) fn read_in(goals: &Goals, goal: u64) -> Self {
         if let Some(record) = goals.get_raw(goal) {
-            return Self::from_record(record);
+            return Self { service: goals.service, ..Self::from_record(record) };
         }
         // Standalone replay goals can have a body without an arena record.
         #[cfg(test)]
         if let Some(state) = goals.kind_state(goal) {
-            return Self { base: None, body: crate::units::rust_goal::BodySnapshot::from_state(state) };
+            return Self {
+                service: goals.service,
+                base: None,
+                body: crate::units::rust_goal::BodySnapshot::from_state(state),
+            };
         }
-        Self::default()
+        Self { service: goals.service, ..Self::default() }
     }
 
     pub(super) fn auto_waypoint(&self) -> Option<bool> {
@@ -303,17 +307,14 @@ impl GoalSeed {
 pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(GoalSeed, bool, T)>) -> Option<(u64, T)> {
     crate::world::game_hooks::with_world_mut(|world| {
         let (seed, arg, inputs) = prepare(world)?;
-        Some((seed.insert_in(world, arg, registered().is_some())?, inputs))
+        let bound = world.goals().service.is_some();
+        Some((seed.insert_in(world, arg, bound)?, inputs))
     })
 }
 
-/// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
-type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
-static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
-
-pub(super) fn registered() -> Option<EeUnitsGoalHostOp> {
-    REGISTERED.get().copied()
-}
+/// Supplied by the owner of a goal arena. Copy it alongside the prepared
+/// operation so game callbacks run after releasing the arena borrow.
+pub type GoalServiceFn = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
 
 /// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
 pub trait GoalFile {
@@ -362,13 +363,21 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
 /// allocated kind, leaving all world borrows behind before the constructor.
 pub(super) fn construct_goal(spec: (u8, bool), action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> u64 {
     let (kind, arg) = spec;
-    let goal = goal_new(kind, arg);
-    initialize(goal, kind, action, targets, io);
+    let (goal, service) = allocate(|world| Some((GoalSeed::Bare(kind), arg, world.goals().service)))
+        .expect("a resolved goal needs no targets");
+    initialize(service, goal, kind, action, targets, io);
     goal
 }
 
-pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) {
-    if let Some(op) = registered() {
+pub(super) fn initialize(
+    service: Option<GoalServiceFn>,
+    goal: u64,
+    kind: u8,
+    action: GoalAction,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+) {
+    if let Some(op) = service {
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
         crate::units::rust_goal::run_goal((action, kind), goal, targets, io, &host);
     }
@@ -472,17 +481,22 @@ impl GoalOrder {
 /// Keep the saved goal identity even when its generation has expired. Callers
 /// take only owned condition fields or a prepared operation out of the borrow.
 pub(super) struct GoalLink<'w> {
+    service: Option<GoalServiceFn>,
     pub handle: u64,
     pub record: Option<&'w crate::world::Goal>,
 }
 
 impl<'w> GoalLink<'w> {
     pub(super) fn read(world: &'w World, id: Option<crate::ids::GoalId>) -> Self {
-        Self { handle: id.map_or(0, crate::ids::GoalId::to_raw), record: id.and_then(|id| world.goals().get(id)) }
+        Self {
+            service: world.goals().service,
+            handle: id.map_or(0, crate::ids::GoalId::to_raw),
+            record: id.and_then(|id| world.goals().get(id)),
+        }
     }
 
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
-        GoalCall::from_record(self.handle, action, self.record)
+        GoalCall::from_record(self.service, self.handle, action, self.record)
     }
 }
 
@@ -496,18 +510,24 @@ impl crate::units::step::UnitStep<'_> {
 /// A single operation resolved alongside its owner's goal link. Consume it
 /// immediately after releasing the world, before any intervening host call.
 pub(super) struct GoalCall {
+    service: Option<GoalServiceFn>,
     goal: u64,
     action: GoalAction,
     dispatch: Dispatch,
 }
 
 impl GoalCall {
-    pub(super) fn from_record(goal: u64, action: GoalAction, record: Option<&crate::world::Goal>) -> Self {
-        Self { goal, action, dispatch: resolve_dispatch(record, action) }
+    pub(super) fn from_record(
+        service: Option<GoalServiceFn>,
+        goal: u64,
+        action: GoalAction,
+        record: Option<&crate::world::Goal>,
+    ) -> Self {
+        Self { service, goal, action, dispatch: resolve_dispatch(record, action) }
     }
 
     pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
-        let Some(op) = registered() else { return 0 };
+        let Some(op) = self.service else { return 0 };
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
         self.run(targets, &mut EeUnitsGoalIo::default(), &host)
     }
@@ -534,9 +554,9 @@ impl GoalCall {
 /// Resolve the goal number and the operation against the same generation.
 /// A capture writes the number even if no host can answer the operation.
 fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
-    let order = if crate::ids::GoalId::from_raw(goal).is_some() { GoalOrder::read(goal) } else { GoalOrder::default() };
+    let order = GoalOrder::read(goal);
     let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
-    (kind, id, GoalCall { goal, action, dispatch: order.dispatch(action) })
+    (kind, id, GoalCall { service: order.service, goal, action, dispatch: order.dispatch(action) })
 }
 
 #[cfg(not(test))]
@@ -550,7 +570,7 @@ impl GoalCall {
     pub(super) fn location(self) -> [f32; 3] {
         debug_assert!(self.action == GoalAction::Location);
         let mut io = EeUnitsGoalIo::default();
-        if let Some(op) = registered() {
+        if let Some(op) = self.service {
             let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
             self.run((0, 0), &mut io, &host);
         }
@@ -565,19 +585,19 @@ fn dispatch_goal(
     io: &mut EeUnitsGoalIo,
     context: EeUnitsGoalContext,
 ) -> i64 {
-    let Some(op) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context, op };
     let (_, _, call) = prepare_call(goal, action);
+    let Some(op) = call.service else { return 0 };
+    let host = EeUnitsGoalHost { context, op };
     call.run(targets, io, &host)
 }
 
-/// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
+/// Runs one body of `goal` with the goal arena’s service and a default `EeUnitsGoalIo`.
 pub fn invoke(goal: u64, action: GoalAction, targets: (u64, u64)) -> i64 {
     let mut local = EeUnitsGoalIo::default();
     invoke_io(goal, action, targets, &mut local)
 }
 
-/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo`.
+/// Runs one body of `goal` with the goal arena’s service and a caller-owned `EeUnitsGoalIo`.
 pub(crate) fn invoke_io(goal: u64, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
     io.list.clear();
     dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
@@ -637,11 +657,10 @@ pub(crate) fn delete_goal(goal: u64) {
     if goal == 0 {
         return;
     }
-    let Some(op) = registered() else {
-        return dealloc(goal);
-    };
+    let (service, effect) = GoalUpdate::Delete.apply_with_service(goal);
+    let Some(op) = service else { return };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-    match GoalUpdate::Delete.apply(goal) {
+    match effect {
         GoalEffect::Done => return,
         GoalEffect::Detached(state) => {
             let mut h = OpHost(&host);
@@ -691,24 +710,27 @@ pub(super) fn clone_unit_order(goal: u64) -> u64 {
 }
 
 fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
-    let Some(op) = registered() else { return 0 };
+    let mut service = None;
     let mut deferred = None;
     let allocated = allocate(|world| {
+        service = world.goals().service;
+        service?;
         let record = world.goals().get_raw(goal)?;
         if let Some(seed) = copy_seed(record) {
             return Some((seed, record.b1c, ()));
         }
         // Referenced bodies need the host. Prepare the original state now,
         // but create the new goal only after releasing the world.
-        deferred = Some((GoalCall::from_record(goal, GoalAction::Clone, Some(record)), record.b1c));
+        deferred = Some((GoalCall::from_record(service, goal, GoalAction::Clone, Some(record)), record.b1c));
         None
     });
     if let Some((copy, ())) = allocated {
         return copy;
     }
+    let Some(op) = service else { return 0 };
     let (call, arg) = match deferred {
         Some(value) => value,
-        None if dispatch_missing => (GoalCall::from_record(goal, GoalAction::Clone, None), false),
+        None if dispatch_missing => (GoalCall::from_record(service, goal, GoalAction::Clone, None), false),
         None => return 0,
     };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
@@ -717,7 +739,7 @@ fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
 
 pub use crate::units::gather::gather_units;
 
-/// One body (`GoalAction`) of `goal` with the registered host over `context` (a file body's context: the
+/// One body (`GoalAction`) of `goal` with the goal arena’s service over `context` (a file body's context: the
 /// goal queue's record loads and saves, goals.rs): its result.
 pub(crate) fn call_in(op: GoalAction, goal: u64, a: u64, b: u64, context: EeUnitsGoalContext) -> i64 {
     let mut io = EeUnitsGoalIo::default();
@@ -751,14 +773,29 @@ pub(super) fn ee_units_goal_counter() -> u32 {
     crate::world::game_hooks::with_world(World::goal_counter)
 }
 
-/// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
-pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
-    let _ = REGISTERED.set(op);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_services_follow_the_arena_even_for_equal_goal_ids() {
+        let mut first = World::new();
+        let mut second = World::new();
+        first.goals_mut().set_service(inner_op);
+        second.goals_mut().set_service(|_| 81);
+        let id = goal_new_in(&mut first, 9, false, 0);
+        assert_eq!(id, goal_new_in(&mut second, 9, false, 0));
+        let prepare =
+            |world: &World| GoalLink::read(world, crate::ids::GoalId::from_raw(id)).prepare(GoalAction::Location);
+        let a = prepare(&first);
+        let b = prepare(&second);
+        let unbound = prepare(&World::new());
+        drop(first);
+        drop(second);
+        assert_eq!(a.service.unwrap()(crate::units::rust_goal::GoalService::RandomContinent), 3042);
+        assert_eq!(b.service.unwrap()(crate::units::rust_goal::GoalService::RandomContinent), 81);
+        assert!(unbound.service.is_none());
+    }
 
     #[test]
     fn goal_in_world_helpers_work_without_global_world() {
@@ -929,7 +966,7 @@ mod tests {
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Gather(GatherRead::Work, _)));
         assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_GATHER)));
         let order = GoalOrder::read_in(&goals, id.to_raw());
-        let copy = GoalCall::from_record(id.to_raw(), GoalAction::Clone, goals.get(id));
+        let copy = GoalCall::from_record(goals.service, id.to_raw(), GoalAction::Clone, goals.get(id));
         goals.remove(id).unwrap();
         let replacement = goals.alloc(GOAL_LOCATION, true, 0);
         assert_eq!(order.base.unwrap().kind, GOAL_GATHER);

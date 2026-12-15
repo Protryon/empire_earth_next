@@ -33,7 +33,7 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub struct World {
     /// Stable RTS record bound at game registration. Standalone worlds have no game record.
-    pub(super) published_rts: u64,
+    pub(super) published_rts: Option<super::view::WorldRecords>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -170,8 +170,6 @@ pub struct World {
     pub(crate) scenario_ev_text: Vec<u8>,
 
     // ---- Wave 5 Lane 2: loaded DB/script lookup tables (outlive a game; preserved across `World::clear`) ----
-    /// Database unit sets (`gUnitSetManager`; moved from `app::unit_sets::TABLE`).
-    pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -208,7 +206,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared,
             recording: Default::default(),
-            published_rts: 0,
+            published_rts: None,
             ai_session,
             towns: TownTable::default(),
             area_ids: Default::default(),
@@ -249,7 +247,6 @@ impl Default for World {
             #[cfg(not(test))]
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
             scenario_ev_text: Vec::new(),
-            unit_sets: crate::app::unit_sets::UnitSetTable::default(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }

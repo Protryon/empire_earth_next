@@ -9,14 +9,12 @@ use std::sync::{Mutex, MutexGuard, Once};
 use super::*;
 use crate::gfx::effect_reads::tests::{register, FGobj};
 use crate::gfx::geffect_table::TestEffect;
-use std::sync::atomic::AtomicUsize;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TILES: Mutex<i32> = Mutex::new(1);
 static REGIONS: AtomicPtr<EeGfxEffectRegions> = AtomicPtr::new(std::ptr::null_mut());
 static MEDIA: AtomicPtr<FGobj> = AtomicPtr::new(std::ptr::null_mut());
-static GRAPHIC: AtomicUsize = AtomicUsize::new(0);
 
 fn log(s: String) {
     LOG.lock().unwrap().push(s);
@@ -64,16 +62,9 @@ fn ge_load(g: u64, on_demand: bool) {
 fn ge_unload(g: u64) {
     log(format!("ge unload {g:x}"));
 }
-fn ge_media(g: u64) -> u64 {
+fn ge_media(_: &ee_sim::world::graphic_effects::GraphicEffects, g: u64) -> u64 {
     log(format!("ge media {g:x}"));
     MEDIA.load(Ordering::Relaxed) as u64
-}
-fn ge_by_id(id: u32) -> u64 {
-    log(format!("ge? {id}"));
-    GRAPHIC.load(Ordering::Relaxed) as u64
-}
-fn ge_count() -> u32 {
-    0
 }
 fn media_load(o: u64) -> i32 {
     log(format!("media load {o:x}"));
@@ -134,8 +125,6 @@ fn world_once() {
             graphic_effect_load: ge_load,
             graphic_effect_unload: ge_unload,
             graphic_effect_media: ge_media,
-            graphic_effect_by_id: ge_by_id,
-            graphic_effect_count: ge_count,
             media_load,
             media_unload,
             sound_release,
@@ -164,7 +153,6 @@ fn world_once() {
                 is_water: unused(),
                 ground_z: unused(),
                 step_toward: unused(),
-                ripple: unused(),
             },
             answers3d: EeGfxEffectAnswers3D {
                 animation_sound: unused(),
@@ -212,7 +200,6 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     unsafe { ee_gfx_effect_regions_free(old) };
     let g = TestEffect::new(ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() }, 0);
     let o = Box::<FGobj>::default();
-    GRAPHIC.store(g.0, Ordering::Relaxed);
     MEDIA.store(&*o as *const FGobj as *mut FGobj, Ordering::Relaxed);
     (guard, g, o)
 }
@@ -325,7 +312,8 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
@@ -359,7 +347,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
@@ -407,7 +396,8 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 
 #[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, kind::TRACER_BEAM);
@@ -429,6 +419,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
         // SAFETY: the last reference
         unsafe { ee_gfx_effect_release(x) };
     }
+    token.session.graphic_effects.replace(Vec::new());
 }
 
 /// An effect file over a byte vector (FSFile's little-endian values, a bool as a byte).
@@ -506,7 +497,8 @@ fn file(b: &mut Bytes) -> EeGfxEffectFile {
 
 #[test]
 fn a_2d_effect_saves_and_loads_its_parts() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);
@@ -526,31 +518,44 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let f = file(&mut bytes);
     // SAFETY: a live effect; the test's file
     assert_eq!(unsafe { ee_gfx_effect_save(token, e, &f, 0, 0x100) }, 0);
+    // Restore by the saved slot, not the prior live row's address.
+    let mut rows: Vec<_> = (0..43).map(|_| None).collect();
+    rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
+        fields: token.graphic(g.0).fields(),
+        object: 0,
+        linked: [0; 3],
+    });
+    token.session.graphic_effects.replace(rows);
+    let restored = token.session.graphic_effects.get(42);
+    assert_ne!(restored, 0);
+    assert_ne!(restored, g.0);
     let copy = crate::gfx::ffi_manager::ee_gfx_effect_new_loaded(kind::EXPLOSION as u32);
     // SAFETY: the copy; the test's file
     assert_eq!(unsafe { ee_gfx_effect_load(token, copy, &f, 0, 0x100) }, 0);
     assert!(!bytes.data.is_empty() && bytes.at == bytes.data.len(), "every byte read back");
     assert_eq!(rec(copy).handle, 12);
     assert!(head(copy).unit_is_saved_id);
-    assert_eq!(head(copy).graphic_effect, g.0 as u64);
+    assert_eq!(head(copy).graphic_effect, restored as u64);
     let p = obj(copy).parts[0];
     assert_eq!(
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),
         (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, addr(&*o), 10000, 4, 0, 0.5, true)
     );
     let log = take();
-    assert!(log.contains(&"ge? 42".to_string()) && log.contains(&format!("media load {:x}", addr(&*o))), "{log:?}");
+    assert!(log.contains(&format!("media load {:x}", addr(&*o))), "{log:?}");
     for x in [e, copy] {
         head(x).unit_is_saved_id = false;
         head(x).unit = 0;
         // SAFETY: the last reference
         unsafe { ee_gfx_effect_release(x) };
     }
+    token.session.graphic_effects.replace(Vec::new());
 }
 
 #[test]
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     let f = ee_gfx_effect_new();
@@ -581,11 +586,13 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
         // SAFETY: the last reference
         unsafe { ee_gfx_effect_release(x) };
     }
+    token.session.graphic_effects.replace(Vec::new());
 }
 
 #[test]
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
-    let token = &ee_sim::world::WorldRead::begin();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);

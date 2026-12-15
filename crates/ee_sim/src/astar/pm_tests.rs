@@ -659,10 +659,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         self.unit_ops += 1;
     }
-    fn capture_facts(&mut self, _: u64) -> (u32, (f32, f32)) {
-        self.calls += 1;
-        Default::default()
-    }
 }
 impl crate::astar::path_search::TileMachines for Fake {
     fn new_tile(&mut self, _: u64) -> u64 {

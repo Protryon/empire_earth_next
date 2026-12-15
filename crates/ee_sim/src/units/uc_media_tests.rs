@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
+    use super::super::player::PlayerQuery;
+    use crate::ids::ClassId;
+    use crate::world::UnitClass;
+    let mut w = crate::World::new();
+    let other = crate::World::new();
+    let mut class = UnitClass::new();
+    class.links.mModel = GraphicObjectHandle::from_raw(91);
+    let slot = ClassId::new(4);
+    let handle = w.unit_classes_mut().insert(slot, class);
+    let (owner, links) = ClassSource::Handle(handle).read(&w, 0).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
+    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared));
+    w.unit_classes_mut().insert(slot, UnitClass::new());
+    assert_eq!(links.mModel.raw(), 91);
+    assert!(ClassSource::Slot(4).read(&w, 0).unwrap().1.mModel.is_null());
+    assert!(ClassSource::Slot(usize::MAX).read(&w, 0).is_none());
+}
+
+#[test]
 fn class_media_visits_present_assets_in_order_for_load_and_unload() {
     let sound = SoundObjectHandle::from_raw;
     let links = EeUnitsUnitClassLinks {

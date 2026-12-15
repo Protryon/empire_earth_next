@@ -5,7 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::write_complex;
+use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
@@ -281,10 +281,13 @@ pub enum GoalOp {
     /// `a->mActiveGroup->TellGroup(a, f[0..3])`
     NotifyGroup,
     /// `a->mPlayer->mTechnologies->Get(i[0])`
+    #[cfg(test)]
     PlayerTech,
     /// node `a`'s `mData->mCalamity`
+    #[cfg(test)]
     NodeCalamity,
     /// `EECalamityManager::GetInstance()->GetCalamityClass(i[0])`
+    #[cfg(test)]
     CalamityClassOf,
     /// `a->mPlayer->GetPlayerID()`
     UnitPlayerId,
@@ -343,12 +346,16 @@ pub enum GoalOp {
     /// `gSpaceUnloadSoundID`
     SpaceUnloadSound,
     /// `EESoundObject::Get(i[0])`
+    #[cfg(test)]
     SoundGet,
     /// `a->mUnitClass->GetSoundParameters(a, b, &f[0], &f[1], &f[2])`
+    #[cfg(test)]
     SoundParameters,
     /// sound `a`'s `Play(f[0], f[1], f[2])`
+    #[cfg(test)]
     SoundPlay,
     /// sound `a`'s `Play()`
+    #[cfg(test)]
     SoundPlayPlain,
     /// `a->mWaypoints.empty()`
     NoWaypoints,
@@ -391,8 +398,10 @@ pub enum GoalOp {
     /// `gWorld.GetCurrentPlayer()`
     CurrentPlayer,
     /// `a->mStats->mCreationSound`
+    #[cfg(test)]
     CreationSound,
     /// `gSoundManager->Play(sound a's sample, its volume, 0, 1, false, NULL)`
+    #[cfg(test)]
     PlaySample,
     /// `gUIManager->GetMainGameForm()->mRefreshGroup = true`
     RefreshGroup,
@@ -451,8 +460,6 @@ pub enum GoalOp {
     LookupResourceOfKind,
     /// Append this unit's surrounding tiles to the caller's tile list.
     SurroundingFill,
-    /// Create the mining beam from `a` to `f[0..3]` and return its handle (zero if none).
-    MiningBeamEffect,
     /// Assign the caller's handle `b` to `a->mFireEffect`.
     SetFireEffect,
 }
@@ -589,7 +596,7 @@ pub(super) enum GoalUpdate {
     Active(bool),
     Attempts {
         value: i32,
-        has_host: bool,
+        explicit_host: bool,
     },
     Explore {
         state: crate::units::explore::Explore,
@@ -600,7 +607,15 @@ pub(super) enum GoalUpdate {
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world.goals_mut(), goal))
+        self.apply_with_service(goal).1
+    }
+    pub(super) fn apply_with_service(self, goal: u64) -> (Option<goal_obj::GoalServiceFn>, GoalEffect) {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let goals = world.goals_mut();
+            let service = goals.service;
+            let edit = if service.is_none() && matches!(self, Self::Delete) { Self::FreeSlot } else { self };
+            (service, edit.apply_in(goals, goal))
+        })
     }
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
@@ -617,7 +632,10 @@ impl GoalUpdate {
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
-            Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
+            Self::Attempts { value, explicit_host } => {
+                let bound = explicit_host || goals.service.is_some();
+                goal_obj::update_attempts(goals, goal, value, None, bound);
+            }
             Self::Explore { state, reset_attempts } => {
                 goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
                 if reset_attempts {
@@ -978,7 +996,7 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |_, u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        GoalUpdate::Attempts { value: 0, has_host: true }.apply(goal);
+        GoalUpdate::Attempts { value: 0, explicit_host: true }.apply(goal);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action]);
@@ -1004,7 +1022,7 @@ impl GoalHost for OpHost<'_> {
         self.op_with_point(GoalOp::TellGroup, unit, 0, point);
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
-        write_complex(unit, |c| c.mCurrentPhysicsAction = action as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::PhysicsAction(action as u32));
     }
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(|g| g.set_animation(unit, animation as i32));
@@ -1145,7 +1163,7 @@ impl CalamityHost for OpHost<'_> {
         self.op(GoalOp::ResetSavedGroup, unit, 0);
     }
     fn spend_power(&mut self, unit: u64, cost: i32) {
-        write_complex(unit, |c| c.mPower = (c.mPower as i32).wrapping_sub(cost) as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SpendFaith(cost));
     }
     fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
         self.op_ints(GoalOp::CanCastAt, class, unit, &[i64::from(x), i64::from(y)]) != 0
@@ -1657,7 +1675,7 @@ impl BuildHost for OpHost<'_> {
         read_class(class, |c| c.unit_type() as i32)
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
-        write_complex(unit, |c| c.mNumBuilders = (c.mNumBuilders as i32).wrapping_add(delta) as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::BuilderDelta(delta));
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(unit, target)
@@ -1677,10 +1695,10 @@ impl BuildHost for OpHost<'_> {
         self.op_ints(GoalOp::PlayEffect, unit, 0, &[i64::from(effect)]);
     }
     fn set_production_time(&mut self, unit: u64, time: i32) {
-        write_complex(unit, |c| c.mProductionTime = time as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::ProductionTime(time));
     }
     fn set_work_timer(&mut self, unit: u64, time: i32) {
-        write_complex(unit, |c| c.mWorkTimer = time as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::WorkTimer(time));
     }
     fn face_target(&mut self, unit: u64, target: u64) {
         self.op(GoalOp::FaceTarget, unit, target);
@@ -1786,7 +1804,9 @@ impl BuildHost for OpHost<'_> {
         read_unit(target, work_site_in)
     }
     fn set_paid(&mut self, outer: u64) {
-        write_complex(outer, |c| c.mIsPaidFor = true);
+        use super::cu_records::{Change, Field};
+        use super::eu_more::UnitRecords;
+        super::eu_more::Game.records(|world| Change::Field(Field::Paid).apply(world, outer));
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         let mut io = EeUnitsGoalIo::default();
@@ -1827,7 +1847,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.set_transformation(unit, t));
     }
     fn set_target_search_timer(&mut self, unit: u64, value: i64) {
-        write_complex(unit, |c| c.mTargetSearchTimer = value as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SearchTimer(value as i32));
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
         self.op(GoalOp::GoalQueueLen, unit, 0)

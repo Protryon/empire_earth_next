@@ -297,7 +297,6 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
 
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
 pub fn ee_gamecpp_world_init(w: *mut c_void) {
-    super::unit_ai_host::register_goal_host();
     let w = w as P;
     #[cfg(not(test))]
     super::unit_objs::world_record_bases_check();
@@ -560,12 +559,13 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let w = w as P;
     let pl = player(w, id);
     let ot = player(w, other as u32);
-    ee_sim::units::player_diplomacy::set_world_stance(
-        [id, other as u32],
-        [pl as u64, ot as u64],
-        stance as u32,
-        map(w) != 0,
-    );
+    ee_sim::units::player_diplomacy::WorldStance {
+        ids: [id, other as u32],
+        players: [pl as u64, ot as u64],
+        stance: stance as u32,
+        map: map(w) != 0,
+    }
+    .apply(super::minimap::redraw_if_installed);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -983,10 +983,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    if !crate::screens::ui_objects::in_scenario_editor() {
-        super::app_direct::scenario_prepare();
-    }
-    direct::apply_pending();
+    direct::prepare_and_apply_pending();
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1506,18 +1503,28 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    pub fn apply_pending() {
+    pub fn prepare_and_apply_pending() {
         #[cfg(not(test))]
-        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
-            ee_sim::scenario::cinematic::apply_pending(host)
+        crate::sim_world::WorldScope::with_current(|scope| {
+            use crate::gamecpp::scenario_host::Game;
+            let view = scope.view().expect("live scenario world");
+            if !crate::screens::ui_objects::in_scenario_editor() {
+                ee_sim::scenario::entry::prepare_manager::<Game>(view);
+            }
+            ee_sim::scenario::entry::with_current_round::<Game>(view, |host| {
+                ee_sim::scenario::cinematic::apply_pending(host)
+            });
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]
-        ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(|host| {
-            ee_sim::scenario::cinematic::end_cinematic(host)
+        crate::sim_world::WorldScope::with_current(|scope| {
+            let view = scope.view().expect("live scenario world");
+            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(view, |host| {
+                ee_sim::scenario::cinematic::end_cinematic(host)
+            });
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")

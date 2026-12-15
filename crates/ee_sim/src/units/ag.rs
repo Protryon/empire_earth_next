@@ -165,6 +165,18 @@ pub struct Slot {
     pub heading: f32,
 }
 
+/// Read the heading from the original goal after any contained aircraft
+/// have left. For unloading it depends on the first remaining member.
+pub enum FormationFacing {
+    Current,
+    Location(u64),
+    Unload(u64),
+}
+
+pub(super) fn unload_heading((dx, dy): (i32, i32), (x, y): (i32, i32)) -> f32 {
+    um::um_arctan2(-(dx as f32 - x as f32), dy as f32 - y as f32)
+}
+
 /// The formation and its source geometry after contained aircraft have left.
 /// Assignment and angle captures use these values without borrowing the group.
 pub struct Arrangement {
@@ -220,8 +232,8 @@ pub trait AgHost {
     fn request_paths(&mut self, g: u64, units: &[u64]);
     /// `EESendGroupCommand(g, target, mPlayer->GetPlayerID(), command, 0)`
     fn send_command(&mut self, g: u64, target: u64, command: u32);
-    /// the formation's centre (and heading and orientation when `yaw` is some), then `Arrange(g, slots)`
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Arrangement;
+    /// Update the formation and arrange its members, or skip a now empty group.
+    fn arrange(&mut self, g: u64, center: [f32; 3], facing: FormationFacing) -> Option<Arrangement>;
     /// `new EEActiveGroup(g's mPlayer)`
     fn new_group(&mut self, g: u64) -> u64;
     /// `Add(u)` (the virtual)
@@ -300,8 +312,6 @@ pub trait AgHost {
     /// `EEUGRust::NewUnloadTransport(u, x, y, true)`
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64;
     fn can_unload_at_destination(&mut self, goal: u64) -> bool;
-    /// `GetUnloadTransport(&x, &y)`'s tile
-    fn unload_destination(&mut self, goal: u64) -> (i32, i32);
     /// Mark an immediate goal or reset path state for a queued location.
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool);
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)>;
@@ -1016,25 +1026,14 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
             h.remove(g, u);
         }
     }
-    if units(h, g) == 0 {
-        return;
-    }
-    let yaw = match kind {
-        GOAL_LOCATION => Some(h.location_fields(goal).yaw),
-        GOAL_UNLOAD_TRANSPORT => {
-            if units(h, g) > 0 {
-                let (dx, dy) = h.unload_destination(goal);
-                let f = h.member(g, 0).1;
-                let y = dy as f32 - f.tile_y as f32;
-                let x = -(dx as f32 - f.tile_x as f32);
-                Some(um::um_arctan2(x, y))
-            } else {
-                None
-            }
-        }
-        _ => None,
+    let facing = match kind {
+        GOAL_LOCATION => FormationFacing::Location(goal),
+        GOAL_UNLOAD_TRANSPORT => FormationFacing::Unload(goal),
+        _ => FormationFacing::Current,
     };
-    let Arrangement { mut slots, members, speed, moves_together } = h.arrange(g, location, yaw);
+    let Some(Arrangement { mut slots, members, speed, moves_together }) = h.arrange(g, location, facing) else {
+        return;
+    };
     let num_slots = slots.len();
     let (mut slot_x, mut slot_y) = (0.0f32, 0.0f32);
     for s in &slots {

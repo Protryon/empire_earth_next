@@ -347,8 +347,9 @@ pub(crate) fn gate_plan(index: i32, technology: i32) -> super::ucb_gate::GatePla
     super::ucb_gate::GatePlan { player, class }
 }
 #[cfg(not(test))]
-pub(super) struct GateResearch {
-    pub editor: bool,
+pub(super) enum GateResearch {
+    BeforePlacement,
+    AfterPlacement,
 }
 
 #[cfg(not(test))]
@@ -356,7 +357,10 @@ impl super::player::PlayerQuery for GateResearch {
     // No node is returned if placement must run first. It may update the tree.
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if self.editor && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active()) {
+        if matches!(self, Self::BeforePlacement)
+            && world.shared.editor.in_editor()
+            && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
+        {
             return None;
         }
         let owner = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
@@ -398,10 +402,18 @@ pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool
     true
 }
 
-/// Check the caster's unit type against a calamity node.
-#[cfg(not(test))]
-pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
-    unit_class(unit).and_then(class_unit_type).is_some_and(|kind| contains(nd(node), kind))
+/// Keep the index when the technology exists but its calamity slot is empty.
+/// A missing node leaves the caller's output untouched.
+pub(super) struct TechnologyCalamity(pub i32);
+
+impl PlayerQuery for TechnologyCalamity {
+    type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        let class = world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index));
+        Some((index, class))
+    }
 }
 
 pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
@@ -430,7 +442,7 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
 pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
-        GoalOp::PlayerTech | GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
+        GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
         GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
         GoalOp::ResearchClass => {
             research(tree(a as usize), class_technology(unit_class(b)?)?, None);
@@ -448,7 +460,6 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
                 i64::from(effect.mNewUnitClass)
             })
         }
-        GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
         GoalOp::NodeId => data(nd(a)).mID as i64,
         GoalOp::NodeKind => data(nd(a)).mKind as i64,
@@ -466,19 +477,15 @@ pub(super) fn tech_available(player: u64, technology: i64) -> bool {
 /// calamity record instead means the caster needs to be at the target.
 #[cfg(not(test))]
 pub(super) fn calamity_origin_range(unit: u64, technology: i32) -> Option<([f32; 3], u32)> {
-    let (origin, index) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+    crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
         let source = crate::units::rec::unit_in(world, handle)?;
         let owner = world.player_handle(source.rts.mPlayer?);
         if owner == 0 {
             return None;
         }
-        let node = crate::tech::nodes::PlayerTechnology(technology).read(world, owner)?;
-        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
-        Some((super::uu_cases::unit_position_in(world, source), index))
-    })??;
-    let class =
-        crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32));
-    Some((origin, class.map_or(0, |c| c.range as u32)))
+        let (_, class) = TechnologyCalamity(technology).read(world, owner)?;
+        Some((super::uu_cases::unit_position_in(world, source), class.map_or(0, |c| c.range as u32)))
+    })?
 }
 
 pub(super) fn space_wall_available(player: u64) -> bool {

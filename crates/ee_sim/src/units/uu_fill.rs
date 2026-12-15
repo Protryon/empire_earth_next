@@ -163,7 +163,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
             },
         )
     });
-    let part = h.part(model, slot);
+    let part = h.part(&model, slot);
     if part.tag_count.is_some() {
         i.point_count = part.points.len() as i32;
     }
@@ -171,7 +171,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     if i.point_count != 0 {
         let frame = h.sound_frame(unit);
         if let Some(&tag) = part.points.get(i.weapon_index as usize) {
-            let data = h.tag_chain(tag, frame);
+            let data = h.tag_chain(&model, tag, frame);
             i.point = data.point;
             chain = data.transforms;
             i.chain = chain.len() as i32;

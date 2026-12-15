@@ -9,6 +9,7 @@
 //! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
 //! in the simulation tick (`EEEffectManager::Update`), and the effects it makes take handles in the original's order.
 
+use crate::gfx::effect_reads::EffectScope;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
@@ -133,7 +134,7 @@ pub trait GoalHost {
 }
 
 struct Markers<'a> {
-    token: &'a ee_sim::world::WorldRead,
+    token: EffectScope<'a>,
     host: &'a EeGfxGoalHost,
 }
 
@@ -446,11 +447,7 @@ pub fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`] (or is null) and is not used again; `host` is valid.
-pub unsafe fn ee_gfx_goals_free(
-    token: &ee_sim::world::WorldRead,
-    markers: *mut EeGfxGoalMarkers,
-    host: &EeGfxGoalHost,
-) {
+pub unsafe fn ee_gfx_goals_free(token: EffectScope<'_>, markers: *mut EeGfxGoalMarkers, host: &EeGfxGoalHost) {
     if markers.is_null() {
         return;
     }
@@ -464,11 +461,7 @@ pub unsafe fn ee_gfx_goals_free(
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`]; `host` is valid.
-pub unsafe fn ee_gfx_goals_update(
-    token: &ee_sim::world::WorldRead,
-    markers: *mut EeGfxGoalMarkers,
-    host: &EeGfxGoalHost,
-) {
+pub unsafe fn ee_gfx_goals_update(token: EffectScope<'_>, markers: *mut EeGfxGoalMarkers, host: &EeGfxGoalHost) {
     // SAFETY: the function's contract
     unsafe { (*markers).update(&mut Markers { token, host }) }
 }

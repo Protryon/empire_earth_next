@@ -22,6 +22,9 @@ pub(crate) enum Modifier {
 }
 
 pub struct AreaRecords {
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(crate) graphic_effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
+    pub(crate) sounds: std::sync::Arc<crate::units::audio::Sounds>,
     pub effects: Store<AreaEffectHead>,
     pub templates: Store<AreaEffectTemplateHead>,
     pub manager: Mutex<EeAreaEffectManagerFields>,
@@ -30,6 +33,9 @@ pub struct AreaRecords {
 impl Default for AreaRecords {
     fn default() -> Self {
         Self {
+            graphics: Default::default(),
+            graphic_effects: Default::default(),
+            sounds: Default::default(),
             effects: Store::new(|e| &mut e.count.mReferenceCount),
             templates: Store::new(|t| &mut t.count.mReferenceCount),
             manager: Default::default(),
@@ -240,13 +246,19 @@ enum AreaMedia {
 
 #[cfg(not(test))]
 impl AreaMedia {
-    fn apply(self) {
+    fn apply(self, records: &AreaRecords) {
         match self {
-            Self::Effect(effect, load) => crate::world::effects::load_media(effect.raw(), load),
+            Self::Effect(effect, load) => records.graphic_effects.load(&records.graphics, effect.raw(), load, false),
             Self::Object(object, load) => {
-                crate::units::upgrade_media::object_media(object.raw(), load);
+                crate::units::upgrade_media::load_object(
+                    &records.graphics,
+                    &records.graphic_effects,
+                    &records.sounds,
+                    object.raw(),
+                    load,
+                );
             }
-            Self::ReleaseEffect(effect) => crate::world::effects::release_media(effect.raw()),
+            Self::ReleaseEffect(effect) => records.graphic_effects.release(effect.raw()),
         }
     }
 }
@@ -347,7 +359,7 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn template_media(&self, index: u32, load: bool) {
-        self.visit_template(index, load, AreaMedia::apply);
+        self.visit_template(index, load, |asset| asset.apply(self));
     }
 
     fn visit_template(&self, index: u32, load: bool, emit: impl FnMut(AreaMedia)) {
@@ -387,7 +399,7 @@ impl AreaRecords {
                 let variant = crate::world::view::world_options(false).mVariant;
                 ee_data::tables::game_variant(variant as usize).expect("active world game variant").mMoraleBonus
             },
-            AreaMedia::apply,
+            |asset| asset.apply(self),
         )?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
@@ -401,7 +413,7 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn release_template(&self, t: AreaTemplateHandle) {
-        self.drop_template(t, AreaMedia::apply);
+        self.drop_template(t, |asset| asset.apply(self));
     }
 
     fn drop_template(&self, t: AreaTemplateHandle, mut emit: impl FnMut(AreaMedia)) {
@@ -434,7 +446,11 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn release(&self, effect: AreaEffectHandle) {
-        self.destroy(effect, |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64), AreaMedia::apply);
+        self.destroy(
+            effect,
+            |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64),
+            |asset| asset.apply(self),
+        );
     }
 
     pub fn fields(&self, effect: usize) -> EeAreaEffectFields {
@@ -927,6 +943,15 @@ mod tests {
         let areas = a.areas();
         a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
+        let owned = std::sync::Arc::downgrade(&a.shared());
+        a.update(|world| {
+            assert!(std::sync::Arc::ptr_eq(&areas.graphics, &world.shared.graphics));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.graphic_effects));
+            assert!(std::sync::Arc::ptr_eq(&areas.sounds, &world.shared.sounds));
+        });
+        drop(a);
+        assert!(owned.upgrade().is_none());
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphics, &b.areas().graphics));
     }
 
     #[test]

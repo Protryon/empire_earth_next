@@ -109,7 +109,7 @@ impl TownHost for Game {
 }
 
 fn town_random_point(town: u64) -> EeHerdPoint {
-    super::herd::random_area_point(&mut super::herd_world::Game { herd: town, runtime: Default::default() })
+    super::herd::random_area_point(&mut super::herd_world::Game { assets: (), herd: town, runtime: Default::default() })
 }
 
 fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> (u64, R) {

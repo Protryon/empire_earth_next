@@ -231,16 +231,17 @@ pub trait PlayerHost {
         panic!("test did not provide a local player");
     }
     fn play_state(&mut self) -> PlayState {
-        self.live().host.play_state()
+        self.live().read(CurrentPlay)
     }
     fn refresh_group(&mut self) {
-        self.live().host.refresh_group();
+        if let Some(ui) = self.live().read(GroupRefresh) {
+            ui.refresh_group();
+        }
     }
     fn play_slavery_sound(&mut self) {
-        self.live().host.play_slavery_sound();
-    }
-    fn redraw_minimap(&mut self) {
-        self.live().host.redraw_minimap();
+        let sounds = self.live().read(PlayerSounds);
+        let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
+        sounds.play(sound, super::audio::Playback::Once([1., 0., 1.]));
     }
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::rec::{self, UnitKey};
@@ -256,7 +257,7 @@ pub trait PlayerHost {
         panic!("unexpected share bonus {remove}");
     }
     fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
-        let factor = self.live().host.variant_factor(unit_type);
+        let factor = self.live().read(WonderFactor(unit_type as u32));
         let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
         (factor, ee_data::tables::ee_data_world_entry(row as u32).mFloatValue)
     }
@@ -1063,17 +1064,61 @@ pub struct PlayState {
     pub interface: bool,
 }
 
-pub trait PlayerServices: Sync {
-    fn play_state(&self) -> PlayState;
-    fn refresh_group(&self);
-    fn play_slavery_sound(&self);
-    fn redraw_minimap(&self);
-    fn variant_factor(&self, unit_type: i64) -> f32;
+struct CurrentPlay;
+impl PlayerQuery for CurrentPlay {
+    type Output = PlayState;
+    fn read(self, world: &crate::World, _: u64) -> PlayState {
+        let view = crate::world::WorldView::from_world(world);
+        PlayState {
+            loading: view.as_ref().is_some_and(|w| w.loading_saved_game()),
+            game_screen: view.as_ref().is_some_and(|w| w.game_screen_active()),
+            clearing: view.as_ref().is_some_and(|w| w.clearing()),
+            shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
+            interface: world.shared.ui.current().is_some(),
+        }
+    }
 }
 
-static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = std::sync::OnceLock::new();
-pub fn ee_units_player_set_host(host: &'static dyn PlayerServices) {
-    let _ = PLAYER_HOST.set(host);
+/// Hold only the endpoint while posting, never a world borrow.
+struct GroupRefresh;
+impl PlayerQuery for GroupRefresh {
+    type Output = Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>;
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        world.shared.ui.current()
+    }
+}
+
+struct PlayerSounds;
+impl PlayerQuery for PlayerSounds {
+    type Output = std::sync::Arc<super::audio::Sounds>;
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        world.shared.sounds.clone()
+    }
+}
+
+struct WonderFactor(u32);
+impl PlayerQuery for WonderFactor {
+    type Output = f32;
+    fn read(self, world: &crate::World, _: u64) -> f32 {
+        super::player_civ::variant_factor(world, self.0)
+    }
+}
+
+#[test]
+fn player_presentations_follow_their_own_world() {
+    use std::sync::Arc;
+    let first = crate::World::new();
+    let second = crate::World::new();
+    let ui = Arc::new(crate::world::ui_posts::UiPosts::new(None));
+    first.shared.ui.register(&ui);
+    assert!(CurrentPlay.read(&first, 0).interface);
+    assert!(!CurrentPlay.read(&second, 0).interface);
+    assert!(Arc::ptr_eq(&GroupRefresh.read(&first, 0).unwrap(), &ui));
+    assert!(GroupRefresh.read(&second, 0).is_none());
+    first.shared.ui.unregister(&ui);
+    assert!(GroupRefresh.read(&first, 0).is_none());
+    assert!(Arc::ptr_eq(&PlayerSounds.read(&first, 0), &first.shared.sounds));
+    assert!(!Arc::ptr_eq(&PlayerSounds.read(&first, 0), &second.shared.sounds));
 }
 
 /// A registered handle addresses the allocation, including an unplaced
@@ -1134,24 +1179,21 @@ pub fn with_player_mut<R>(
     crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
 }
 
-/// The player and its registered host. Resolve the live statistics only when
-/// requested, so constructing a host context never retains a world pointer to them.
+/// Optional simulation callers have no player before a slot is assigned.
+/// The handle also covers staged players during loading.
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
-    let host = PLAYER_HOST.get().copied()?;
-    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host })
+    (player != 0).then_some(EeUnitsPlayerRefs { player: player as *mut c_void })
 }
 
-/// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
-/// [`refs_of`] of a made player.
+/// UI callers can retain an empty slot and use the query's usual fallback.
 pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
-    refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
+    EeUnitsPlayerRefs { player: player.cast_mut() }
 }
 
-/// The player handle and the registered game services.
+/// Player identity only. Each operation resolves its own live records.
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
-    pub host: &'static dyn PlayerServices,
 }
 
 /// A query copies its result from a borrowed simulation world. A result
@@ -1163,6 +1205,22 @@ pub(crate) trait PlayerQuery: Sized {
         let source = player.into();
         crate::world::game_hooks::with_world(|w| self.read(w, source.resolve(w)))
     }
+}
+
+/// Resolve the published player, including a staged player during load,
+/// together with the class and its corresponding upgrade.
+pub fn current_upgrade_name(key: super::rec::ClassRef) -> Option<Vec<u8>> {
+    struct Name(super::rec::ClassRef);
+    impl PlayerQuery for Name {
+        type Output = Option<Vec<u8>>;
+        fn read(self, world: &crate::World, handle: u64) -> Self::Output {
+            let player = world.player_by_handle(handle)?;
+            let class = self.0.resolve(world)?;
+            let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+            Some(world.upgrade(upgrade)?.name().bytes_vec())
+        }
+    }
+    Name(key).query(super::player_units::Roster::Current)
 }
 
 /// Like PlayerQuery, an edit returns owned data. This lets the next phase

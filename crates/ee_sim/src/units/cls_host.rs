@@ -287,7 +287,7 @@ impl FlightHost for ClsGame {
     }
     fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
         UnitQueries { unit, class: 0 }
-            .inspect_link(|world, u| air::flight_target(world, u?, goal_obj::registered().is_some()))
+            .inspect_link(|world, u| air::flight_target(world, u?, world.goals().service.is_some()))
             .map(point)
     }
     fn drop_path(&mut self, unit: u64) {
@@ -606,7 +606,7 @@ impl CondHost for ClsGame {
         [m.m[0][3], m.m[1][3], m.m[2][3]]
     }
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
-        crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
+        UnitQueries { unit, class: 0 }.inspect_link(|world, source| cond::TriggerState::read(world, source, focus))
     }
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
         self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
@@ -664,7 +664,7 @@ impl CondHost for ClsGame {
     }
     fn frame_count(&mut self, unit: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(unit);
-        rec::with_graphic_fields(model.handle, |g| g.mFrameCounts[model.animation]).unwrap_or(0)
+        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         crate::units::uai_fwd_view::sunk_top_z(unit)

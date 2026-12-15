@@ -66,13 +66,15 @@ mod live {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
-            let Some(mut placement) = Placement::get(g) else { return };
+            let Some((mut placement, graphics)) = ghosts::inspect(GhostKey::Handle(g), |list| list.pose_source())
+            else {
+                return;
+            };
             let index = turn(&mut placement.transformation);
             let frame = placement
                 .model
-                .and_then(|model| {
-                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
-                })
+                .and_then(|model| graphics.fields(model))
+                .and_then(|gfx| gfx.mStartFrames.get(index as usize).copied())
                 .unwrap_or(0) as i32;
             self.edit(g, |o| {
                 o.transformation = placement.transformation;

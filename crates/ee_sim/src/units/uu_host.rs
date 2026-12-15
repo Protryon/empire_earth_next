@@ -8,7 +8,7 @@ use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
 
-use crate::units::rec::{unit_view, with_unit, with_unit_mut};
+use crate::units::rec::{unit_view, with_unit};
 use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
@@ -332,7 +332,8 @@ impl UuHost for Game {
         uu_world_ops::path_area_id(&mut Ops, x, y)
     }
     fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
-        with_unit_mut(unit, |u| u.complex.mLaunchYaw = yaw);
+        use crate::units::uc_body::{EditTarget, UnitEdit};
+        EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::LaunchYaw(yaw));
     }
 }
 
@@ -400,13 +401,8 @@ impl UuWorld for Game {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
     fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        crate::units::rec::edit_before_live_update(|world| {
-            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
-            }
-            add.then_some(())
-        })
-        .is_some()
+        use crate::units::uu_cases::Updates;
+        crate::units::eu_more::Game.change_footprint([x, y], size, complex, add)
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
@@ -481,19 +477,15 @@ impl UuWorld for Game {
     fn deposit_factor(&mut self) -> f32 {
         crate::units::host_fwd::game_variant_fields().mDepositFactor
     }
-    fn last_resource(&mut self, unit: u64) -> u64 {
+    type DepositTarget = crate::units::uu_cases::Attachment;
+    fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget) {
         crate::units::uu_cases::last_resource(unit)
     }
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of(complex, other)
     }
-    fn deposit_effect(&mut self, unit: u64) {
-        use crate::units::host_fwd::{create_unit_effect, graphic_effect};
-        create_unit_effect(
-            unit,
-            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
-            true,
-        );
+    fn deposit_effect(&mut self, target: Self::DepositTarget) {
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
         crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);
@@ -528,9 +520,11 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
 
 /// The unprojected camera position for Doppler, or for a visible sound source.
 /// A spectator still needs a valid tile. Do not borrow the world while projecting.
-pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
-    read(|t| {
-        let w = t.view()?;
+pub(crate) fn sound_camera(
+    source: Option<[f32; 3]>,
+) -> Option<([f32; 3], std::sync::Arc<crate::world::game_hooks::SharedWorld>)> {
+    super::uu_cases::read_records(|view| {
+        let w = crate::world::WorldView::from_world(view.0)?;
         if let Some(at) = source {
             let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
             let player = w.current_player()?;
@@ -539,6 +533,6 @@ pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
             }
         }
         let m = &w.rts().get().mTransformation.m;
-        Some([m[0][3], m[1][3], m[2][3]])
+        Some(([m[0][3], m[1][3], m[2][3]], view.0.shared.clone()))
     })
 }

@@ -277,11 +277,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        crate::scenario::world_views::read_world(|world| {
-            let id = crate::scenario::entry::current_manager_in(world)?;
-            Some(world.scenario().manager(id)?.fields.mTime)
-        })
-        .unwrap_or_default()
+        crate::scenario::store::current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -289,10 +285,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        use crate::scenario::{entry::current_element_in, lists::ScenarioElementKind, world_views};
-        world_views::read_world(|world| {
-            let id = current_element_in(world, ScenarioElementKind::Triggers, index as usize)?;
-            let r = world.scenario().element(id)?.as_trigger()?;
+        crate::scenario::store::current_lists(|lists| {
+            let r = lists.trigger(index as usize)?;
             Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
         })
     }
@@ -515,12 +509,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::world_views::can_favor(slot, class)
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
-        let graphic = G::graphic(index);
-        if graphic == 0 {
-            return None;
-        }
-        G::load_graphic(graphic);
-        Some((graphic, crate::scenario::world_views::graphic_kind(graphic)))
+        let (graphic, table) = G::load_graphic(index)?;
+        Some((graphic, crate::scenario::world_views::graphic_kind(&table, graphic)))
     }
     fn unload_graphic(&mut self, graphic: usize) {
         G::unload_graphic(graphic)

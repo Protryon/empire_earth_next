@@ -54,12 +54,8 @@ fn goal_point(goal: u64, action: GoalAction) -> Ge3DPoint {
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(obj: u64) -> i32 {
-    crate::world::game_hooks::shared().graphics.turret_count(model_of(obj)) as i32
-}
-
-/// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
-fn model_of(obj: u64) -> u64 {
-    crate::units::host_fwd::unit_model(obj)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.turret_count(model.handle) as i32
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -67,8 +63,8 @@ pub fn has_swim_animation(obj: u64) -> bool {
     if !Game.can_move_on_terrain(obj, 1) {
         return false;
     }
-    let model = model_of(obj);
-    crate::units::rec::with_graphic_fields(model, |g| g.mFrameCounts[2] > 1).unwrap_or(false)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
 }
 
 /// `kTerrainDeepWater`
@@ -159,7 +155,14 @@ impl PmHost for Game {
         crate::units::rec::with_unit(obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
         read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
@@ -324,8 +327,8 @@ impl PmHost for Game {
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = model_of(obj);
-        crate::units::rec::with_graphic_fields(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
+        let model = crate::units::host_fwd::unit_model_state(obj);
+        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
@@ -619,21 +622,27 @@ impl PmHost for Game {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(obj, p)
     }
-    fn land_ripple(&mut self, p: Ge3DPoint) {
-        let graphic_effect = crate::units::host_fwd::graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        let placement = super::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                unit.complex.mHasArrived = arrived;
+            }
+            ripple.map(|at| (at, step.world.shared.graphic_effects.clone()))
+        });
+        if let Some((at, catalog)) = placement {
+            let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+            effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+        }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.map_or(-1, |n| n as i32)
     }
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
         let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
         let Some((mut location, scale, frame)) = with_unit_and_class(carrier, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
@@ -643,7 +652,7 @@ impl PmHost for Game {
             return Ge3DPoint::default();
         };
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
+        location.apply_point(m.assets.models.tag_chain(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::live(obj, |step| step.orient_on_deck(orientation));

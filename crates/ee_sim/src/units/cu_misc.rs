@@ -121,8 +121,8 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
         return;
     }
     let model = h.model(unit);
-    h.set_graphic_model(unit, model);
-    let parts = h.graphic_components(model);
+    h.set_graphic_model(unit, model.handle);
+    let parts = h.graphic_components(&model);
     h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 

@@ -51,6 +51,7 @@ struct World {
     trampled: Vec<(u64, u64)>,
     gate_walk: Option<(u64, Vec<u64>)>,
     routed: Vec<u64>,
+    ripples: Vec<(bool, Ge3DPoint)>,
     tick: EeUnitsPmTick,
 }
 
@@ -431,7 +432,12 @@ impl PmHost for World {
     fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn land_ripple(&mut self, _p: Ge3DPoint) {}
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        self.u(obj).cx.mHasArrived = arrived;
+        if let Some(at) = ripple {
+            self.ripples.push((arrived, at));
+        }
+    }
     fn home_base(&mut self, obj: u64) -> HomeBase {
         let carrier = self.u(obj).home;
         if carrier == 0 {
@@ -775,6 +781,23 @@ fn the_bank_follows_the_turn_rate_beyond_a_tenth() {
     // the helicopter rolls only when its class does; the others never
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Helicopter, view, 1.0), 0.0);
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Land, view, 1.0), 0.0);
+}
+
+#[test]
+fn sea_animal_dives_emit_once_at_the_surface_after_arrival() {
+    let mut w = World::new();
+    let obj = w.add(at(3., 3., 0.01, 0.), 1.);
+    let u = w.u(obj);
+    u.arrived_within = 0.1;
+    u.waypoints.push(Ge3DPoint { x: 3., y: 3., z: -0.01 });
+    let view = w.view_of(obj);
+    for _ in 0..2 {
+        step0(&mut w.ctx(), Kind::SeaAnimal, view);
+    }
+    assert_eq!(w.ripples.len(), 1);
+    let (arrived, position) = w.ripples[0];
+    assert!(arrived);
+    assert_eq!(position.z, 0.);
 }
 
 #[test]

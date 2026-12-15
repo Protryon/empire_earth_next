@@ -88,8 +88,100 @@ impl GatherTime {
     }
 }
 
+use super::audio::Cue;
+use super::uc_body::UnitSound;
+
+#[derive(Clone, Copy)]
+pub enum GoalSound {
+    Spatial(i64),
+    Clock,
+    Creation,
+}
+
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for GoalSound {
+    type Value = (Cue, u64);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let id = match self {
+            Self::Spatial(id) => id,
+            Self::Clock => SOUND_WONDER_CLOCK,
+            Self::Creation => return (super::audio::UnitCue::Creation.resolve(world, unit), 0),
+        };
+        let class = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|id| world.class(id))
+            .map_or(0, |c| c.as_handle());
+        (Cue::new(world, world.shared.sounds.handle(id as u32) as u64), class)
+    }
+}
+
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
+    /// Create at the resource position and return the fire slot value.
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
+    #[cfg(test)]
+    fn beam_effect(&mut self, _: u64, _: u64) -> u32 {
+        panic!("unexpected mining beam")
+    }
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
+    #[cfg(test)]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        let node = op_ints(self, GoalOp::PlayerTech, unit, 0, &[io.i[0]]) as u64;
+        if node == 0 {
+            return 0;
+        }
+        io.i[0] = op0(self, GoalOp::NodeCalamity, node, 0);
+        self.raw(GoalOp::CalamityClassOf, 0, 0, io)
+    }
+
+    #[cfg(not(test))]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64);
+    #[cfg(test)]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
+        let id = match sound {
+            GoalSound::Spatial(id) => op_ints(self, GoalOp::SoundGet, 0, 0, &[id]),
+            GoalSound::Clock => op_ints(self, GoalOp::SoundGet, 0, 0, &[SOUND_WONDER_CLOCK]),
+            GoalSound::Creation => op0(self, GoalOp::CreationSound, unit, 0),
+        };
+        (Cue::mock(id as u64), 0)
+    }
+    #[cfg(not(test))]
+    fn sound_parameters(&mut self, source: UnitSound) -> [f32; 3];
+    #[cfg(test)]
+    fn sound_parameters(&mut self, UnitSound { unit, sound, .. }: UnitSound) -> [f32; 3] {
+        let mut io = EeUnitsGoalIo::default();
+        self.raw(GoalOp::SoundParameters, unit, sound, &mut io);
+        [io.f[0], io.f[1], io.f[2]]
+    }
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
+        #[cfg(not(test))]
+        match params {
+            Some(at) => cue.one_shot(at),
+            None => cue.play(super::audio::Playback::DefaultVolume),
+        }
+        #[cfg(test)]
+        match params {
+            Some(at) => {
+                let mut io = EeUnitsGoalIo::default();
+                io.f[..3].copy_from_slice(&at);
+                self.raw(GoalOp::SoundPlay, cue.handle, 0, &mut io);
+            }
+            None => {
+                op0(self, GoalOp::PlaySample, cue.handle, 0);
+            }
+        }
+    }
+    fn clock(&mut self, cue: Cue) {
+        #[cfg(not(test))]
+        cue.one_shot([1., 0., 1.]);
+        #[cfg(test)]
+        op0(self, GoalOp::SoundPlayPlain, cue.handle, 0);
+    }
+
     /// one `GoalOp` case
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
     /// unit `unit`'s member
@@ -126,11 +218,10 @@ fn with_tiles<H: GoalSplitHost + ?Sized>(
 
 /// `GetSoundParameters` then `Play` of sound `sound` for unit `unit` (nothing for no sound).
 fn play_unit_sound<H: GoalSplitHost + ?Sized>(h: &mut H, unit: u64, sound_id: i64) {
-    let sound = op_ints(h, GoalOp::SoundGet, 0, 0, &[sound_id]) as u64;
-    if sound != 0 {
-        let mut io = EeUnitsGoalIo::default();
-        h.raw(GoalOp::SoundParameters, unit, sound, &mut io);
-        h.raw(GoalOp::SoundPlay, sound, 0, &mut io);
+    let (cue, class) = h.goal_sound(unit, GoalSound::Spatial(sound_id));
+    if cue.handle != 0 {
+        let params = h.sound_parameters(UnitSound { class, unit, sound: cue.handle });
+        h.play_cue(cue, Some(params));
     }
 }
 
@@ -152,15 +243,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         // the cast calamity's
-        GoalOp::CalamityClass => {
-            let node = op_ints(h, GoalOp::PlayerTech, a, 0, &[io.i[0]]) as u64;
-            if node == 0 {
-                return Some(0);
-            }
-            let calamity = op0(h, GoalOp::NodeCalamity, node, 0);
-            io.i[0] = calamity;
-            h.raw(GoalOp::CalamityClassOf, 0, 0, io)
-        }
+        GoalOp::CalamityClass => h.calamity_class(a, io),
         GoalOp::CreateCalamity => {
             let calamity = io.i[1];
             let source = h.read(a, UnitRead::Id);
@@ -332,9 +415,9 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
                 op0(h, GoalOp::SpaceWall, b, 0);
             }
             if player == op0(h, GoalOp::CurrentPlayer, 0, 0) as u64 {
-                let sound = op0(h, GoalOp::CreationSound, b, 0) as u64;
-                if sound != 0 {
-                    op0(h, GoalOp::PlaySample, sound, 0);
+                let (cue, _) = h.goal_sound(b, GoalSound::Creation);
+                if cue.handle != 0 {
+                    h.play_cue(cue, None);
                 }
             }
             op0(h, GoalOp::RefreshGroup, 0, 0);
@@ -369,9 +452,9 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
                 if op0(h, GoalOp::UnitPlayer, a, 0) != op0(h, GoalOp::CurrentPlayer, 0, 0) {
                     op0(h, GoalOp::WonderChat, a, b);
                 }
-                let sound = op_ints(h, GoalOp::SoundGet, 0, 0, &[SOUND_WONDER_CLOCK]) as u64;
-                if sound != 0 {
-                    op0(h, GoalOp::SoundPlayPlain, sound, 0);
+                let (cue, _) = h.goal_sound(a, GoalSound::Clock);
+                if cue.handle != 0 {
+                    h.clock(cue);
                 }
             }
             op0(h, GoalOp::LoadClassMedia, a, b);
@@ -441,6 +524,60 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
 pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 
 impl GoalSplitHost for FfiSplit<'_> {
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        use super::player::PlayerQuery;
+        let Some((index, class)) = super::rec::with_world_unit(unit, |world, _, caster| {
+            let player = super::rec::player_handle_in(world, caster.rts.mPlayer);
+            super::tech_cases::TechnologyCalamity(io.i[0] as i32).read(world, player)
+        })
+        .flatten() else {
+            return 0;
+        };
+        io.i[0] = i64::from(index);
+        let Some(class) = class else {
+            return 0;
+        };
+        io.i[1] = i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind));
+        io.i[2] = i64::from(class.cost);
+        io.i[3] = i64::from(class.range);
+        io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
+        io.i[5] = i64::from(class.unit_class);
+        class.handle as i64
+    }
+
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
+        use crate::world::effects::{effects, EffectPlace, EffectRequest};
+        let ([x, y, z], catalog) = super::unit_geom::geometry(resource, |world, source| {
+            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
+        })
+        .expect("a live unit");
+        let graphic_effect =
+            catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
+        effects().create(&EffectRequest {
+            graphic_effect,
+            place: EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint { x, y, z }, goal_index: 0 },
+        });
+        // The original beam request always stored zero, even after successful creation.
+        0
+    }
+    #[cfg(not(test))]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
+        use super::cu_records::RecordQuery;
+        sound.live(unit)
+    }
+    #[cfg(not(test))]
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        let mut params = [0.; 3];
+        let [volume, pan, pitch] = &mut params;
+        super::uck_dispatch::game::sound_params(
+            [class, unit, sound],
+            &mut super::uc_rest::SoundOuts { volume, pan, pitch },
+        );
+        params
+    }
+
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
         if let Some(v) = crate::units::tech_cases::goal(op, a, b, io.i[0]) {
             return v;

@@ -76,8 +76,8 @@ impl CuHost for Mock {
         change.apply(&mut self.record);
     }
 
-    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
-        assert_eq!(graphic, 30);
+    fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
+        assert_eq!(graphic.handle, 30);
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -447,6 +447,7 @@ fn world_pulse_skips_expired_and_repeat_samples_and_rechecks_the_generation() {
     assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1).is_none());
     world.units_mut().get_mut(key).unwrap().complex.mCloaked = 1250;
     let sample = PulseSample::begin(UnitStep::new(&mut world, handle, false), 1000).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&sample.effects, &world.shared.graphic_effects));
     let params = [1., 0., 0., 0., 0., 0.];
     sample.finish(UnitStep::new(&mut world, handle, false), 500, params);
     let palette = world.fanaticism_colors;

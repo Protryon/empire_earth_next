@@ -301,6 +301,39 @@ fn area_effects_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<
     Some(0)
 }
 
+/// Blocks staged in the destination world while restoring a running game.
+/// Ghosts and regions are decoded before acquiring the destination. Timers
+/// and claims use the live computer-player state for their stream format.
+enum WorldBlock {
+    Ghosts(Vec<EeUnitsWorldGhost>),
+    Regions(Vec<u8>),
+    Timers { file: u64, load: bool },
+    Resources { file: u64, load: bool },
+}
+impl WorldBlock {
+    fn transfer(self) -> i32 {
+        let (status, loaded) = crate::sim_world::with_world_mut(|world| {
+            match self {
+                Self::Ghosts(records) => install_ghost_records(world, records),
+                Self::Regions(bytes) => cm_file::stage_regions(world, bytes),
+                Self::Timers { file, load } => return experiment_timers(world, file, load),
+                Self::Resources { file, load } => return resource_state(world, file, load),
+            }
+            (0, None)
+        });
+        if let Some(block) = loaded {
+            ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
+                LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
+                LoadedCpBlock::Claims(zones) => {
+                    w.cp_timers.apply_loaded_claims();
+                    apply_loaded_zones(w, zones);
+                }
+            }));
+        }
+        status
+    }
+}
+
 /// The parts whose load and save are Rust's: the path manager's three (`EEPathManager::LoadRunningState` ..
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
@@ -314,22 +347,6 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             0
         }
     };
-    let state = |(r, loaded): (i32, Option<LoadedCpBlock>)| {
-        if let Some(block) = loaded {
-            ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
-                LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
-                LoadedCpBlock::Claims(zones) => {
-                    w.cp_timers.apply_loaded_claims();
-                    apply_loaded_zones(w, zones);
-                }
-            }));
-        }
-        if load {
-            i64::from(r)
-        } else {
-            0
-        }
-    };
     // SAFETY (the calls below): the saved game's file, its primitives and the game's continent record
     Some(match which {
         WorldPart::PathRunning => path(SavedPart::Running),
@@ -339,21 +356,24 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
         }
-        WorldPart::ExperimentTimers | WorldPart::ResourceState | WorldPart::ContinentRegions => {
-            // Region I/O can finish before borrowing the destination. Even
-            // a short read supplies an empty block to replace the old one.
-            let regions = (which == WorldPart::ContinentRegions).then(|| cm_file::load(&mut CppFile(file)));
-            let result = crate::sim_world::with_world_mut(|world| {
-                if let Some((status, bytes)) = regions {
-                    cm_file::stage_regions(world, bytes);
-                    (status, None)
-                } else if which == WorldPart::ExperimentTimers {
-                    experiment_timers(world, file as u64, load)
-                } else {
-                    resource_state(world, file as u64, load)
-                }
-            });
-            state(result)
+        WorldPart::ContinentRegions => {
+            // A short read still replaces the old block with an empty one.
+            let (status, bytes) = cm_file::load(&mut CppFile(file));
+            WorldBlock::Regions(bytes).transfer();
+            i64::from(status)
+        }
+        WorldPart::ExperimentTimers | WorldPart::ResourceState => {
+            let block = if which == WorldPart::ExperimentTimers {
+                WorldBlock::Timers { file: file as u64, load }
+            } else {
+                WorldBlock::Resources { file: file as u64, load }
+            };
+            let status = block.transfer();
+            if load {
+                i64::from(status)
+            } else {
+                0
+            }
         }
         WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
         WorldPart::ActiveGroups => {
@@ -548,7 +568,8 @@ impl WorldHost for PwCtx {
         }
         ghost
     }
-    fn after_load_ghosts(&mut self) {
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
+        WorldBlock::Ghosts(records).transfer();
         crate::physics::after_load_ghosts();
     }
     fn player_count(&self) -> u32 {

@@ -103,15 +103,18 @@ pub trait UnitOrders {
 
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
-    fn finish_placement(&mut self, source: Creation, player: i64) -> u64;
-    fn play_sound(&mut self, sound: u64);
+    fn finish_placement(&mut self, source: Creation, player: i64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
 
 /// Services used by unit orders, placement, patrol and research.
 pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitProperties {
     /// The node's class and command metadata in one manager lookup.
-    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot>;
+    fn technology_calamity(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     /// The tile list in traversal order, detached before the first unit callback.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
@@ -351,11 +354,7 @@ pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u64, i32, bool) {
-    let node = h.tech_node(player, i64::from(technology));
-    if node == 0 {
-        return (0, 0, false);
-    }
-    h.node_calamity(node).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
+    h.technology_calamity(player, technology).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
@@ -539,10 +538,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         row[3] = coordinate;
     }
     let unit = h.create_at(unit_type, player_id as i32, transform.m);
-    let sound = h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
@@ -559,10 +555,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    let sound = h.finish_placement(Creation::Building(unit), player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Building(unit), player_id);
 }
 
 #[cfg(not(test))]
@@ -573,9 +566,13 @@ pub(crate) mod game {
     #[derive(Default)]
     pub(crate) struct UhGame {}
     impl UhHost for UhGame {
-        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            let index = crate::units::rec::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
+        fn technology_calamity(
+            &mut self,
+            player: u64,
+            technology: i32,
+        ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+            use crate::units::player::PlayerQuery;
+            crate::units::tech_cases::TechnologyCalamity(technology).query(player)?.1
         }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()

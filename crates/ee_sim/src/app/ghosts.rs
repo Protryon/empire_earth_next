@@ -7,7 +7,8 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::game_hooks::{with_world, with_world_mut, SharedWorld};
+use std::sync::Arc;
 
 /// [`count`] operating directly on `w`.
 pub fn count_in(w: &crate::World) -> usize {
@@ -47,6 +48,10 @@ impl Window<'_> {
     }
     pub(crate) fn placeable(&self) -> bool {
         self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
+    }
+    #[cfg(not(test))]
+    pub(crate) fn pose_source(&self) -> Option<(Placement, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
+        Some((self.placement()?, self.world.shared.graphics.clone()))
     }
     pub(crate) fn placement(&self) -> Option<Placement> {
         Placement::read(self.world, self.slots.first()?.to_raw())
@@ -113,8 +118,16 @@ pub(crate) enum MediaStep {
     DestroyNext { finished: Option<GhostId> },
 }
 
+/// A callback may reenter the game. Keep the queue belonging to the same
+/// world that supplied the player and class without retaining a world borrow.
+pub(crate) struct GhostMedia {
+    pub id: GhostId,
+    pub placement: Placement,
+    pub owner: Arc<SharedWorld>,
+}
+
 impl MediaStep {
-    fn prepare(self, w: &mut crate::World) -> Option<(GhostId, Placement)> {
+    fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
         let mut id = match self {
             Self::Create { kind, player } => {
                 let mut obj = crate::units::obj_fields::GhostObj::default();
@@ -134,7 +147,7 @@ impl MediaStep {
         // A newly registered ghost is always live and is not yet on the list.
         loop {
             if let Some(p) = Placement::read(w, id.to_raw()) {
-                return Some((id, p));
+                return Some(GhostMedia { id, placement: p, owner: Arc::clone(&w.shared) });
             }
             if matches!(self, Self::Create { .. }) {
                 return None;
@@ -143,7 +156,7 @@ impl MediaStep {
         }
     }
 
-    pub(crate) fn begin(self) -> Option<(GhostId, Placement)> {
+    pub(crate) fn begin(self) -> Option<GhostMedia> {
         with_world_mut(|w| self.prepare(w))
     }
 }
@@ -152,19 +165,22 @@ impl MediaStep {
 /// recursive lock, and each removal releases its world borrow before callbacks.
 /// A hostless fixture only drops the list, without invoking game media operations.
 pub fn clear() {
-    if count() == 0 {
+    let Some(owner) = inspect(GhostKey::Index(0), |list| (list.count != 0).then(|| Arc::clone(&list.world.shared)))
+    else {
         return;
-    }
-    let _guard = crate::world::game_hooks::shared().ghost_units.lock();
+    };
+    let _guard = owner.ghost_units.lock();
     let mut destroyed = None;
-    while let Some((ghost, placement)) = (MediaStep::DestroyNext { finished: destroyed.take() }).begin() {
+    while let Some(GhostMedia { id, placement, owner }) =
+        (MediaStep::DestroyNext { finished: destroyed.take() }).begin()
+    {
         #[cfg(not(test))]
         if crate::world::game_hooks::is_installed() {
-            crate::units::ghost_more::destroy(placement);
-            destroyed = Some(ghost);
+            crate::units::ghost_more::destroy(placement, &owner.preload);
+            destroyed = Some(id);
         }
         #[cfg(test)]
-        let _ = (ghost, placement);
+        let _ = (id, placement, owner);
     }
 }
 
@@ -224,11 +240,11 @@ mod tests {
 
     #[test]
     fn ghost_sections_belong_to_individual_worlds_and_allow_reentrant_clears() {
-        use crate::world::game_hooks::{shared, WorldAccess};
-        let first = shared();
+        use crate::world::game_hooks::WorldAccess;
+        let first = with_world(|w| Arc::clone(&w.shared));
         let other = WorldAccess::new(crate::World::new());
         let _guard = first.ghost_units.lock();
-        assert!(std::sync::Arc::ptr_eq(&first.ghost_units, &shared().ghost_units));
+        assert!(with_world(|w| Arc::ptr_eq(&first.ghost_units, &w.shared.ghost_units)));
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
         clear();
@@ -241,13 +257,18 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.rts.mPlayerID = 9;
         let player = w.register_unplaced_player(owner);
-        let (id, snapshot) = MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
+        let GhostMedia { id, placement: snapshot, owner } =
+            MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
+        assert!(Arc::ptr_eq(&owner, &w.shared));
         assert_eq!(snapshot.player_id, Some(9));
         assert_eq!(snapshot.player, player);
         assert!(w.ghost(id).is_some());
         assert_eq!(count_in(&w), 0);
         push_in(&mut w, id);
-        let (last, placement) = MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
+        let GhostMedia { id: last, placement, owner: teardown } =
+            MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
+        assert!(Arc::ptr_eq(&owner, &teardown));
+        assert!(!Arc::ptr_eq(&teardown, &crate::World::new().shared));
         assert_eq!(last, id);
         assert_eq!(placement.player_id, Some(9));
         assert!(MediaStep::DestroyNext { finished: Some(last) }.prepare(&mut w).is_none());
@@ -263,7 +284,9 @@ mod tests {
         push_in(&mut w, last);
         push_in(&mut w, last);
         w.ghost_mut(last).unwrap().fields.mNoMedia = true;
-        let next_live = |w: &mut crate::World, finished| MediaStep::DestroyNext { finished }.prepare(w);
+        let next_live = |w: &mut crate::World, finished| {
+            MediaStep::DestroyNext { finished }.prepare(w).map(|m| (m.id, m.placement))
+        };
         let (removed, snapshot) = next_live(&mut w, None).unwrap();
         assert_eq!(removed, last);
         assert!(w.remove_ghost(last).is_some());

@@ -49,8 +49,6 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// the graphic effect's object (kept as the effect's) loaded; its result
-    pub load_media: fn(context: *mut c_void) -> i32,
     /// `MoveToPoint(at)` (the second half of `SetPosition`)
     pub move_to_point: fn(context: *mut c_void, at: Ge3DPoint),
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
@@ -58,8 +56,6 @@ pub struct EeGfxEffect2DHost<'a> {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
     /// the terrain mesh's height at a point (`GetMeshZ`)
     pub terrain_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
-    /// the graphic object (`GetGraphicObject`, kept as the effect's) loaded; its result
-    pub object_media: fn(context: *mut c_void) -> i32,
     /// the unit's weapon tag point (`EECombatEffectWeaponPoint` with its capture `site`)
     pub weapon_point: fn(context: *mut c_void, site: i32) -> Ge3DPoint,
     /// the kept graphic object's (`part0`: the first part's) animation 0 sound for `frame` at `location`
@@ -93,8 +89,6 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the visible terrain and the unit's tile; its visible rows
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> EeGfxGlowArea,
     pub glow_rows: fn(context: *mut c_void) -> u32,
-    /// the particle's move facts (`EEParticleTick` at `at`) and the terrain it bounces on
-    pub particle_tick: fn(context: *mut c_void, at: Ge3DPoint) -> EeGfxParticleTick,
     pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
 }
 
@@ -267,7 +261,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        (self.load_media)(self.context)
+        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call.effect)
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
@@ -303,7 +297,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.ask().spawn_point(kind)
     }
     fn object_media(&mut self) -> i32 {
-        (self.object_media)(self.context)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call.effect)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
@@ -424,7 +418,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         (self.glow_rows)(self.context)
     }
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
-        (self.particle_tick)(self.context, at)
+        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, at)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
         (self.particle_ground)(self.context)

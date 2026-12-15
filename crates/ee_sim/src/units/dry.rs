@@ -691,15 +691,11 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CONTAINS, pid(player), technology as u32, unit_type as u32, u32::from(r)]);
         r
     }
-    fn unit_power(&mut self, unit: u32) -> i32 {
-        let p = self.game.unit_power(unit);
+    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
+        let (p, c) = self.game.casting_power(unit, class);
         self.log(&[POWER, unit, p as u32]);
-        p
-    }
-    fn calamity_cost(&mut self, class: HostRef) -> i32 {
-        let c = self.game.calamity_cost(class);
         self.log(&[COST, c as u32]);
-        c
+        (p, c)
     }
     fn unit_player(&mut self, unit: u32) -> HostRef {
         let p = self.game.unit_player(unit);
@@ -721,8 +717,8 @@ impl<G: Host> Host for DryHost<G> {
         while i < units.len() {
             let u = units[i];
             if reads::caster_type(u).is_some_and(|kind| {
-                self.game.unit_power(u) >= self.game.calamity_cost(class)
-                    && self.game.technology_contains(player, technology, i64::from(kind))
+                let (power, cost) = self.game.casting_power(u, class);
+                power >= cost && self.game.technology_contains(player, technology, i64::from(kind))
             }) {
                 i += 1;
             } else {

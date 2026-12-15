@@ -7,7 +7,7 @@ use crate::World;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Release<R> {
     Retained(R),
     Complex(super::cu_life::PendingModelRelease),
@@ -188,6 +188,7 @@ pub enum Query {
     QueueSize,
     QueueEmpty,
     FrontFlag,
+    #[cfg(test)]
     BackTech,
     CargoRoom,
     GarrisonCount,
@@ -542,6 +543,7 @@ impl Query {
             Self::QueueSize => cx.mBuildQueue.len() as i64,
             Self::QueueEmpty => i64::from(cx.mBuildQueue.is_empty()),
             Self::FrontFlag => i64::from(cx.mBuildQueue[0].mFlag),
+            #[cfg(test)]
             Self::BackTech => i64::from(cx.mBuildQueue.last().expect("nonempty production queue").mTechnology),
             Self::CargoRoom => i64::from(cx.mCargoRoom),
             Self::GarrisonCount => i64::from(cx.mGarrisonCount),

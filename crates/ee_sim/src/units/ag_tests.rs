@@ -132,7 +132,16 @@ impl AgHost for Mock {
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         self.say(format!("send {g} {target} {command:#x}"));
     }
-    fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Arrangement {
+    fn arrange(&mut self, g: u64, center: [f32; 3], facing: FormationFacing) -> Option<Arrangement> {
+        let first = *self.groups[&g].units.first()?;
+        let yaw = match facing {
+            FormationFacing::Current => None,
+            FormationFacing::Location(goal) => Some(self.location_fields(goal).yaw),
+            FormationFacing::Unload(_) => {
+                let u = &self.units[&first];
+                Some(unload_heading((10, 20), (u.tile_x, u.tile_y)))
+            }
+        };
         self.say(format!("arrange {g} {center:?} {yaw:?}"));
         let group = &self.groups[&g];
         let members = group
@@ -149,7 +158,12 @@ impl AgHost for Mock {
                 }
             })
             .collect();
-        Arrangement { slots: self.slots.clone(), members, speed: group.values[0], moves_together: group.moves_together }
+        Some(Arrangement {
+            slots: self.slots.clone(),
+            members,
+            speed: group.values[0],
+            moves_together: group.moves_together,
+        })
     }
     fn new_group(&mut self, _g: u64) -> u64 {
         let ng = self.obj();
@@ -302,9 +316,6 @@ impl AgHost for Mock {
     }
     fn can_unload_at_destination(&mut self, goal: u64) -> bool {
         self.goals[&goal].unload_ok
-    }
-    fn unload_destination(&mut self, _goal: u64) -> (i32, i32) {
-        (10, 20)
     }
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
         if !behind {

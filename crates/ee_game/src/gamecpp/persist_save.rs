@@ -786,6 +786,9 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
 fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
+    use ee_sim::world::restore::Restorable;
+    // Keep the destination queue stable while each chunk loads and posts UI progress.
+    let session = crate::sim_world::shared();
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;
@@ -817,7 +820,7 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 let manager = super::persistent::chunk_object(c);
                 super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
                 tail(st).mEffectManager = manager as *mut _;
-                super::state::restorable_push_effects(manager);
+                session.restorables.push(Restorable::Effects(manager));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
@@ -842,13 +845,13 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
             }
             PS_TAG_CALAMITIES => {
                 super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
-                super::state::restorable_push_calamities(c);
+                session.restorables.push(Restorable::Calamities(c));
                 item = 0;
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
-                super::state::restorable_push_environment(manager);
+                session.restorables.push(Restorable::Environment(manager));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_MULTIPLAYER => {}

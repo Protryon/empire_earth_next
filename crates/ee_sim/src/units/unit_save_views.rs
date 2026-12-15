@@ -21,6 +21,24 @@ pub(super) enum Section {
     Contacts(u64, Vec<u32>),
 }
 
+/// An absent link needs no work. A stale link still needs clearing after
+/// the release phase, but must never dereference its replacement.
+#[derive(Clone, Copy)]
+pub(super) enum RetainedLink {
+    LastAttacker,
+    Owner,
+}
+impl RetainedLink {
+    pub(super) fn retained_in(self, world: &crate::World, source: u64) -> Option<u64> {
+        let cx = &world.units().get_by_handle(source)?.complex;
+        let id = match self {
+            Self::LastAttacker => cx.mLastAttacker,
+            Self::Owner => cx.mOwner,
+        }?;
+        Some(world.units().handle_of(id).unwrap_or_default())
+    }
+}
+
 /// The serialized id of a linked unit. Stale links have the same sentinel as missing links.
 fn saved_unit_id(world: &crate::World, id: Option<crate::ids::UnitId>) -> u32 {
     id.and_then(|id| world.units().get(id)).map_or(NONE, |o| o.rts.mUnitID)

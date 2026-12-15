@@ -96,7 +96,15 @@ impl Mock {
 }
 
 impl UhHost for Mock {
-    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+    fn technology_calamity(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+        let node = self.tech_node(player, i64::from(technology));
+        if node == 0 {
+            return None;
+        }
         self.rust.push("node_calamity");
         (node == 50).then_some(crate::tech::calamity_class::ClassSnapshot {
             handle: 51,
@@ -589,7 +597,7 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn finish_placement(&mut self, source: Creation, player: i64) -> u64 {
+    fn finish_placement(&mut self, source: Creation, player: i64) {
         let upgrade = match source {
             Creation::Unit { kind, handle } => {
                 if self.has_tile_node(handle) {
@@ -601,15 +609,15 @@ impl PlacementServices for Mock {
             Creation::Building(_) => 0,
         };
         if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
-            return 0;
+            return;
         }
-        match source {
+        let sound = match source {
             Creation::Unit { .. } => upgrade,
             Creation::Building(unit) => self.record(Trace::StatsCreationSound, 0, unit, 0, 0) as u64,
+        };
+        if sound != 0 {
+            self.record(Trace::PlaySound, 0, sound, 0, 0);
         }
-    }
-    fn play_sound(&mut self, sound: u64) {
-        self.record(Trace::PlaySound, 0, sound, 0, 0);
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         self.record(

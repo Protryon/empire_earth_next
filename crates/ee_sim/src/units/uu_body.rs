@@ -516,7 +516,7 @@ pub trait UbHost {
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
     fn clear_garrison(&mut self, unit: u64);
-    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32;
+    fn damage_pair(&self, transfer: DamageTransfer) -> Option<(GraphicEffectHandle, f32)>;
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
@@ -678,16 +678,33 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
 /// `mParam2 > theFraction`: the same test).
 fn damage_effect<H: UbHost + ?Sized>(h: &mut H, unit: u64, new: u64, old: u64, fraction: f32) {
-    let unit_class = h.unit_class(unit);
-    if unit_class.damage_effect.is_null() {
-        return;
+    if let Some((effect, threshold)) = h.damage_pair(DamageTransfer { unit, new, old }) {
+        if fraction < threshold {
+            h.create_damage_effect(new, effect);
+        }
     }
-    let new_class = h.unit_class(new);
-    if new_class.damage_effect.is_null() || old == 0 || !h.health(old).built {
-        return;
-    }
-    if fraction < h.damage_threshold(unit_class.damage_effect) {
-        h.create_damage_effect(new, new_class.damage_effect);
+}
+
+/// The old class determines the threshold and the replacement supplies
+/// the effect. Check build status only after both graphics are present.
+pub struct DamageTransfer {
+    unit: u64,
+    new: u64,
+    old: u64,
+}
+impl DamageTransfer {
+    fn sources(
+        self,
+        class: impl Fn(u64) -> ClassSummary,
+        built: impl FnOnce(u64) -> bool,
+    ) -> Option<(GraphicEffectHandle, GraphicEffectHandle)> {
+        let Self { unit, new, old } = self;
+        let source = class(unit).damage_effect;
+        if source.is_null() {
+            return None;
+        }
+        let target = class(new).damage_effect;
+        (!target.is_null() && old != 0 && built(old)).then_some((source, target))
     }
 }
 
@@ -1094,13 +1111,16 @@ fn search<H: UbHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scal
 pub mod game {
     use super::*;
 
+    use crate::units::eu_more::UnitRecords;
+
     pub(in crate::units) struct Game<C> {
+        lifecycle: crate::units::eu_more::Game,
         commands: C,
     }
 
     impl<C> Game<C> {
         pub(in crate::units) fn new(commands: C) -> Self {
-            Self { commands }
+            Self { commands, lifecycle: crate::units::eu_more::Game }
         }
     }
 
@@ -1210,12 +1230,12 @@ pub mod game {
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
                     .map_or(0, |p| p.handle());
-                grant.sender(&step, viewer)
+                grant.sender(&step, viewer).map(|sender| (sender, step.world.shared.clone()))
             });
-            if let Some((colour, name)) = sender {
+            if let Some(((colour, name), assets)) = sender {
                 let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
                 let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
-                crate::world::game_hooks::shared().ui.post_chat(message);
+                assets.ui.post_chat(message);
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {
@@ -1382,15 +1402,16 @@ pub mod game {
 
         fn energy_wall(&mut self, unit: u64, gate: bool) {
             use crate::game_ids::EEGraphicEffectID;
-            use crate::units::{host_fwd, uc_body};
+            use crate::units::{uc_body, uu_cases};
             let id = if gate {
                 EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let created = host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), false);
+            let target = uu_cases::read_records(|v| uu_cases::Attachment::capture(v.0, unit));
+            let created = target.create(id, false);
             if !created.handle.is_none() {
-                uc_body::apply_unit_edit(unit, uc_body::UnitEdit::FireEffect(created.handle.0));
+                target.commit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 
@@ -1438,9 +1459,9 @@ pub mod game {
         }
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            UnitEdit::ClearCollisionCount.apply(unit);
+            self.lifecycle.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
             cu_world::set_blocking_unit(&mut cu_body::game::Game::default(), unit, 0);
-            UnitEdit::ClearCollisionState.apply(unit);
+            self.lifecycle.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::ee_units_waypoints_drop(unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
@@ -1505,7 +1526,8 @@ pub mod game {
             Some(crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z))
         }
         fn set_height(&mut self, unit: u64, height: f32) {
-            crate::units::eu_more::record::UnitEdit::Height(height).apply(unit);
+            self.lifecycle
+                .records(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
         }
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
@@ -1594,11 +1616,23 @@ pub mod game {
         fn clear_garrison(&mut self, unit: u64) {
             crate::units::uu_cases::clear_garrison(unit);
         }
-        fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
-            crate::world::game_hooks::shared()
-                .graphic_effects
-                .active_fields(effect.raw() as u64)
-                .map_or(0.0, |f| f.mParam2)
+        fn damage_pair(&self, transfer: DamageTransfer) -> Option<(GraphicEffectHandle, f32)> {
+            let (source, target, effects) =
+                crate::units::player_units::UnitQuery::Unit(transfer.unit).read(|world, _| {
+                    let class = |key| {
+                        world
+                            .units()
+                            .get_by_handle(key)
+                            .and_then(|u| u.unit.mUnitClass)
+                            .and_then(|id| world.class(id))
+                            .map(ClassSummary::read)
+                            .unwrap_or_default()
+                    };
+                    let (source, target) = transfer.sources(class, |key| Health::read(world, key).built)?;
+                    Some((source, target, world.shared.graphic_effects.clone()))
+                })??;
+            let threshold = effects.active_fields(source.raw() as u64).map_or(0., |f| f.mParam2);
+            Some((target, threshold))
         }
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
             crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, false);
@@ -1627,14 +1661,8 @@ pub mod game {
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            if upgrade == 0 {
-                return None;
-            }
-            crate::units::rec::edit_before_live_update(|world| {
-                let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
-                let base = classes.get(up.class_id()?)?.fields.mHitPoints;
-                raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)
-            })
+            use crate::units::uu_cases::Updates;
+            self.lifecycle.upgrade_max_hp(upgrade, factor)
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
@@ -1654,7 +1682,8 @@ pub mod game {
             if update_tiles {
                 crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
             } else {
-                crate::units::uc_body::EditTarget::Direct(unit).set_transform(*matrix);
+                use crate::units::uc_body::{EditTarget, UnitEdit};
+                EditTarget::Direct(unit).edit(&mut self.lifecycle, UnitEdit::Transform(*matrix));
             }
         }
 

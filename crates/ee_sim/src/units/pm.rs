@@ -552,11 +552,12 @@ pub trait PmHost {
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
-    /// the class's splash effect placed at p, its death effect on the unit, `EEPlaceImpactDecal`, the land ripple
+    /// the class's splash effect placed at p, its death effect on the unit, `EEPlaceImpactDecal`, land effects
     fn splash(&mut self, obj: u64, p: Ge3DPoint);
     fn death_effect(&mut self, obj: u64);
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
-    fn land_ripple(&mut self, p: Ge3DPoint);
+    /// Record the arrival flag before emitting any ripple at a surface crossing.
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>);
     /// the carrier plane's deck walk (pm_air.rs `docked`, `follow_carrier`): `mHomeBase`; the carrier model's tag
     /// points of its animation (`GetModel()->mTagPoints[mAnimation]`): their count (-1: no list) and point `index` at
     /// the carrier's frame in its location scaled by its stats (`EETagPointList::Scale`, `GetPoint`); the class's
@@ -798,10 +799,12 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn set_has_arrived(&mut self, u: EeUnitsPmUnit, distance: f32) {
+        self.finish_motion(u, distance, None);
+    }
+
+    pub(crate) fn finish_motion(&mut self, u: EeUnitsPmUnit, distance: f32, ripple: Option<Ge3DPoint>) {
         let flag = self.h.has_arrived(u.obj, distance);
-        if rb!(self, u, mHasArrived) != flag {
-            wr!(self, u, mHasArrived, flag);
-        }
+        self.h.record_arrival(u.obj, flag, ripple);
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {

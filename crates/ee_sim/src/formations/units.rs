@@ -411,40 +411,49 @@ fn sweep_formation(kind: i32, size: usize, first: Vec3, yaw: f32) -> (EeFormatio
     (frame_of(&orientation, first, yaw), min_radius)
 }
 
-/// Collects living complex units `(handle, location, outer_radius)` per non-nature player from `w`.
-pub fn capture_sweep_units_in(w: &crate::World) -> Vec<Vec<(u64, Vec3, f32)>> {
-    let mut out = Vec::new();
-    for (pid, player) in w.players() {
-        if pid.index() == 0 {
-            continue;
-        }
-        let first = player.objects.mFirstUnit.raw() as u64;
-        let all: Vec<(u64, Vec3, f32)> =
-            std::iter::successors(w.units().get_by_handle(first), |u| u.rts.mNext.and_then(|id| w.units().get(id)))
-                .filter(|u| u.unit.mHitPoints > 0)
-                .filter_map(|u| u.unit.mComplexUnit.and_then(|cid| w.units().get(cid)))
-                .map(|cu| {
-                    let h = cu.as_handle();
-                    let m = cu.physical_model.location.m;
-                    let loc = [m[0][3], m[1][3], m[2][3]];
-                    let r = outer_radius_in(w, h);
-                    (h, loc, r)
-                })
-                .collect();
-        out.push(all);
+/// Collect the owning recording and living units together. A chain's order
+/// determines which units belong to each trailing formation sample.
+#[derive(Default)]
+struct FormationSweep {
+    owner: Option<Arc<Recording>>,
+    per_player: Vec<Vec<(u64, Vec3, f32)>>,
+}
+
+impl crate::world::view::PlayerUnitScan for FormationSweep {
+    fn begin(&mut self, world: &crate::World, _published: Option<&crate::world::WorldView<'_>>) -> bool {
+        self.owner = world.recording.active().then(|| world.recording.clone());
+        self.owner.is_some()
     }
-    out
+    fn player<'a>(
+        &mut self,
+        world: &'a crate::World,
+        _slot: usize,
+        units: impl Iterator<Item = crate::world::UnitView<'a>>,
+    ) {
+        let all = units
+            .filter_map(|unit| world.units().get(unit.unit_id()?))
+            .filter(|u| u.unit.mHitPoints > 0)
+            .filter_map(|u| world.units().get(u.unit.mComplexUnit?))
+            .map(|cu| {
+                let h = cu.as_handle();
+                let m = cu.physical_model.location.m;
+                let loc = [m[0][3], m[1][3], m[2][3]];
+                (h, loc, outer_radius_in(world, h))
+            })
+            .collect();
+        self.per_player.push(all);
+    }
 }
 
 /// TEST ONLY: `EEFormationCaptureSweep`. With the capture on, EE-SIM calls this every few game minutes: every
 /// formation type places groups of each player's newest living units (their real radii and positions), so that
 /// lines and wedges, which the computer players never form, are captured too. Reads the world; changes nothing.
-pub fn capture_sweep() {
-    let Some((owner, per_player)) = crate::world::game_hooks::with_world(|w| {
-        w.recording.active().then(|| (w.recording.clone(), capture_sweep_units_in(w)))
-    }) else {
+pub fn capture_sweep(token: &crate::world::WorldRead) {
+    let mut scan = FormationSweep::default();
+    if !token.scan_player_units(crate::world::view::PlayerSlots::AllInstalled, 1, &mut scan) {
         return;
-    };
+    }
+    let FormationSweep { owner: Some(owner), per_player } = scan else { return };
     for all in &per_player {
         for &size in SWEEP_SIZES.iter().take_while(|&&s| s <= all.len()) {
             let units = &all[all.len() - size..];
@@ -647,6 +656,41 @@ mod tests {
         assert_eq!(&twice.data[slot0 + 16..slot0 + 20], &0u32.to_le_bytes());
         let none = place_record(Arc::default(), 6, 2.0, &frame(), &radii, &[], &|_, _| false);
         assert_eq!(none.tag, TAG_CIRCLE);
+    }
+
+    #[test]
+    fn sweep_keeps_chain_order_and_duplicates_but_skips_dead_and_unlinked_units() {
+        use crate::world::view::PlayerUnitScan;
+        let mut world = crate::World::new();
+        let class_id = crate::ids::ClassId::new(1);
+        let mut class = crate::world::unit_class::UnitClass::new();
+        class.fields.mOuterCollisionSphere = 0.25;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut spawn = |x| {
+            let mut unit = Box::new(crate::world::unit::Unit::new(true));
+            unit.unit.mUnitClass = Some(class_id);
+            unit.unit.mHitPoints = 1;
+            unit.physical_model.location.m[0][3] = x;
+            world.units_mut().insert(unit, false)
+        };
+        let (a, first) = spawn(3.);
+        let (b, second) = spawn(8.);
+        let (dead, _) = spawn(10.);
+        let (missing, _) = spawn(11.);
+        world.units_mut().get_mut(a).unwrap().unit.mComplexUnit = Some(a);
+        world.units_mut().get_mut(b).unwrap().unit.mComplexUnit = Some(b);
+        let dying = world.units_mut().get_mut(dead).unwrap();
+        dying.unit.mComplexUnit = Some(dead);
+        dying.unit.mHitPoints = 0;
+        let mut scan = FormationSweep::default();
+        let units =
+            [b, dead, a, missing, b].into_iter().map(|id| crate::world::UnitView::from_world_id(&world, id).unwrap());
+        scan.player(&world, 1, units);
+        scan.player(&world, 3, std::iter::empty());
+        assert_eq!(
+            scan.per_player,
+            [vec![(second, [8., 0., 0.], 0.25), (first, [3., 0., 0.], 0.25), (second, [8., 0., 0.], 0.25)], vec![]]
+        );
     }
 
     #[test]

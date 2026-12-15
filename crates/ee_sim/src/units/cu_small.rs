@@ -85,8 +85,12 @@ impl ModelPlacement {
     }
 
     #[cfg(not(test))]
-    pub(super) fn replace(mut model: Option<ModelHandle>, next: Option<ModelHandle>) -> Self {
-        let collision = crate::world::game_hooks::shared().models.set_placed_model(&mut model, next);
+    pub(super) fn replace(
+        models: &crate::geom::model_library::ModelReader,
+        mut model: Option<ModelHandle>,
+        next: Option<ModelHandle>,
+    ) -> Self {
+        let collision = models.set_placed_model(&mut model, next);
         Self { model, collision }
     }
 
@@ -105,7 +109,7 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {
-        match lifecycle.records(|world| detach(world.units_mut(), id, &mut effects, placement.take())) {
+        match lifecycle.records(|world| detach(world, id, &mut effects, placement.take())) {
             None => return,
             Some(Detached::Effects(items)) => {
                 #[cfg(not(test))]
@@ -113,12 +117,12 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle
                 #[cfg(test)]
                 assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
             }
-            Some(Detached::Model(model)) => {
+            Some(Detached::Model(model, models)) => {
                 #[cfg(not(test))]
-                let empty = ModelPlacement::replace(model, None);
+                let empty = ModelPlacement::replace(&models, model, None);
                 #[cfg(test)]
                 let empty = {
-                    let _ = model;
+                    let _ = (model, models);
                     _h.clear_model(unit);
                     ModelPlacement::cleared()
                 };
@@ -139,18 +143,19 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle
 enum Detached {
     Base(BaseDestruction),
     Effects(Vec<crate::ids::AreaEffectHandle>),
-    Model(Option<ModelHandle>),
+    Model(Option<ModelHandle>, crate::geom::model_library::ModelReader),
     Queues(std::vec::IntoIter<Box<crate::units::goals::EeUnitsGoalQueue>>),
 }
 
 /// Empty lists require no callback. Otherwise yield the whole list, leaving
 /// later lists and arrays intact until its last destructor has run.
 fn detach(
-    units: &mut crate::world::unit::Units,
+    world: &mut crate::World,
     id: crate::ids::UnitId,
     effects: &mut impl Iterator<Item = UnitEffectList>,
     placement: Option<ModelPlacement>,
 ) -> Option<Detached> {
+    let units = world.units_mut();
     let u = units.get_mut(id)?;
     if let Some(placement) = placement {
         placement.install(u);
@@ -171,7 +176,7 @@ fn detach(
     }
     crate::world::unit_arrays::free(&mut u.complex);
     u.waypoints = None;
-    Some(Detached::Model(u.physical_model.model))
+    Some(Detached::Model(u.physical_model.model, world.shared.models.clone()))
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -320,7 +325,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
     text
 }
 
-/// PayInsurance's notice for `player`: [`insurance_text`] in the chat log.
+/// Post [`insurance_text`] to the chat log before playing the insurance cue.
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
     h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
@@ -485,15 +490,15 @@ mod tests {
     fn only_units_without_goal_callbacks_enter_the_base_destructor_during_detach() {
         use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
         for queued in [false, true] {
-            let mut units = crate::world::Units::new();
+            let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             if queued {
                 u.push_owned_goal_queue(Box::default());
             }
-            let (id, _) = units.insert(u, false);
-            let step = detach(&mut units, id, &mut std::iter::empty(), Some(ModelPlacement::cleared())).unwrap();
-            let kind = units.get(id).unwrap().rts.mObjectKind.mValue;
+            let (id, _) = world.units_mut().insert(u, false);
+            let step = detach(&mut world, id, &mut std::iter::empty(), Some(ModelPlacement::cleared())).unwrap();
+            let kind = world.units().get(id).unwrap().rts.mObjectKind.mValue;
             if queued {
                 assert!(matches!(step,Detached::Queues(q) if q.len()==1));
                 assert_eq!(kind, EE_OBJECT_COMPLEX_UNIT);
@@ -508,44 +513,44 @@ mod tests {
     fn effects_are_detached_in_order_and_only_from_the_original_generation() {
         use crate::ids::AreaEffectHandle;
         let mut world = crate::World::new();
-        let units = world.units_mut();
-        let (id, _) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let a = AreaEffectHandle::from_raw(1).unwrap();
         let b = AreaEffectHandle::from_raw(2).unwrap();
-        let cx = &mut units.get_mut(id).unwrap().complex;
+        let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         cx.mAffectingAreaEffects.items = vec![a, b, a];
         cx.mAreaEffects.items = vec![b];
         cx.mBuildQueue.push(Default::default());
         let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
-        assert!(matches!(detach(units,id,&mut effects,None),Some(Detached::Effects(items)) if items==[a,b,a]));
+        assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items==[a,b,a]));
         // A release callback may still observe or change generated effects.
-        let cx = &mut units.get_mut(id).unwrap().complex;
+        let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
         assert_eq!(cx.mBuildQueue.len(), 1);
         cx.mAreaEffects.items.push(a);
-        assert!(matches!(detach(units,id,&mut effects,None),Some(Detached::Effects(items)) if items==[b,a]));
-        assert_eq!(units.get(id).unwrap().complex.mBuildQueue.len(), 1);
+        assert!(matches!(detach(&mut world,id,&mut effects,None),Some(Detached::Effects(items)) if items==[b,a]));
+        assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
         let old = ModelHandle::from_raw(1 << 32 | 4);
-        let u = units.get_mut(id).unwrap();
+        let u = world.units_mut().get_mut(id).unwrap();
         u.physical_model.model = old;
         u.add_contact_head(7);
         u.push_owned_goal_queue(Box::default());
-        assert!(matches!(detach(units, id, &mut effects, None), Some(Detached::Model(m)) if m == old));
-        assert_eq!(units.get(id).unwrap().contacts(), &[7]);
+        assert!(matches!(detach(&mut world, id, &mut effects, None), Some(Detached::Model(m,_)) if m == old));
+        assert_eq!(world.units().get(id).unwrap().contacts(), &[7]);
         let cleared = || Some(ModelPlacement::cleared());
-        assert!(matches!(detach(units, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
-        let u = units.get(id).unwrap();
+        assert!(matches!(detach(&mut world, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
+        let u = world.units().get(id).unwrap();
         assert!(u.contacts().is_empty());
         assert!(u.goal_queues().is_empty());
         assert!(u.physical_model.model.is_none());
-        assert!(units.get(id).unwrap().complex.mBuildQueue.is_empty());
-        units.remove(id).unwrap();
-        let (next, _) = units.insert(Box::new(crate::world::Unit::new(true)), false);
-        units.get_mut(next).unwrap().complex.mBuildQueue.push(Default::default());
-        units.get_mut(next).unwrap().physical_model.model = old;
-        assert!(detach(units, id, &mut effects, None).is_none());
-        assert!(detach(units, id, &mut effects, cleared()).is_none());
-        assert_eq!(units.get(next).unwrap().physical_model.model, old);
-        assert_eq!(units.get(next).unwrap().complex.mBuildQueue.len(), 1);
+        assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+        world.units_mut().remove(id).unwrap();
+        let (next, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(next).unwrap().complex.mBuildQueue.push(Default::default());
+        world.units_mut().get_mut(next).unwrap().physical_model.model = old;
+        assert!(detach(&mut world, id, &mut effects, None).is_none());
+        assert!(detach(&mut world, id, &mut effects, cleared()).is_none());
+        assert_eq!(world.units().get(next).unwrap().physical_model.model, old);
+        assert_eq!(world.units().get(next).unwrap().complex.mBuildQueue.len(), 1);
     }
 
     #[test]
@@ -642,7 +647,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(ops(&r), [Trace::SInsuranceChatLine]);
+        assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
         let text = insurance_text(3, 100);
         assert_eq!(text.last(), Some(&0));

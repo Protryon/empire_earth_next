@@ -102,7 +102,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             .view
             .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
             .unwrap_or_default();
-        crate::units::player_diplomacy::set_world_stance(ids, players, stance, map);
+        crate::units::player_diplomacy::WorldStance { ids, players, stance, map }.apply(G::redraw_minimap);
     }
 
     fn fade_screen(&mut self, visible: bool) {

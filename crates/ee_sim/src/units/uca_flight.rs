@@ -227,7 +227,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3] {
         let model = host_fwd::unit_model_state(unit);
-        let resources = crate::world::game_hooks::shared();
+        let resources = &model.assets;
         let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
         if part.tag_count.is_none() || part.points.is_empty() {
             return [0., 0., 0.5];

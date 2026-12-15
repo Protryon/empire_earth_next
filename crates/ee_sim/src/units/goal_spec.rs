@@ -169,9 +169,13 @@ fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>)
 }
 
 fn make_from(resolve: impl FnOnce(&crate::World) -> Option<GoalPlan>) -> Option<u64> {
-    let (goal, deferred) = goal_obj::allocate(|world| Some(prepare(resolve(world)?, goal_obj::has_host())))?;
+    let (goal, (service, deferred)) = goal_obj::allocate(|world| {
+        let service = world.goals().service;
+        let (seed, arg, deferred) = prepare(resolve(world)?, service.is_some());
+        Some((seed, arg, (service, deferred)))
+    })?;
     if let Some(body) = deferred {
-        initialize(goal, &body);
+        initialize(service, goal, &body);
     }
     Some(goal)
 }
@@ -213,6 +217,7 @@ pub(super) fn transport_assignment(
     let complex =
         crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
     let call = crate::units::goal_obj::GoalCall::from_record(
+        world.goals().service,
         goal,
         GoalAction::UnloadSetTransport,
         world.goals().get_raw(goal),
@@ -230,11 +235,11 @@ pub fn make(p: &GoalPlan) -> u64 {
     make_from(|_| Some(p.clone())).expect("a resolved plan has no missing inputs")
 }
 
-fn initialize(goal: u64, p: &GoalPlan) {
+fn initialize(service: Option<goal_obj::GoalServiceFn>, goal: u64, p: &GoalPlan) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::initialize(goal, p.kind, p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize(service, goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
         crate::units::goal_calls::set_group_movement(goal, g);
     }

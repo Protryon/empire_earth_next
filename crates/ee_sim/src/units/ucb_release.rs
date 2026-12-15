@@ -726,11 +726,19 @@ pub(crate) mod game {
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
             let tag = *self.tags.first()?;
-            if let Some(scale) = rec::with_unit_stats(unit, |s| s.mScale) {
+            let (scale, frame, assets) = crate::units::player_units::UnitQuery::Unit(cargo).read(|world, handle| {
+                let scale = world
+                    .units()
+                    .get_by_handle(unit)
+                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .map(|upgrade| upgrade.fields.mScale);
+                let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
+                (scale, frame, world.shared.clone())
+            })?;
+            if let Some(scale) = scale {
                 crate::geom::graphic::scale(matrix, scale);
             }
-            let frame = crate::units::host_fwd::unit_frame(cargo);
-            let point = matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset());
+            let point = matrix.apply_point(assets.models.tag_chain(tag, frame).offset());
             Some([point.x, point.y, point.z])
         }
         fn scale_passenger(&mut self, cargo: u64, height: f32) {
@@ -805,8 +813,8 @@ pub(crate) mod game {
             with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
-            let model = crate::units::host_fwd::unit_model(unit);
-            if crate::world::game_hooks::shared().graphics.turret_count(model) != 0 {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            if model.assets.graphics.turret_count(model.handle) != 0 {
                 crate::units::uc_anim::turn_turrets(
                     &mut crate::units::uc_body::game::Game::default(),
                     rec::unit_class_handle(unit),

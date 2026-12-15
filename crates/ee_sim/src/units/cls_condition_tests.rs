@@ -179,6 +179,7 @@ impl CondHost for Mock {
         let point = |step| self.points.get(&(step, unit)).copied().unwrap_or_default();
         let mut state = TriggerState {
             state_goal: int(Trace::Goal, 1) as u64,
+            power: self.units.get(&unit).map_or(0, |u| u.cx.mPower),
             last_attacker: int(Trace::LastAttacker, 0) as u64,
             cargo: int(Trace::Cargo, 0) as usize,
             ..Default::default()
@@ -202,7 +203,8 @@ impl CondHost for Mock {
             Focus::Terrain => {
                 self.log.push((Trace::MineDepleted, 0));
                 state.mine_depleted = int(Trace::MineDepleted, 0) != 0;
-                state.position = point(Trace::Position);
+                state.position =
+                    self.points.get(&(Trace::Position, unit)).copied().unwrap_or(self.units[&unit].location);
                 state.tile = (int(Trace::Tile, 0) as i32, float(Trace::Tile, 0));
             }
             Focus::Contact => {
@@ -622,6 +624,8 @@ fn dying_is_done_by_kind() {
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
     let mut m = with(category(EE_CLASS_KIND_HELICOPTER, EE_CLASS_KIND_HELICOPTER_PRIEST));
     m.setf(Trace::Tile, UNIT, 0, 0, 3.0);
+    m.units.get_mut(&UNIT).unwrap().location[2] = 3.0;
+    assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
     m.units.get_mut(&UNIT).unwrap().location[2] = 2.0;
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
     m.set(Trace::Waypoints, UNIT, 0, 0, 2);
@@ -755,10 +759,15 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
         ..Default::default()
     }));
     let (id, handle) = world.units_mut().insert(unit, false);
-    let automatic = |world: &crate::World| TriggerState::read(world, handle, Focus::AutoWaypoint).auto_waypoint_queued;
-    let elapsed = |world: &crate::World| TriggerState::read(world, handle, Focus::GoalClock(active.to_raw())).elapsed;
+    let automatic = |world: &crate::World| {
+        TriggerState::read(world, world.units().get_by_handle(handle), Focus::AutoWaypoint).auto_waypoint_queued
+    };
+    let elapsed = |world: &crate::World| {
+        TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active.to_raw())).elapsed
+    };
     assert!(automatic(&world));
     assert_eq!(elapsed(&world), 0u32.wrapping_sub(17));
+    assert_eq!(TriggerState::read(&world, None, Focus::GoalClock(active.to_raw())).elapsed, 0u32.wrapping_sub(17));
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
     assert!(!automatic(&world));
     world.goals_mut().remove(active);
@@ -777,15 +786,15 @@ fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
     }
     let (id, handle) = world.units_mut().insert(unit, false);
-    let state = TriggerState::read(&world, handle, Focus::Orders);
+    let state = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Orders);
     assert!(state.location_queued && state.fighter_goal);
     world.goals_mut().remove(goal);
-    let state = TriggerState::read(&world, handle, Focus::Orders);
+    let state = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Orders);
     assert!(!state.location_queued);
     // The fighter only checks for a non-null front entry.
     assert!(state.fighter_goal);
     world.units_mut().remove(id);
-    assert!(!TriggerState::read(&world, handle, Focus::Orders).fighter_goal);
+    assert!(!TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Orders).fighter_goal);
 }
 
 #[test]
@@ -828,7 +837,8 @@ fn the_attack_goal_flags() {
     s.rts.mPlayer = Some(pid);
     s.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (uid, unit) = world.units_mut().insert(s, true);
-    let info = |world: &crate::World| TriggerState::read(world, unit, Focus::Attack).attack;
+    let info =
+        |world: &crate::World| TriggerState::read(world, world.units().get_by_handle(unit), Focus::Attack).attack;
     assert_eq!(info(&world), None);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(uid).unwrap().complex.mGoalState = Some(goal);
@@ -855,18 +865,42 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let (key, handle) = world.units_mut().insert(source, true);
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
-    let idle = TriggerState::read(&world, handle, Focus::Evaluate);
+    world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
+    let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
     assert!(idle.goal.is_none() && idle.evaluation.is_none());
     assert_eq!(idle.last_attacker, attacker);
+    assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
     world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
-    let ready = TriggerState::read(&world, handle, Focus::Evaluate);
+    let ready = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Evaluate);
     assert!(ready.evaluation.is_some());
     assert_eq!(ready.goal.unwrap().kind, GOAL_ATTACK_UNIT);
-    assert!(TriggerState::read(&world, handle, Focus::CurrentGoal).goal.is_none());
-    let info = TriggerState::read(&world, handle, Focus::ActiveGoal);
+    assert!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::CurrentGoal).goal.is_none());
+    let info = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::ActiveGoal);
     assert!(info.evaluation.is_none());
     assert_eq!(info.goal.unwrap().obj, active.to_raw());
     world.units_mut().remove(foe);
-    assert_eq!(TriggerState::read(&world, handle, Focus::Unit).last_attacker, 0);
+    assert_eq!(TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit).last_attacker, 0);
+}
+
+#[test]
+fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
+    let mut world = crate::World::new();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.physical_model.location.m[0][3] = 3.;
+    source.physical_model.location.m[1][3] = -4.;
+    source.physical_model.location.m[2][3] = 0.25;
+    source.complex.mSight = 2.75;
+    source.complex.mInitialContactLocation.x = 7.;
+    let mut target = Box::new(crate::world::Unit::new(true));
+    target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, handle) = world.units_mut().insert(target, false);
+    let state = TriggerState::read(&world, Some(&source), Focus::Contact);
+    assert_eq!(state.initial_contact[0], 7.);
+    assert_eq!(state.line_of_sight, 2.75);
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Terrain).position, [3., -4., 0.25]);
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 25.);
+    world.units_mut().remove(id);
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 0.);
 }

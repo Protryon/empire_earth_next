@@ -800,9 +800,10 @@ fn media(kl: P) -> EeCalamityClassMedia {
             continue;
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
-        m.duration[i] = super::calamity_capture::gfx_effect(e).mDuration as u32;
-        m.size[i] = crate::gamecpp::gameops_direct::gfx_effect_size_f(e, &[], &[]) as f32;
-        m.time1[i] = super::calamity_capture::gfx_effect(e).mTime1 as u32;
+        let fields = super::calamity_capture::gfx_effect(e);
+        m.duration[i] = fields.mDuration as u32;
+        m.size[i] = fields.mSize;
+        m.time1[i] = fields.mTime1 as u32;
     }
     if klass(kl).mSound as P != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;

@@ -221,8 +221,9 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let (model, anim) = UnitStep::live(self.host.unit, |step| step.animation_source());
-            let hold = crate::units::rec::with_graphic_fields(model, |g| g.mHoldTimes[anim] as i32).unwrap_or(0);
+            let (graphics, (model, anim)) =
+                UnitStep::live(self.host.unit, |step| (step.world.shared.graphics.clone(), step.animation_source()));
+            let hold = graphics.fields(model).map_or(0, |g| g.mHoldTimes[anim] as i32);
             crate::units::uc_view::physics_random_range(0, hold) as u32
         }
     }

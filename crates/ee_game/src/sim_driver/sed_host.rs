@@ -499,20 +499,17 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             let objects = ee_sim::scenario::lists::ScenarioElementKind::Objects;
             lists::index_of(&mut manager(), objects, a[0] as *mut c_void) as i64
         }
-        O::SmExportText => en::transfer_text::<gc::scenario_text::Language>(
-            Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
-            ee_base::fs::CppFile(a[0] as *mut c_void),
-            true,
-            0,
-            false,
-        ) as i64,
-        O::SmImportText => en::transfer_text::<gc::scenario_text::Language>(
-            Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
-            ee_base::fs::CppFile(a[0] as *mut c_void),
-            false,
-            a[1] as u32,
-            a[2] != 0,
-        ) as i64,
+        O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
+            let export = matches!(op, O::SmExportText);
+            en::transfer_text::<gc::scenario_text::Language>(
+                scope.view(),
+                Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
+                ee_base::fs::CppFile(a[0] as *mut c_void),
+                export,
+                if export { 0 } else { a[1] as u32 },
+                !export && a[2] != 0,
+            ) as i64
+        }),
         O::SmAddPendingCopy => {
             en::add_pending_copy(
                 ee_sim::ids::ScenarioManagerId::from_raw(cpp as usize as u64).expect("live manager"),

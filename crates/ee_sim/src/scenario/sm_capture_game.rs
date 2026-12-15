@@ -13,7 +13,7 @@ use crate::scenario::sm_capture::{
 };
 
 use super::lists::ScenarioElementKind;
-use super::world_views::{token, ScenarioContext};
+use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
 use crate::world::WorldView;
 use std::marker::PhantomData;
@@ -25,16 +25,23 @@ enum Physics {
     RestoreChecksum(u32),
 }
 trait CaptureRead {
+    fn camera_progress() -> (u32, u32);
     fn physics(query: Physics) -> i64;
 }
 struct Snapshot;
 impl CaptureRead for Snapshot {
+    fn camera_progress() -> (u32, u32) {
+        (0, 0)
+    }
     fn physics(_: Physics) -> i64 {
         unreachable!("serialized manager records do not sample live physics")
     }
 }
 struct Live<G>(PhantomData<G>);
 impl<G: ScenarioGame> CaptureRead for Live<G> {
+    fn camera_progress() -> (u32, u32) {
+        G::camera().map_or((0, 0), |camera| (camera.path_progress)())
+    }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {
             Physics::Seed => G::seed(),
@@ -171,7 +178,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         index
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
-        super::world_views::capture_clock(self.scene.view)
+        super::world_views::capture_clock(self.scene.view, T::camera_progress)
     }
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};
@@ -202,9 +209,11 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         })
         .unwrap_or([0.0; 16])
     }
-    fn upgrade_fields(&mut self, upgrade: u64) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-        crate::scenario::world_views::with_read(|t| crate::world::StatsView::of(t, upgrade).map(|s| *s.fields().get()))
-            .unwrap_or_default()
+    fn upgrade_fields(
+        &mut self,
+        upgrade: crate::ids::StatsHandle,
+    ) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
+        crate::scenario::world_views::read_world(|w| w.upgrade(upgrade.raw_u64()).map(|u| u.fields)).unwrap_or_default()
     }
 }
 
@@ -362,26 +371,13 @@ pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
     sm_capture::placement(&mut Game::<Live<G>>::new(scene), h(object), unit_type, random, result, x, y, seed);
 }
 
-/// SMCU (`args` seven `long`s; `unit` an `EEUnit*`, `player` an `EEPlayer*`, `upgrade` an `EEUnitClassUpgrade*`,
-/// each null for none).
-#[allow(clippy::too_many_arguments)]
-pub fn ee_scenario_cap_unit_change<G: ScenarioGame>(
-    kind: i32,
+/// Capture against the same published scenario as the operation itself.
+pub(crate) fn ee_scenario_cap_unit_change<G: ScenarioGame>(
+    scene: ScenarioContext<'_>,
+    target: sm_capture::ChangeTarget,
     args: &[i32; 7],
-    unit: *const c_void,
-    player: *const c_void,
-    upgrade: *const c_void,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::unit_change(
-        &mut Game::<Live<G>>::new(ScenarioContext::new(&token())),
-        kind,
-        args,
-        h(unit),
-        h(player),
-        h(upgrade),
-        seed,
-        version,
-    );
+    sm_capture::unit_change(&mut Game::<Live<G>>::new(scene), target, args, seed, version);
 }

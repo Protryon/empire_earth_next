@@ -3,7 +3,7 @@
 //! `DistanceSquaredToUnit`, `DistanceSquaredTo`, `DistanceSquared2D`), one Rust copy each. The float arithmetic is
 //! the members' in their order (RUST_PLAN 2.1: no FMA, the long tile coordinates converted to float first).
 
-use crate::world::UnitView;
+use crate::world::{unit::UnitKey, UnitView};
 
 /// `EEUnit::GetPosition` of a simple unit: its tile's centre at the tile's height.
 pub fn tile_position(tile_x: i64, tile_y: i64, height: f32) -> [f32; 3] {
@@ -84,17 +84,19 @@ pub fn line_of_sight(u: &UnitView) -> f32 {
 
 /// The source, its tile, and any second endpoint are resolved in the same arena.
 /// Keep callbacks outside this read.
-fn geometry<R>(unit: u64, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
-    if unit == 0 {
+pub(super) fn geometry<R>(unit: impl Into<UnitKey>, project: impl FnOnce(&crate::World, &UnitView) -> Option<R>) -> Option<R> {
+    let key = unit.into();
+    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
         return None;
     }
     crate::world::game_hooks::with_world(|world| {
-        let source = UnitView::from_world_handle(world, unit)?;
+        let (id, _) = key.resolve(world)?;
+        let source = UnitView::from_world_id(world, id)?;
         project(world, &source)
     })
 }
 
-pub fn position_of(unit: u64) -> [f32; 3] {
+pub fn position_of(unit: impl Into<UnitKey>) -> [f32; 3] {
     geometry(unit, |_, source| Some(position(source))).expect("a live unit")
 }
 
@@ -117,7 +119,6 @@ mod tests {
 
     #[test]
     fn complex_key_rejects_a_reused_part_slot() {
-        use crate::world::unit::UnitKey;
         let mut world = crate::World::new();
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let (part, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -128,6 +129,29 @@ mod tests {
         let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         assert_ne!(part, replacement);
         assert!(key.resolve(&world).is_none());
+    }
+
+    #[test]
+    fn linked_position_reads_the_complex_part_and_rejects_its_replacement() {
+        let (key, id, part) = crate::world::game_hooks::with_world_mut(|w| {
+            let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.physical_model.location.m[0][3] = 7.25;
+            let (part, _) = w.units_mut().insert(unit, false);
+            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
+            (UnitKey::ComplexOf(handle), id, part)
+        });
+        assert_eq!(position_of(key)[0], 7.25);
+        let replacement = crate::world::game_hooks::with_world_mut(|w| {
+            w.units_mut().remove(part);
+            w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0
+        });
+        assert!(geometry(key, |_, source| Some(position(source))).is_none());
+        crate::world::game_hooks::with_world_mut(|w| {
+            w.units_mut().remove(id);
+            w.units_mut().remove(replacement);
+        });
     }
 
     #[test]

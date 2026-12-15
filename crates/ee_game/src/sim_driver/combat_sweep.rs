@@ -6,8 +6,7 @@
 //! is the C++ wrappers' (ee/EECombatFormulas.h: the tag, the input's bytes, the output's).
 //!
 //! `EECanHeal` (CBCH: no game heals) runs over each pair both ways, a unit and itself, and a unit and the previous
-//! player's newest unit: a host call (the C++ records it). A unit's position (`GetPosition`, virtual) and the
-//! projectile class's acceleration are host reads.
+//! player's newest unit. Reads of positions and upgrade links end before recording the next formula.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_sim::app::capture;
@@ -15,14 +14,9 @@ use ee_sim::combat::captured::CaptureBytes;
 use ee_sim::combat::*;
 use ee_sim::world::{UnitView, WorldView};
 
-/// `EECanHeal(a, b)` (the C++ records CBCH)
-pub const EE_SIM_DRIVER_COMBAT_CAN_HEAL: u32 = 1;
-/// `a->GetPosition` into `out[0..3]`
-pub const EE_SIM_DRIVER_COMBAT_POSITION: u32 = 2;
-/// The projectile class of the stats `a`'s class: 1 and its `GetAcceleration()` in `out[0]`, or 0 without one
-pub const EE_SIM_DRIVER_COMBAT_PROJECTILE: u32 = 3;
+use crate::gamecpp::records::{read_unit, UnitKey};
 
-/// The sweep's inputs from the C++: the physics' tick, the rules' and the world table's numbers, the host.
+/// Physics timing, rules and conversion cost for this sweep.
 #[derive(Clone, Copy)]
 pub struct EeSimDriverCombatSweep {
     /// `gPhysics->mTickTimeMs`
@@ -33,8 +27,6 @@ pub struct EeSimDriverCombatSweep {
     pub regeneration_interval: i32,
     /// `gWorldTable.GetLongValue(kWorldConversionFaithCost)`
     pub conversion_faith_cost: i32,
-    /// one `EE_SIM_DRIVER_COMBAT_*` call over two handles; its answer
-    pub host: fn(op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32,
 }
 
 fn tag(name: &[u8; 4]) -> u32 {
@@ -62,36 +54,18 @@ pub fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
     dx * dx + dy * dy
 }
 
-struct Host<'a>(&'a EeSimDriverCombatSweep);
-
-impl Host<'_> {
-    fn call(&self, op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32 {
-        (self.0.host)(op, a, b, out)
-    }
-    fn can_heal(&self, a: u64, b: u64) {
-        self.call(EE_SIM_DRIVER_COMBAT_CAN_HEAL, a, b, &mut [0.0; 3]);
-    }
-    fn position(&self, a: u64) -> [f32; 3] {
-        let mut out = [0.0; 3];
-        self.call(EE_SIM_DRIVER_COMBAT_POSITION, a, 0, &mut out);
-        out
-    }
-    fn projectile(&self, stats: u64) -> Option<f32> {
-        let mut out = [0.0; 3];
-        (self.call(EE_SIM_DRIVER_COMBAT_PROJECTILE, stats, 0, &mut out) != 0).then_some(out[0])
-    }
-}
-
-/// The formulas over the pair (a, b): a's stats, b's stats, the distance.
-fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
-    let i = h.0;
+/// The formulas over two complex units. Resolve both classes before invoking
+/// the heal checks. Each check emits its own capture record.
+fn pair(i: &EeSimDriverCombatSweep, a: UnitView, b: UnitView, other: Option<u64>) {
+    use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     let (Some(s), Some(t)) = (a.stats(), b.stats()) else { return };
-    let (Some(ac), Some(bc)) = (a.class(), b.class()) else { return };
-    h.can_heal(a.handle(), b.handle());
-    h.can_heal(b.handle(), a.handle());
-    h.can_heal(a.handle(), a.handle());
+    let Some(id) = a.unit_id() else { return };
+    let Some((ac, bc)) = read_unit(UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?))) else { return };
+    ee_units_lf_can_heal(a.handle(), b.handle());
+    ee_units_lf_can_heal(b.handle(), a.handle());
+    ee_units_lf_can_heal(a.handle(), a.handle());
     if let Some(o) = other {
-        h.can_heal(a.handle(), o);
+        ee_units_lf_can_heal(a.handle(), o);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;
@@ -196,9 +170,13 @@ fn pair(h: &Host, a: UnitView, b: UnitView, other: Option<u64>) {
         record(b"CBRW", &q, &work_reach(&q));
         record(b"CBRT", &q, &gather_reach(&q));
     }
-    if let Some(acceleration) = h.projectile(s.handle()) {
-        let from = h.position(a.handle());
-        let to = h.position(b.handle());
+    // The shot is linked through the upgrade, which need not name the same
+    // class as the unit itself. Both locations are the complex transforms.
+    let shot = read_unit(UnitKey::Id(id), |world, _| {
+        let (_, projectile) = world.upgrade(s.handle())?.linked_classes(world.unit_classes());
+        Some((projectile?.fields.mAcceleration, a.location_in(world), b.location_in(world)))
+    });
+    if let Some((acceleration, from, to)) = shot {
         let speed: f32 = sf.mLaunchSpeed;
         for high in 0..2 {
             let p = EeCombatBallisticIn {
@@ -223,7 +201,6 @@ pub fn ee_sim_driver_combat_sweep(
     token: &ee_sim::world::WorldRead,
     world: WorldView<'_>,
 ) {
-    let h = Host(input);
     let mut other: Option<u64> = None;
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };
@@ -236,7 +213,7 @@ pub fn ee_sim_driver_combat_sweep(
         });
         let all: Vec<_> = ids.into_iter().rev().take(64).rev().filter_map(|id| UnitView::of(token, id)).collect();
         for adjacent in all.windows(2) {
-            pair(&h, adjacent[0], adjacent[1], other);
+            pair(input, adjacent[0], adjacent[1], other);
         }
         if let Some(last) = all.last() {
             other = Some(last.handle());
