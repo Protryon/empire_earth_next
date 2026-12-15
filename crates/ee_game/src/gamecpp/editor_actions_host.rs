@@ -189,10 +189,14 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER => {
+            let effects = super::fx_world::current();
+            if effects.is_null() {
+                return 0;
+            }
+            let environment = rec::ref_of(effects).environment();
             let wf = rec::g_fields();
             let old = wf.mEnvironmentManager as P;
-            wf.mEnvironmentManager =
-                (crate::gamecpp::app_direct_ops::st_new_environment_manager() as *mut c_void).cast();
+            wf.mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
             super::weather::install_manager(wf.mEnvironmentManager as P);
             if old != 0 {
                 crate::gamecpp::delete_environment(old);

@@ -134,6 +134,14 @@ pub struct EeGfxEffectManager {
     goals: *mut EeGfxGoalMarkers,
 }
 
+impl EeGfxEffectManager {
+    /// The effects manager survives editor resets and owns the session
+    /// from which the replacement weather manager is created.
+    pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
+        Arc::clone(&self.session.environment)
+    }
+}
+
 struct Store(*mut EeGfxEffectManager);
 
 impl StoreAccess for Store {

@@ -52,6 +52,15 @@ impl Environment {
         self.storms.write().unwrap().current = manager;
     }
 
+    /// Deleting a staged save or an old manager after replacement must
+    /// leave the currently installed manager intact.
+    pub fn uninstall_manager(&self, manager: usize) {
+        let mut storms = self.storms.write().unwrap();
+        if storms.current == manager {
+            storms.current = 0;
+        }
+    }
+
     pub fn add_storm(&self, manager: usize, handle: usize, fields: &EeAppStormFields, area: StormArea) {
         let snow = matches!(fields.mType, STORM_SNOW | STORM_BLIZZARD);
         self.storms.write().unwrap().managers.entry(manager).or_default().push(StormEntry { handle, snow, area });
@@ -130,6 +139,11 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     env.add_storm(2, 21, &fields(STORM_BLIZZARD), area.clone());
     assert!(!env.in_snow([5, 5]));
     assert_eq!(env.storm_handles(1), [11, 12]);
+    env.install_manager(2);
+    env.uninstall_manager(1);
+    assert!(env.in_snow([5, 5]));
+    env.uninstall_manager(2);
+    assert!(!env.in_snow([5, 5]));
     env.install_manager(2);
     assert!(env.in_snow([3, 7]));
     assert!(!env.in_snow([2, 7]));
