@@ -10,7 +10,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         super::world::ee_gamecpp_world_remove_player(g_world() as *mut c_void, won, player);
     }
     fn update_active_units() {
-        super::world::ee_gamecpp_world_update_active();
+        super::world::ee_gamecpp_world_update_active(ee_sim::app::active::Lists::world());
     }
     fn set_time_of_day(hour: f32) {
         super::world::ee_gamecpp_world_set_time_of_day(g_world() as *mut c_void, hour);

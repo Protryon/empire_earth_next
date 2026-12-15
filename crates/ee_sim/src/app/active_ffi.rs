@@ -10,15 +10,10 @@ pub fn activate_in(world: &mut crate::World, id: u32) -> bool {
     Lists::InWorld(&cell).activate(id)
 }
 
-/// [`ee_app_active_deactivate`] operating directly on `world`.
+/// Queue deactivation in the supplied world.
 pub fn deactivate_in(world: &mut crate::World, id: u32) -> bool {
     let cell = RefCell::new(world);
     Lists::InWorld(&cell).deactivate(id)
-}
-
-/// `DeactivateUnit` for a unit with an id -> true when queued (take a reference; a born unit's reference moves).
-pub fn ee_app_active_deactivate(id: u32) -> bool {
-    Lists::world().deactivate(id)
 }
 
 /// Snapshot the active list in the supplied world.

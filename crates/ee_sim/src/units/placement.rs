@@ -376,19 +376,23 @@ pub fn queue(unit: u64, creator: u64) {
 
 #[cfg(not(test))]
 pub fn flush() {
-    flush_with(|_| {});
+    flush_in(crate::app::active::Lists::world());
+}
+
+#[cfg(not(test))]
+pub fn flush_in(lists: crate::app::active::Lists<'_>) {
+    flush_with(lists, |_| {});
 }
 
 /// Run the optional chain check at the start of the physics flush, before
 /// any queued placement can modify that chain.
 #[cfg(not(test))]
-pub fn flush_physics() {
-    flush_with(|units| check_list(units, c"EEPhysics::FlushWorld (start)"));
+pub fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) {
+    flush_with(crate::app::active::Lists::Session(owner), |units| check_list(units, c"EEPhysics::FlushWorld (start)"));
 }
 
 #[cfg(not(test))]
-fn flush_with(check: impl FnOnce(&Units)) {
-    let lists = crate::app::active::Lists::world();
+fn flush_with(lists: crate::app::active::Lists<'_>, check: impl FnOnce(&Units)) {
     for (unit, creator) in lists.placements(check) {
         place_entry(unit, creator);
     }

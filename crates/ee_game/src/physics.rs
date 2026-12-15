@@ -407,12 +407,17 @@ use crate::gamecpp::records::g_world as world;
 /// layout is stable across callbacks. Resolve player slots anew on each use.
 #[derive(Clone, Copy)]
 struct PhysicsFrame<'t> {
+    owner: &'static crate::sim_world::WorldCell,
     token: &'t ee_sim::world::WorldRead,
     world: WorldView<'t>,
 }
 impl<'t> PhysicsFrame<'t> {
     fn for_scope(scope: &'t WorldScope) -> Self {
-        Self { token: scope.token(), world: scope.view().expect("the world's layout") }
+        Self {
+            owner: scope.owner.expect("physics world owner"),
+            token: scope.token(),
+            world: scope.view().expect("the world's layout"),
+        }
     }
 
     fn player_at(self, index: usize) -> P {
@@ -761,7 +766,7 @@ fn auto_save(_p: P) {
 /// swaps, then every player's killed units removed.
 fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
     let players = frame.world.num_players() as usize;
-    ee_sim::units::placement::flush_physics();
+    ee_sim::units::placement::flush_physics(frame.owner);
     for i in 0..players {
         let player = frame.player_at(i);
         if player != 0 {
@@ -769,7 +774,7 @@ fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::
             ee_sim::units::player_units::add_pending_units(player as u64, false, true);
         }
     }
-    crate::gamecpp::world::ee_gamecpp_world_queue_born();
+    ee_sim::app::active::Lists::Session(frame.owner).queue_born(|unit| crate::gamecpp::unit_dereference(unit as P));
     process_unit_swaps(frame, camera);
     for i in 0..players {
         let player = frame.player_at(i);
@@ -1162,7 +1167,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     let view = frame.world;
     let r = p;
-    crate::gamecpp::world::ee_gamecpp_world_update_active();
+    crate::gamecpp::world::ee_gamecpp_world_update_active(ee_sim::app::active::Lists::Session(frame.owner));
     if get!(r, mCivTimerRuns) {
         update_civ_timer(p, view);
     }
@@ -1522,7 +1527,7 @@ fn swap_unit(view: WorldView<'_>, camera: &ee_sim::world::camera_targets::Camera
 
 /// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
 fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets) {
-    ee_sim::app::active::flush_swaps(
+    ee_sim::app::active::Lists::Session(frame.owner).flush_swaps(
         |swaps| {
             #[cfg(not(test))]
             for i in 1..frame.world.num_players() as usize {
