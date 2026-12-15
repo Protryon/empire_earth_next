@@ -631,3 +631,52 @@ fn a_replacement_unit_in_the_same_slot_is_never_released() {
     assert!(HeldRelease::next(&mut w, owner, 0, true).is_none());
     assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [Some(next)]);
 }
+
+#[test]
+fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
+    use super::super::{cu_records::RecordQuery, player_lists::PlayerList};
+    use crate::astar::{area_ops::GeometryCapture, hull::EeHullPoint};
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let mut town = |x| {
+        let handle = world.towns_mut().alloc_town(player.as_handle()).1;
+        let p = EeHullPoint::new;
+        world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
+        handle
+    };
+    let (first, second) = (town(1), town(9));
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend([first, second, 999]);
+    world.set_player(id, player);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(id);
+    let (key, handle) = world.units_mut().insert(source, true);
+    for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mTileX = x;
+        unit.rts.mTileY = y;
+        for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
+            assert_eq!(NearestTown(capture).resolve(&world, handle), expected);
+        }
+    }
+}
+
+#[test]
+fn popping_targets_observes_stale_links_and_does_not_clear_the_shift_flag() {
+    use super::super::step::UnitStep;
+    let mut world = crate::World::new();
+    let (dead, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (live, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(live).unwrap().rts.mIsValid = true;
+    let mut builder = Box::new(crate::world::Unit::new(true));
+    builder.complex.mCitizenBuildQueue.extend([Some(dead), Some(live)]);
+    builder.complex.mHasShiftQueuedBuild = true;
+    let (key, source) = world.units_mut().insert(builder, true);
+    world.units_mut().remove(dead);
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), Some((0, false)));
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), Some((target, true)));
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), None);
+    assert!(world.units().get(key).unwrap().complex.mHasShiftQueuedBuild);
+}
