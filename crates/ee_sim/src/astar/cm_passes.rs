@@ -321,7 +321,7 @@ impl Cm {
                 fill.state().next_id += 1;
             }
         }
-        self.rec_mut().delete_continents();
+        p.session.update(|world| self.rec_mut().delete_continents(world.areas_mut()));
         self.resize(EeAStarCmTable::Continents, fill.state().next_id as usize);
         // Reuse the fill's classifications for the grid and hills, in table order.
         let mut categories = vec![0; fill.state_ref().next_id as usize];
@@ -378,7 +378,7 @@ impl Cm {
             categories,
             categories.len() as i32,
         );
-        self.rec_mut().apply_continent_grid(grid);
+        p.session.update(|w| self.rec_mut().apply_continent_grid(w.areas_mut(), grid));
     }
 }
 
@@ -715,7 +715,7 @@ impl Cm {
         let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
         let mut subs: BTreeMap<u16, u64> = BTreeMap::new();
         let mut id: u16 = 1;
-        self.rec_mut().delete_path_sectors();
+        p.session.update(|world| self.rec_mut().delete_path_sectors(world.areas_mut()));
         let sizes = crate::astar::sectors::sector_sizes(p.edges.half);
         self.rec_mut().set_archive_region_size(sizes.region_size as i32);
         fill.init(p.size, p.size);
@@ -1204,28 +1204,28 @@ impl Cm {
 // ---- the deletes and the whole passes
 
 impl EeAStarCmRecord {
-    fn delete_continents(&mut self) {
-        cm_io::delete_table(self, EeAStarCmTable::Continents);
+    fn delete_continents(&mut self, areas: &mut objects::AreaTable) {
+        cm_io::delete_table(areas, self, EeAStarCmTable::Continents);
         self.num_land_tiles = 0;
         self.num_water_tiles = 0;
         self.num_space_tiles = 0;
     }
 
-    fn delete_path_sectors(&mut self) {
-        cm_io::delete_table(self, EeAStarCmTable::PathSectors);
+    fn delete_path_sectors(&mut self, areas: &mut objects::AreaTable) {
+        cm_io::delete_table(areas, self, EeAStarCmTable::PathSectors);
         self.sectors_deleted();
     }
 
     /// `Reset()`: every object deleted, the tables, lists and counters emptied (not the grids).
-    fn reset(&mut self) {
+    fn reset(&mut self, areas: &mut objects::AreaTable) {
         self.tables_mut().sector_tiles.clear();
         for t in [EeAStarCmTable::ChokePoints, EeAStarCmTable::Forests, EeAStarCmTable::Hills] {
-            cm_io::delete_table(self, t);
+            cm_io::delete_table(areas, self, t);
         }
-        self.delete_continents();
-        cm_io::delete_table(self, EeAStarCmTable::RectangleAreas);
-        cm_io::delete_table(self, EeAStarCmTable::PathAreas);
-        self.delete_path_sectors();
+        self.delete_continents(areas);
+        cm_io::delete_table(areas, self, EeAStarCmTable::RectangleAreas);
+        cm_io::delete_table(areas, self, EeAStarCmTable::PathAreas);
+        self.delete_path_sectors(areas);
         self.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize].clear();
         self.reset_tables();
     }
@@ -1242,8 +1242,8 @@ impl EeAStarCmRecord {
     }
 
     /// `Shutdown()` of the manager: `Reset`, then the four grids freed.
-    pub fn shutdown(&mut self) {
-        self.reset();
+    pub fn shutdown(&mut self, areas: &mut objects::AreaTable) {
+        self.reset(areas);
         self.free_grids();
     }
 
@@ -1297,8 +1297,7 @@ pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
     let Some(mut cm) = Cm::for_session(session) else { return };
     let r = cm.rec_mut();
     r.clearing = true;
-    r.reset();
-    r.free_grids();
+    session.update(|w| r.shutdown(w.areas_mut()));
     let Some(p) = pass(session, map) else { return };
     let categories = cm.create_continents(&p);
     cm.create_hills(&p, &categories);
@@ -1324,12 +1323,12 @@ pub fn build_regions(
         let n = (rec.height * rec.width) as usize;
         rec.set_grid(EeAStarCmGrid::TileValues, Some(n));
     }
-    cm.rec_mut().update_tile_values(true);
+    cm.rec_mut().update_tile_values(session, true);
     cm.create_path_areas(&p);
     // `Build(map)`: the choke points, then the pruning
     cm.build_choke_points(&p, crate::astar::sectors::choke_passes(p.edges.half));
     cm.prune_choke_points(p.session);
-    cm.rec_mut().update_tile_values(false);
+    cm.rec_mut().update_tile_values(session, false);
     for kind in [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE] {
         cm.create_path_area_kind(&p, kind);
     }

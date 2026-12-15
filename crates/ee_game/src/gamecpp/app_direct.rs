@@ -140,8 +140,8 @@ pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map:
 }
 
 /// `EEAIContinentManager::Shutdown()`.
-pub(crate) fn continents_shutdown() {
-    continents().shutdown();
+pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
+    owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.

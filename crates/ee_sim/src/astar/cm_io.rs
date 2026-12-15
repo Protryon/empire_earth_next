@@ -1084,11 +1084,9 @@ fn delete_objects(store: &mut AreaTable, handles: &[u64]) {
 }
 
 /// Deletes table `t`'s objects and empties it (`DeleteVectorContents`).
-pub fn delete_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable) {
+pub(super) fn delete_table(store: &mut AreaTable, r: &mut EeAStarCmRecord, t: EeAStarCmTable) {
     let handles = std::mem::take(&mut r.tables_mut().tables[t as usize]);
-    if handles.iter().any(|&h| h != 0) {
-        crate::astar::world_view::write_world(|world| delete_objects(world.areas_mut(), &handles));
-    }
+    delete_objects(store, &handles);
 }
 
 /// A table resized to `n`, the objects past it deleted (`KeepTable`).

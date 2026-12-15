@@ -77,19 +77,31 @@ pub fn wall_id(x: i32, y: i32) -> i32 {
     })
 }
 
-/// Ten per wood unit on the tile.
-pub fn resource_weight(x: i32, y: i32) -> i64 {
-    read_world(|world| {
-        tile(world, x, y).map_or(0, |tl| {
-            10 * tl
-                .units_in(world)
-                .flatten()
-                .filter(|u| {
-                    u.class_in(world).is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD)
-                })
-                .count() as i64
-        })
-    })
+/// Collect the active map's terrain and (land pass only) wood weights.
+/// This uses the active map, even when the fill's published RTS map differs.
+/// No capture, random draw or other callback occurs during this scan.
+pub(super) fn tile_inputs(world: &crate::World, size: i64, terrain: &mut [i32], weights: &mut [i32]) {
+    let map = MapView::from_world(world);
+    for x in (0..size).rev() {
+        for y in (0..size).rev() {
+            let at = (x * size + y) as usize;
+            let tile = map.as_ref().and_then(|m| m.tile(x, y));
+            terrain[at] = tile.map_or(-1, |tile| tile.terrain_type() as i32);
+            if let Some(weight) = weights.get_mut(at) {
+                *weight = tile.map_or(0, |tile| {
+                    let wood = tile
+                        .units_in(world)
+                        .flatten()
+                        .filter(|u| {
+                            u.class_in(world)
+                                .is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD)
+                        })
+                        .count();
+                    (10 * wood as i64) as i32
+                });
+            }
+        }
+    }
 }
 
 pub(crate) fn map_size() -> i64 {
@@ -140,7 +152,15 @@ mod tests {
         let (index, _) = map.take_next_tile(0.0).unwrap();
         map.set_grid_slot(0, 1, Some(index));
         map.tile_mut(0, 1).unwrap().set_ai_value(-7);
+        map.tile_mut(0, 1).unwrap().set_terrain_type(3);
         first.install_map(map);
+        let mut terrain = [0; 4];
+        let mut wood = [-1; 4];
+        tile_inputs(&first, 2, &mut terrain, &mut wood);
+        assert_eq!(terrain, [-1, 3, -1, -1]);
+        assert_eq!(wood, [0; 4]);
+        tile_inputs(&second, 2, &mut terrain, &mut []);
+        assert_eq!(terrain, [-1; 4]);
         assert_eq!(ai_value(&first, 0, 1), -7);
         set_ai_value(&mut first, 0, 1, 31);
         set_ai_value(&mut second, 0, 1, 99);
