@@ -62,16 +62,6 @@ impl U {
     }
 }
 
-/// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
-fn disabled_unprotected(u: U) -> bool {
-    with_unit(u.0, |unit| {
-        let disabled = unit.complex.mIsDisabled;
-        let reason = unit.complex.mDisabledReason;
-        disabled && !(disabled && (reason == 0x1a || reason == 0x1c))
-    })
-    .unwrap_or(false)
-}
-
 /// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
 pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
@@ -696,9 +686,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn drop_finished_goals(&mut self, unit: u64) {
         goals::ee_units_unit_drop_finished_goals(unit, false);
-    }
-    fn unit_disabled_unprotected(&mut self, _unit: u64, carrier: u64) -> bool {
-        disabled_unprotected(U(carrier))
     }
     fn is_transport(&mut self, unit: u64) -> bool {
         rec::with_unit_class(unit, |_, c| c.fields.is_transport()).unwrap_or(false)

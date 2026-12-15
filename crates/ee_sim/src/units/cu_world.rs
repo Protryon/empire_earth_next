@@ -184,45 +184,41 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
 
 /// `IsPassableBy(other)`: whether a unit may pass this gate (closed and locked rules, the Trojan horse) or tile
 /// blocker.
-pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::Class(ClassField::Category)) == CATEGORY_GATE
-        && s.h.read_record(s.unit, Query::HitPoints) > 0
-    {
-        let mut carrier = unit;
-        loop {
-            let previous = s.h.read_peer(s.unit, carrier, Query::PreviousPart) as u64;
-            if previous == 0 {
-                break;
-            }
-            carrier = previous;
-        }
-        if carrier != 0 && s.h.unit_disabled_unprotected(s.unit, carrier) {
-            return false;
-        }
-        if s.h.gate_is_side_part(s.unit) {
-            return false;
-        }
-        let command =
-            if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
-        if command == ACTION_CLOSED {
-            if other == 0 {
-                return false;
-            }
-            if (s.h.read_record(s.unit, Query::Hostile(other)) != 0 || (s.h.read_record(s.unit, Query::Locked) != 0))
-                && (s.h.read_record(s.unit, Query::Hostile(other)) == 0
-                    || s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType)) != UNIT_TYPE_X04_TROJAN_HORSE)
-            {
-                return false;
-            }
-        }
-    } else if s.h.read_record(s.unit, Query::Class(ClassField::BlocksTile)) != 0
-        && !s.h.is_foundation_now(s.unit)
-        && s.h.read_record(s.unit, Query::HitPoints) > 0
-    {
+pub(super) fn is_passable_by(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+    other: u64,
+) -> bool {
+    let Some(class) = class else { return true };
+    if unit.unit.mHitPoints <= 0 {
+        return true;
+    }
+    if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+        return !class.fields.mBlocksTile || unit.complex.mIsFoundation;
+    }
+    let mut carrier = unit;
+    while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
+        carrier = previous;
+    }
+    if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
         return false;
     }
-    true
+    let handle = unit.as_handle();
+    if super::uu_cases::View(world).gate_side_part(handle) {
+        return false;
+    }
+    let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());
+    if i64::from(command) != ACTION_CLOSED {
+        return true;
+    }
+    if other == 0 {
+        return false;
+    }
+    if Query::Hostile(other).get(world, handle) != 0 {
+        return Query::Class(ClassField::UnitType).get(world, other) == UNIT_TYPE_X04_TROJAN_HORSE;
+    }
+    !unit.complex.mIsLocked
 }
 
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.

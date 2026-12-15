@@ -163,31 +163,52 @@ fn the_sight_moves_or_is_added_and_removed() {
 
 #[test]
 fn a_closed_gate_lets_only_friends_and_trojans_pass() {
-    let gate = || {
-        Mock::default()
-            .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0, CATEGORY_GATE)
-            .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
-            .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-            .answer(Trace::CommandType, 0, 0, ACTION_CLOSED)
+    use crate::ids::{ActionHandle, ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let command = Box::new(crate::units::script::Action::new(ACTION_CLOSED as u32));
+    let mut world = crate::World::new();
+    let mut add = |index: u8| {
+        let player = PlayerId::new(index).unwrap();
+        let mut owner = Box::new(Player::new());
+        owner.rts.mPlayerID = u32::from(index);
+        owner.saved.mEnemies[2] = 1;
+        world.set_player(player, owner);
+        let class = ClassId::new(u16::from(index));
+        world.unit_classes_mut().insert(class, UnitClass::new());
+        let mut record = Box::new(Unit::new(true));
+        record.rts.mPlayer = Some(player);
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.mUnitClass = Some(class);
+        record.unit.mHitPoints = 10;
+        let (id, handle) = world.units_mut().insert(record, true);
+        (id, handle, class)
     };
-    assert!(is_passable_by(&mut gate(), U, 5));
-    assert!(!is_passable_by(&mut gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1), U, 5));
-    let mut h = gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1).answer(
-        Trace::Peer(Query::Class(ClassField::UnitType)),
-        5,
-        0,
-        UNIT_TYPE_X04_TROJAN_HORSE,
-    );
-    assert!(is_passable_by(&mut h, U, 5));
-    assert!(!is_passable_by(&mut gate(), U, 0));
-    // a tile blocker that stands
-    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::BlocksTile)), 0, 0, 1).answer(
-        Trace::Read(Query::HitPoints),
-        0,
-        0,
-        1,
-    );
-    assert!(!is_passable_by(&mut h, U, 5));
+    let (gate, friend, gate_class) = add(1);
+    let (_, enemy, other_class) = add(2);
+    world.class_mut(gate_class).unwrap().fields.mCategory = CATEGORY_GATE as u32;
+    let owner = world.units_mut().get_mut(gate).unwrap();
+    owner.complex.mCommand = ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+    let pass = |world: &crate::World, other| {
+        is_passable_by(world, world.units().get(gate).unwrap(), world.class(gate_class), other)
+    };
+    assert!(pass(&world, friend));
+    assert!(!pass(&world, enemy));
+    assert!(!pass(&world, 0));
+    world.class_mut(other_class).unwrap().fields.mUnitType = UNIT_TYPE_X04_TROJAN_HORSE as u32;
+    assert!(pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsLocked = true;
+    assert!(!pass(&world, friend));
+    assert!(pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsDisabled = true;
+    assert!(!pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mDisabledReason = 0x1a;
+    assert!(pass(&world, enemy));
+    let class = world.class_mut(gate_class).unwrap();
+    class.fields.mCategory = 0;
+    class.fields.mBlocksTile = true;
+    assert!(!pass(&world, friend));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsFoundation = true;
+    assert!(pass(&world, friend));
 }
 
 #[test]
