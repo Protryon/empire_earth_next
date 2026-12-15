@@ -72,13 +72,13 @@ impl Shot {
     pub(super) fn impact(&self) -> Impact {
         self.impact
     }
-    pub(super) fn splash(&mut self, effect: u64, at: [f32; 3]) {
+    pub(super) fn splash(&mut self, _: Provider, effect: u64, at: [f32; 3]) {
         self.events.push(Splash(effect, at));
     }
     pub(super) fn place_for_death(&mut self, at: [f32; 3], project: bool) {
         self.events.push(Place(at, project));
     }
-    pub(super) fn death_effect(&mut self, effect: u64) {
+    pub(super) fn death_effect(&mut self, _: Provider, effect: u64) {
         assert_eq!(effect, self.impact.death);
         self.events.push(DeathEffect);
     }
@@ -250,7 +250,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     m.state.location = [7.75, 2.25, -0.5];
     m.state.goal = GOAL_ATTACK_GROUND;
     m.state.unit_type = TYPE_PARACHUTE_BOMB;
-    m.impact = Impact { tile_height: -1., splash: 10, death: 11, position: m.state.location };
+    m.impact = Impact { tile_height: -1., splash: 10, death: 11, position: m.state.location, ..Default::default() };
     m.cargo = 2;
     projectile_action(&mut m);
     assert_eq!(

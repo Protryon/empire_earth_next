@@ -320,10 +320,7 @@ pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         || category == CATEGORY_GATE
         || h.read_record(unit, Query::Class(ClassField::IsWall)) != 0
     {
-        if h.read_record(unit, Query::FireEffect) as u32 > 0 {
-            h.destroy_fire_effect(unit);
-            h.write_record(unit, Change::Field(Field::ClearFire));
-        }
+        super::cu_world::AttachedEffect::Fire.release(h, unit);
     } else if h.read_record(unit, Query::Class(ClassField::UnsignedType)) == UNIT_TYPE_MARKET_CP {
         h.remove_cloak_effect(unit);
     }

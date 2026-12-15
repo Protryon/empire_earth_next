@@ -106,11 +106,6 @@ pub fn ug_max_players() {
     crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as u32);
 }
 
-/// `gWorld.Clear()` (game core 24: was EEUserInterface.cpp's shim).
-pub fn ug_world_clear() {
-    crate::gamecpp::world::clear_g_world();
-}
-
 /// `gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim; nonzero -> true, as the C++ `bool` return).
 pub fn preferences_save() -> bool {
     crate::gamecpp::preferences::save_g_prefs() != 0

@@ -161,6 +161,9 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
 }
 
 impl Records for View<'_> {
+    fn utility_stream(&self) -> Option<super::notes::NoteStream<128>> {
+        self.0.unit_diagnostics.utilities.get().cloned()
+    }
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
         let Some(unit) = self.0.units().get_by_handle(gate) else { return [[0.; 3]; 2] };
         let tail = gate_tail(self.0, unit);
@@ -313,12 +316,18 @@ impl UnitStep<'_> {
 pub struct Attachment {
     unit: u64,
     generation: Option<crate::ids::UnitId>,
+    provider: crate::world::effects::Provider,
     effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
 }
 
 impl Attachment {
     pub(super) fn capture(world: &World, unit: u64) -> Self {
-        Self { unit, generation: world.units().id_of_handle(unit), effects: world.shared.graphic_effects.clone() }
+        Self {
+            unit,
+            generation: world.units().id_of_handle(unit),
+            provider: world.shared.effects,
+            effects: world.shared.graphic_effects.clone(),
+        }
     }
     #[cfg(not(test))]
     pub(super) fn create(
@@ -326,7 +335,11 @@ impl Attachment {
         id: crate::game_ids::EEGraphicEffectID,
         keep: bool,
     ) -> crate::world::effects::EffectCreated {
-        super::host_fwd::create_unit_effect(self.unit, self.effects.get(id as u32) as u64, keep)
+        super::host_fwd::create_unit_effect(self.provider, self.unit, self.effects.get(id as u32) as u64, keep)
+    }
+
+    pub(super) fn destroy(&self, handle: u32) {
+        self.provider.destroy(crate::world::effects::EffectHandle(handle));
     }
 
     pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
@@ -458,9 +471,6 @@ mod game {
             let source = assets.graphics.model(model.handle, anim);
             let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
-        }
-        fn note_event(&mut self, a: i32, b: i32, c: i32) {
-            crate::units::uu_note::ee_units_uu_note_event(a, b, c);
         }
         fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
             crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);

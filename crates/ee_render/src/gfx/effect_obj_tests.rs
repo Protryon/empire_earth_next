@@ -207,7 +207,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let table = session.graphic_effects.clone();
     let graphics = std::sync::Arc::downgrade(&session.graphics);
-    let token = EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &session };
+    let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished(), session: &session };
     let mut rows = GraphicTable::default();
     let mut owner = GraphicAllocation {
         record: Default::default(),
@@ -324,8 +324,10 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
@@ -360,7 +362,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
-    let token = EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &session };
+    let token = EffectScope { world: &ee_sim::world::WorldRead::unpublished(), session: &session };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
@@ -411,8 +413,10 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 
 #[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, kind::TRACER_BEAM);
@@ -512,8 +516,10 @@ fn file(b: &mut Bytes) -> EeGfxEffectFile {
 
 #[test]
 fn a_2d_effect_saves_and_loads_its_parts() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);
@@ -569,8 +575,10 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 
 #[test]
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     let f = ee_gfx_effect_new();
@@ -606,8 +614,10 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 
 #[test]
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(token, e, 0, g.0 as u64, kind::EXPLOSION, false);

@@ -147,16 +147,6 @@ fn with_player_objects<R>(
     crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
-/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's
-/// registered effects)
-pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    effects().create(&EffectRequest {
-        graphic_effect,
-        place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
-    });
-}
-
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
     crate::units::rec::with_unit_class(unit, |_, cls| crate::units::cu_cargo::transport_handle(cls)).unwrap_or(0)
@@ -669,9 +659,13 @@ impl UnitLife for LiveUnit {
             rec,
         };
         let unit = self.0;
-        let effect = rec::with_unit_class(unit, |_, c| c.links.mDeathEffect.raw() as u64).unwrap_or(0);
-        if effect != 0 {
-            unit_effect(unit, effect, false)
+        if let Some((provider, effect)) = rec::with_unit_and_class(unit, |w, _, c| {
+            let effect = c?.links.mDeathEffect;
+            (!effect.is_null()).then_some((w.shared.effects, effect))
+        })
+        .flatten()
+        {
+            crate::units::host_fwd::create_unit_effect(provider, unit, effect.raw() as u64, false);
         }
         use crate::units::cu_records::RecordQuery;
         let link = audio::UnitCue::Death.live(unit).handle;

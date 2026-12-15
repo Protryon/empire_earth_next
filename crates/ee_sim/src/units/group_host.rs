@@ -5,6 +5,7 @@
 
 use std::ffi::c_void;
 
+use super::player::PlayerMutation;
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
 use crate::units::group_obj::{
@@ -165,14 +166,35 @@ impl GroupHost for GameGroups {
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
         crate::world::game_hooks::with_world(|world| read(world, world))
     }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
+        let speeds = update_speeds.then(|| GroupSpeeds::new(group));
+        super::step::UnitStep::live(unit, |mut step| {
+            let member = go::GroupRecords::snapshot(step.world, unit);
+            let added = step.append_member(group, &member, sort);
+            if let Some(speeds) = speeds {
+                speeds.apply_in(step.world);
+            }
+            added
+        })
+    }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
     }
     fn dereference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::release_unit_ref(unit);
     }
-    fn change_membership(&mut self, unit: u64, change: go::Membership) -> u32 {
-        super::step::UnitStep::live(unit, |step| step.change_membership(change))
+    fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
+        let speeds = match change {
+            go::Membership::Remove(group) => Some(GroupSpeeds::new(group)),
+            _ => None,
+        };
+        super::step::UnitStep::live(unit, |mut step| {
+            let id = step.change_membership(change);
+            let speeds = speeds?;
+            let group = speeds.group;
+            speeds.apply_in(step.world);
+            go::remove_path_member(step.world, group as G, id)
+        })
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -278,23 +300,7 @@ impl GroupHost for GameGroups {
         with_lists(player, |l| l.get_mut(list).push(group))
     }
     fn compute_values(&mut self, group: u64) {
-        let cap = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
-        )
-        .mFloatValue;
-        let values = self.inspect(|world, _| {
-            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-            crate::units::ag::compute_values(
-                cap,
-                members.iter().map(|&handle| {
-                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
-                    let Some(stats) = unit.stats() else { return [0.0; 4] };
-                    let f = &stats.upgrade().fields;
-                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
-                }),
-            )
-        });
-        go::with_fields_mut(group, |fields| fields.set_values(&values));
+        GroupSpeeds::new(group).apply();
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame(None), goal)
@@ -557,14 +563,12 @@ pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: u64, queued: bool) {
 
 /// `TellGroup(unit, location)`.
 pub fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: [f32; 3]) {
-    go::tell_group(&mut GameGroups, g, unit as u64, location)
+    super::step::UnitStep::live(unit as u64, |step| step.reserve_destination(Some(g), location));
 }
 
 /// Record a reserved destination only while the unit belongs to an active group.
 pub(crate) fn notify_group(unit: u64, point: [f32; 3]) {
-    if let Some(group) = crate::units::rec::with_unit(unit, |u| u.complex.mActiveGroup).flatten() {
-        go::tell_group(&mut GameGroups, group.to_raw() as G, unit, point);
-    }
+    super::step::UnitStep::live(unit, |step| step.reserve_destination(None, point));
 }
 
 /// `EESaveActiveGroups(file)` using the active save file.
@@ -612,4 +616,39 @@ pub(crate) fn path_area_id_at(x: i32, y: i32) -> u16 {
 pub(crate) fn map_dimensions() -> (i64, i64) {
     let r = cm();
     (r.width as i64, r.height as i64)
+}
+
+struct GroupSpeeds {
+    group: u64,
+    cap: f32,
+}
+
+impl GroupSpeeds {
+    fn new(group: u64) -> Self {
+        let cap = ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
+        )
+        .mFloatValue;
+        Self { group, cap }
+    }
+}
+
+impl PlayerMutation for GroupSpeeds {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let Self { group, cap } = self;
+        let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+        let values = crate::units::ag::compute_values(
+            cap,
+            members.iter().map(|&handle| {
+                let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                let Some(stats) = unit.stats() else { return [0.0; 4] };
+                let f = &stats.upgrade().fields;
+                [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+            }),
+        );
+        if let Some(gr) = world.groups_mut().get_raw_mut(group) {
+            gr.fields.set_values(&values);
+        }
+    }
 }

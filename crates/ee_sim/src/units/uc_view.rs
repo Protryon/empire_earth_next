@@ -13,12 +13,13 @@ pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
 /// Keep the source catalog, not a row lock, across the velocity and detail checks.
 pub(crate) struct ClassEffect {
     catalog: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
-    handle: u64,
+    pub(super) handle: u64,
+    pub(super) provider: crate::world::effects::Provider,
 }
 
 impl ClassEffect {
     pub(super) fn new(world: &crate::World, handle: u64) -> Self {
-        Self { catalog: world.shared.graphic_effects.clone(), handle }
+        Self { catalog: world.shared.graphic_effects.clone(), handle, provider: world.shared.effects }
     }
 
     pub(super) fn trail(class: u64) -> Option<Self> {

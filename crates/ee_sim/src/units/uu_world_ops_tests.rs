@@ -81,6 +81,9 @@ impl Mock {
     }
 }
 impl Records for Mock {
+    fn utility_stream(&self) -> Option<crate::units::notes::NoteStream<128>> {
+        None
+    }
     fn unit_id(&mut self, unit: u64) -> i32 {
         self.record(UnitId, unit, 0) as i32
     }
@@ -255,7 +258,7 @@ impl UuOps for Mock {
         self.record_point(BoxTop, unit);
         [0., 0., -7.]
     }
-    fn note_event(&mut self, a: i32, b: i32, c: i32) {
+    fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
         self.notes.push((a, b, c));
     }
     fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {

@@ -22,7 +22,7 @@ casts to raw pointers, and C types (`c_void`, `c_long`, ...). The ratchet covers
 - `world_hook`: direct calls of the global World hooks: `with_world(`, `try_with_world(`, `with_world_mut(`, `with_world_at(`,
   `with_world_mut_at(` (ee_sim world/game_hooks.rs, ee_game sim_world.rs), `ai_world(`, `ai_world_mut(` (ee_sim
   ai/mod.rs), and the global game owner calls `cell().inspect(` and `cell().update(`.
-- `world_token`: unscoped global reads that bypass the hooks: `WorldRead::begin(`, ee_sim's `read_token()` and
+- `world_token`: unscoped global reads including the game owner’s `cell().publication()`, `WorldRead::begin(`, ee_sim's `read_token()` and
   `WorldView::global(` (the legacy `gWorld` record);
 - `world_wrapped`: call sites of the crate's thin wrappers over those (a free fn of at most 6 body lines, no
   `self`, that makes a hook or token call, and whose name no other fn of the crate defines), e.g. `with_unit_mut`,
@@ -94,7 +94,7 @@ WORLD_HOOK = re.compile(
     r"\bcell\s*\(\s*\)\s*\.\s*(?:inspect|update)\s*\(|"
     r"(?<![.\w])(?<!fn )(?:" + "|".join(HOOK_NAMES) + r")\s*(?:::<[^>()]*>)?\(")
 WORLD_TOKEN = re.compile(
-    r"\bWorldRead::begin\s*\(|(?<![.\w])(?<!fn )read_token\s*\(\s*\)|\bWorldView::global\s*\(")
+    r"\bcell\s*\(\s*\)\s*\.\s*publication\s*\(|\bWorldRead::begin\s*\(|(?<![.\w])(?<!fn )read_token\s*\(\s*\)|\bWorldView::global\s*\(")
 WORLD = ("world_hook", "world_token", "world_wrapped", "world_total")
 FN_DEF = re.compile(r"\bfn\s+(\w+)\s*(?:<[^{;]*?>)?\s*\(([^{;]*?)\{", re.S)
 CFG_TEST_ITEM = re.compile(
@@ -193,7 +193,7 @@ def has_hook(t: str) -> bool:
 
 def has_token(t: str) -> bool:
     """A cheap prefilter for WORLD_TOKEN."""
-    return "WorldRead::begin" in t or "read_token" in t or "WorldView::global" in t or "world_read" in t
+    return "publication" in t or "WorldRead::begin" in t or "read_token" in t or "WorldView::global" in t or "world_read" in t
 
 
 def world_counts(texts) -> dict:
@@ -362,6 +362,8 @@ def selftest() -> int:
         (world_wrappers([stripped]) == {"a", "b", "d", "h", "with_units"}, f"wrappers {world_wrappers([stripped])}"),
     ]
     got = world_counts([stripped])
+    checks.append((world_counts(["cell().publication(); owner.publication()"])["world_token"] == 1,
+                   "count implicit game publication only"))
     want = {"world_hook": 6, "world_token": 2, "world_wrapped": 2, "world_total": 10}
     checks.append((got == want, f"counts {got} != {want}"))
     sites = list(world_sites([("ee_x", "src/a.rs", hooks)]))

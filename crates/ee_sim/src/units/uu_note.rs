@@ -188,37 +188,32 @@ impl Note {
         }
         self
     }
-    /// A unit list: its length, then its ids.
-    pub(crate) fn us(&self, units: &[u64]) -> &Self {
-        self.i(units.len() as i64);
-        for u in units {
-            self.u(*u);
+    /// Already resolved units in original traversal order.
+    pub(crate) fn ids(&self, ids: impl ExactSizeIterator<Item = u32>) -> &Self {
+        if self.on {
+            self.i(ids.len() as i64);
+            for id in ids {
+                self.i(i64::from(id));
+            }
         }
         self
     }
+
+    /// A unit list: its length, then its ids.
+    pub(crate) fn us(&self, units: &[u64]) -> &Self {
+        if self.on {
+            self.ids(unit_ids(units).into_iter());
+        }
+        self
+    }
+
     /// For append-only searches, encode the original prefix, returned
     /// count and complete output in their original word order. Resolve each
     /// handle once, releasing the world before writing to the note.
     pub(super) fn appended(&self, units: &[u64], before: usize, count: i32) {
-        if !self.on {
-            return;
-        }
-        #[cfg(not(test))]
-        let ids = super::uu_cases::read_records(|reader| {
-            units
-                .iter()
-                .map(|&u| super::rec::unit_in(reader.0, u).map_or(-2, |record| i64::from(record.rts.mUnitID)))
-                .collect::<Vec<_>>()
-        });
-        #[cfg(test)]
-        let ids = units.iter().map(|&u| unit_id(u)).collect::<Vec<_>>();
-        self.i(before as i64);
-        for &id in &ids[..before] {
-            self.i(id);
-        }
-        self.i(count.into()).i(ids.len() as i64);
-        for id in ids {
-            self.i(id);
+        if self.on {
+            let ids = unit_ids(units);
+            self.ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
         }
     }
 
@@ -292,12 +287,31 @@ impl Drop for Note {
     }
 }
 
-/// A write made by a utility body, in the order it occurred.
-pub(crate) fn event(a: i64, b: i64, c: i64) {
-    if let Some(source) = Session::current(None).filter(Session::active) {
-        if let Some(stream) = source.utilities.get() {
-            stream.event(&[a as u32, b as u32, c as u32]);
-        }
+/// A utility write only appends to an already open call on this thread.
+/// Grab its stream alongside the operands and release the world first.
+pub(super) fn event(stream: Option<NoteStream<128>>, words: [i32; 3]) {
+    if let Some(stream) = stream {
+        stream.event(&words.map(|word| word as u32));
+    }
+}
+
+/// A missing handle uses the low word of -2, including null list nodes.
+fn unit_ids(units: &[u64]) -> Vec<u32> {
+    if units.is_empty() {
+        return Vec::new();
+    }
+    #[cfg(not(test))]
+    {
+        super::uu_cases::read_records(|reader| {
+            units
+                .iter()
+                .map(|&u| super::rec::unit_in(reader.0, u).map_or((-2i32) as u32, |record| record.rts.mUnitID))
+                .collect()
+        })
+    }
+    #[cfg(test)]
+    {
+        units.iter().map(|&u| unit_id(u) as u32).collect()
     }
 }
 
@@ -338,11 +352,6 @@ fn player_id(player: u64) -> i64 {
 #[cfg(test)]
 fn class_type(class: u64) -> i64 {
     unit_id(class)
-}
-
-/// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
-pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
-    event(i64::from(a), i64::from(b), i64::from(c));
 }
 
 #[cfg(test)]
@@ -389,6 +398,10 @@ mod tests {
         let clock = notes::with(|_, shared| shared.clock.clone());
         clock.update(|data| data.mNumTicksDone = tick);
         clock.publish();
+    }
+
+    fn utilities() -> Option<NoteStream<128>> {
+        notes::with(|d, _| d.utilities.get().cloned())
     }
 
     fn records() -> Vec<[u32; 4]> {
@@ -464,7 +477,7 @@ mod tests {
                 assert!(!inner.on(), "a nested note never records");
                 inner.i(1);
             }
-            event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
             n.b(true);
         }
         {
@@ -519,7 +532,7 @@ mod tests {
             n.i(4);
             let inner = Note::begin(8);
             assert!(!inner.on());
-            ee_units_uu_note_event(1, 2, 3);
+            event(utilities(), [1, 2, 3]);
         }
         set_tick(10);
         drop(Note::begin(1));

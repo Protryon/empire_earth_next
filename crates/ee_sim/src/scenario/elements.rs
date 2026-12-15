@@ -636,14 +636,17 @@ mod tests {
         .unwrap();
         store::set_element_id(p, 5);
         crate::scenario::world_views::write_world(|world| world.scenario_mut().copy_trigger(q, p));
-        let first_effect = store::with_trigger(q, |c| {
+        crate::scenario::world_views::read_world(|world| {
+            let store = world.scenario();
+            let c = store.element(q).unwrap().as_trigger().unwrap();
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-            c.mEffects.as_slice()[0]
-        })
-        .unwrap();
-        assert_eq!(store::eff_entry(first_effect).unwrap().mOperator, 1);
-        let first_condition = store::with_trigger(p, |t| t.mConditions.as_slice()[0]).unwrap();
-        assert_eq!(store::cond_entry(first_condition).unwrap(), EeScenarioTConditionWrapper::default());
+            assert_eq!(store.eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
+            let source = store.element(p).unwrap().as_trigger().unwrap();
+            assert_eq!(
+                store.cond_entry(source.mConditions.as_slice()[0]).copied().unwrap(),
+                EeScenarioTConditionWrapper::default()
+            );
+        });
         let _ = EeScenarioTEffectWrapper::default();
         store::remove_element(p);
         store::remove_element(q);

@@ -18,7 +18,7 @@ impl Host<'_, '_> {
 
 impl main_form::StatusHost for Host<'_, '_> {
     fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
-        crate::civilization::wonder_countdowns()
+        self.0.owner.map(crate::civilization::wonder_countdowns).unwrap_or_default()
     }
 }
 

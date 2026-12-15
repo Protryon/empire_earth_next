@@ -901,7 +901,7 @@ fn transport_idle(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
 fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
     let Some(uid) = uid else { return };
     let slot = cp.ctx.player_id as i32;
-    let Some((base, class, tile, mut sorted)) = read_unit(uid, |world, u| {
+    let Some((base, class, tile, mut sorted, session)) = read_unit(uid, |world, u| {
         let class = u.class_in(world)?;
         let base = match class.category() as u32 {
             ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
@@ -914,28 +914,35 @@ fn send_to_nearest_base(cp: &Cp, unit: u64, uid: Option<crate::ids::UnitId>) {
             .and_then(|header| header.player(slot as usize))
             .map(|owner| ops::base_tiles(world, owner, base))
             .unwrap_or_default();
-        Some((base, class.handle(), (u.rts_fields().mTileX, u.rts_fields().mTileY), tiles))
+        Some((
+            base,
+            class.handle(),
+            (u.rts_fields().mTileX, u.rts_fields().mTileY),
+            tiles,
+            crate::units::uu_note::Session::from_world(world),
+        ))
     })
     .flatten() else {
         return;
     };
-    // PlayerUnitsOfType records the unsorted handles, including an empty result.
+    // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
-        let note = crate::units::uu_note::Note::begin(40);
+        let note = crate::units::uu_note::Note::for_session(40, Some(session));
         note.i(base.into()).i(slot.into()).us(&[]);
-        let units: Vec<_> = sorted.iter().map(|(u, _)| *u).collect();
-        note.i(i64::from(units.len() as i32)).us(&units);
+        note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
     if sorted.is_empty() {
         return;
     }
-    crate::units::msvc_sort::sort_by(&mut sorted, |a, b| ops::tile_distance(tile, a.1) < ops::tile_distance(tile, b.1));
+    crate::units::msvc_sort::sort_by(&mut sorted, |a, b| {
+        ops::tile_distance(tile, a.tile) < ops::tile_distance(tile, b.tile)
+    });
     let point = [0.0f32; 3];
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    let found = crate::units::uu_ffi::dock_ship_placement(point, class, sorted[0].0, false, true, &mut m);
+    let found = crate::units::uu_ffi::dock_ship_placement(point, class, sorted[0].handle, false, true, &mut m);
     if found {
         let goal = crate::units::goal_calls::ee_units_goal_new_location(
             false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,

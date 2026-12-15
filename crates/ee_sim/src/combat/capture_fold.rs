@@ -72,22 +72,16 @@ impl Default for Fold {
 /// the fold and any resulting write, so a batch cannot migrate across worlds.
 pub(crate) struct Folder {
     pub(crate) tag: u32,
-    full_name: &'static str,
-    full: Option<bool>,
+    full: bool,
     batch: Fold,
 }
 
 impl Folder {
-    fn new(tag: u32, full_name: &'static str) -> Self {
-        Self { tag, full_name, full: None, batch: Fold::new() }
-    }
-
     pub(crate) fn add(&mut self, data: &[u8], kept: bool, writer: &mut impl Write) {
-        let full = *self.full.get_or_insert_with(|| std::env::var_os(self.full_name).is_some());
         if !kept {
             return;
         }
-        if full {
+        if self.full {
             self.write(writer, data);
         } else if let Some(record) = self.batch.add(data) {
             self.write(writer, &record);
@@ -108,15 +102,14 @@ impl Folder {
     }
 }
 
-pub(crate) fn folders() -> [Folder; 6] {
-    [
-        Folder::new(tag(b"CBTC"), "EE_SIM_CAPTURE_CBTC_FULL"),
-        Folder::new(tag(b"CBQR"), "EE_SIM_CAPTURE_CBQR_FULL"),
-        Folder::new(tag(b"CBSO"), "EE_SIM_CAPTURE_CBSO_FULL"),
-        Folder::new(tag(b"CBXR"), "EE_SIM_CAPTURE_CBXR_FULL"),
-        Folder::new(tag(b"CBXA"), "EE_SIM_CAPTURE_CBXA_FULL"),
-        Folder::new(tag(b"CBGO"), "EE_SIM_CAPTURE_CBGO_FULL"),
-    ]
+/// The tag at each Batch index, in flush order.
+pub const TAGS: [&[u8; 4]; 6] = [b"CBTC", b"CBQR", b"CBSO", b"CBXR", b"CBXA", b"CBGO"];
+
+pub(crate) fn folders(full: &[u32]) -> [Folder; 6] {
+    TAGS.map(|name| {
+        let tag = tag(name);
+        Folder { tag, full: full.contains(&tag), batch: Fold::new() }
+    })
 }
 
 /// CBTC folds the condition inputs followed by its outputs.
@@ -164,10 +157,9 @@ mod tests {
 
     #[test]
     fn separate_recordings_keep_independent_batches_and_full_mode() {
-        let mut a = folders();
-        let mut b = folders();
-        a[0].full = Some(false);
-        b[0].full = Some(true);
+        let mut a = folders(&[]);
+        let mut b = folders(&[tag(b"CBTC")]);
+        assert!(!b[1].full);
         let mut bytes = Vec::new();
         a[0].add(b"part", true, &mut bytes);
         a[0].add(b"ignored", false, &mut bytes);
@@ -187,7 +179,7 @@ mod tests {
 
     #[test]
     fn the_tags() {
-        assert_eq!(folders()[0].tag, u32::from_le_bytes(*b"CBTC"));
-        assert_eq!(folders()[EE_COMBAT_FOLD_X_ACTIONS as usize].tag, u32::from_le_bytes(*b"CBXA"));
+        assert_eq!(folders(&[])[0].tag, u32::from_le_bytes(*b"CBTC"));
+        assert_eq!(folders(&[])[EE_COMBAT_FOLD_X_ACTIONS as usize].tag, u32::from_le_bytes(*b"CBXA"));
     }
 }

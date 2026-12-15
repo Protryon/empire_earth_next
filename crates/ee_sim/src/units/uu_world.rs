@@ -21,7 +21,7 @@ use crate::units::uu::{
     extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
     PlacementRead, UuClassView, UuHost, UuView,
 };
-use crate::units::uu_place::can_place_unit_on_tile;
+use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
 use crate::units::uu_tiles::{
     ceil, move_in_direction, tile_direction, tiles_near_point, trunc_long, turn_direction, wall_piece, Tile,
 };
@@ -188,8 +188,7 @@ fn zero_or_normalize(v: &mut GeVector) {
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.
-pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -> f32 {
-    let map = h.map();
+pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32, y: f32) -> f32 {
     let mut z = h.mesh_ground(x, y);
     let mut tiles = Vec::new();
     unit_tiles(h, unit, &mut tiles, 1.0);
@@ -220,8 +219,8 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
 }
 
 /// `EEGetSeabedDepth` (0x23f27e): the cruise depth, or the surface (-0.4) when the seabed is as high as the point.
-pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, at[0], at[1]);
+pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
         -0.4
@@ -231,8 +230,8 @@ pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> 
 }
 
 /// `EEAdjustDiveDepth` (0x23f2c0): one step of 0.005 up (to the surface at most) or down (to the cruise depth).
-pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, at[0], at[1]);
+pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = -view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
         let z = at[2] + 0.005;
@@ -255,12 +254,23 @@ pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]
 /// along its heading (`EEGetTileLine` with both ends), else the disc around its position (appended).
 pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>, margin: f32) {
     let (u, capture) = h.read_placement(|r| (r.record(unit), r.capture()));
+    unit_tiles_from(h, unit, u, &capture, out, margin);
+}
+
+pub(super) fn unit_tiles_from<H: UuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    u: UuView,
+    capture: &crate::units::uu_line::CombatCapture,
+    out: &mut Vec<Tile>,
+    margin: f32,
+) {
     if u.tile_x() == -10000 || u.tile_y() == -10000 {
         return;
     }
     let class = u.class();
     if class.tile_size() > 1 {
-        footprint_tiles(h, unit, out);
+        crate::units::uu::footprint_from(h, u, out);
     } else if u.0.complex != 0 && class.domains() & UU_MOVEMENT_SEA != 0 {
         let mut direction = h.location(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
@@ -269,7 +279,7 @@ pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>,
         let p = h.position(unit);
         let front = [direction.x * 0.5 + p[0], direction.y * 0.5 + p[1]];
         let back = [direction.x * -0.5 + p[0], direction.y * -0.5 + p[1]];
-        *out = h.tile_line(&capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
+        *out = h.tile_line(capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
     } else {
         let p = h.position(unit);
         tiles_near_point(p[0], p[1], margin + class.inner(), out);
@@ -322,12 +332,8 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
 /// tenth from the side.
-pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 {
-    let (o, u, transform) = h.read_placement(|reader| {
-        let o = reader.record(other).0.location;
-        let u = reader.record(unit).0;
-        (o, u, reader.transform(u.complex))
-    });
+pub fn unit_radius(unit: &UuView, o: [f32; 3], transform: GeTransformation) -> f32 {
+    let u = &unit.0;
     let heading = transform.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let facing = um_arctan2(-heading.x, heading.y);
     let delta = facing - um_arctan2(o[0] - u.location[0], -(o[1] - u.location[1]));
@@ -342,7 +348,7 @@ pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 
     if angle <= 0.1 {
         angle = 0.1;
     }
-    UuView(u).class().inner() * angle
+    unit.class().inner() * angle
 }
 
 /// `EEGetHeadingBetween`: the ground heading from `from` to `to`, `UMArcTan2(-(dx), dy)` (0 north, a quarter turn
@@ -731,8 +737,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
-pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32) {
-    let mut m = h.location(complex);
+pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32, mut m: GeTransformation) {
     let piece = wall_piece(corner);
     if piece.turns != 0 {
         m.set_orientation(RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
@@ -741,22 +746,42 @@ pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32) {
     h.set_transformation(complex, &m);
 }
 
+pub(super) struct WallClass {
+    handle: u64,
+    unit_type: u32,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl WallClass {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, handle: u64) -> Self {
+        let unit_type = UuClassView(reader.class_record_for(handle).fields, handle).unit_type();
+        Self { handle, unit_type, capture: reader.capture() }
+    }
+
+    pub(super) fn record_type(&self) -> i64 {
+        if self.handle == 0 {
+            -2
+        } else {
+            i64::from(self.unit_type)
+        }
+    }
+}
+
 /// `EEPlanWall` (0x23ebb2): the wall of `class` from `start` to `end` for the player: a new piece on every tile of
 /// the line (extended to the walls it joins) that it can afford (as a foundation) and place; the player's existing
 /// pieces on the others reshaped, and those with three neighbours made junctions. The new pieces are appended.
 #[allow(clippy::too_many_arguments)]
-pub fn plan_wall<H: UuWorld + ?Sized>(
+pub(super) fn plan_wall<H: UuWorld + ?Sized>(
     h: &mut H,
     start: [f32; 2],
     end: [f32; 2],
-    class: u64,
+    wall: WallClass,
     player: u64,
     mut placement: WallPlacement<'_>,
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
-    let (unit_type, capture) =
-        h.read_placement(|r| (UuClassView(r.class_record_for(class).fields, class).unit_type(), r.capture()));
+    let WallClass { handle: class, unit_type, capture } = wall;
     let line =
         wall_line(h, &capture, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
     let mut tiles = Vec::new();
@@ -780,7 +805,8 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
                 let p = view(h, piece);
                 let complex = p.0.complex;
                 if complex != 0 {
-                    shape_wall(h, complex, corners[i]);
+                    let transform = h.location(complex);
+                    shape_wall(h, complex, corners[i], transform);
                 }
                 let pc = p.class();
                 if p.hit_points() > 0
@@ -804,19 +830,8 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub fn editor_can_place<H: UuWorld + ?Sized>(
-    h: &mut H,
-    player: u64,
-    unit_type: i32,
-    at: [f32; 3],
-    x: i32,
-    y: i32,
-) -> bool {
-    let (map, c, tile) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let c = reader.class_at(unit_type as usize).unwrap_or_default();
-        (map, c, reader.tile_handle(map, [x, y]))
-    });
+pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
+    let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
     let mut edges = false;
@@ -896,8 +911,14 @@ pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, 
 /// `height`: its rise (`wall_rise`; one tile without the model when `bare` or unplaced) on the tile's height. With
 /// `bare`, a tile without a wall is never above. The wall found (0: none) goes back with the answer.
 pub fn tile_top_above<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let map = h.map();
-    let tile = h.map_tile(map, x, y);
+    let tile = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        reader.tile_handle(map, [x, y])
+    });
+    top_above(h, tile, height, bare)
+}
+
+pub(super) fn top_above<H: UuWorld + ?Sized>(h: &mut H, tile: u64, height: f32, bare: bool) -> (bool, u64) {
     let mut wall = 0;
     if tile == 0 {
         return (false, wall);
@@ -934,9 +955,33 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
     x2: i32,
     y2: i32,
 ) -> (bool, Option<u64>, i32, i32) {
-    let (map, capture) = h.read_placement(|r| (r.map_handle(), r.capture()));
-    let from = h.map_tile(map, x1, y1);
-    let to = h.map_tile(map, x2, y2);
+    let endpoints = h.read_placement(|reader| LineEndpoints::read(reader, [x1, y1], [x2, y2]));
+    check_line(h, endpoints)
+}
+
+pub(super) struct LineEndpoints {
+    start: Tile,
+    end: Tile,
+    from: u64,
+    to: u64,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl LineEndpoints {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, start: Tile, end: Tile) -> Self {
+        let map = reader.map_handle();
+        Self {
+            start,
+            end,
+            capture: reader.capture(),
+            from: reader.tile_handle(map, start),
+            to: reader.tile_handle(map, end),
+        }
+    }
+}
+
+pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
+    let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
     let mut last_y = 0;
     let mut last_x = 0;
     let mut blocked = false;
@@ -988,9 +1033,14 @@ pub fn line_blocked<H: UuWorld + ?Sized>(
 /// `EEGetPathLengthTo` (0x24b8ac): the straight distance from the unit's tile to `tile` when a path search (bounded
 /// by the two tiles grown by half the larger side, at least one, at most `0x32` steps) reaches it, `tile` then its
 /// first path tile; else 10000 and `tile` (-1, -1).
-pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile, limit: u32, walls: bool) -> f32 {
-    let u = view(h, unit);
-    let from = [u.tile_x(), u.tile_y()];
+pub fn path_length_to<H: UuWorld + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    from: Tile,
+    tile: &mut Tile,
+    limit: u32,
+    walls: bool,
+) -> f32 {
     let to = *tile;
     let mut left = from[0];
     let mut right = from[0];

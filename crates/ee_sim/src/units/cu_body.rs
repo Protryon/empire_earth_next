@@ -286,9 +286,6 @@ pub trait UnitActions {
     fn affecting_removed_from(&mut self, unit: u64, index: usize);
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32;
-    fn destroy_heal_effect(&mut self, unit: u64);
-    fn destroy_fire_effect(&mut self, unit: u64);
-    fn destroy_conversion_effect(&mut self, unit: u64);
     fn unit_stats_reset(&mut self, other: u64, series: i64);
     fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);

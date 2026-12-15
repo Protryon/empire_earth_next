@@ -643,15 +643,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
         self.record(Trace::AreaEffectChecksum, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32
     }
-    fn destroy_heal_effect(&mut self, unit: u64) {
-        self.record(Trace::DestroyHealEffect, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn destroy_fire_effect(&mut self, unit: u64) {
-        self.record(Trace::DestroyFireEffect, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn destroy_conversion_effect(&mut self, unit: u64) {
-        self.record(Trace::DestroyConversionEffect, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         self.record(Trace::UnitStatsReset, 0, other, series, 0, &mut [0.0; 4]);
     }

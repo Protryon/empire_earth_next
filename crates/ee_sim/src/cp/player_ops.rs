@@ -30,17 +30,20 @@ pub(crate) fn finish_turn(
     cursor
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct BaseTile {
+    pub handle: u64,
+    pub id: u32,
+    pub tile: (i32, i32),
+}
+
 /// Bases eligible for SendToNearestBase, in the roster order used for
 /// both the capture and the tie-breaking input to MSVC sort.
-pub(super) fn base_tiles(
-    world: &crate::World,
-    owner: crate::world::PlayerView<'_>,
-    base: i32,
-) -> Vec<(u64, (i32, i32))> {
+pub(super) fn base_tiles(world: &crate::World, owner: crate::world::PlayerView<'_>, base: i32) -> Vec<BaseTile> {
     owner
         .units_in(world)
         .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() as u32 == base as u32))
-        .map(|u| (u.handle(), (u.rts_fields().mTileX, u.rts_fields().mTileY)))
+        .map(|u| BaseTile { handle: u.handle(), id: u.id(), tile: (u.rts_fields().mTileX, u.rts_fields().mTileY) })
         .collect()
 }
 
@@ -422,6 +425,7 @@ mod tests {
             u.unit.mUnitClass = ty;
             u.rts.mTileX = x;
             u.rts.mTileY = 4;
+            u.rts.mUnitID = x as u32;
             w.units_mut().insert(u, false)
         };
         let (first, a) = insert(33, Some(class));
@@ -431,7 +435,10 @@ mod tests {
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         let view = crate::world::PlayerView::from_player(&owner);
-        assert_eq!(base_tiles(&w, view, TYPE_DOCK), [(a, (33, 4)), (b, (-7, 4))]);
+        assert_eq!(
+            base_tiles(&w, view, TYPE_DOCK),
+            [BaseTile { handle: a, id: 33, tile: (33, 4) }, BaseTile { handle: b, id: (-7i32) as u32, tile: (-7, 4) }]
+        );
         assert!(base_tiles(&w, view, TYPE_AIRPORT).is_empty());
     }
 }

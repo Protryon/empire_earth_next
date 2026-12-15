@@ -1572,7 +1572,7 @@ mod tests {
     #[test]
     fn world_binding_is_local_to_its_interpreter_and_releases_the_config_borrow() {
         let mut gameplay = config(10);
-        gameplay.world = Some(crate::world::WorldRead::begin().publication());
+        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
         let script = LuaHost::new(gameplay);
         let replay = LuaHost::new(config(11));
         with_binding_read(script.ctx(), |world| {

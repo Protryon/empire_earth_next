@@ -57,8 +57,10 @@ fn world_once() {
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (_l, g, _o) = setup();
     world_once();
-    let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished(),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
     let session = ee_sim::world::game_hooks::test_shared();
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);

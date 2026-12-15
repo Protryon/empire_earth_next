@@ -25,7 +25,7 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 use crate::app::game_options::EeAppOptionsFields;
@@ -63,11 +63,6 @@ fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
     // SAFETY: a live player's record, as rts
     crate::gamecpp::records::pl_rts_mut(pl)
-}
-
-fn psaved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    // SAFETY: as prts
-    crate::gamecpp::records::saved(pl)
 }
 
 fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
@@ -234,12 +229,6 @@ mod rts {
 use rts::release_pending as rts_release_pending;
 pub(crate) use rts::remove_killed as rts_remove_killed;
 
-/// EEWorld::RemovePlayerFromTeams.
-fn remove_from_teams(w: P, id: u32) {
-    // SAFETY: the live world
-    super::teams::ee_gamecpp_world_teams_remove(w as *mut c_void, id as u32);
-}
-
 fn progress(step: usize) {
     crate::screens::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);
 }
@@ -337,13 +326,13 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
-pub fn clear_g_world() {
-    world_clear(super::global_objects::gWorld.as_mut_ptr() as P);
+pub fn clear_g_world(owner: &crate::sim_world::WorldCell) {
+    world_clear(owner, super::global_objects::gWorld.as_mut_ptr() as P);
 }
 
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
-fn world_clear(w: P) {
+fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let (session, class_count) = ee_sim::units::ffi::ee_units_world_clearing(true);
@@ -385,7 +374,7 @@ fn world_clear(w: P) {
     crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
-    ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+    owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
     if session.environment.calamities.loaded() {
         super::calamity_objects::calamity_destroy_all(&session.environment);
     }
@@ -622,17 +611,10 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     }
     let pl = player(w, id);
     world_mark_out(w, id);
-    remove_from_teams(w, id);
     let reveal = !options(w).mIsScenarioGame || won;
     let now =
         if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
-    ee_sim::units::player::with_player_mut(pl as u64, |player| {
-        if reveal {
-            player.rts.mSeesAll = true;
-        }
-        player.statistics.mEndTime = now;
-    })
-    .expect("live departing player");
+    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(pl as u64, id);
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -720,23 +702,26 @@ pub(crate) fn apply_engines(w: P) {
 }
 
 /// The teams of the state (StartGame's), or the teams rebuilt.
-fn start_teams(w: P) {
-    if super::teams::state_to_world() > 0 {
+fn start_teams(owner: &crate::sim_world::WorldCell, w: P) {
+    if super::teams::state_to_world(owner) > 0 {
         let mut i = num_players(w);
         while i <= 16 {
             if player(w, i) == 0 {
-                remove_from_teams(w, i);
+                owner
+                    .update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::remove_player_in(world, i));
             }
             i += 1;
         }
     } else {
-        super::teams::ee_gamecpp_world_teams_rebuild(w as *mut c_void, num_players(w) as u32);
+        let players = num_players(w);
+        owner.update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::rebuild_in(world, players));
+        ee_gamecpp_world_gaia_stances(w as *mut c_void);
     }
 }
 
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
-pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
+pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut c_void, st: *mut c_void, locked: bool) {
     let (w, st) = (w as P, st as P);
     let mut local: u32 = 0;
     let loaded = sf(st).mIsLoadedGame;
@@ -821,7 +806,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     apply_engines(w);
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
-    start_teams(w);
+    start_teams(owner, w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
@@ -1274,10 +1259,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
 pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: u32) {
     let w = w as P;
     let pl = player(w, id);
-    if !prts(pl).mObserverMode {
-        psaved(pl).mDisconnected = true;
-    }
-    remove_from_teams(w, id);
+    ee_sim::units::player_diplomacy::Departure::Disconnected.record(pl as u64, id);
     world_mark_out(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
     prts(pl).mSlot = SLOT_NONE;
 }

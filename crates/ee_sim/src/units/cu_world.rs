@@ -613,18 +613,33 @@ pub(super) fn matching_effect<H: CuHost + ?Sized>(
     kind: i64,
 ) -> Option<(usize, std::sync::Arc<crate::tech::area_records::AreaRecords>)> {
     let links = h.affecting_effects(unit)?;
-    for effect in links.items {
+    let graphic = matching_graphic(h, &links, kind)?;
+    Some((graphic, links.records))
+}
+
+fn matching_graphic(
+    h: &mut (impl CuHost + ?Sized),
+    links: &crate::tech::area_records::AreaLinks,
+    kind: i64,
+) -> Option<usize> {
+    for &effect in &links.items {
         let (effect_kind, graphic) = h.affecting_template(&links.records, effect);
         if i64::from(effect_kind) == kind {
-            return Some((crate::ids::AreaGraphicHandle::opt_raw(graphic), links.records));
+            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
         }
     }
     None
 }
 
 #[cfg(not(test))]
-pub fn immunity_graphic(unit: u64) -> Option<usize> {
-    get_effect(&mut crate::units::cu_body::game::Game::default(), unit, 3)
+pub fn immunity_graphic(unit: u64) -> Option<(crate::world::effects::Provider, usize)> {
+    use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+    let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let links = AreaLinks::capture(world, handle, UnitEffectList::Affecting)?;
+        Some((world.shared.effects, links))
+    })??;
+    let graphic = matching_graphic(&mut crate::units::cu_body::game::Game::default(), &links, 3)?;
+    Some((provider, graphic))
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
@@ -914,13 +929,71 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
+/// Each graphic uses its own sentinel. Read the handle and renderer
+/// together, destroy outside the arena, then clear the field as before.
+#[derive(Clone, Copy)]
+pub(super) enum AttachedEffect {
+    Heal,
+    Fire,
+    Conversion,
+}
+
+impl AttachedEffect {
+    fn handle(self, unit: &crate::world::Unit) -> Option<crate::world::effects::EffectHandle> {
+        let c = &unit.complex;
+        let (value, empty) = match self {
+            Self::Heal => (c.mHealEffect.mValue, u32::MAX),
+            Self::Conversion => (c.mConversionEffect.mValue, u32::MAX),
+            Self::Fire => (c.mFireEffect.mValue, 0),
+        };
+        (value != empty).then_some(crate::world::effects::EffectHandle(value))
+    }
+
+    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        #[cfg(not(test))]
+        {
+            let Some((provider, handle)) = h.read_record(unit, self) else { return };
+            provider.destroy(handle);
+        }
+        #[cfg(test)]
+        {
+            use super::cu_records::Trace;
+            let (query, destroy) = match self {
+                Self::Heal => (Query::NoHealEffect, Trace::DestroyHealEffect),
+                Self::Conversion => (Query::NoConversion, Trace::DestroyConversionEffect),
+                Self::Fire => (Query::FireEffect, Trace::DestroyFireEffect),
+            };
+            let value = h.read_record(unit, query);
+            let active = match self {
+                Self::Fire => value as u32 != 0,
+                Self::Heal | Self::Conversion => value == 0,
+            };
+            if !active {
+                return;
+            }
+            h.record(destroy, unit, 0, 0, 0, &mut [0.; 4]);
+        }
+        let field = match self {
+            Self::Heal => Field::ClearHeal,
+            Self::Conversion => Field::ClearConversion,
+            Self::Fire => Field::ClearFire,
+        };
+        h.write_record(unit, Change::Field(field));
+    }
+}
+
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for AttachedEffect {
+    type Value = Option<(crate::world::effects::Provider, crate::world::effects::EffectHandle)>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let handle = self.handle(crate::units::rec::unit_in(world, unit)?)?;
+        Some((world.shared.effects, handle))
+    }
+}
+
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.
 pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::NoConversion) == 0 {
-        s.h.destroy_conversion_effect(s.unit);
-        s.h.write_record(s.unit, Change::Field(Field::ClearConversion));
-    }
+    AttachedEffect::Conversion.release(h, unit);
 }
 
 /// `SetHolder(other)`: the unit that holds this one, the references swapped.

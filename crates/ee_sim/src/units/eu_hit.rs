@@ -133,7 +133,7 @@ pub mod game {
     };
     use std::ffi::c_void;
 
-    fn gate_effect(unit: u64, carrier: bool) {
+    fn gate_effect(provider: crate::world::effects::Provider, unit: u64, carrier: bool) {
         let (target, fx) = rec::with_unit_and_class(unit, |w, u, cls| {
             let fx = cls.map_or(0, |c| c.links.mDamageEffect.raw() as u64);
             let target = u.unit.mComplexUnit.and_then(|id| w.units().get(id)).map_or(0, |head| {
@@ -147,7 +147,7 @@ pub mod game {
             (target, fx)
         })
         .unwrap_or_default();
-        host_fwd::create_unit_effect(target, fx, false);
+        host_fwd::create_unit_effect(provider, target, fx, false);
     }
 
     fn react_if_idle(unit: u64) {
@@ -278,7 +278,7 @@ pub mod game {
             crate::units::player_events::UnitAlert::Attack(attacker).post(self.0);
         }
         fn damage_effect(&mut self, points: i32) {
-            let Some((effect, gate, input, trace)) = rec::with_unit_and_class(self.0, |w, u, c| {
+            let Some((provider, effect, gate, input, trace)) = rec::with_unit_and_class(self.0, |w, u, c| {
                 let class = c?;
                 let effect = class.links.mDamageEffect.raw() as u64;
                 if effect == 0
@@ -295,6 +295,7 @@ pub mod game {
                     threshold: w.shared.graphic_effects.active_fields(effect).unwrap_or_default().mParam2,
                 };
                 Some((
+                    w.shared.effects,
                     effect,
                     class.fields.mCategory == GATE,
                     input,
@@ -308,23 +309,25 @@ pub mod game {
                 return;
             }
             if gate {
-                gate_effect(self.0, false);
-                gate_effect(self.0, true)
+                gate_effect(provider, self.0, false);
+                gate_effect(provider, self.0, true)
             } else {
-                fwd::unit_effect(self.0, effect, false)
+                host_fwd::create_unit_effect(provider, self.0, effect, false);
             }
         }
         fn impact(&mut self, sparks: bool) {
-            let effect = rec::with_unit_class(self.0, |_, c| {
-                if sparks && !c.links.mImpactSparksEffect.is_null() {
-                    c.links.mImpactSparksEffect.raw() as u64
+            if let Some((provider, effect)) = rec::with_unit_and_class(self.0, |w, _, c| {
+                let c = c?;
+                let effect = if sparks && !c.links.mImpactSparksEffect.is_null() {
+                    c.links.mImpactSparksEffect
                 } else {
-                    c.links.mImpactBloodEffect.raw() as u64
-                }
+                    c.links.mImpactBloodEffect
+                };
+                (!effect.is_null()).then_some((w.shared.effects, effect))
             })
-            .unwrap_or_default();
-            if effect != 0 {
-                fwd::unit_effect(self.0, effect, false)
+            .flatten()
+            {
+                host_fwd::create_unit_effect(provider, self.0, effect.raw() as u64, false);
             }
         }
         fn store_points(&mut self, points: i32) {

@@ -102,8 +102,7 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
 
 #[cfg(not(test))]
 pub(crate) fn plan_group<G: crate::scenario::entry::ScenarioGame>(state: &mut EeScenarioRunState, action: i32) {
-    group_obj::set_goal(&mut go::GameGroups, state.mGroup, state.mGroupGoal, false);
-    group_obj::with_fields_mut(state.mGroup as u64, |f| f.mAction = action);
+    group_obj::order_goal(&mut go::GameGroups, state.mGroup, state.mGroupGoal, false, Some(action));
     ag::ee_units_ag_plan(G::GROUP_MARKER, state.mGroup as u64);
 }
 
