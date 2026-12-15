@@ -227,6 +227,27 @@ fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
 
+/// The receiving player and whether the source and destination have
+/// different owners at the moment movement was copied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PassengerTransfer {
+    pub player: u64,
+    pub conversion: bool,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn copy_movement(self, other: u64) -> PassengerTransfer {
+        if self.handle != other && other != 0 && self.key.is_some() {
+            CopyStep::Movement.apply_in(self.world, [self.handle, other]);
+        }
+        let units = self.world.units();
+        let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
+        let src = units.get_by_handle(other).map(|u| u.rts.mPlayer);
+        // A missing record is distinct from an existing unit without a player.
+        PassengerTransfer { player: super::rec::player_handle_in(self.world, dst.flatten()), conversion: dst != src }
+    }
+}
+
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
 pub fn copy_from<H: CuHost + ?Sized>(
@@ -234,7 +255,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     unit: u64,
     other: u64,
     rts: u64,
-    transfer_passengers: impl FnOnce(&mut H),
+    transfer_passengers: impl FnOnce(&mut H, PassengerTransfer),
 ) {
     let s = &mut S { h, unit };
     let pair = [unit, other];
@@ -270,8 +291,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
         && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
     s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
     s.h.update_camouflage_command(s.unit);
-    s.h.copy_step(pair, CopyStep::Movement);
-    transfer_passengers(s.h);
+    let owners = s.h.copy_movement(pair);
+    transfer_passengers(s.h, owners);
     s.h.take_over_load(s.unit, other);
     let mut i = 0;
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {

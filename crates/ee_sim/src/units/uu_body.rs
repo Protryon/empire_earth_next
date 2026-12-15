@@ -905,11 +905,10 @@ fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, ap
 /// a conversion).
 fn move_passengers<H: UbHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    player: u64,
     container: u64,
     mut transfer: impl FnMut(&mut H, u64, u64),
 ) {
-    let player = h.placement(unit).player;
     // Transferring may change the cargo list, so pop one at a time.
     while let Some(cargo) = h.unload_last(container) {
         transfer(h, cargo, player);
@@ -1091,10 +1090,11 @@ pub mod game {
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
-            crate::units::unit_calls::game::copy_from(unit, source, |other, conversion| {
+            crate::units::unit_calls::game::copy_from(unit, source, |other, owners| {
+                let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
                 let mut child = Game::new(&mut *self.commands);
-                move_passengers(&mut child, unit, other, |h, mut cargo, player| {
+                move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
                         let id = i64::from(h.player_id(player));
                         cargo = convert_unit(h, cargo, id, true);
@@ -1617,7 +1617,7 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(unit: u64, container: u64) {
-        move_passengers(&mut Game::new(()), unit, container, |_, cargo, _| {
+        move_passengers(&mut Game::new(()), 0, container, |_, cargo, _| {
             board(unit, cargo, false);
         });
     }

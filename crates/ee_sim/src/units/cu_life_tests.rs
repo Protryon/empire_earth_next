@@ -108,7 +108,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(Trace::GoalClone, 40, 0, 41)
         .answer(Trace::Read(Query::Container), 0, 0, 90);
     let mut transferred = None;
-    copy_from(&mut h, 1, other, 8, |h| transferred = Some(h.log.len()));
+    copy_from(&mut h, 1, other, 8, |h, _| transferred = Some(h.log.len()));
     let transfer = transferred.expect("transfer called after movement");
     assert_eq!(h.count(Trace::CopyLocation), 1);
     assert_eq!(h.copies[1], (h.at(Trace::CopyLocation) + 1, CopyStep::State { same_size: true }));
@@ -145,7 +145,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
     h.source.mHomeBase = Some(crate::ids::UnitId::from_parts(7, 1));
     h.source.mU0DC.x = 123.5;
     h.source.mIsDisabled = true;
-    copy_from(&mut h, 1, 7, 8, |_| {});
+    copy_from(&mut h, 1, 7, 8, |_, _| {});
     let dst = &h.record;
     assert_eq!((dst.mLastHitPoints, dst.mPower, dst.mFlightTime, dst.mReloadTimer), (75, 20, 20, 25));
     assert_eq!(dst.mHomeBase, h.source.mHomeBase);
@@ -156,7 +156,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
 #[test]
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let mut h = Mock::default();
-    copy_from(&mut h, 1, 7, 8, |_| {});
+    copy_from(&mut h, 1, 7, 8, |_, _| {});
     assert_eq!(h.copies[1].1, CopyStep::State { same_size: false });
     let ops: Vec<_> = h
         .log
@@ -621,4 +621,28 @@ fn copy_queues_preserves_absent_paths_and_clones_existing_ones() {
     let u = world.units().get(target).unwrap();
     assert_eq!(u.complex.mBuildQueue.len(), 1);
     assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[2.; 3]]);
+}
+
+#[test]
+fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
+    use crate::units::step::UnitStep;
+    use crate::world::{player::Player, Unit};
+    let mut w = crate::World::new();
+    let p = crate::ids::PlayerId::new(1).unwrap();
+    w.set_player(p, Box::new(Player::new()));
+    let mut source = Box::new(Unit::new(true));
+    source.complex.mLastMapPosition.x = 4.5;
+    let (key, src) = w.units_mut().insert(source, true);
+    let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let same = UnitStep::new(&mut w, dst, false).copy_movement(src);
+    assert_eq!(same, PassengerTransfer::default());
+    assert_eq!(w.units().get(id).unwrap().complex.mLastMapPosition.x, 4.5);
+    w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(p);
+    let owners = UnitStep::new(&mut w, dst, false).copy_movement(src);
+    assert_eq!(owners, PassengerTransfer { player: w.player_handle(p), conversion: true });
+    w.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(p);
+    assert!(owners.conversion);
+    assert!(!UnitStep::new(&mut w, dst, false).copy_movement(src).conversion);
+    w.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    assert!(UnitStep::new(&mut w, dst, false).copy_movement(0).conversion);
 }

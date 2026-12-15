@@ -419,6 +419,18 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     #[cfg(test)]
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
 
+    fn copy_movement(&mut self, handles: [u64; 2]) -> crate::units::cu_life::PassengerTransfer {
+        #[cfg(not(test))]
+        {
+            crate::units::step::UnitStep::live(handles[0], |step| step.copy_movement(handles[1]))
+        }
+        #[cfg(test)]
+        {
+            self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
+            Default::default()
+        }
+    }
+
     #[cfg(not(test))]
     fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
         if handles[0] == handles[1] || handles.contains(&0) {

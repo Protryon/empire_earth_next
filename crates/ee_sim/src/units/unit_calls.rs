@@ -36,7 +36,7 @@ pub mod game {
 
     /// Copying a transport can recursively convert its passengers. Resolve
     /// object kinds first, then compare the players only at the transfer step.
-    pub(crate) fn copy_from(unit: u64, source: u64, transfer: impl FnOnce(u64, bool)) {
+    pub(crate) fn copy_from(unit: u64, source: u64, transfer: impl FnOnce(u64, cu_life::PassengerTransfer)) {
         let other = rec::with_world_unit(unit, |w, dst| {
             if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
                 return None;
@@ -57,13 +57,7 @@ pub mod game {
             unit,
             other,
             source,
-            |_| {
-                let different = rec::with_units(|units| {
-                    let player = |u| units.id_of_handle(u).and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
-                    player(other) != player(unit)
-                });
-                transfer(other, different);
-            },
+            |_, owners| transfer(other, owners),
         );
     }
 
