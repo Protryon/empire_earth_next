@@ -53,8 +53,11 @@ pub(super) fn register_loaded_sound((sample, instance): (u32, u32), register: im
     }
 }
 
-pub(super) fn effect_technology(id: Option<ScenarioElementId>) -> Option<i32> {
-    crate::scenario::store::with_effect(id?, |e| e.mFields.mTechnology)
+pub(super) fn effect_technology(
+    store: &crate::scenario::store::ScenarioStore,
+    id: Option<ScenarioElementId>,
+) -> Option<i32> {
+    Some(store.element(id?)?.as_effect()?.mFields.mTechnology)
 }
 
 #[cfg(test)]
@@ -68,16 +71,18 @@ mod effect_tech_tests {
     }
     use super::*;
 
-    /// WX_TECH_NEEDS_MEDIA / WX_TECH_LOAD_MEDIA / WX_TECH_REPLACE_QUEUED read the running effect's technology from
-    /// the scenario store by its element id (the context's `effect`), as the game's runs set it.
+    /// Only a live effect in the supplied scenario can supply a technology.
     #[test]
     fn the_running_effect_s_technology_is_read_by_its_id() {
         use crate::scenario::{lists::ScenarioElementKind, store};
-        let id = store::new_element(ScenarioElementKind::Effects);
-        store::with_effect_mut(id, |e| e.mFields.mTechnology = 37).expect("live effect");
-        assert_eq!(effect_technology(Some(id)), Some(37));
-        store::remove_element(id);
-        assert_eq!(effect_technology(Some(id)), None);
-        assert_eq!(effect_technology(None), None);
+        let mut store = store::ScenarioStore::default();
+        let id = store.new_element(ScenarioElementKind::Effects);
+        store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mTechnology = 37;
+        assert_eq!(effect_technology(&store, Some(id)), Some(37));
+        store.remove_element(id);
+        assert_eq!(effect_technology(&store, Some(id)), None);
+        let other = store.new_element(ScenarioElementKind::Conditions);
+        assert_eq!(effect_technology(&store, Some(other)), None);
+        assert_eq!(effect_technology(&store, None), None);
     }
 }
