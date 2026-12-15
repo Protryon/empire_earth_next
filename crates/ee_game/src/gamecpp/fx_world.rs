@@ -225,12 +225,13 @@ fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
-    let unit = ask_effect_unit(ask);
-    ee_sim::units::dm_body::has_doppelganger(
-        &mut ee_sim::units::dm_body::game::Game::default(),
-        super::records::unit_tile(unit as P) as u64,
-        unit as u64,
-    )
+    use super::records::{read_unit, UnitKey};
+    let handle = ask_effect_unit(ask);
+    read_unit(UnitKey::Handle(handle as P), |world, unit| {
+        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
+    })
+    .unwrap_or(false)
 }
 /// Fetch the collision registry alongside the farm's complex unit. Both the
 /// renderer lookup and SetScaledModel run after releasing the World borrow.
