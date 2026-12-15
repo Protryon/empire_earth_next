@@ -313,6 +313,10 @@ pub mod game {
     }
 
     impl<T> AreaBounds for Game<T> {
+        fn hull_contains(&mut self, x: i32, y: i32) -> bool {
+            let p = crate::astar::hull::EeHullPoint::new(x, y);
+            crate::astar::world_view::read_world(|w| crate::astar::area_ops::hull_contains_in(w, self.herd, p))
+        }
         fn hull_bounds(&mut self) -> EeHerdRect {
             bounds(self.herd)
         }
