@@ -55,9 +55,7 @@ enum Trace {
     TechClass,
     TechNode,
     TileHeight,
-    TileX,
-    TileY,
-    TownPatrolGroup,
+    TownPatrolPoint,
     UnitBlocks,
     UnitTypeOf,
     UpgradeCreationSound,
@@ -138,10 +136,6 @@ impl UhHost for Mock {
         self.created = Some(transform);
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_nearest(&mut self, _group: u64, x: i32, y: i32) -> u64 {
-        self.rust.push("nearest");
-        (x * 100 + y) as u64
-    }
     fn pg_new(&mut self) -> u64 {
         self.rust.push("new");
         70
@@ -179,11 +173,7 @@ impl UhHost for Mock {
 
 #[test]
 fn the_town_patrol_point_is_the_routes_nearest() {
-    let mut h = Mock::default()
-        .answer(Trace::TownPatrolGroup, 0, 40, 0, 41)
-        .answer(Trace::TileX, 5, 0, 0, 3)
-        .answer(Trace::TileY, 5, 0, 0, 4)
-        .answer(Trace::ObjectId, 0, 304, 0, 77);
+    let mut h = Mock::default().answer(Trace::TownPatrolPoint, 5, 40, 0, 77);
     assert_eq!(town_patrol_point(&mut h, 5, 40), Some(77));
     let mut h = Mock::default();
     assert_eq!(town_patrol_point(&mut h, 5, 0), None);
@@ -479,9 +469,6 @@ impl UnitProperties for Mock {
         self.record(Trace::TileHeight, 0, tile, 0, 0);
         self.floats.get(&Trace::TileHeight).copied().unwrap_or_default()
     }
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
-        [self.record(Trace::TileX, unit.into(), 0, 0, 0) as i32, self.record(Trace::TileY, unit.into(), 0, 0, 0) as i32]
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
     }
@@ -582,8 +569,9 @@ impl UnitOrders for Mock {
     fn load_valid(&mut self, goal: u64) -> bool {
         self.record(Trace::LoadValid, 0, goal, 0, 0) != 0
     }
-    fn town_patrol_group(&mut self, town: u64) -> u64 {
-        self.record(Trace::TownPatrolGroup, 0, town, 0, 0) as u64
+    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
+        let point = self.record(Trace::TownPatrolPoint, unit.into(), town, 0, 0);
+        (point != 0).then_some(point as u32)
     }
     fn add_patrol_group(&mut self, player: u64, group: u64) {
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);

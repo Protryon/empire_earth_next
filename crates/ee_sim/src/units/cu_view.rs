@@ -131,9 +131,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn tile_height(&mut self, tile: u64) -> f32 {
         rec::with_tile_mut(tile, |t| t.height()).unwrap_or(0.)
     }
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
-        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
     }
