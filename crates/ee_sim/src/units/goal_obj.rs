@@ -68,15 +68,6 @@ pub fn goal_set_b1d_in(w: &mut World, goal: u64, value: bool) {
     }
 }
 
-/// Sets a goal object's `mB1D` flag.
-pub fn goal_set_b1d(goal: u64, value: bool) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.b1d = value;
-        }
-    });
-}
-
 /// A goal object's `mPathAttempts` in `w` (0 for none/stale).
 pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
     w.goals().get_raw(goal).map_or(0, |x| x.path_attempts)
