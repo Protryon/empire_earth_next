@@ -51,7 +51,8 @@ pub trait RestHost {
     /// Reattach to the AI and return the group to leave when there is no pending work.
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
-    fn town_patrol(&mut self, town: u64) -> u64;
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
     fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
@@ -306,12 +307,34 @@ pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, player: u64, unit: u64) -
     outcome
 }
 
+/// Fetch the list entry and patrol link together after each callback.
+pub(super) struct UnpatrolledTown(pub usize);
+impl crate::units::player::PlayerQuery for UnpatrolledTown {
+    type Output = Option<u64>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let lists = world.player_by_handle(player)?.lists.as_deref()?;
+        let &town = lists[PlayerList::Towns].get(self.0)?;
+        (town != 0 && world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_none()).then_some(town)
+    }
+}
+
+struct OwnsPatrol(u64);
+impl crate::units::player::PlayerQuery for OwnsPatrol {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        lists[PlayerList::Towns]
+            .iter()
+            .filter_map(|&town| world.towns().get(town)?.town.mPatrolGroup)
+            .any(|id| id.to_raw() == self.0)
+    }
+}
+
 /// `RefreshTownGroups`: each town without a patrol group gets one, the last first.
 pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let n = h.towns(p).len();
     for i in (0..n).rev() {
-        let town = h.list_at(p, PlayerList::Towns, i);
-        if town != 0 && h.town_patrol(town) == 0 {
+        if let Some(town) = h.unpatrolled_town(p, i) {
             h.refresh_town(town);
         }
     }
@@ -436,8 +459,7 @@ pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> 
         if group == 0 || !h.pg_is_town_patrol(group) {
             continue;
         }
-        let towns = h.towns(p);
-        if towns.iter().any(|&t| t != 0 && h.town_patrol(t) == group) {
+        if h.owns_town_patrol(p, group) {
             continue;
         }
         for point in h.pg_points(group) {
@@ -884,8 +906,13 @@ pub mod game {
                 unit,
             );
         }
-        fn town_patrol(&mut self, town: u64) -> u64 {
-            crate::astar::objects::town_patrol(town).map_or(0, crate::ids::PatrolGroupId::to_raw)
+        fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+            use crate::units::player::PlayerQuery;
+            UnpatrolledTown(index).query(player)
+        }
+        fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
+            use crate::units::player::PlayerQuery;
+            OwnsPatrol(group).query(player)
         }
         fn set_town_patrol(&mut self, town: u64, group: u64) {
             crate::astar::objects::with_town_fields_mut(town, |t| {

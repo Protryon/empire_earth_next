@@ -80,13 +80,6 @@ impl EventEffects for Fake {
     fn class_info(&mut self, _index: u32) -> Option<EventClass> {
         Some(EventClass { handle: CLASS, unit_type: self.class.mUnitType })
     }
-    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
-        if target.unit_type < 10 {
-            self.upgrade(target.player, target.unit_type as usize)
-        } else {
-            None
-        }
-    }
     fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
         self.upgrades.push((player, index));
         self.upgrade_slot
@@ -210,12 +203,6 @@ impl EventEffects for Fake {
         self.replaced.push((request.unit, request.player as i32, request.class));
         self.replacement
     }
-    fn set_range(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
-    fn set_velocity(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
-        self.paths.push(set);
-        self.path_members.clone()
-    }
 }
 
 impl EvHost for Fake {
@@ -251,9 +238,6 @@ impl EvHost for Fake {
             }),
         )
     }
-    fn set_name(&mut self, upgrade: Option<StatsHandle>, id: f32) {
-        self.names.push((upgrade, id));
-    }
     fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
         self.class_sets.get(&set).cloned().unwrap_or_default()
     }
@@ -264,12 +248,30 @@ impl EvHost for Fake {
     fn with_player_fields<R: Default>(&mut self, _player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         f(&mut self.player)
     }
-    fn with_upgrade_fields<R: Default>(
-        &mut self,
-        upgrade: Option<StatsHandle>,
-        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
-    ) -> R {
-        upgrade.map(|_| f(&mut self.upgrade)).unwrap_or_default()
+    type Upgrades = Self;
+    fn edit_upgrades<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        edit(self)
+    }
+}
+impl UpgradeEdits for Fake {
+    fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields> {
+        upgrade.map(|_| self.upgrade.as_mut())
+    }
+    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
+        if target.unit_type < 10 {
+            self.upgrade(target.player, target.unit_type as usize)
+        } else {
+            None
+        }
+    }
+    fn set_range(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
+    fn set_velocity(&mut self, _upgrade: Option<StatsHandle>, _value: f32) {}
+    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
+        self.paths.push(set);
+        self.path_members.clone()
+    }
+    fn set_name(&mut self, upgrade: Option<StatsHandle>, id: f32) {
+        self.names.push((upgrade, id));
     }
 }
 
@@ -373,6 +375,26 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn tree_events_resolve_staged_players_and_reject_stale_units() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 5;
+    let actor = EventActor::from_tree(&world, tree, None);
+    assert_eq!((actor.player_index, actor.player, actor.unit), (5, 0, 0));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    let player = world.register_unplaced_player(player);
+    world.tech_mut().tree_fields_mut(tree).mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    let actor = EventActor::from_tree(&world, tree, Some(id));
+    assert_eq!((actor.player_index, actor.player, actor.unit), (2, player, handle));
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    assert_eq!(EventActor::from_tree(&world, tree, Some(id)).unit, 0);
+}
+
+#[test]
 fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -452,6 +474,37 @@ fn line_of_sight_turns_sight_off_changes_it_and_on_again() {
     trigger(&mut h, 0, 1, 0, PLAYER, 0);
     assert_eq!(h.sight, [(0x10, false), (0x10, true)]);
     assert_eq!(h.upgrade.mLineOfSight, 9.0);
+}
+
+#[test]
+fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
+    use crate::world::{UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let own = crate::ids::ClassId::new(0);
+    let projectile = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mMaxVelocity = 4.;
+    class.fields.mAcceleration = 6.;
+    class.links.mProjectileClass = Some(projectile);
+    world.unit_classes_mut().insert(own, class);
+    let mut shot = UnitClass::new();
+    shot.fields.mAcceleration = 2.;
+    world.unit_classes_mut().insert(projectile, shot);
+    let handle = world.register_upgrade(UnitClassUpgrade::new(Some(own)));
+    let slot = StatsHandle::from_u64(handle);
+    world.set_velocity(slot, 2.);
+    world.set_range(slot, 8.);
+    let fields = world.fields(slot).unwrap();
+    assert_eq!(fields.mAcceleration, 3.);
+    assert_eq!(fields.mRange, 8.);
+    assert!((fields.mLaunchSpeed - 4.).abs() < 0.0001);
+    world.scenario_ev_text = b"Remembered\0".to_vec();
+    let missing = (0..=u16::MAX).find(|&id| ee_base::util::strings::resource_string(id).is_none()).unwrap();
+    world.set_name(slot, f32::from(missing));
+    assert_eq!(world.upgrade(handle).unwrap().name().bytes(), b"Remembered");
+    world.remove_upgrade(handle);
+    world.set_range(slot, 12.);
+    assert!(world.fields(slot).is_none());
 }
 
 #[test]
@@ -607,8 +660,7 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
     assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
     assert!(table.effect_by_index(2).is_none());
     let (count, first) = table.event_step(0, Some(0), None);
-    let mut table = table;
-    table.set_events_enabled(false);
+    let _paused = table.suppress();
     let second = table.event_step(0, Some(1), None).1.unwrap();
     assert_eq!(count, 2);
     assert!(first.unwrap().enabled);
@@ -651,15 +703,43 @@ fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_
 }
 
 #[test]
+fn absent_research_slot_releases_the_event_gate_on_early_return() {
+    fn first_slot(world: &mut crate::World) -> Option<EventStep> {
+        let _paused = world.tech().events.suppress();
+        let slot = world.tech().events.event_step(0, Some(0), None).1?;
+        assert!(!slot.enabled);
+        Some(slot)
+    }
+    let mut world = crate::World::new();
+    assert!(first_slot(&mut world).is_none());
+    assert!(world.tech().events.enabled());
+    world.tech_mut().events.events.push(EeScenarioEvent { mNumEffects: 1, effects: vec![0], ..Default::default() });
+    assert!(first_slot(&mut world).is_some());
+    assert!(world.tech().events.enabled());
+}
+
+#[test]
 fn event_suppression_is_local_to_the_world() {
     let mut first = crate::World::new();
     let second = crate::World::new();
-    assert!(!first.event_table.suppressed);
-    first.event_table.set_events_enabled(false);
-    assert!(first.event_table.suppressed);
-    assert!(!second.event_table.suppressed);
-    first.event_table.set_events_enabled(true);
-    assert!(!first.event_table.suppressed);
+    assert!(first.tech().events.enabled());
+    let paused = first.tech().events.suppress();
+    assert!(!first.tech().events.enabled());
+    assert!(second.tech().events.enabled());
+    {
+        let _inner = first.tech().events.suppress();
+        assert!(!first.tech().events.enabled());
+    }
+    assert!(!first.tech().events.enabled());
+    let mut replacement = EvTable::default();
+    replacement.events.push(EeScenarioEvent { mID: 88, ..Default::default() });
+    first.tech_mut().events.install(replacement);
+    first.clear();
+    assert_eq!(first.tech().events.event_by_id(0).unwrap().mID, 88);
+    assert!(!first.tech().events.enabled());
+    drop(paused);
+    assert!(first.tech().events.enabled());
+    assert!(second.tech().events.event_by_id(0).is_none());
 }
 
 #[test]

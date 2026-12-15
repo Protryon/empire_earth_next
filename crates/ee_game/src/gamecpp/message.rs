@@ -539,7 +539,7 @@ fn load_unit_data(m: P) {
             if crate::tech_tree::objects::class_at(i64::from(hack)) == 0 {
                 return;
             }
-            let players = super::records::PlayerRoster::capture();
+            let players = super::records::PublishedWorld::capture();
             let shared = crate::sim_world::shared();
             for i in 1..players.count {
                 shared.preload.post_media(

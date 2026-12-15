@@ -80,17 +80,18 @@ impl CuMoreHost for Mock {
         self.record(key, 1, 0, 0, 0, &mut f);
         f[0]
     }
-    fn top_point_of(&mut self, target: u64) -> Option<[f32; 3]> {
+    fn target_point(&mut self, target: u64) -> TargetPoint {
         let mut f = [0.; 4];
-        (self.record(Trace::TopPointOf, 1, target, 0, 0, &mut f) != 0).then_some([f[0], f[1], f[2]])
+        if self.record(Trace::TopPointOf, 1, target, 0, 0, &mut f) != 0 {
+            TargetPoint::ModelTop([f[0], f[1], f[2]])
+        } else {
+            self.record(Trace::PositionOf, 1, target, 0, 0, &mut [0.; 4]);
+            TargetPoint::Position([0.; 3])
+        }
     }
     fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
         self.record(Trace::ApplyOf, 1, target, 0, 0, &mut [point[0], point[1], point[2], 0.]);
         point
-    }
-    fn target_position(&mut self, target: u64) -> [f32; 3] {
-        self.record(Trace::PositionOf, 1, target, 0, 0, &mut [0.; 4]);
-        [0.; 3]
     }
     fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
         self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
@@ -193,6 +194,10 @@ fn facing_a_target() {
     face_target(&mut h, 1, 9);
     assert_eq!(h.asked(Trace::ApplyOf).4, [2.0, 4.0, 3.0, 0.0]);
     assert!(!h.ops().contains(&Trace::PositionOf));
+    let mut h = Mock::default();
+    face_target(&mut h, 1, 9);
+    assert!(h.ops().windows(2).any(|pair| pair == [Trace::TopPointOf, Trace::PositionOf]));
+    assert!(!h.ops().contains(&Trace::ApplyOf));
 }
 
 #[test]

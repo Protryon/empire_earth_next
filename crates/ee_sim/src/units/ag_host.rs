@@ -2,6 +2,7 @@
 
 #![cfg(not(test))]
 
+use crate::units::rec::write_complex;
 use std::ffi::c_void;
 
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
@@ -142,10 +143,10 @@ impl AgHost for AgGame {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
-        with_complex_fields(u, |c| c.mIsSpecialAttack = v);
+        write_complex(u, |c| c.mIsSpecialAttack = v);
     }
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        with_complex_fields(u, |c| {
+        write_complex(u, |c| {
             if let Some(s) = slot {
                 c.mFormationSlot = s;
             }
@@ -432,16 +433,10 @@ const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
 /// complex unit's (`mComplexUnit`), its class's and its stats'.
 // ---- the records in place (the units' state lane, round 1)
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
-use crate::units::unit_fields::EeUnitsComplexUnitFields;
 
 /// An active group's record (`EeUnitsActiveGroupFields`), for one access.
 fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields) -> R) -> R {
     go::with_fields_mut(g, f)
-}
-
-/// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
-fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    crate::units::rec::with_unit_mut(u, |unit| f(&mut unit.complex));
 }
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)

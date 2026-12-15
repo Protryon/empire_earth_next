@@ -195,7 +195,7 @@ pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
 
 /// The current game time (`gPhysics->mGameTime`; 0 without a world), read outside `with_queue`.
 pub fn game_time_now() -> u32 {
-    goal_obj::game_time()
+    crate::units::rec::current_tick().game_time as u32
 }
 
 /// Resizes `u`'s owned goal queues to `new_len` (deleting dropped queues' goals or allocating empty queues).

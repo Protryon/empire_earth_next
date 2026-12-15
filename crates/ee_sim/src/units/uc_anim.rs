@@ -395,10 +395,9 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     });
     if timer.due != 0 && state.hit_points > 0 {
         let mut healed = false;
-        let count = h.passenger_count(unit);
-        for i in 0..count {
-            // The previous hit-point update can change the next cargo's state.
-            let Some((cargo, input)) = h.healing_input(unit, i) else { continue };
+        let mut scan = GarrisonScan::new(unit);
+        while !scan.finished() {
+            let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
             let change = ee_combat_heal_captured(&input);
             if change.set != 0 {
                 h.set_unit_hit_points(cargo, change.hit_points);

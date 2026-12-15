@@ -442,7 +442,7 @@ pub mod game {
 
     impl<C> Host for GameHost<C> {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            crate::units::store::with_store(|s| s.get(id).copied())
+            crate::units::store::live_record(id)
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
             // Freeze all IDs before an order can change membership.

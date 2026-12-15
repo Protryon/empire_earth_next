@@ -154,7 +154,7 @@ pub(in crate::ai) fn enemy_near_all(
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event
 /// improves a citizen's gathering (effect kind 2 on the citizen classes 0x20, 0x1e0, attributes 0x1a-0x1d, 0x1f-0x21).
 pub(super) fn citizen_upgrade(world: &crate::World, event_id: i32) -> bool {
-    let table = &world.event_table;
+    let table = &world.tech().events;
     let Some(event) = table.event_by_id(event_id) else { return false };
     event.effects.iter().take(event.mNumEffects as usize).any(|&id| {
         table.effect_by_index(id as u32).is_some_and(|effect| {
