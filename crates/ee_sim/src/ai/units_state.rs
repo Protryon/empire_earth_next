@@ -137,6 +137,14 @@ impl super::CpHandle {
         self.units_in(world).is_some_and(|s| s.reflex_held && s.held.contains(&id))
     }
 
+    /// None suppresses the response. Otherwise the flag says whether the
+    /// personality may choose militia instead of a danger zone.
+    pub(crate) fn danger_response(self, world: &crate::World, unit: Option<i32>) -> Option<bool> {
+        let Some(state) = self.units_in(world) else { return Some(true) };
+        let held = unit.is_some_and(|id| state.held.contains(&id));
+        (state.reflex_danger && (!held || state.reflex_held)).then_some(state.reflex_militia)
+    }
+
     /// Install the arena entry and its key in the same exclusive world borrow.
     pub(super) fn ensure_units(self, world: &mut crate::World) -> UnitsStateId {
         if let Some(key) = self.units_key(world) {
@@ -976,6 +984,23 @@ mod tests {
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
         assert!(!cp.held_for_reflex(&world, 42));
+    }
+
+    #[test]
+    fn citizen_response_respects_held_militia_and_danger_switches() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        assert_eq!(cp.danger_response(&world, Some(42)), Some(true));
+        let key = cp.ensure_units(&mut world);
+        let s = world.ai_units_states_mut().get_mut(key).unwrap();
+        s.held.insert(42);
+        s.reflex_militia = false;
+        assert_eq!(cp.danger_response(&world, Some(42)), None);
+        assert_eq!(cp.danger_response(&world, None), Some(false));
+        world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
+        assert_eq!(cp.danger_response(&world, Some(42)), Some(false));
+        world.ai_units_states_mut().get_mut(key).unwrap().reflex_danger = false;
+        assert_eq!(cp.danger_response(&world, Some(43)), None);
     }
 
     #[test]
