@@ -5,7 +5,9 @@
 //! "TEST UI cast <enum> <result> at <x> <y>", then every second while a calamity of that class lives "TEST UI
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
-use crate::gamecpp::records::visit_player_units;
+use crate::gamecpp::records::{cal_fields, ref_of, visit_player_units};
+use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
@@ -47,13 +49,17 @@ pub fn run(class_enum: i64, offset: i64) {
     let mut result = "no-class";
     let (mut x, mut y) = (0i64, 0i64);
     host::with_write_lock(|scope| {
-        let count = Call::new(Op::CalamityCount).go();
-        for row in 0..count {
-            let c = Call::new(Op::CalamityClass).i(&[row]).run();
-            if c.result == 0 || c.i(1) != class_enum {
+        let Some(world) = scope.view() else { return };
+        let Some(env) = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper as usize)
+        else {
+            return;
+        };
+        let db = &env.calamities;
+        for row in 0..db.class_count() {
+            let Some(class) = db.class(ClassKey::Index(row)) else { continue };
+            if i64::from(class.kind as u32) != class_enum {
                 continue;
             }
-            let Some(world) = scope.view() else { break };
             let Some(caster) = caster(&world).filter(|_| world.map().is_some()) else {
                 result = "no-caster";
                 break;
@@ -61,17 +67,13 @@ pub fn run(class_enum: i64, offset: i64) {
             let camera = Call::new(Op::Camera).run();
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
-            let player = world.current_player().map_or(0, |p| i64::from(p.id()));
-            let kind = c.i(2);
-            let cast = if kind == 3 {
-                target(&world, x, y).is_some_and(|id| {
-                    Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 0, i64::from(id)]).go() != 0
-                })
-            } else if kind == 2 {
-                Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 1, x, y]).go() != 0
-            } else {
-                Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 2]).go() != 0
+            let player = world.current_player().map_or(0, |p| p.id());
+            let destination = match target_kind(class.kind) {
+                EE_CALAMITY_TARGET_UNIT => target(&world, x, y).map(CastTarget::Unit),
+                EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
+                _ => Some(CastTarget::Global),
             };
+            let cast = destination.is_some_and(|target| CastOrder { class: row, caster, player, target }.execute());
             result = if cast { "cast" } else { "refused" };
             break;
         }
@@ -82,7 +84,14 @@ pub fn run(class_enum: i64, offset: i64) {
     }
     for _ in 0..90 {
         host::sleep_ms(1000);
-        let alive = host::with_read_lock(|_| Call::new(Op::CalamityAlive).i(&[class_enum]).go()).unwrap_or(-1);
+        let alive = host::with_read_lock(|scope| {
+            let world = scope.view()?;
+            let env = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper as usize)?;
+            let handle = env.calamities.last_active(class_enum as i32)?;
+            Some(ref_of(cal_fields(handle)).mTimeAlive as i32)
+        })
+        .flatten()
+        .unwrap_or(-1);
         if alive < 0 {
             host::stderr(&format!("TEST UI calamity {class_enum} ended\n"));
             return;
