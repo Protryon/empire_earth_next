@@ -44,6 +44,14 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 
 pub struct Network;
 impl MsgHost for Network {
+    type Server = P;
+    fn loading_server(&mut self) -> P {
+        super::globals::get!(gCommunications) as P
+    }
+    fn with_replies<R>(&mut self, server: P, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+        super::session_objs::with_replies(server, edit)
+    }
+
     fn executing_selection(&mut self) -> bool {
         let comms = super::net::global();
         let object = super::globals::get!(gCommunications) as P;
@@ -120,10 +128,7 @@ impl MsgHost for Network {
         crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64
     }
     fn in_set(&mut self, unit: u64, set: i64) -> bool {
-        ee_sim::app::unit_sets::ee_unit_sets_contains(
-            set as usize,
-            ucf(crate::gamecpp::records::unit_class(unit as P)).mUnitType as u32,
-        )
+        super::records::unit_in_set(unit as P, set as usize)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);

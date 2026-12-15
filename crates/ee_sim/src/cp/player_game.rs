@@ -1558,85 +1558,103 @@ fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
 // ---------------------------------------------------------------------------------------------------------------
 // The favourite screener and the hero count
 
-/// `EEAIFOFavoriteUnitScreener(player, kind, epoch, 0).Screen(class)` for an enabled class `class`.
-pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, epoch: i64) -> bool {
-    let cp = Cp { ctx: ctx.clone() };
-    let Some((facts, technology)) = with_class_view(class, |c| {
-        let f = &c.unit_class().fields;
-        let facts = FavoriteClass {
-            epoch: f.mEpoch,
-            max_velocity: f.mMaxVelocity,
-            attack: f.mAttack,
-            category: f.mCategory,
-            domains: f.mDomains,
-            ai_kind: f.mAIKind,
-            calamity_powers: f.mHasCalamityPowers,
-            conversion_rate: f.mConversionRate,
-            priest: false,
-            ammo_type: f.mAmmoType,
-            medic: f.mIsMedic,
-            transport: false,
-            family: f.mFamily,
-            flies_over: false,
-            unit_type: f.mUnitType,
-        };
-        (facts, c.technology())
-    }) else {
-        return false;
-    };
-    let epoch = if (0..i64::from(crate::tech::tech_ids::ee_tech_epoch_count() as i32)).contains(&epoch) {
-        epoch as i32
-    } else {
-        0
-    };
-    if !ops::screen_class(&facts, epoch, 0) {
-        return false;
+/// `EEAIFOFavoriteUnitScreener`: resolve the player's class and builder
+/// technologies in slot order. Only the subsequent obsolescence walks and
+/// the recorded count of existing builders need to re-enter the game.
+pub(super) fn favorite_candidates(ctx: &EeCpPlaceCtx, domain_kind: i32, epoch: i32) -> Vec<(i32, i32)> {
+    struct Candidate {
+        kind: i32,
+        unit_type: i32,
+        node: crate::ids::TechNodeId,
+        scenario_obsolete: bool,
+        first: i32,
+        builder: Option<(crate::ids::TechNodeId, bool)>,
+        eligible: bool,
     }
-    let d = ops::domain(&facts);
-    let allowed = match d {
-        ops::Domain::Air => domain_kind == super::events::EE_CP_FAVORITE_AIR,
-        ops::Domain::Sea => domain_kind == super::events::EE_CP_FAVORITE_SEA,
-        ops::Domain::Space => domain_kind == super::events::EE_CP_FAVORITE_SPACE,
-        ops::Domain::Land => domain_kind == super::events::EE_CP_FAVORITE_LAND,
-    };
-    if !allowed {
-        return false;
-    }
-    // the class's node live, its builder's node live or the builder present
-    let node_live = |id: i64| -> Option<(bool, i64)> {
-        let (scen, first, node) = cp
-            .with_view(|p| {
-                let n = p.tech_tree()?.node(id)?;
-                let scen = n.fields().mScenEditorObsoleted;
-                Some((scen, n.unit_class(0), n.node_id()))
-            })
-            .flatten()?;
-        let obsolete = crate::tech::tree_objects::is_obsolete(node);
-        Some((!obsolete && !scen, first))
-    };
-    let Some((true, first)) = node_live(technology) else { return false };
-    let Some(builder_tech) =
-        world_read(|t| (first >= 0).then(|| ClassView::by_index(t, first as usize)).flatten().map(|b| b.technology()))
-    else {
-        return false;
-    };
-    let Some((builder_live, _)) = node_live(builder_tech) else { return false };
-    if !builder_live && count_own(&cp, first as i32) <= 0 {
-        return false;
-    }
-    let facts = FavoriteClass {
-        priest: d != ops::Domain::Land && crate::units::uc_is::is_priest(class),
-        transport: crate::units::uc_is::is_transport(class),
-        flies_over: d == ops::Domain::Land && crate::units::cls_dispatch::class_flies_over(class),
-        ..facts
-    };
-    super::cp_world(|w| {
-        ops::is_favorite(&facts, d, |set| {
-            let set = set as i32 as usize;
-            (!crate::app::unit_sets::is_empty_in(w, set))
-                .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
+
+    let epoch = if (0..crate::tech::tech_ids::epoch_count()).contains(&epoch) { epoch } else { 0 };
+    let candidates = super::Owner::Player(ctx.player)
+        .read(|w, player| {
+            let mut candidates = Vec::new();
+            let Some(tree) = player.objects.mTechnologies else { return candidates };
+            let tech = w.tech();
+            for (_, class) in w.classes() {
+                let f = &class.fields;
+                if !f.mIsEnabled {
+                    continue;
+                }
+                let facts = FavoriteClass {
+                    epoch: f.mEpoch,
+                    max_velocity: f.mMaxVelocity,
+                    attack: f.mAttack,
+                    category: f.mCategory,
+                    domains: f.mDomains,
+                    ai_kind: f.mAIKind,
+                    calamity_powers: f.mHasCalamityPowers,
+                    conversion_rate: f.mConversionRate,
+                    priest: f.is_priest(),
+                    ammo_type: f.mAmmoType,
+                    medic: f.mIsMedic,
+                    transport: f.is_transport(),
+                    family: f.mFamily,
+                    flies_over: crate::units::cls_dispatch::flies_over(f.mCategory as usize, f.mDomains),
+                    unit_type: f.mUnitType,
+                };
+                if !ops::screen_class(&facts, epoch, 0) {
+                    continue;
+                }
+                let domain = ops::domain(&facts);
+                let kind = match domain {
+                    ops::Domain::Air => super::events::EE_CP_FAVORITE_AIR,
+                    ops::Domain::Sea => super::events::EE_CP_FAVORITE_SEA,
+                    ops::Domain::Space => super::events::EE_CP_FAVORITE_SPACE,
+                    ops::Domain::Land => super::events::EE_CP_FAVORITE_LAND,
+                };
+                if domain_kind != kind {
+                    continue;
+                }
+                let Some(node) = tech.tree_get(tree, f.mTechnology as i32) else { continue };
+                let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
+                let builder = usize::try_from(first)
+                    .ok()
+                    .and_then(|index| w.unit_classes().at(index))
+                    .and_then(|b| tech.tree_get(tree, b.fields.mTechnology as i32))
+                    .map(|id| (id, tech.fields(id).mScenEditorObsoleted));
+                let eligible = ops::is_favorite(&facts, domain, |set| {
+                    let set = set as i32 as usize;
+                    (!crate::app::unit_sets::is_empty_in(w, set))
+                        .then(|| crate::app::unit_sets::contains_in(w, set, facts.unit_type))
+                });
+                candidates.push(Candidate {
+                    kind: f.mAIKind as i32,
+                    unit_type: f.mUnitType as i32,
+                    node,
+                    scenario_obsolete: tech.fields(node).mScenEditorObsoleted,
+                    first,
+                    builder,
+                    eligible,
+                });
+            }
+            candidates
         })
-    })
+        .unwrap_or_default();
+
+    let cp = Cp { ctx: ctx.clone() };
+    candidates
+        .into_iter()
+        .filter_map(|c| {
+            // Even a class excluded by its unit set still performs the original
+            // technology walks and, if applicable, the PLCE count.
+            if crate::tech::tree_objects::is_obsolete(c.node) || c.scenario_obsolete {
+                return None;
+            }
+            let (builder, obsolete) = c.builder?;
+            if (crate::tech::tree_objects::is_obsolete(builder) || obsolete) && count_own(&cp, c.first) <= 0 {
+                return None;
+            }
+            c.eligible.then_some((c.kind, c.unit_type))
+        })
+        .collect()
 }
 
 /// `EECPCountOwn` with its PLCE scope.

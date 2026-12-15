@@ -150,20 +150,30 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 }
 
 /// Trigger updates carry the computer difficulty preference for the duration of the round.
-pub struct EeScenarioRoundHost<G> {
+pub struct EeScenarioRoundHost<'w, G> {
+    /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
+    /// Preparing or destroying detached managers requires no world.
+    world: Option<crate::world::WorldView<'w>>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,
     game: std::marker::PhantomData<G>,
 }
-impl<G> EeScenarioRoundHost<G> {
-    pub(crate) fn new(manager: crate::ids::ScenarioManagerId, difficulty: Option<i32>) -> Self {
-        Self { manager, difficulty, game: std::marker::PhantomData }
+impl<'w, G> EeScenarioRoundHost<'w, G> {
+    pub(crate) fn new(
+        manager: crate::ids::ScenarioManagerId,
+        difficulty: Option<i32>,
+        world: Option<crate::world::WorldView<'w>>,
+    ) -> Self {
+        Self { manager, difficulty, world, game: std::marker::PhantomData }
+    }
+    pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
+        self.world.expect("active scenario round")
     }
     pub(crate) fn difficulty(&self) -> i32 {
         self.difficulty.expect("trigger evaluation during update")
     }
 }
-impl<G> ManagerState for EeScenarioRoundHost<G> {
+impl<G> ManagerState for EeScenarioRoundHost<'_, G> {
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
         crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields)).expect("live scenario manager")
     }
@@ -179,8 +189,8 @@ mod tests {
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
         let mid = crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap();
-        let first = EeScenarioRoundHost::<()>::new(mid, Some(2));
-        let second = EeScenarioRoundHost::<()>::new(mid, Some(1));
+        let first = EeScenarioRoundHost::<()>::new(mid, Some(2), None);
+        let second = EeScenarioRoundHost::<()>::new(mid, Some(1), None);
         assert_eq!(first.difficulty(), 2);
         assert_eq!(second.difficulty(), 1);
         assert_eq!(first.difficulty(), 2);

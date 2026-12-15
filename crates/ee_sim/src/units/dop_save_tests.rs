@@ -4,16 +4,28 @@ use crate::units::unit_save::stream::{Field::*, Tape};
 #[test]
 fn valid_citizens_are_counted_then_reread_in_order() {
     let mut tape = Tape::default();
+    let mut world = crate::World::new();
+    let queue = [(70, true), (71, false), (72, true)].map(|(id, valid)| {
+        let mut u = Box::new(crate::world::unit::Unit::new(true));
+        u.rts.mIsValid = valid;
+        u.rts.mUnitID = id;
+        Some(world.units_mut().insert(u, false).0)
+    });
+    let counts = citizen_count(&world, &queue);
     let mut reads = vec![];
     assert_eq!(
-        citizens(&mut tape, 3, |i| {
+        citizens(&mut tape, counts, |file, i| {
+            assert_eq!(file.log[0], I32(2));
             reads.push(i);
-            [Some(70), None, Some(72)][i]
+            if i == 0 {
+                world.units_mut().get_mut(queue[0].unwrap()).unwrap().rts.mUnitID = 90;
+            }
+            citizen_id(&world, queue[i])
         }),
         0
     );
-    assert_eq!(reads, [0, 1, 2, 0, 1, 2]);
-    assert_eq!(tape.log, [I32(2), U32(70), U32(72)]);
+    assert_eq!(reads, [0, 1, 2]);
+    assert_eq!(tape.log, [I32(2), U32(90), U32(72)]);
 }
 
 #[test]

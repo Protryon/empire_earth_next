@@ -136,7 +136,11 @@ fn a_save_loads_back_as_pending_towns() {
     let mut r = Mock { file: w.file.clone(), bytes: w.bytes.clone(), ..Default::default() };
     let (result, pending) = load(&mut r, true);
     assert_eq!(result, OK);
-    let pending = pending.unwrap();
+    let mut arena = crate::World::new();
+    arena.pending_towns = pending.map(std::sync::Arc::new);
+    let pending = arena.pending_towns.clone().unwrap();
+    clear_pending(&mut arena);
+    assert!(arena.pending_towns.is_none());
     assert_eq!(pending.counter, 41);
     assert!(!pending.players.contains_key(&0), "a player without towns has no entry");
     assert_eq!(pending.players[&1], vec![town(7, &[(1, 2), (3, 4)], &[9, 8]), town(8, &[(5, 6)], &[])]);

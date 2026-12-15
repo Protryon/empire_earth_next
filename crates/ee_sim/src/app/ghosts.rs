@@ -5,6 +5,7 @@
 //! to hold around a walk, as before; world borrows end before media callbacks.
 
 use crate::ids::GhostId;
+use crate::units::ghost_body::Placement;
 use crate::world::game_hooks::{with_world, with_world_mut};
 
 /// [`count`] operating directly on `w`.
@@ -59,13 +60,13 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 
 // Finish the previous destruction and validate the next generation in one borrow.
 // A destructor can reenter, remove a ghost, or append another one.
-fn next_live(w: &mut crate::World, destroyed: Option<GhostId>) -> Option<GhostId> {
+fn next_live(w: &mut crate::World, destroyed: Option<GhostId>) -> Option<(GhostId, Placement)> {
     if let Some(id) = destroyed {
         w.remove_ghost(id);
     }
     while let Some(id) = pop_in(w) {
-        if w.ghost(id).is_some() {
-            return Some(id);
+        if let Some(p) = Placement::read(w, id.to_raw()) {
+            return Some((id, p));
         }
     }
     None
@@ -80,14 +81,14 @@ pub fn clear() {
     }
     let _guard = crate::world::game_hooks::shared().ghost_units.lock();
     let mut destroyed = None;
-    while let Some(ghost) = with_world_mut(|w| next_live(w, destroyed.take())) {
+    while let Some((ghost, placement)) = with_world_mut(|w| next_live(w, destroyed.take())) {
         #[cfg(not(test))]
         if crate::world::game_hooks::is_installed() {
-            crate::units::ghost_more::destroy(ghost.to_raw());
+            crate::units::ghost_more::destroy(placement);
             destroyed = Some(ghost);
         }
         #[cfg(test)]
-        let _ = ghost;
+        let _ = (ghost, placement);
     }
 }
 
@@ -116,15 +117,19 @@ mod tests {
         push_in(&mut w, first);
         push_in(&mut w, last);
         push_in(&mut w, last);
-        assert_eq!(next_live(&mut w, None), Some(last));
+        w.ghost_mut(last).unwrap().fields.mNoMedia = true;
+        let (removed, snapshot) = next_live(&mut w, None).unwrap();
+        assert_eq!(removed, last);
         assert!(w.remove_ghost(last).is_some());
         let extra = w.register_ghost(Default::default());
         push_in(&mut w, extra);
-        assert_eq!(next_live(&mut w, Some(last)), Some(extra));
+        assert!(snapshot.no_media);
+        assert!(!w.ghost(extra).unwrap().fields.mNoMedia);
+        assert_eq!(next_live(&mut w, Some(last)).map(|(id, _)| id), Some(extra));
         assert!(w.ghost(extra).is_some());
-        assert_eq!(next_live(&mut w, Some(extra)), Some(first));
+        assert_eq!(next_live(&mut w, Some(extra)).map(|(id, _)| id), Some(first));
         assert!(w.ghost(extra).is_none());
-        assert_eq!(next_live(&mut w, Some(first)), None);
+        assert_eq!(next_live(&mut w, Some(first)).map(|(id, _)| id), None);
         assert!(w.ghost(first).is_none());
     }
 

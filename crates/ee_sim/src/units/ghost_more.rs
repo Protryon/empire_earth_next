@@ -47,21 +47,19 @@ pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: 
     match Media::load(host_fwd::free_camera(), no_media) {
         Media::Immediate => {
             player_rest::media_check(&mut player_rest::game::Game, player, class.kind as i32, false);
-            if let Some(upgrade) = Placement::get(g).upgrade {
+            if let Some(upgrade) = Placement::get(g).and_then(|p| p.upgrade) {
                 upgrade_media::game::player_media(upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             }
         }
         Media::Queued => host_fwd::preload_post(crate::world::preload::MediaPost::LoadClass, player, class.kind as i32),
         Media::None => {}
     }
-    super::obj_fields::with_ghost_mut(g, |o| o.fields.mNoMedia = no_media);
     g
 }
 
 #[cfg(not(test))]
-pub(crate) fn destroy(g: u64) {
-    use super::{ghost_body::Placement, upgrade_media};
-    let p = Placement::get(g);
+pub(crate) fn destroy(p: super::ghost_body::Placement) {
+    use super::upgrade_media;
     let shutdown = !p.no_media && !p.free_camera && ee_base::util::system::ee_util_shutdown_in_progress();
     match Media::unload(p.free_camera, p.no_media, shutdown) {
         Media::Immediate => {
@@ -110,7 +108,7 @@ impl SavedGhost {
 /// Compute the noted farm slot before reacquiring the ghost to move it.
 #[cfg(not(test))]
 pub fn move_to_farm_slot(g: u64, direction: i32) {
-    let [x, y] = super::ghost_body::Placement::get(g).tile;
+    let [x, y] = super::ghost_body::Placement::get(g).unwrap_or_default().tile;
     let [tx, ty] = super::uu_ffi::slot_tile(x, y, direction);
     super::obj_fields::with_ghost_mut(g, |o| o.tile(tx, ty));
 }

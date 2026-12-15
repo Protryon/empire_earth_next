@@ -28,9 +28,6 @@ impl GaCpp for Cpp {
         if let Some(answer) = record_case(key, p, i, f) {
             return answer;
         }
-        if let Some(v) = tech(key, i) {
-            return v;
-        }
         #[cfg(not(test))]
         if let Some(v) = direct_case(key, r, p, i, f) {
             return v;
@@ -79,6 +76,9 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = crate::gamecpp::records::world_read();
     let world = WorldView::global(&token)?;
+    if let Some(value) = tech(&world, key, i) {
+        return Some(value);
+    }
     let unit = || ee_sim::world::UnitView::of(&token, p as u64);
     // AsComplex: the object itself (i1 set) or its unit's complex unit
     let complex = || if i[1] != 0 { unit() } else { unit().and_then(|u| u.complex_unit()) };
@@ -427,16 +427,14 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
 
 /// The current player's technologies (the tree is Rust's: tech_tree objects.rs): `gUnitClassTable[the node i1's
 /// mData->mUnitClass]`, the node i1's `Contains(i2)`. None for the other keys.
-fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
+fn tech(world: &ee_sim::world::WorldView<'_>, key: u32, i: &[i64; 8]) -> Option<i64> {
     use crate::screens::game_actions::{EE_SCREENS_GA_K_NODE_CONTAINS, EE_SCREENS_GA_OP_TECH};
     use crate::screens::game_actions_host::EE_SCREENS_GAH_K_CLASS;
     use crate::tech_tree::objects::{class_at, get, player_tree};
     if key != EE_SCREENS_GAH_K_CLASS && key != (EE_SCREENS_GA_OP_TECH << 8 | EE_SCREENS_GA_K_NODE_CONTAINS as u32) {
         return None;
     }
-    // SAFETY: the actions run on the UI thread inside the game's call, which holds the world
-    let t = crate::gamecpp::records::world_read();
-    let player = ee_sim::world::WorldView::global(&t)?.current_player()?.handle() as usize;
+    let player = world.current_player()?.handle() as usize;
     let node = get(player_tree(player), i[1] as i32).expect("the tree's tech node");
     let (class, contains) =
         ee_sim::tech::tree_objects::with_node_data(node, |d| (d.fields.mUnitClass, d.contains_class(i[2] as i32)))

@@ -11,7 +11,7 @@ use ee_sim::world::game_hooks::area_records;
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::app::unit_sets::{ee_unit_sets_contains, unit_types};
+use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -132,13 +132,12 @@ pub(crate) fn aec_player(index: u64) -> usize {
 /// `player->mFirstUnit`.
 pub(crate) fn aec_first_unit(player: usize) -> usize {
     let t = token();
-    // SAFETY: a live player
-    { PlayerView::of(&t, player as u64) }.and_then(|p| p.first_unit()).map_or(0, |u| u.handle() as usize)
+    PlayerView::of(&t, player as u64).and_then(|p| p.first_unit()).map_or(0, |u| u.handle() as usize)
 }
 
 /// `unit->mNext`.
 pub(crate) fn aec_next_unit(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.next().map_or(0, |n| n.handle() as usize))
+    crate::gamecpp::records::unit_next(unit)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
@@ -180,7 +179,7 @@ pub(crate) fn civh_next_unit(unit: usize) -> usize {
 
 /// `unit->mUnitClass->mUnitType`.
 pub(crate) fn civh_unit_type(unit: usize) -> u64 {
-    with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_type()))
+    crate::gamecpp::records::try_with_unit_class(unit, |c| c.fields.mUnitType as u64).unwrap_or(0)
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
@@ -223,7 +222,7 @@ pub(crate) fn aeh_position_y(t: usize) -> f32 {
 
 /// `(EEComplexUnit*)t->mComplexUnit`.
 pub(crate) fn aeh_carrier(t: usize) -> usize {
-    with_unit(t, 0, |u| u.complex_unit_handle() as usize)
+    crate::gamecpp::records::complex_of(t)
 }
 
 /// `t->mUnitClass->GetUnitType()`.
@@ -258,12 +257,12 @@ pub(crate) fn aeh_leadership(owner: usize) -> f32 {
 
 /// `owner->mUnitClass->mGarrisonBonus`.
 pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    with_unit(owner, 0.0, |u| u.class().map_or(0.0, |c| c.unit_class().fields.mGarrisonBonus))
+    crate::gamecpp::records::try_with_unit_class(owner, |c| c.fields.mGarrisonBonus).unwrap_or_default()
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
 pub(crate) fn aes_unit_complex(unit: usize) -> usize {
-    with_unit(unit, 0, |u| u.complex_unit_handle() as usize)
+    crate::gamecpp::records::complex_of(unit)
 }
 
 /// `unit->GetUnitID()`.
@@ -390,22 +389,6 @@ pub(crate) fn civf_scenario_game() -> bool {
     read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
 }
 
-/// `gUnitSetManager.GetSet(set) != NULL`.
-pub(crate) fn civh_set_exists(set: i64) -> bool {
-    ee_sim::app::unit_sets::set_handle(set as u32 as usize) != 0
-}
-
-/// `gUnitSetManager.GetSet(set)->Contains(kind)` (the callers ask civh_set_exists first).
-pub(crate) fn civh_set_contains(set: i64, kind: i64) -> bool {
-    ee_unit_sets_contains(set as u32 as usize, kind as u32 as u32)
-}
-
-/// `EEUnitClassCount()`.
-pub(crate) fn civh_class_count() -> i64 {
-    let t = token();
-    ClassView::count(&t) as i64
-}
-
 /// `gUnitClassTable[kind] != NULL`.
 pub(crate) fn civh_class_listed(kind: i64) -> bool {
     let t = token();
@@ -475,34 +458,6 @@ pub(crate) fn cbh_sound_play(sound: u32) {
     if m != 0 {
         ee_sound_manager_play(m, sound, 1.0, 0.0, 1.0, false);
     }
-}
-
-thread_local! {
-    /// The unit types of the set the civilization capture walked last (`EECivcCollect`'s vector).
-    static SET_TYPES: core::cell::RefCell<Vec<i64>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-/// `kScratchCivcTypes.clear()`.
-pub(crate) fn civc_types_clear() {
-    SET_TYPES.with(|t| t.borrow_mut().clear());
-}
-
-/// `gUnitSetManager.ForEach(set, EECivcCollect)`: the set's unit types, in its order.
-pub(crate) fn civc_collect(set: i64) {
-    // each type kept (`EECivcCollect::Execute`, which goes on)
-    for unit_type in unit_types(set as i32 as u32 as usize) {
-        SET_TYPES.with(|t| t.borrow_mut().push(unit_type as u32 as i32 as i64));
-    }
-}
-
-/// The types collected.
-pub(crate) fn civc_types_count() -> usize {
-    SET_TYPES.with(|t| t.borrow().len())
-}
-
-/// The type `index` collected.
-pub(crate) fn civc_type_at(index: usize) -> i64 {
-    SET_TYPES.with(|t| t.borrow()[index])
 }
 
 /// `node->mData->mKind`.
@@ -621,7 +576,7 @@ pub(crate) fn civh_node_set_obsolete(node: usize) {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
 pub(crate) fn aeh_tech_node(player: i32, t: usize) -> usize {
-    let technology = with_unit(t, 0, |u| u.class().map_or(0, |c| c.technology()));
+    let technology = crate::gamecpp::records::try_with_unit_class(t, |c| c.fields.mTechnology as i64).unwrap_or(0);
     civh_node(player, technology)
 }
 

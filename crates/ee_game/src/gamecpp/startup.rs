@@ -1502,9 +1502,7 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
 pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
-    super::records::with_units_mut(ee_sim::world::unit::Units::clear_pooled_holders);
-    ee_sim::units::script::ee_units_script_delete_all();
-    crate::gamecpp::sim_calls::release_unit_classes();
+    ee_sim::units::uc_rest::game::release_unit_database();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);

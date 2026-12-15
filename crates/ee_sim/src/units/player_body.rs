@@ -4,7 +4,7 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::units::group_obj::{self as go, G};
+use crate::units::group_obj::{self as go, GroupRecords, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
 use crate::world::group::GroupKind;
@@ -509,9 +509,15 @@ impl PlayerRepair {
             let mut j = 0;
             while j < h.list_len(p, list) {
                 let id = h.list_at(p, list, j);
-                let unit = h.world_unit(id as i32 as i64);
-                if unit != 0 && h.unit(unit).has_tile_node {
-                    let complex = h.unit(unit).complex;
+                let placed = h.inspect(|_, records| {
+                    let unit = records.member_by_id(id as u32);
+                    if unit == 0 {
+                        return None;
+                    }
+                    let value = records.snapshot(unit);
+                    value.has_tile_node.then_some(value.complex)
+                });
+                if let Some(complex) = placed {
                     h.list_op(p, container, ListOp::Add(complex));
                 }
                 j += 1;
@@ -593,8 +599,9 @@ pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: i32) {
     let mut units = Vec::new();
     if by_id {
-        if h.world_unit(id as i64) != 0 {
-            units.push(h.world_unit(id as i64));
+        let unit = h.inspect(|_, records| records.member_by_id(id as u32));
+        if unit != 0 {
+            units.push(unit);
         }
     } else {
         each_unit(h, p, |h, u| {
@@ -1072,13 +1079,10 @@ pub mod game {
             player_units::repair_pointers(player, version);
         }
         fn make_saved_towns(&mut self, player: u64) -> bool {
-            with_player(player, crate::world::Player::raw_id)
-                .is_some_and(|id| crate::units::town_save::repair(player, id, false))
+            crate::units::town_save::repair(player, false)
         }
         fn apply_saved_towns(&mut self, player: u64) {
-            if let Some(id) = with_player(player, crate::world::Player::raw_id) {
-                crate::units::town_save::repair(player, id, true);
-            }
+            crate::units::town_save::repair(player, true);
         }
         fn next_player_unit(&mut self, player: u64, previous: u64) -> u64 {
             player_units::next(player, previous)

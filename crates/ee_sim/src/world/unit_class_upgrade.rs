@@ -112,15 +112,13 @@ impl UnitClassUpgrade {
     }
 }
 
-/// Registers an owned [`UnitClassUpgrade`] in [`World`](crate::world::World) and returns its stable handle address.
-pub fn register_upgrade(obj: Box<UnitClassUpgrade>) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.register_upgrade(obj))
-}
-
-/// Allocates a fresh Rust-owned [`UnitClassUpgrade`] for `unit_class` in [`World`](crate::world::World) and returns
-/// its stable handle address.
-pub fn new_upgrade(unit_class: Option<ClassId>) -> u64 {
-    register_upgrade(UnitClassUpgrade::new(unit_class))
+/// Resolve the class against the same table that will own the upgrade.
+/// An absent or stale class still creates a classless upgrade.
+pub fn new_upgrade(class: u64) -> u64 {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let id = world.unit_classes().id_of_handle(class);
+        world.register_upgrade(UnitClassUpgrade::new(id))
+    })
 }
 
 /// Shared checked access to a live [`UnitClassUpgrade`] by handle.

@@ -73,6 +73,28 @@ pub(super) fn micro_step(previous: i32, now: i32) -> Option<(i32, bool)> {
     }
     Some((deadline, true))
 }
+
+/// The VM may restore or replace its per-unit state during script entry.
+/// Carry only the player and pending deadline between scheduler borrows.
+pub(super) struct MicroDeadline {
+    pub player: super::CpHandle,
+    pub time: i32,
+    pub due: bool,
+}
+
+impl MicroDeadline {
+    /// Commit before invoking a due script. When it isn't due, or the VM
+    /// has no micro entry, the scheduler can keep scanning the same World.
+    pub fn apply(self, world: &mut crate::World) -> Option<super::CpHandle> {
+        if let Some(key) = self.player.units_key(world) {
+            if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+                state.micro_next = self.time;
+            }
+        }
+        self.due.then_some(self.player)
+    }
+}
+
 /// A swap's forwarding entry lives 10 minutes.
 pub const FORWARD_MS: i32 = 600_000;
 
@@ -196,6 +218,31 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
 }
 
 impl UnitsStateId {
+    /// Update the script's held set and the engine's detachment together.
+    /// Buildings change ownership in the script only.
+    pub(super) fn set_held(self, world: &mut crate::World, id: crate::ids::UnitId, take: bool) {
+        let Some(unit) = world.units().get(id) else { return };
+        let saved = unit.rts.mUnitID as i32;
+        let class = unit.unit.mUnitClass;
+        let held = &mut world.ai_units_states_mut().get_mut(self).expect("live UnitsState").held;
+        let changed = if take { held.insert(saved) } else { held.remove(&saved) };
+        if !changed
+            || class
+                .and_then(|k| world.class(k))
+                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory as usize))
+        {
+            return;
+        }
+        let Some(unit) = world.units_mut().get_mut(id) else { return };
+        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            if take {
+                crate::cp::player_ops::detach_unit(&mut unit.complex);
+            } else {
+                unit.complex.mIsDetachedFromAI = false;
+            }
+        }
+    }
+
     pub const fn to_raw(self) -> u64 {
         ((self.gen as u64) << 32) | (self.index as u64)
     }
@@ -1004,6 +1051,32 @@ mod tests {
     }
 
     #[test]
+    fn holding_detaches_once_and_release_preserves_the_current_ai_state() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = cp.ensure_units(&mut world);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 42;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, _) = world.units_mut().insert(unit, false);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units_mut().get_mut(id).unwrap();
+        assert!(unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 290008);
+        unit.complex.mAIState = 17;
+        key.set_held(&mut world, id, true);
+        key.set_held(&mut world, id, false);
+        assert!(!cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units().get(id).unwrap();
+        assert!(!unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 17);
+        world.units_mut().remove(id);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.is_empty());
+    }
+
+    #[test]
     fn micro_walk_checks_active_players_again_after_each_script() {
         use crate::ai::CpHandle;
         use crate::ids::PlayerId;
@@ -1055,6 +1128,22 @@ mod tests {
             }
             assert_eq!(ids, expected[..count]);
         }
+    }
+
+    #[test]
+    fn micro_deadline_targets_the_state_after_restore_and_skips_an_absent_entry() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let deadline = MicroDeadline { player, time: 1200, due: true };
+        player.remove_units(&mut world);
+        assert_ne!(key, player.ensure_units(&mut world));
+        assert_eq!(deadline.apply(&mut world), Some(player));
+        assert_eq!(player.units_in(&world).unwrap().micro_next, 1200);
+        let disabled = MicroDeadline { player, time: MICRO_NONE, due: false };
+        assert_eq!(disabled.apply(&mut world), None);
+        assert_eq!(player.units_in(&world).unwrap().micro_next, MICRO_NONE);
     }
 
     #[test]

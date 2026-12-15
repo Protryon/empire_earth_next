@@ -18,18 +18,27 @@ impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&mut self, g: u64) -> EeUnitsAgGroup {
-        let (f, goal, count) =
-            go::try_group(g, |group| (group.fields, group.goal, group.units.len() as u32)).unwrap_or_default();
-        EeUnitsAgGroup {
-            goal,
-            goal_kind: goal_kind_of(goal),
-            action: f.mAction as i32,
-            count,
-            speed: f.mSpeed,
-            queued: f.mIsQueued as u8,
-            moves_together: f.mMovesTogether as u8,
-            special_attack: f.mIsSpecialAttack as u8,
-        }
+        GameGroups.inspect(|world, _| {
+            let (f, goal, count) = world
+                .groups()
+                .get_raw(g)
+                .map(|group| (group.fields, group.goal, group.units.len() as u32))
+                .unwrap_or_default();
+            EeUnitsAgGroup {
+                goal,
+                goal_kind: if goal == 0 {
+                    -1
+                } else {
+                    i32::from(crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
+                },
+                action: f.mAction as i32,
+                count,
+                speed: f.mSpeed,
+                queued: f.mIsQueued as u8,
+                moves_together: f.mMovesTogether as u8,
+                special_attack: f.mIsSpecialAttack as u8,
+            }
+        })
     }
     fn group_unit(&mut self, g: u64, i: u32) -> u64 {
         go::unit_at(g as usize as go::G, i as usize)
@@ -67,7 +76,7 @@ impl AgHost for AgGame {
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
         let formation = go::formation_of(g);
-        go::set_formation(&mut GameGroups, ng as go::G, formation)
+        go::set_formation(ng as go::G, crate::formations::units::FormationSource::Shared(formation))
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
@@ -195,7 +204,7 @@ impl AgHost for AgGame {
         can_attack_class(u, class)
     }
     fn has_action(&mut self, class: u64, action: i32) -> bool {
-        super::goal_fwd_view::find_action(class, i64::from(action)) != 0
+        super::goal_view::class_has_action(class, action)
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
@@ -315,8 +324,7 @@ impl AgHost for AgGame {
     }
     fn clear_group_path_state(&mut self, goal: u64) {
         // `SetGroupPathState(0)`
-        let l = crate::units::location::get(goal);
-        crate::units::location::put(goal, crate::units::location::EeUnitsLocationGoal { group_path_state: 0, ..l });
+        crate::units::goal_calls::set_group_path_state(goal, 0);
     }
     fn gather_storage(&mut self, goal: u64) -> u64 {
         // `GetGatherStorage()`: the gather goal's record (another kind's answer: none)
@@ -369,10 +377,7 @@ impl AgHost for AgGame {
     }
     fn patrol_point(&mut self, goal: u64) -> u64 {
         // `GetPatrolTarget()`, else `ee_units_pg_last(GetPatrolGroup())` (a patrol goal's)
-        match crate::units::patrol::target(goal) {
-            0 => crate::units::patrol_group::game_last(crate::units::patrol::group(goal)),
-            t => t,
-        }
+        GameGroups.inspect(|world, _| crate::units::patrol::order_point(world, goal))
     }
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`

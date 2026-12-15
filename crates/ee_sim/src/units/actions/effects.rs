@@ -2,10 +2,7 @@
 //! digest, and never select which operation runs.
 use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
-use crate::ids::GoalId;
-#[cfg(not(test))]
 use crate::units::{
-    cu_view::game_time,
     rec::{with_unit, with_unit_mut},
     uai_fwd_view::{action_changed, goal_state_call},
     uca_air, ucb_release,
@@ -272,10 +269,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::goal_obj::goal_set_start_time(
-                with_unit(unit, |x| x.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0),
-                game_time() as u32,
-            );
+            crate::world::game_hooks::with_world_mut(|world| crate::units::goal_obj::start_current(world, unit));
         }
     }
     pub(super) fn drop_path(&mut self) {

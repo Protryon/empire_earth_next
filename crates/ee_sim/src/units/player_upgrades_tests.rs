@@ -69,7 +69,9 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
         w.unit_classes_mut().insert(class, c);
     }
     let mut owner = player(OLD_UPGRADE);
-    owner.objects.upgrades[1] = NEW_UPGRADE;
+    let mut upgrade = crate::world::unit_class_upgrade::UnitClassUpgrade::new(Some(launcher));
+    upgrade.fields.mLaunchSpeed = 17.5;
+    owner.objects.upgrades[1] = w.register_upgrade(upgrade);
     w.set_player(id, owner);
     let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = w.units_mut().get_mut(uid).unwrap();
@@ -78,13 +80,16 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.complex.mLauncherClass = Some(launcher);
     let token = crate::world::WorldRead::begin();
     assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(OLD_UPGRADE));
-    assert_eq!(class_upgrade_in(&w, handle, 0, true), Some(NEW_UPGRADE));
+    assert_eq!(class_upgrade_in(&w, handle, 0), Some(OLD_UPGRADE));
+    let shot = launcher_in(&w, handle).unwrap();
+    assert_eq!(shot.unit_type, 1);
+    assert_eq!(shot.speed, Some(17.5));
     w.player_mut(id).unwrap().objects.upgrades.clear();
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(0));
+    assert_eq!(class_upgrade_in(&w, handle, 0), Some(0));
+    assert_eq!(launcher_in(&w, handle).unwrap().speed, None);
     w.units_mut().remove(uid);
     assert!(crate::units::rec::unit_view_in(&token, &w, handle).is_none());
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), None);
+    assert_eq!(class_upgrade_in(&w, handle, 0), None);
 }
 
 #[test]
@@ -255,9 +260,9 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         (w.units_mut().insert(u, false).1, weapon, base)
     });
     assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), Some(25.5));
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), Some(25.5));
     with_world_mut(|w| drop(w.remove_upgrade(weapon)));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), None);
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), None);
     with_world_mut(|w| {
         w.clear();
         drop(w.remove_upgrade(base));

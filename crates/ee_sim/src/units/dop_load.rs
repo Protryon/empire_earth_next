@@ -232,66 +232,73 @@ pub(super) fn live_state<H: Restore + ?Sized>(h: &mut H, running: bool) -> i32 {
 }
 
 /// The unit saved by the loader may have been removed or its ID reused.
-fn live_apply(unit: u64, current: u64, s: &EeUnitsLiveState, model_parts: impl FnOnce() -> usize) {
-    use crate::units::rec::with_unit_mut;
+fn live_apply(
+    world: &mut crate::World,
+    unit: u64,
+    current: u64,
+    s: EeUnitsLiveState,
+    model_parts: impl FnOnce() -> usize + Send + 'static,
+) -> Option<crate::world::game_hooks::AfterWorld> {
     if unit != current {
-        return;
+        return None;
     }
-    let restored = with_unit_mut(unit, |u| {
-        let x = &mut u.complex;
-        x.mAnimationFraction = s.animation_fraction;
-        x.mNextFrame = s.next_frame as i32;
-        x.mCollisionRadius = s.collision_radius;
-        x.mPushVelocityX = s.push_velocity_x;
-        x.mPushVelocityY = s.push_velocity_y;
-        x.mF24C = s.f24c;
-        x.mAIState = s.ai_state as i32;
-        x.mNextTriggerTime = s.next_trigger_time as u32;
-        x.mIgnoredTargets.clear();
-        x.mIgnoredTargets.extend(s.ignored_targets.iter().map(|entry| EeUnitsIgnoredTarget {
-            mTileX: entry[0] as i32,
-            mTileY: entry[1] as i32,
-            mFromX: entry[2] as i32,
-            mFromY: entry[3] as i32,
-            mUnitID: entry[4] as u32,
-            mTime: entry[5] as u32,
-        }));
-        x.mBoundedPathTiles.clear();
-        x.mBoundedPathTiles
-            .extend(s.bounded_path_tiles.iter().map(|&(x, y)| EeUnitsTilePoint { mX: x as i32, mY: y as i32 }));
-        if s.running {
-            u.physical_model.frame = s.frame as u32;
-            x.mFlightTime = s.flight_time as i32;
-            x.mRottingAwayTime = s.rotting_away_time as i32;
-            x.mCurrentResearch = s.current_research as i32;
-            x.mLastHitPoints = s.last_hit_points as i32;
-            x.mGarrisonCount = s.garrison_count as i32;
-            x.mPower = s.power as i32;
-        }
-    });
-    if restored.is_none() {
-        return;
+    let id = world.units().id_of_handle(unit)?;
+    let u = world.units_mut().get_mut(id)?;
+    let x = &mut u.complex;
+    x.mAnimationFraction = s.animation_fraction;
+    x.mNextFrame = s.next_frame as i32;
+    x.mCollisionRadius = s.collision_radius;
+    x.mPushVelocityX = s.push_velocity_x;
+    x.mPushVelocityY = s.push_velocity_y;
+    x.mF24C = s.f24c;
+    x.mAIState = s.ai_state as i32;
+    x.mNextTriggerTime = s.next_trigger_time as u32;
+    x.mIgnoredTargets.clear();
+    x.mIgnoredTargets.extend(s.ignored_targets.iter().map(|entry| EeUnitsIgnoredTarget {
+        mTileX: entry[0] as i32,
+        mTileY: entry[1] as i32,
+        mFromX: entry[2] as i32,
+        mFromY: entry[3] as i32,
+        mUnitID: entry[4] as u32,
+        mTime: entry[5] as u32,
+    }));
+    x.mBoundedPathTiles.clear();
+    x.mBoundedPathTiles
+        .extend(s.bounded_path_tiles.iter().map(|&(x, y)| EeUnitsTilePoint { mX: x as i32, mY: y as i32 }));
+    if s.running {
+        u.physical_model.frame = s.frame as u32;
+        x.mFlightTime = s.flight_time as i32;
+        x.mRottingAwayTime = s.rotting_away_time as i32;
+        x.mCurrentResearch = s.current_research as i32;
+        x.mLastHitPoints = s.last_hit_points as i32;
+        x.mGarrisonCount = s.garrison_count as i32;
+        x.mPower = s.power as i32;
     }
     // Looking up a foundation's player-specific graphic can re-enter simulation.
-    // Resolve the target again afterwards and respect the surviving angle storage.
-    let parts = model_parts().min(s.turret_angles.len());
-    if parts != 0 {
-        with_unit_mut(unit, |u| {
-            let angles = &mut u.complex.mTurretAngles;
-            let n = angles.len().min(parts);
-            angles[..n].copy_from_slice(&s.turret_angles[..n]);
-        });
-    }
+    // Resolve the original generation again afterwards, even if the address was reused.
+    let angles = s.turret_angles;
+    Some(Box::new(move || {
+        let parts = model_parts().min(angles.len());
+        if parts == 0 {
+            return None;
+        }
+        Some(Box::new(move |world| {
+            if let Some(u) = world.units_mut().get_mut(id) {
+                let dst = &mut u.complex.mTurretAngles;
+                let n = dst.len().min(parts);
+                dst[..n].copy_from_slice(&angles[..n]);
+            }
+        }))
+    }))
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
-    use super::*;
-    pub(crate) fn apply(unit: u64, id: u32, s: &EeUnitsLiveState) {
-        live_apply(unit, crate::world::game_hooks::world_unit(id), s, || {
-            crate::units::dop_repair::game::model_parts(unit) as usize
-        });
-    }
+pub(crate) fn queue(unit: u64, saved_id: u32, state: EeUnitsLiveState) {
+    crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
+        let current = crate::units::uu_cases::world_unit_in(world, saved_id);
+        live_apply(world, unit, current, state, move || crate::units::dop_repair::game::model_parts(unit) as usize)
+    }))
+    .queue();
 }
 
 #[cfg(test)]
