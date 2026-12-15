@@ -466,37 +466,65 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
     output
 }
 
-/// `EEToHitTable::GetAttackFactor` (0xdbe44; was EETerrainTable.cpp's): the factor of an attack kind against a unit
-/// class (its family row of the damage table), 0 when the class cannot be attacked or a player is missing; scaled by
-/// the game's difficulty rule (gameoptions.yaml) when exactly one side is human (player 0 aside). With its CBAF record.
-#[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
-pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
-    let mut input = EeCombatAttackFactorIn::default();
-    let Some((is_flare, factor, p, q)) = crate::combat::world_views::read_world(|w| {
-        let c = w.unit_classes().by_handle(class)?;
-        let factor = crate::combat::damage_table::damage_factor_in(w, c.fields.mFamily as i32, kind);
-        let view = crate::world::WorldView::from_world(w);
-        let handle = |index: u32| view.as_ref().and_then(|v| v.player(index as usize)).map_or(0, |p| p.handle());
-        Some((c.fields.mIsFlare, factor, handle(player), handle(target)))
+/// Search uses the attacker's class ammunition. Damage already has a
+/// weapon-specific choice and can run while player slots are still staged.
+fn attack_pair(
+    world: &crate::World,
+    source: u64,
+    target: u64,
+    ammo: Option<i32>,
+) -> Option<(i32, &crate::world::UnitClass, [u32; 2])> {
+    use crate::world::view::UnitView;
+    let source = world.units().get_by_handle(source);
+    let target = world.units().get_by_handle(target)?;
+    let class = world.class(target.unit.mUnitClass?)?;
+    let kind =
+        ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mAmmoType));
+    let owner = |unit: &crate::world::Unit| {
+        if ammo.is_some() {
+            UnitView::from_world_handle(world, unit.as_handle()).and_then(|u| u.player_in(world)).map_or(0, |p| p.id())
+        } else {
+            let handle = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+            world.player_by_handle(handle).map_or(0, |p| p.raw_id())
+        }
+    };
+    Some((kind, class, [source.map_or(0, owner), owner(target)]))
+}
+
+/// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
+/// player kinds together, then consult game options and emit CBAF after release.
+#[cfg(not(test))]
+pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
+    let Some(mut input) = crate::combat::world_views::read_world(|w| {
+        let (kind, class, players) = attack_pair(w, source, target, ammo)?;
+        let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
+        if input.attackable != 0 {
+            let view = crate::world::WorldView::from_world(w);
+            let [p, q] = players.map(|id| view.as_ref().and_then(|v| v.player(id as usize)).map_or(0, |p| p.handle()));
+            if p != 0 && q != 0 {
+                let human = |handle, id| {
+                    id != 0
+                        && w.player_by_handle(handle)
+                            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+                };
+                input.players_present = 1;
+                input.attacker_human = i32::from(human(p, players[0]));
+                input.target_human = i32::from(human(q, players[1]));
+                input.factor = crate::combat::damage_table::damage_factor_in(w, class.fields.mFamily as i32, kind);
+            }
+        }
+        Some(input)
     }) else {
         return 0.0;
     };
-    input.attackable = i32::from(!is_flare);
-    if input.attackable != 0 {
-        input.players_present = i32::from(p != 0 && q != 0);
-        if input.players_present != 0 {
-            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-            input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
-            input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
-            input.factor = factor;
-            let rules = ee_data::ffi::game_rules();
-            let list = &rules.game_options.difficulties;
-            let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
-            if let Some(rule) = list.get(difficulty) {
-                input.has_rule = 1;
-                input.scale_human_target = rule.scale_human_target.as_float();
-                input.scale_human_attacker = rule.scale_human_attacker.as_float();
-            }
+    if input.players_present != 0 {
+        let rules = ee_data::ffi::game_rules();
+        let list = &rules.game_options.difficulties;
+        let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
+        if let Some(rule) = list.get(difficulty) {
+            input.has_rule = 1;
+            input.scale_human_target = rule.scale_human_target.as_float();
+            input.scale_human_attacker = rule.scale_human_attacker.as_float();
         }
     }
     let output = attack_factor(&input);
@@ -507,6 +535,32 @@ pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attack_pair_preserves_ammunition_and_owner_ids() {
+        use crate::ids::{ClassId, PlayerId};
+        use crate::world::{player::Player, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let slot = PlayerId::new(2).unwrap();
+        let mut p = Box::new(Player::new());
+        p.rts.mPlayerID = 5;
+        world.set_player(slot, p);
+        let id = ClassId::new(6);
+        let mut class = UnitClass::new();
+        class.fields.mAmmoType = 7;
+        class.fields.mFamily = 9;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mPlayer = Some(slot);
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let (kind, class, players) = attack_pair(&world, handle, handle, None).unwrap();
+        assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
+        let (kind, _, players) = attack_pair(&world, 0, handle, Some(-1)).unwrap();
+        assert_eq!((kind, players), (-1, [0, 5]));
+        assert_eq!(attack_pair(&world, 0, handle, None).unwrap().0, 0);
+        assert!(attack_pair(&world, handle, 0, None).is_none());
+    }
 
     #[test]
     fn unit_records_preserve_tag_and_inline_chain_position() {
