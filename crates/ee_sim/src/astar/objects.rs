@@ -518,12 +518,12 @@ const _: fn() = || {
 
 /// Publish the completed fill together with its parent link. Geometry,
 /// captures and sorting use the owned payload before the store is borrowed.
-pub(super) fn publish(payload: AreaPayload) -> u64 {
+pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
     let parent = match &payload {
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
         _ => None,
     };
-    crate::world::game_hooks::with_world_mut(|world| {
+    session.update(|world| {
         let store = world.areas_mut();
         let (_, handle) = store.insert(Area::from_payload(payload));
         if let Some((sector, id)) = parent {
@@ -538,7 +538,7 @@ pub(super) fn publish(payload: AreaPayload) -> u64 {
 /// Publish a fixture with the same defaults as a region load.
 #[cfg(test)]
 pub fn new_object(t: EeAStarCmTable) -> u64 {
-    publish(AreaPayload::new(t))
+    publish(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), AreaPayload::new(t))
 }
 
 /// Releases a fixture object. Production teardown frees complete CM tables.
@@ -1046,7 +1046,10 @@ mod tests {
         let mut child = Box::<EeAStarSubSectorObj>::default();
         child.rec.sector = s;
         child.rec.id = 3;
-        let sub = publish(AreaPayload::SubSector(child));
+        let sub = publish(
+            crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture),
+            AreaPayload::SubSector(child),
+        );
         let sub_id = crate::world::game_hooks::with_world(|world| world.areas().id_of(sub)).unwrap();
         assert_eq!(with_sector(s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
         free_object(s);

@@ -16,9 +16,9 @@ use crate::screens::editor_seax_ffi::Seax;
 use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
 #[derive(Default)]
-struct Host(Option<crate::gamecpp::ghost_preview::PlacementOwner>);
+struct Host<'a>(Option<crate::gamecpp::ghost_preview::PlacementOwner>, Option<&'a crate::sim_world::WorldCell>);
 
-impl SepHost for Host {
+impl SepHost for Host<'_> {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         let Some(preview) = &self.0 else { return R::default() };
         let _placement = preview.preview.section.lock();
@@ -61,7 +61,7 @@ impl SepHost for Host {
     }
 }
 
-impl SewHost for Host {
+impl SewHost for Host<'_> {
     fn localize(&mut self, job: &super::editor_selt::Localization) {
         super::editor_selt_ffi::run_localization(job);
     }
@@ -69,6 +69,17 @@ impl SewHost for Host {
         editor_seax::random_map(&mut Seax(self.0.as_ref()), players, local, style, epoch, size)
     }
     fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        use super::editor_whole::{EE_SCREENS_SEW_OP_CONTINENTS_BUILD, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR};
+        if matches!(op, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR | EE_SCREENS_SEW_OP_CONTINENTS_BUILD) {
+            let owner = self.1.expect("map creation runs in a world");
+            let map = crate::gamecpp::records::g_rts().mMap as usize;
+            if op == EE_SCREENS_SEW_OP_CONTINENTS_CLEAR {
+                crate::gamecpp::app_direct::continents_clear(owner, map);
+            } else {
+                crate::gamecpp::app_direct::continents_build_regions(owner, map);
+            }
+            return 0;
+        }
         if let Some(r) = editor_seax::sew(&mut Seax(self.0.as_ref()), op, p, i, f) {
             return r;
         }
@@ -102,8 +113,8 @@ pub fn ee_screens_sew_begin(action: &SewActionRef) {
 }
 
 /// `Virtual4`.
-pub fn ee_screens_sew_run(action: &SewActionRef) {
-    action.with(|a| a.run(&mut Host(action.placement())));
+pub fn ee_screens_sew_run(action: &SewActionRef, owner: &crate::sim_world::WorldCell) {
+    action.with(|a| a.run(&mut Host(action.placement(), Some(owner))));
 }
 
 /// The `EESEARust`'s destructor.
@@ -140,7 +151,7 @@ pub fn ee_screens_sew_gate(
     placement: crate::gamecpp::ghost_preview::PlacementOwner,
 ) -> u8 {
     let gate = SewGate { x, y, player, technology, direction };
-    action.with(|a| u8::from(a.place_gate(&mut Host(Some(placement)), gate))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_gate(&mut Host(Some(placement), None), gate))).unwrap_or(0)
 }
 
 /// `EESEAPlaceUnit::Place(player)`: 1 when any unit was queued (the action posted).
@@ -149,7 +160,7 @@ pub fn ee_screens_sew_place_unit(
     player: i32,
     placement: crate::gamecpp::ghost_preview::PlacementOwner,
 ) -> u8 {
-    action.with(|a| u8::from(a.place_unit(&mut Host(Some(placement)), player))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_unit(&mut Host(Some(placement), None), player))).unwrap_or(0)
 }
 
 /// `EESEAMoveUnit::PickUp(id)`.
@@ -168,7 +179,7 @@ pub fn ee_screens_sew_pick_up(
 pub fn ee_screens_sew_put_down(action: &SewActionRef, placement: crate::gamecpp::ghost_preview::PlacementOwner) {
     action.with(|a| {
         action.retain_placement(&placement);
-        a.put_down(&mut Host(action.placement()));
+        a.put_down(&mut Host(action.placement(), None));
     });
 }
 
@@ -215,7 +226,7 @@ pub(crate) fn post_viewport(mut rect: [f32; 4], show: bool) {
     );
 }
 
-impl SeeHost for Host {
+impl SeeHost for Host<'_> {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         use crate::screens::editor_tabsx as tabsx;
         if let Some(r) = tabsx::see(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::seex, op, p, i, f) {

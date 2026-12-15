@@ -808,8 +808,6 @@ shims! {
     fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn ui_resume_graphics(ui: usize) = ui14a_direct::ui_resume_graphics;
-    fn continents_clear() = ui15a_direct::continents_clear;
-    fn continents_build_regions() = ui15a_direct::continents_build_regions;
     fn player_register_herds(player: u32) = ui14a_direct::player_register_herds;
     fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
     fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;

@@ -366,7 +366,7 @@ pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64) -> u32;
     fn resolve_unit(&mut self, id: u32) -> u64;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn rebuild_regions(&mut self) -> bool;
+    fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool;
     fn sub_sectors(&mut self) -> i64;
     fn has_sector(&mut self, id: i32) -> bool;
     fn current_map(&mut self) -> u64;
@@ -399,9 +399,9 @@ impl PathUnits for PathServices {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(unit, add)
     }
-    fn rebuild_regions(&mut self) -> bool {
-        let map = self.map();
-        crate::astar::cm_passes::rebuild(map)
+    fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        let map = super::cm_passes::RegionOwner(owner).inspect(|w| w.map().map_or(0, |m| m.as_handle()));
+        crate::astar::cm_passes::rebuild(owner, map)
     }
     fn sub_sectors(&mut self) -> i64 {
         self.sector_count() as i64

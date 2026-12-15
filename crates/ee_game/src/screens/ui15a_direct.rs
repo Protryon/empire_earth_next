@@ -1754,16 +1754,6 @@ pub(crate) fn rasterizer_select(index: i32) {
     crate::gamecpp::globals::set!(gRasterizer, r);
 }
 
-/// `gContinentManager.Clear(gWorld.mMap)`.
-pub(crate) fn continents_clear() {
-    crate::gamecpp::app_direct::continents_clear(r::g_rts().mMap as usize);
-}
-
-/// `gContinentManager.BuildRegions(gWorld.mMap)`.
-pub(crate) fn continents_build_regions() {
-    crate::gamecpp::app_direct::continents_build_regions(r::g_rts().mMap as usize);
-}
-
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.
 pub(crate) fn options_map_type_from_file(file: usize) {
     es_direct::lobby_options_map_type_from_spec(file);

@@ -164,7 +164,11 @@ fn open(m: &PathManager, recording: &Arc<Recording>, kind: u32) -> Option<Scope>
     Some(Scope { active: Some(active), kind, rec, before })
 }
 
-fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
+pub(super) fn open_update(m: &PathManager, host: &PathServices) -> Option<Scope> {
+    open(m, &host.recording, KIND_UPDATE)
+}
+
+pub(super) fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
     // As with the old stack pop, callbacks resolving the results can
     // initiate a new outer operation.
     drop(s.active.take());
@@ -196,7 +200,6 @@ fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
 pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) -> Option<Scope> {
     use PathCall as C;
     let kind = match c {
-        C::Update => KIND_UPDATE,
         C::Reset => KIND_RESET,
         C::RequestPendingPaths => KIND_PENDING,
         C::SetRegionUpdates { .. } => KIND_REGION_UPDATES,
