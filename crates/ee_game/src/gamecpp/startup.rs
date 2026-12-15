@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use crate::gamecpp::pobj;
+use crate::screens::civ_manager_obj::CivFile;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
@@ -1296,36 +1297,20 @@ fn load_cp_behavior(f: *mut c_void) -> i32 {
         false,
     ) as i32
 }
-fn load_premade_civs(f: *mut c_void) -> i32 {
-    #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_load(f as usize, 1);
-    #[cfg(test)]
-    {
-        let _ = f;
-        0
-    }
-}
 
-/// `gCivPowersManager.Load` (the powers' records).
-fn load_civ_powers(file: *mut c_void) -> i32 {
-    // (the screens' civilization FFI is out of the test build)
+fn load_civ_table(cell: &crate::sim_world::WorldCell, file: *mut c_void, table: CivFile) -> i32 {
     #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2);
-    #[cfg(test)]
     {
-        let _ = file;
-        0
+        let Some((source, bytes)) =
+            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file as usize, table)
+        else {
+            return 1;
+        };
+        cell.update(std::panic::Location::caller(), |world| source.install(world.tech_mut(), &bytes))
     }
-}
-
-/// `gCivilizationManager.Load` (the categories, then the powers' category).
-fn load_civilizations(file: *mut c_void) -> i32 {
-    // (the screens' civilization FFI is out of the test build)
-    #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0);
     #[cfg(test)]
     {
-        let _ = file;
+        let _ = (cell, file, table);
         0
     }
 }
@@ -1349,15 +1334,8 @@ const TABLES_2: [TableLoad; 4] = [
     (load_ai_targeting, 1022),
     (super::db_media::ee_gamecpp_db_terrain_load, 1030),
 ];
-const TABLES_3: [TableLoad; 5] = [
-    (load_terrain_type, 1042),
-    (super::db_media::ee_gamecpp_db_cliff_load, 1050),
-    (load_civ_powers, 1058),
-    (load_civilizations, 1066),
-    (load_weapon_to_hit, 1082),
-];
-const TABLES_4: [TableLoad; 4] =
-    [(load_upgrade, 1114), (load_cp_behavior, 1122), (load_game_variant, 1130), (load_premade_civs, 1138)];
+const TABLES_3: [TableLoad; 2] = [(load_terrain_type, 1042), (super::db_media::ee_gamecpp_db_cliff_load, 1050)];
+const TABLES_4: [TableLoad; 3] = [(load_upgrade, 1114), (load_cp_behavior, 1122), (load_game_variant, 1130)];
 
 /// File the startup media in database order in the same session as the
 /// graphic objects and their effect definitions.
@@ -1413,12 +1391,19 @@ fn ee_gamecpp_startup_database(
         load_table(k, load, line);
         k += 1;
     }
+    load_table(k, |f| load_civ_table(cell, f, CivFile::Powers), 1058);
+    load_table(k + 1, |f| load_civ_table(cell, f, CivFile::Categories), 1066);
+    load_table(k + 2, load_weapon_to_hit, 1082);
+    k += 3;
     load_table(k, |f| super::calamity_objects::calamity_load_classes(&shared.environment, f as P), 1090);
     load_table(k + 1, |file| load_unit_set(cell, file), 1098);
     load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
-    for (index, (load, line)) in TABLES_4.into_iter().enumerate() {
-        load_table(k + 3 + index, load, line);
+    k += 3;
+    for (load, line) in TABLES_4 {
+        load_table(k, load, line);
+        k += 1;
     }
+    load_table(k, |f| load_civ_table(cell, f, CivFile::Premade), 1138);
     let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
     for (k, volume) in [(1usize, true), (2, true), (3, false), (4, false), (5, false)] {
@@ -1815,6 +1800,6 @@ mod tests {
 
     #[test]
     fn the_tables_are_twenty_six() {
-        assert_eq!(TABLES_1.len() + 3 + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(), 26);
+        assert_eq!(TABLES_1.len() + 3 + TABLES_2.len() + TABLES_3.len() + 6 + TABLES_4.len() + 1, 26);
     }
 }

@@ -687,15 +687,16 @@ impl CivDatabase {
     pub fn categories(powers_cost: i32) -> Self {
         Self::Categories { powers_cost, builder: Box::new(rules().civ_builder.clone()) }
     }
-}
 
-/// The file read and the cost query finish before we mutate the loaded tables.
-pub fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
-    super::store::with_mut(|store| match source {
-        CivDatabase::Categories { powers_cost, builder } => store.civ_mut().load(bytes, &builder, powers_cost),
-        CivDatabase::Premade => store.civ_mut().load_premade(bytes),
-        CivDatabase::Powers => store.civ_mut().load_powers(bytes),
-    })
+    /// The file read and the cost query finish before we mutate the destination tables.
+    pub fn install(self, store: &mut super::store::TechStore, bytes: &[u8]) -> i32 {
+        let tables = store.civ_mut();
+        match self {
+            Self::Categories { powers_cost, builder } => tables.load(bytes, &builder, powers_cost),
+            Self::Premade => tables.load_premade(bytes),
+            Self::Powers => tables.load_powers(bytes),
+        }
+    }
 }
 
 /// `mCategoryCount`

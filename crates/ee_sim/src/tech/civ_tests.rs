@@ -14,6 +14,21 @@ fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
     super::store::with_mut(|store| f(store.civ_mut()))
 }
 
+fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
+    super::store::with_mut(|store| source.install(store, bytes))
+}
+
+#[test]
+fn database_install_targets_only_the_supplied_store() {
+    let mut destination = super::store::TechStore::default();
+    let before = destination.civ.clone();
+    let bytes = bytes_of(&[EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() }]);
+    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes), CIV_OK);
+    assert!(before.civilizations.is_empty());
+    assert_eq!(destination.civ.eras, [99]);
+    assert_eq!(destination.civ.civilizations[0].mNameID, 37);
+}
+
 /// Each worker already has a private test world. Save and restore its tables
 /// so nested fixtures are independent and no world borrow spans a test.
 pub(crate) struct CivFixture {
@@ -196,11 +211,12 @@ fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
     assert_eq!((value, bonus), (0.2, 3.0));
     let items = [make_upgrade(0, 1), make_upgrade(0, 2)];
     let mut quoted = 0;
-    assert!(!ee_tech_civ_can_afford(items[1], &items[..1], 302, true, Some(&mut quoted)));
+    let tables = catalog();
+    assert!(!ee_tech_civ_can_afford(&tables, items[1], &items[..1], 302, true, Some(&mut quoted)));
     assert_eq!(quoted, 303);
-    assert!(!ee_tech_civ_can_afford_all(&[], &items, 302, true));
-    assert!(ee_tech_civ_can_afford_all(&[], &items, 303, true));
-    assert!(ee_tech_civ_can_afford_all(&[], &items, 0, false));
+    assert!(!ee_tech_civ_can_afford_all(&tables, &[], &items, 302, true));
+    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 303, true));
+    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 0, false));
 }
 
 #[test]
