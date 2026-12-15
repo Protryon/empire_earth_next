@@ -271,36 +271,70 @@ impl super::step::UnitStep<'_> {
 /// owner, effect or reference callbacks. Each local part works against
 /// the source and destination resolved in the same borrowed world.
 struct CopyPair<'a> {
-    world: &'a mut crate::World,
-    pair: [u64; 2],
+    destination: super::step::UnitStep<'a>,
+    source: u64,
 }
 
 impl CopyPair<'_> {
     fn read(&self, query: Query) -> i64 {
-        query.get(self.world, self.pair[0])
+        query.get(self.destination.world, self.destination.handle)
     }
     fn source(&self, query: Query) -> i64 {
-        query.get(self.world, self.pair[1])
+        query.get(self.destination.world, self.source)
     }
     fn transform(&mut self) {
-        crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]).apply_in(self.world, self.pair[0]);
+        crate::units::uc_body::UnitEdit::CopyTransform(self.source)
+            .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
-        Change::RestoreBehavior.apply(self.world, self.pair[0]);
+        Change::RestoreBehavior.apply(self.destination.world, self.destination.handle);
     }
     fn copy(&mut self, step: CopyStep) {
-        if self.pair[0] != self.pair[1] && !self.pair.contains(&0) {
-            step.apply_in(self.world, self.pair);
+        let dst = &mut self.destination;
+        if dst.key.is_some() && dst.handle != self.source && self.source != 0 {
+            step.apply_in(dst.world, [dst.handle, self.source]);
         }
     }
     fn upgrades(&self) -> [u64; 2] {
-        self.pair.map(|handle| super::player_upgrades::class_upgrade_in(self.world, handle, 0).unwrap_or(0))
+        [self.destination.handle, self.source]
+            .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, 0).unwrap_or(0))
+    }
+
+    /// Check both ends each time, since clearing or cloning a goal may resize the queues.
+    fn shared_queue(&self, queue: usize) -> bool {
+        let dst = &self.destination;
+        let units = dst.world.units();
+        units.get_by_handle(self.source).is_some_and(|u| queue < u.goal_queues().len())
+            && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queues().len())
+    }
+
+    fn goal(&self, queue: usize, index: usize) -> Option<(u64, bool)> {
+        let world = &*self.destination.world;
+        let goal = world.units().get_by_handle(self.source)?.owned_goal_queue(queue)?.goal(index)?;
+        let unload = super::goal_obj::goal_kind_at_in(world, goal as usize) == GOAL_UNLOAD_TRANSPORT
+            && self.read(Query::SamePlayer(self.source)) != 0;
+        Some((goal, unload))
+    }
+
+    /// The base is retained before copying the container, even when they
+    /// point to the same unit. Never dereference a recycled arena slot.
+    fn retain(&mut self, link: Query) -> u64 {
+        let handle = self.read(link) as u64;
+        let units = self.destination.world.units_mut();
+        if let Some(id) = units.id_of_handle(handle) {
+            units.add_holder(id);
+        }
+        handle
     }
 }
 
 #[cfg(not(test))]
-fn copy_records<H: CuHost + ?Sized, R>(_: &mut H, pair: [u64; 2], edit: impl FnOnce(&mut CopyPair<'_>) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|world| edit(&mut CopyPair { world, pair }))
+fn copy_records<H: CuHost + ?Sized, R>(
+    _: &mut H,
+    [unit, source]: [u64; 2],
+    edit: impl FnOnce(&mut CopyPair<'_>) -> R,
+) -> R {
+    super::step::UnitStep::live(unit, |destination| edit(&mut CopyPair { destination, source }))
 }
 
 /// Preserve the individual statements in the test recorder.
@@ -326,6 +360,30 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn copy(&mut self, step: CopyStep) {
         self.host.copy_step(self.pair, step);
     }
+    fn shared_queue(&mut self, queue: usize) -> bool {
+        let [unit, source] = self.pair;
+        queue < self.host.unit_goal_queue_count(unit, source) && queue < self.host.unit_goal_queue_count(unit, unit)
+    }
+
+    fn goal(&mut self, queue: usize, index: usize) -> Option<(u64, bool)> {
+        let [unit, source] = self.pair;
+        if index >= self.host.unit_goal_count(source, queue) {
+            return None;
+        }
+        let goal = self.host.unit_goal_at(source, (queue, index));
+        let unload =
+            self.host.goal_kind_of(unit, goal) == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(source)) != 0;
+        Some((goal, unload))
+    }
+
+    fn retain(&mut self, link: Query) -> u64 {
+        let handle = self.read(link) as u64;
+        if handle != 0 {
+            self.host.reference_other(self.pair[0], handle);
+        }
+        handle
+    }
+
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -397,14 +455,11 @@ pub fn copy_from<H: CuHost + ?Sized>(
     transfer_passengers(s.h, other, owners);
     s.h.take_over_load(s.unit, other);
     let mut i = 0;
-    while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
+    while copy_records(s.h, pair, |records| records.shared_queue(i)) {
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
-        while j < s.h.unit_goal_count(other, i) {
-            let mut goal = s.h.unit_goal_at(other, (i, j));
-            if s.h.goal_kind_of(s.unit, goal) == GOAL_UNLOAD_TRANSPORT
-                && s.h.read_record(s.unit, Query::SamePlayer(other)) != 0
-            {
+        while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {
+            if unload {
                 s.h.set_unload_transport(s.unit, goal);
             }
             goal = s.h.goal_clone(s.unit, goal);
@@ -422,19 +477,13 @@ pub fn copy_from<H: CuHost + ?Sized>(
     // the original assigns each of the other unit's containers to itself, which clears them
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
-    let base = copy_records(s.h, pair, |records| {
-        records.copy(CopyStep::Production);
-        records.read(Query::HomeBase) as u64
-    });
-    if base != 0 {
-        s.h.reference_other(s.unit, base);
-    }
     let container = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::Production);
+        records.retain(Query::HomeBase);
         records.copy(CopyStep::Container);
-        records.read(Query::Container) as u64
+        records.retain(Query::Container)
     });
     if container != 0 {
-        s.h.reference_other(s.unit, container);
         s.h.replace_cargo_with_this(s.unit, (container, other));
     }
     s.h.refresh_goals(s.unit);

@@ -360,17 +360,12 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(unit, queue).unwrap_or(0)
     }
-    fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize {
-        goals::queue_len(other, queue).unwrap_or(0)
-    }
+
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
         let (queue, index) = slot;
         goal_at(unit, queue, index).unwrap_or(0)
     }
-    fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64 {
-        let (queue, index) = slot;
-        goal_at(other, queue, index).unwrap_or(0)
-    }
+
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
         let (queue, index) = slot;
         goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
@@ -674,9 +669,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn location_y(&mut self, unit: u64) -> f32 {
         U(unit).location(1)
     }
-    fn goal_kind_of(&mut self, _unit: u64, goal: u64) -> u8 {
-        crate::units::goal_obj::goal_kind_at(goal as usize)
-    }
+
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)
     }
@@ -716,9 +709,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn game_time(&mut self, _unit: u64) -> u32 {
         crate::units::goals::game_time_now()
     }
-    fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> usize {
-        goals::unit_queues(other).len()
-    }
+
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal(unit, index as u32 as usize)
     }

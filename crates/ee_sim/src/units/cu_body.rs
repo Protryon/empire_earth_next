@@ -41,8 +41,10 @@ pub trait UnitProperties {
     fn first_queue_len(&mut self, unit: u64) -> usize;
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
+    #[cfg(test)]
     fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize;
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64;
+    #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
@@ -116,6 +118,7 @@ pub trait UnitProperties {
     fn has_player(&mut self, unit: u64) -> bool;
     fn location_x(&mut self, unit: u64) -> f32;
     fn location_y(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -129,6 +132,7 @@ pub trait UnitProperties {
     fn water_level(&mut self, unit: u64) -> Option<i8>;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
     fn game_time(&mut self, unit: u64) -> u32;
+    #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
