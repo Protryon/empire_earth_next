@@ -1929,20 +1929,16 @@ pub unsafe fn ee_gfx_effect_queues_clear(release: bool) {
 /// left out, one its queue accepts (0) is referenced.
 ///
 /// # Safety
-/// `rows` holds `count` triples; the regions' effects are live.
-pub unsafe fn ee_gfx_effect_queues_fill(token: EffectScope<'_>, rows: *const i64, count: usize) {
-    // SAFETY: the function's contract
-    let rows = unsafe {
+/// The regions' effects must be live.
+pub unsafe fn ee_gfx_effect_queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
+    // SAFETY: the previous queues hold references until this pass clears them.
+    unsafe {
         ee_gfx_effect_queues_clear(true);
-        if count == 0 {
-            &[][..]
-        } else {
-            std::slice::from_raw_parts(rows, count * 3)
-        }
-    };
+    }
     let Some(size) = with_regions(|t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
-    for r in rows.chunks(3) {
+    for &row in rows {
+        let r = row.map(i64::from);
         let (y, first, last) = (r[0], r[1] / size, r[2] / size);
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
