@@ -293,9 +293,10 @@ impl UbHost for Mock {
     fn clear_garrison(&mut self, unit: u64) {
         self.emptied.push(unit);
     }
-    fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32 {
-        assert_eq!(effect.raw(), 81);
-        0.5
+    fn damage_pair(&self, transfer: DamageTransfer) -> Option<(GraphicEffectHandle, f32)> {
+        let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
+        assert_eq!(source.raw(), 81);
+        Some((target, 0.5))
     }
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))

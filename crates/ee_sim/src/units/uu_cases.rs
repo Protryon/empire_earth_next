@@ -200,6 +200,9 @@ impl Records for View<'_> {
     fn complex_built(&mut self, unit: u64) -> bool {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
     }
+    fn unit_under_mouse(&mut self) -> i32 {
+        self.0.shared.editor.unit_under_mouse() as i32
+    }
     fn world_unit(&mut self, id: i32) -> u64 {
         world_unit_in(self.0, id as u32)
     }
@@ -356,9 +359,6 @@ mod game {
                 (i64::from(x), i64::from(y)),
                 force,
             );
-        }
-        fn unit_under_mouse(&mut self) -> i32 {
-            crate::world::game_hooks::shared().editor.unit_under_mouse() as i32
         }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
             crate::units::uck_dispatch::game::create_unit(

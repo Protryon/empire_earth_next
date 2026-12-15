@@ -28,6 +28,7 @@ pub trait Records {
     fn paid(&mut self, unit: u64) -> bool;
     fn category(&mut self, unit: u64) -> i32;
     fn complex_built(&mut self, unit: u64) -> bool;
+    fn unit_under_mouse(&mut self) -> i32;
     fn world_unit(&mut self, id: i32) -> u64;
     fn type_weight(&mut self, kind: i32) -> i32;
     fn type_can_enter(&mut self, unit: u64, kind: i32) -> bool;
@@ -56,7 +57,6 @@ pub trait UuOps {
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
     fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
-    fn unit_under_mouse(&mut self) -> i32;
     fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
     fn raised_corners(&mut self, x: i32, y: i32) -> i32;
     fn set_hit_points(&mut self, unit: u64, amount: i32);
@@ -128,11 +128,11 @@ pub fn step_aside<H: UuOps + ?Sized>(h: &mut H, complex: u64, player: u64, class
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
 pub fn editor_transport_takes<H: UuOps + ?Sized>(h: &mut H, player: u64, unit_type: i32) -> bool {
-    let id = h.unit_under_mouse();
-    if id == -1 {
-        return false;
-    }
     h.read(|r| {
+        let id = r.unit_under_mouse();
+        if id == -1 {
+            return false;
+        }
         let carrier = r.world_unit(id);
         let transport = if carrier != 0 { r.complex(carrier) } else { 0 };
         transport != 0
