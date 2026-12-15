@@ -48,13 +48,15 @@ pub(crate) struct EeGameMusicObject {
     score_id: AtomicI32,
 }
 
-struct GraphicRelease(Arc<GraphicRow>);
+use ee_sim::geom::collision::CollisionStore;
+
+struct GraphicRelease(Arc<GraphicRow>, CollisionStore);
 
 impl ee_sim::geom::graphic_store::GraphicMedia for GraphicRelease {
     fn load_media(&self, load: bool) -> i32 {
         let row = &self.0;
         if load {
-            ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row), || {}, false)
+            ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row, &self.1), || {}, false)
         } else {
             ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
             0
@@ -76,8 +78,14 @@ fn graphic_row(handle: usize) -> Option<Arc<GraphicLease>> {
     crate::sim_world::shared().graphics.lookup(handle)
 }
 
-fn replace_graphics(table: GraphicTable) {
-    let old = crate::sim_world::shared().graphics.replace(table, |next| {
+fn replace_graphics(file: Option<P>) -> i32 {
+    let session = crate::sim_world::shared();
+    let (result, table) = match file {
+        Some(file) => read_graphics(file, &session.collision),
+        None => (0, Some(GraphicTable::default())),
+    };
+    let Some(table) = table else { return result };
+    let old = session.graphics.replace(table, |next| {
         media().resize(0);
         media().resize(next.row_count());
         for (&handle, &index) in next.indices() {
@@ -85,6 +93,7 @@ fn replace_graphics(table: GraphicTable) {
         }
     });
     drop(old);
+    result
 }
 
 fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
@@ -241,11 +250,12 @@ const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
     release_texture: crate::gamecpp::ro_models::release_loaded,
 };
 
-fn graphic_load_step(object: &GraphicRow) -> i32 {
+fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::globals::get!(gDataPath);
         let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
+            collision,
             data_path,
             pixel_depth: p.mTextureBitDepth as u32,
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
@@ -256,7 +266,7 @@ fn graphic_load_step(object: &GraphicRow) -> i32 {
     }
     #[cfg(test)]
     {
-        let _ = object;
+        let _ = (object, collision);
         panic!("no graphics in the tests")
     }
 }
@@ -530,7 +540,7 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
 
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
 pub fn delete_media_table() {
-    replace_graphics(GraphicTable::default());
+    replace_graphics(None);
 }
 
 /// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
@@ -833,6 +843,11 @@ fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
 
 /// A graphic is published only after its record and sound links are complete.
 pub fn load_graphic_objects(file: P) -> i32 {
+    replace_graphics(Some(file))
+}
+
+// Keep the registry that owns this table's model IDs through deferred loads.
+fn read_graphics(file: P, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
     let mut next = GraphicTable::default();
     let mut started = false;
     let result = read_table(
@@ -859,13 +874,10 @@ pub fn load_graphic_objects(file: P) -> i32 {
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            next.push(owner, GraphicRelease);
+            next.push(owner, |row| GraphicRelease(row, collision.shared()));
         },
     );
-    if started {
-        replace_graphics(next);
-    }
-    result
+    (result, started.then_some(next))
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
@@ -1342,19 +1354,21 @@ mod tests {
     #[test]
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
         let mut table = GraphicTable::default();
+        let registry = CollisionStore::new();
+        let release = |row| GraphicRelease(row, registry.shared());
         let make = || graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let mut skipped = make();
         skipped.record.fields.mMediaIndex = 0;
-        table.push(skipped, GraphicRelease);
+        table.push(skipped, release);
         assert_eq!(table.row_count(), 1);
         assert!(table.indices().is_empty());
         assert!(table.lookup(0).is_none());
         let mut owner = make();
         owner.record.fields.mMediaIndex = 7;
-        table.push(owner, GraphicRelease);
+        table.push(owner, release);
         let handle = *table.indices().keys().next().unwrap();
         for _ in 0..32 {
-            table.push(make(), GraphicRelease);
+            table.push(make(), release);
         }
         let library = ee_sim::geom::graphic_store::GraphicLibrary::new();
         drop(library.replace(table, |_| {}));

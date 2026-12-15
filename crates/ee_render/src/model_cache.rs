@@ -333,25 +333,34 @@ impl ModelCache {
     /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
     /// `FSPath`) with the frames it shares (frame -> offset to the frame whose vertices it uses), stored and cached;
     /// None when no file is found or the stored model is refused.
-    pub fn load(&self, path: usize, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
+    pub fn load(
+        &self,
+        collision: &CollisionStore,
+        path: usize,
+        name: &[u8],
+        shared: &[(u32, i32)],
+    ) -> Option<ModelHandle> {
         let _loading = self.loading.lock();
         if let Some(&h) = self.table.read().by_name.get(name) {
             return Some(h);
         }
         let (found, model) = crate::openformats::find::find_model_in_path(path, name, shared);
         let model = model.filter(|_| found == OK)?;
-        self.store(name, &model, shared)
+        self.store(collision, name, &model, shared)
     }
 
     /// A decoded model stored and cached as `name` (its nodes, their collision geometry, its record and, with the
     /// graphics device up, its renderer entry); None (nothing kept) when the model is refused.
-    pub fn store(&self, name: &[u8], model: &CemModel, shared: &[(u32, i32)]) -> Option<ModelHandle> {
+    pub fn store(
+        &self,
+        collision: &CollisionStore,
+        name: &[u8],
+        model: &CemModel,
+        shared: &[(u32, i32)],
+    ) -> Option<ModelHandle> {
         let mut built = Vec::new();
         if model.counts.is_some() {
-            // A hierarchy belongs to one registry. Release the World before
-            // decoding meshes or inserting collision records into its store.
-            let store = ee_sim::world::game_hooks::with_world(|w| w.collision().shared());
-            store_collision(&store, model, shared, false, &mut built);
+            store_collision(collision, model, shared, false, &mut built);
         } else {
             built.push(BuiltNode::refused());
         }

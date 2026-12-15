@@ -22,6 +22,7 @@ pub struct SharedWorld {
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: crate::geom::graphic_store::GraphicLibrary,
     pub models: crate::geom::model_library::ModelReader,
+    pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: super::camera_targets::CameraTargets,
