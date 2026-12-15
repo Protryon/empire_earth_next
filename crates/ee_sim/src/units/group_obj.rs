@@ -24,7 +24,6 @@ use crate::units::save_prim::SaveIo;
 use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
-use crate::world::unit::Units;
 use std::collections::BTreeMap;
 
 /// Opaque handle marker for unit groups stored in [`crate::world::group::Groups`].
@@ -68,11 +67,6 @@ fn raw_of(g: G) -> u64 {
     g as usize as u64
 }
 
-fn read_group<R>(g: u64, read: impl FnOnce(&Group, &Units) -> R) -> Option<R> {
-    let id = crate::ids::GroupId::from_raw(g)?;
-    crate::world::game_hooks::with_world(|w| Some(read(w.groups().get(id)?, w.units())))
-}
-
 fn with_groups_mut<R>(f: impl FnOnce(&mut Groups) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.groups_mut()))
 }
@@ -86,7 +80,8 @@ fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
 }
 
 pub(super) fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
-    read_group(g, |group, _| f(group))
+    let id = crate::ids::GroupId::from_raw(g)?;
+    crate::world::game_hooks::with_world(|world| world.groups().get(id).map(f))
 }
 
 fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
@@ -472,45 +467,68 @@ pub fn units(g: G) -> Vec<u64> {
     try_group(raw_of(g), |gr| gr.units.clone()).unwrap_or_default()
 }
 
-fn serialized_ids<'a>(group: &'a Group, units: &'a Units) -> impl Iterator<Item = u32> + 'a {
-    group.units.iter().map(|&handle| units.get_by_handle(handle).expect("live group member").rts.mUnitID)
+/// Read the selected and running groups against the same unit arena as their owner.
+/// Copy only the IDs for a dump. The synchronization checksum needs no allocation.
+pub struct PlayerGroups<'a> {
+    world: &'a World,
+    player: &'a crate::world::Player,
 }
 
-/// Copy the member IDs in group order before starting diagnostic output.
-pub fn member_ids(g: u64) -> Vec<u32> {
-    read_group(g, |group, units| serialized_ids(group, units).collect()).unwrap_or_default()
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct GroupDump {
+    pub selected: Option<Vec<u32>>,
+    pub running: Vec<Vec<u32>>,
 }
 
-/// The same sequence as the diagnostic dump, without allocating during a checksum.
-pub fn member_checksum(g: u64, player: u32) -> u32 {
-    read_group(g, |group, units| {
-        serialized_ids(group, units).fold(0u32, |sum, id| sum.wrapping_add(id.wrapping_mul(player)))
-    })
-    .unwrap_or(0)
+impl PlayerGroups<'_> {
+    fn members(&self, group: u64) -> impl Iterator<Item = u32> + '_ {
+        let members = self.world.groups().get_raw(group).map_or(&[][..], |group| group.units.as_slice());
+        members.iter().map(|&handle| self.world.units().get_by_handle(handle).expect("live group member").rts.mUnitID)
+    }
+
+    pub fn dump(self) -> GroupDump {
+        let selected = self.player.objects.mActiveGroup.raw() as u64;
+        let running = self.player.group_lists.as_ref().map_or(&[][..], |lists| lists.running.as_slice());
+        GroupDump {
+            selected: (selected != 0).then(|| self.members(selected).collect()),
+            running: running.iter().map(|&group| self.members(group).collect()).collect(),
+        }
+    }
+
+    pub fn checksum(self) -> u32 {
+        let player = self.player.raw_id();
+        self.members(self.player.objects.mActiveGroup.raw() as u64)
+            .fold(0, |sum, id| sum.wrapping_add(id.wrapping_mul(player)))
+    }
 }
 
 #[test]
 fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
-    use crate::world::{game_hooks::with_world_mut, unit::Unit};
-    let (id, a, b) = with_world_mut(|w| {
-        let mut insert = |value| {
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = value;
-            w.units_mut().insert(unit, true)
-        };
-        let (a, first) = insert(u32::MAX - 1);
-        let (b, second) = insert(7);
-        (w.groups_mut().alloc(Group { units: vec![first, second, first], ..Group::default() }), a, b)
-    });
-    assert_eq!(member_ids(id.to_raw()), [u32::MAX - 1, 7, u32::MAX - 1]);
-    assert_eq!(member_checksum(id.to_raw(), 3), 9);
-    with_world_mut(|w| {
-        w.groups_mut().remove(id);
-        w.units_mut().remove(a);
-        w.units_mut().remove(b);
-    });
-    assert!(member_ids(id.to_raw()).is_empty());
-    assert_eq!(member_checksum(id.to_raw(), 3), 0);
+    use crate::world::unit::Unit;
+    let mut world = World::new();
+    let mut insert = |value| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = value;
+        world.units_mut().insert(unit, true).1
+    };
+    let first = insert(u32::MAX - 1);
+    let second = insert(7);
+    let id = world.groups_mut().alloc(Group { units: vec![first, second, first], ..Group::default() });
+    let mut player = crate::world::Player::new();
+    player.rts.mPlayerID = 3;
+    player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
+    player.group_lists = Some(EeUnitsPlayerGroups { running: vec![0, id.to_raw()], ..Default::default() });
+    let expected = vec![u32::MAX - 1, 7, u32::MAX - 1];
+    let dump = PlayerGroups { world: &world, player: &player }.dump();
+    assert_eq!(dump.running, [Vec::new(), expected.clone()]);
+    assert_eq!(dump.selected, Some(expected));
+    assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 9);
+    world.groups_mut().remove(id);
+    let dump = PlayerGroups { world: &world, player: &player }.dump();
+    assert_eq!(dump.selected, Some(Vec::new()));
+    assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 0);
+    player.objects.mActiveGroup = Default::default();
+    assert_eq!(PlayerGroups { world: &world, player: &player }.dump().selected, None);
 }
 
 /// `GetFirstUnit()`: 0 when empty.
@@ -2147,9 +2165,9 @@ pub enum GroupList {
 
 const SAVED_LISTS: [GroupList; 2] = [GroupList::Running, GroupList::Pending];
 
-/// Runs `f` on player `p`'s owned group lists (`None` if `p` has no live group lists).
-pub fn with_player_groups<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::units::player::with_player(p, |player| player.group_lists.as_ref().map(f)).flatten()
+/// Resolve all the player's groups before returning to the diagnostic stream.
+pub fn with_player_groups<R>(p: u64, f: impl FnOnce(PlayerGroups<'_>) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|world| Some(f(PlayerGroups { world, player: world.player_by_handle(p)? })))
 }
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
