@@ -1181,7 +1181,7 @@ fn deselect_in_rect(lasso: &mut GaF, rect: GeRectangle) {
     gaf::ee_screens_ga_select_in_rectangle(lasso, &rect)
 }
 fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
-    gaf::ee_screens_ga_select_units(lasso, &rect, mode, 0xffff_ffff, 0)
+    gaf::ee_screens_ga_select_units(lasso, &rect, mode, None, 0)
 }
 // ---- the gate's ghost, the goal queues, the target's tile
 

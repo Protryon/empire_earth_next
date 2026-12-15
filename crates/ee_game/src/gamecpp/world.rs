@@ -335,7 +335,7 @@ pub fn clear_g_world(owner: &crate::sim_world::WorldCell) {
 fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let session = ee_sim::units::ffi::ee_units_world_clearing(true);
+    let (session, class_count) = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
@@ -381,7 +381,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
-        if pi == 0 || !((pfields(pi).mHackUnitClass as u64) < crate::tech_tree::objects::class_count() as u64) {
+        if pi == 0 || pfields(pi).mHackUnitClass as usize >= class_count {
             continue;
         }
         for j in 1..n {
