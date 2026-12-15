@@ -276,6 +276,46 @@ pub trait GroupRecords {
     }
 }
 
+/// The previous reference is released first, outside the membership edit,
+/// since releasing it can run callbacks and destroy the old group.
+#[derive(Clone, Copy)]
+pub enum Membership {
+    Join(u64),
+    Remove(u64),
+    Clear,
+}
+
+impl Membership {
+    pub(super) fn link(self) -> u64 {
+        match self {
+            Self::Join(group) => group,
+            Self::Remove(_) | Self::Clear => 0,
+        }
+    }
+    pub(super) fn update_group(self, groups: &mut Groups, id: u32) {
+        match self {
+            Self::Join(group) => {
+                let gr = groups.get_raw_mut(group).expect("live group handle");
+                gr.references = gr.references.wrapping_add(1);
+            }
+            Self::Remove(group) => {
+                groups.get_raw_mut(group).expect("live group handle").destinations.remove(&id);
+            }
+            Self::Clear => {}
+        }
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn change_membership(self, change: Membership) -> u32 {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
+        }
+        change.update_group(self.world.groups_mut(), self.id);
+        self.id
+    }
+}
+
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     type Records: GroupRecords;
@@ -285,8 +325,8 @@ pub trait GroupHost {
     }
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// the unit's `mActiveGroup` pointer, stored (no reference counted)
-    fn set_active_group_member(&mut self, unit: u64, group: u64);
+    /// Store the unit's link and update the group in the same arena. Return the unit's RTS id.
+    fn change_membership(&mut self, unit: u64, change: Membership) -> u32;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -695,7 +735,7 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
                 if old != 0 {
                     dereference(h, old as G);
                 }
-                h.set_active_group_member(unit, 0);
+                h.change_membership(unit, Membership::Clear);
             }
             base_clear(h, g);
             h.compute_values(g as u64);
@@ -771,11 +811,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if old != 0 {
                 dereference(h, old as G);
             }
-            h.set_active_group_member(unit, 0);
-            let id = h.unit(unit).id;
-            with_group(g, |gr| {
-                gr.destinations.remove(&id);
-            });
+            let id = h.change_membership(unit, Membership::Remove(raw_of(g)));
             h.compute_values(g as u64);
             let empty_path = with_group(g, |gr| {
                 if gr.requests.is_empty() {
@@ -1677,8 +1713,7 @@ pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     if old != 0 {
         dereference(h, old as G);
     }
-    h.set_active_group_member(unit, group as u64);
-    reference(group);
+    h.change_membership(unit, Membership::Join(raw_of(group)));
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
@@ -2483,4 +2518,40 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     assert_eq!(layout.members[1].location[0], 6.25);
     assert_eq!(layout.members[2].max_velocity, 0.75);
     assert_eq!(layout.members[2].inner_sphere, 0.125);
+}
+
+#[test]
+fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().rts.mUnitID = 420;
+    let key = world.groups_mut().alloc(Group { references: 1, ..Group::default() });
+    let raw = key.to_raw();
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
+    let group = world.groups_mut().get_raw_mut(raw).unwrap();
+    assert_eq!(group.references, 2);
+    group.destinations.insert(420, [1.; 3]);
+    group.destinations.insert(421, [2.; 3]);
+    // Releasing the old reference precedes the membership change.
+    group.references -= 1;
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
+    let group = world.groups().get_raw(raw).unwrap();
+    assert_eq!(group.references, 1);
+    assert!(!group.destinations.contains_key(&420));
+    assert!(group.destinations.contains_key(&421));
+}
+
+#[test]
+fn flight_rescale_rounds_up_and_keeps_nonpositive_results_unchanged() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (time, old, new, expected) in [(3, 4, 9, 7), (1, 4, 0, 1), (0, 10, 20, 0), (-1, 10, 20, -1)] {
+        world.units_mut().get_mut(id).unwrap().complex.mFlightTime = time;
+        UnitStep::new(&mut world, handle, false).rescale_flight_time(old, new);
+        assert_eq!(world.units().get(id).unwrap().complex.mFlightTime, expected);
+    }
 }
