@@ -413,7 +413,7 @@ pub fn ee_gamecpp_startup_part1(
         ee_gamecpp_startup_thread_fp();
         let generators = ee_gamecpp_startup_game_objects(session);
         ee_gamecpp_startup_thread_fp();
-        super::app_direct_ops::new_user_interface(generators);
+        super::app_direct_ops::new_user_interface(generators, &session.shared);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
@@ -1465,7 +1465,7 @@ pub fn ee_gamecpp_startup_game_objects(
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
-    super::new_ui_manager();
+    super::new_ui_manager(session.shared.clone());
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation

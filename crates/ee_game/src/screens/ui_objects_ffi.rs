@@ -10,9 +10,9 @@ use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI
 
 pub fn ee_screens_ui_construct(
     generators: ee_sim::rmap::object::GeneratorCatalog,
+    session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut EeScreensUserInterfaceFields {
     let thread = SCHEDULER.current_arc(&PlatHost);
-    let session = crate::sim_world::shared();
     let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get(), generators, session.clone());
     rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
     debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
