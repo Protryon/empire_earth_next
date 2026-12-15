@@ -484,17 +484,6 @@ pub(crate) fn uh_class_category(index: i32) -> i32 {
 pub(crate) fn uh_class_type(index: i32) -> i32 {
     with_class_at(index as i64, 0, |c| c.unit_type() as i32)
 }
-/// `(int64_t)gUnitClassTable[(long)class]->mNameStringID`.
-pub(crate) fn sh_class_name_id(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mNameStringID as i64)
-}
-pub(crate) fn sh_class_epoch(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mEpoch as i64)
-}
-/// `(int64_t)mFamily` (an `unsigned long`).
-pub(crate) fn sh_class_family(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.family() as i64)
-}
 /// The unit's class turns (`mAngularAcceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: usize) -> bool {
     with_unit_class(unit, false, |c| c.unit_class().fields.mAngularAcceleration > 0.0)
