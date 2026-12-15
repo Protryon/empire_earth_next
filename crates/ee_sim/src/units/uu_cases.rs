@@ -370,7 +370,7 @@ mod game {
             ) as u64
         }
         fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
-            rec::MapSource::Active(0).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i32
+            rec::MapSource::Active(0).read(|_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i32
         }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
             crate::units::eu_body::game::set_hit_points(unit, i64::from(amount));
