@@ -1137,7 +1137,7 @@ impl<'t> PlayerView<'t> {
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
-        std::iter::successors(self.first_unit_in(world), move |u| u.next_in(world))
+        std::iter::successors(self.first_unit_in(world), UnitView::next)
     }
     /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
     pub fn first_unit(&self) -> Option<UnitView<'t>> {

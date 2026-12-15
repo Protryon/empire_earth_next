@@ -437,6 +437,21 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
     })
 }
 
+/// Walk a player's current chain under one arena borrow. Project owned
+/// facts here and invoke game callbacks only once the scan returns.
+pub(crate) fn visit_player_units(
+    player: &ee_sim::world::PlayerView<'_>,
+    mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
+) {
+    let head = player.player().objects.mFirstUnit.raw();
+    read_unit(UnitKey::Handle(head), |world, _| {
+        for unit in player.units_in(world) {
+            visit(world, unit);
+        }
+        Some(())
+    });
+}
+
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
 pub fn unit_player(u: P) -> P {
     read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
