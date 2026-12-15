@@ -286,7 +286,7 @@ impl Stream for EeScenarioStream<'_> {
     }
     fn entry_set(&mut self, slot: TriggerList, index: u32, entry: EeScenarioEntry) {
         let t = self.element_id();
-        store::with_mut(|s| s.put_trigger_entry(t, slot, index as usize, entry));
+        store::edit_trigger(t, |mut entries| entries.put(slot, index as usize, entry));
     }
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
@@ -294,7 +294,8 @@ impl Stream for EeScenarioStream<'_> {
         let result = record_io(kind, id, self.file, self.major, self.minor, false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
-        store::with_mut(|s| {
+        crate::scenario::world_views::write_world(|world| {
+            let s = world.scenario_mut();
             let keep = result == 0
                 && match kind {
                     ScenarioElementKind::Conditions => !s.element(id).and_then(|e| e.as_condition()).is_some_and(|c| {
@@ -740,10 +741,10 @@ mod tests {
                     });
                 } else if kind == Triggers {
                     use super::super::trigger_members::TriggerList;
-                    store::with_mut(|store| {
-                        store.set_trigger_condition(id, 0, true, 8);
-                        store.set_trigger_operator(id, TriggerList::Effects, 0, 1);
-                        store.set_trigger_effect(id, 1, u32::MAX, 17);
+                    store::edit_trigger(id, |mut entries| {
+                        entries.set_condition(0, true, 8);
+                        entries.set_operator(TriggerList::Effects, 0, 1);
+                        entries.set_effect(1, u32::MAX, 17);
                     });
                 }
                 assert_eq!(record_io(kind, id, s.file, s.major, s.minor, true), 0);
