@@ -20,19 +20,12 @@ pub fn dimensions(map: usize) -> (i64, i64, i64) {
 pub(super) struct TileSample {
     pub terrain_type: i32,
     pub height: f32,
-    /// Preserve an occupied tile even if its first unit has gone stale.
-    /// The wall pass resolves the unit before using any of its fields.
-    pub first: Option<usize>,
 }
 
 pub(super) fn tile(map: usize, x: i64, y: i64) -> Option<TileSample> {
     MapSource::Installed(map as u64).read(|_, m| {
         let tile = m.tile(x, y)?;
-        Some(TileSample {
-            terrain_type: tile.terrain_type(),
-            height: tile.height(),
-            first: tile.units().first().map(|&unit| unit as usize),
-        })
+        Some(TileSample { terrain_type: tile.terrain_type(), height: tile.height() })
     })?
 }
 
@@ -103,27 +96,46 @@ pub(super) struct Class {
     pub terrain_types: [bool; 17],
 }
 
-/// A unit's members the random map reads.
+/// Created units report only the fields the placement pass consumes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RmapUnitReads {
-    /// `mComplexUnit` (0: none)
+pub(super) struct Placement {
     pub complex: usize,
-    pub player: usize,
-    pub ai_kind: i32,
     pub resource_type: i32,
     pub resource_amount: i64,
 }
 
-/// The unit `unit`'s members.
-pub fn unit(unit: usize) -> RmapUnitReads {
-    rec::with_world_unit(unit as u64, |world, _, u| RmapUnitReads {
-        complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
-        player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
-        ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
-        resource_type: u.unit.mResourceType as i32,
-        resource_amount: u.unit.mResourceAmount as i64,
-    })
-    .unwrap_or_default()
+impl Placement {
+    pub(super) fn read(units: &crate::world::unit::Units, u: &crate::world::unit::Unit) -> Self {
+        Self {
+            complex: units.handle_of_opt(u.unit.mComplexUnit) as usize,
+            resource_type: u.unit.mResourceType as i32,
+            resource_amount: u.unit.mResourceAmount as i64,
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Occupant {
+    pub complex: usize,
+    pub player: usize,
+    pub ai_kind: i32,
+}
+
+/// An occupied tile is never a free wall site, even if the first unit has
+/// gone stale. Resolve owner and class without releasing the tile's world.
+pub(super) fn wall_site(map: usize, x: i64, y: i64) -> Option<(i32, Option<Occupant>)> {
+    MapSource::Installed(map as u64).read(|world, m| {
+        let tile = m.tile(x, y)?;
+        let occupied = tile.units().first().map(|&handle| {
+            let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
+            Occupant {
+                complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
+                player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
+                ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
+            }
+        });
+        Some((tile.terrain_type(), occupied))
+    })?
 }
 
 #[cfg(test)]
@@ -138,8 +150,8 @@ mod tests {
         assert_eq!(dimensions(map), (7, 8, 2));
         assert_eq!(tile(map, 1, 0), None);
         assert_eq!(tile(map, -1, 0), None);
-        assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0, first: Some(f.tree_addr) }));
-        assert_eq!(tile(map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0, first: None }));
+        assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
+        assert_eq!(tile(map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0 }));
         assert_eq!(start_location(map, None, None), [1.5, 1.5, 1.0]);
         assert_eq!(start_location(map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
         assert_eq!(start_location(map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
@@ -153,10 +165,17 @@ mod tests {
             crate::units::uc_create::ClassProfile::read(rec::ClassRef::at(0).unwrap()).unwrap().handle,
             f.class_addr as u64
         );
-        let soldier = unit(f.soldier_addr);
-        assert_eq!((soldier.complex, soldier.player), (f.soldier_addr, f.player_addr));
-        let tree = unit(f.tree_addr);
-        assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
+        let (_, tree_site) = wall_site(map, 0, 0).unwrap();
+        assert!(tree_site.is_some());
+        assert_eq!(wall_site(map, 1, 1), Some((3, None)));
+        crate::world::game_hooks::with_world(|world| {
+            let units = world.units();
+            let soldier = units.get_by_handle(f.soldier_addr as u64).unwrap();
+            assert_eq!(Placement::read(units, soldier).complex, f.soldier_addr);
+            assert_eq!(rec::player_handle_in(world, soldier.rts.mPlayer) as usize, f.player_addr);
+            let tree = Placement::read(units, units.get_by_handle(f.tree_addr as u64).unwrap());
+            assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
+        });
         assert!(names.is_empty()); // disabled class
         assert!(slots.get(1).is_none());
         assert!(slots.get(u32::MAX as usize).is_none());

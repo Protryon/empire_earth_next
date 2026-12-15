@@ -502,11 +502,7 @@ impl GameHost for PassHost<'_> {
         h(O::PlayerMaxStartingCitizens, self.world.player(player), &[]) as i32
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let unit = create_unit(class, self.world.player(owner), self.world.map, Site::Point(x, y), heading);
-        if unit == 0 {
-            return -1;
-        }
-        let u = views::unit(unit);
+        let u = create_unit(class, self.world.player(owner), self.world.map, Site::Point(x, y), heading);
         let complex = u.complex;
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
@@ -558,16 +554,24 @@ impl Site {
 }
 
 #[cfg(not(test))]
-fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> usize {
+fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> views::Placement {
     use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
     let kind = ClassRef::at(class as usize).and_then(uc_create::ClassProfile::read).unwrap_or_default();
     let (point, tile) = site.coordinates();
-    uc_create::place_unit(&mut Game::default(), (kind.handle, kind), player as u64, point, tile, map as u64, heading)
-        as usize
+    let unit = uc_create::place_pending_unit(
+        &mut Game::default(),
+        (kind.handle, kind),
+        player as u64,
+        point,
+        tile,
+        map as u64,
+        heading,
+    );
+    crate::units::cu_fwd_view::release_and_read(unit, views::Placement::read).unwrap_or_default()
 }
 
 #[cfg(test)]
-fn create_unit(_: u32, _: usize, _: usize, _: Site, _: f32) -> usize {
+fn create_unit(_: u32, _: usize, _: usize, _: Site, _: f32) -> views::Placement {
     unreachable!("unit placement requires the live simulation")
 }
 
@@ -613,10 +617,8 @@ fn place_wall(world: World, class: u32, start: Point, end: Point, player: usize)
     let mut units: Vec<u64> = Vec::new();
     let mut placed: Vec<Tile> = Vec::new();
     for (k, &[x, y]) in tiles.iter().enumerate() {
-        let Some(tile) = views::tile(world.map, x as i64, y as i64) else { continue };
-        let terrain = tile.terrain_type;
-        if let Some(other) = tile.first {
-            let u = views::unit(other);
+        let Some((terrain, occupied)) = views::wall_site(world.map, x as i64, y as i64) else { continue };
+        if let Some(u) = occupied {
             let complex = u.complex;
             if u.player == player
                 && u.ai_kind == AI_KIND_FORTIFICATION
@@ -630,7 +632,7 @@ fn place_wall(world: World, class: u32, start: Point, end: Point, player: usize)
                 continue;
             }
             let unit = create_unit(class, player, world.map, Site::Tile(x, y), 3.1415927);
-            let complex = views::unit(unit).complex;
+            let complex = unit.complex;
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             placed.push([x, y]);
             let raised = crate::units::rec::MapSource::Installed(world.map as u64)
