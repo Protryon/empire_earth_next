@@ -90,8 +90,7 @@ pub const EE_SCREENS_SEFMX_UNIT_CARGO_ROOM: u32 = 108;
 pub const EE_SCREENS_SEFMX_UNIT_CARGO_COUNT: u32 = 109;
 /// `EESetGameViewRectangle(GERectangle(f0, f1, f2, f3))`.
 pub const EE_SCREENS_SEFMX_GAME_VIEW: u32 = 110;
-/// `new EESELoadThread(p2, 0)`; the load thread p0's `Post401()`, `Post404()`, `Post405()`.
-pub const EE_SCREENS_SEFMX_NEW_LOAD_THREAD: u32 = 111;
+/// The load thread p0's `Post401()`, `Post404()`, `Post405()`.
 pub const EE_SCREENS_SEFMX_POST_401: u32 = 112;
 pub const EE_SCREENS_SEFMX_POST_404: u32 = 113;
 pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
@@ -328,7 +327,6 @@ pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>) -> usize {
         EditorHandle::SaveTriggers => {
             mk(x, EE_SCREENS_SEFMX_SEE_EVENT, [0; 3], [EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY as i32, 0, 0, 0], none)
         }
-        EditorHandle::LoadThread(shell) => mk(x, EE_SCREENS_SEFMX_NEW_LOAD_THREAD, [0, 0, shell], [0; 4], none),
         EditorHandle::Unit(id) => {
             st(x, EE_SCREENS_SEFMX_RESOLVE, [0; 3], [id as i32, 0, 0, 0], none);
             mk(x, EE_SCREENS_SEFMX_RESOLVED, [0; 3], [0; 4], none)

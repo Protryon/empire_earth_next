@@ -141,6 +141,11 @@ impl EditorFormHost for Rec {
         0x100
     }
 
+    fn load_thread(&mut self, _session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize {
+        self.next += 1;
+        self.log.push(format!("LoadThread {:?} -> {:#x}", [0; 4], 0x200 + self.next));
+        0x200 + self.next
+    }
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
         let (op, code) = match request {
             EditorHandle::Tab { group, index, .. } => {
@@ -153,7 +158,6 @@ impl EditorFormHost for Rec {
             EditorHandle::QuickAction => ("QuickAction", 0),
             EditorHandle::ScreenEvent(code) => ("ScreenEvent", code as i32),
             EditorHandle::SaveTriggers => ("SeeEvent", EE_SCREENS_SEE_SAVE_TRIGGERS_ONLY as i32),
-            EditorHandle::LoadThread(_) => ("LoadThread", 0),
             EditorHandle::Record { .. } => return 0,
         };
         self.next += 1;
