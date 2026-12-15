@@ -34,13 +34,6 @@ pub(super) enum GoalTargetKind {
     Build,
 }
 
-pub(super) fn stderr_write(stream: &std::io::Stderr, text: &str) {
-    use std::io::Write;
-    let mut e = stream.lock();
-    let _ = e.write_all(text.as_bytes());
-    let _ = e.flush();
-}
-
 pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
         &mut crate::units::player_rest::game::Game,

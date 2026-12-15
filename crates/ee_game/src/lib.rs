@@ -120,7 +120,7 @@ fn init_game(
     session.ai.configure(ai_host::inputs());
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
-        session.shared.log.attach_sim_stderr(std::io::stderr());
+        session.shared.log.attach_diagnostics(game_log::SimulatorDiagnostics(std::io::stderr()));
         driver.prepare_recording(&session.shared);
     }
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)

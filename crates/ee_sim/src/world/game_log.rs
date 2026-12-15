@@ -2,7 +2,6 @@
 //! Simulation callbacks only add counters or write a complete line. Counter updates
 //! can run while the World is borrowed and must never take the writer lock.
 
-use std::fs::File;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -34,10 +33,9 @@ impl Counters {
     }
 }
 
-/// The current game's sample schedule and header state, guarded with the file.
-#[derive(Debug)]
+/// The current game's sample schedule and header state, guarded with the output.
 pub struct LogState {
-    file: Option<File>,
+    output: Option<Box<dyn Write + Send>>,
     pub last_time: u64,
     pub started: bool,
     pub ended: bool,
@@ -49,7 +47,7 @@ pub struct LogState {
 impl Default for LogState {
     fn default() -> Self {
         Self {
-            file: None,
+            output: None,
             last_time: 0,
             started: false,
             ended: false,
@@ -60,20 +58,34 @@ impl Default for LogState {
     }
 }
 
-#[derive(Debug)]
+/// Diagnostics are independent of the sample schedule. Emit every part
+/// of a message together, including any prefix, even with the game log closed.
+pub trait Diagnostics: Send + Sync {
+    fn write(&self, parts: &[&[u8]]);
+}
+
 pub struct GameLog {
     pub(crate) last_selection: Mutex<Vec<String>>,
-    sim_stderr: std::sync::OnceLock<std::io::Stderr>,
+    diagnostics: std::sync::OnceLock<Box<dyn Diagnostics>>,
     state: Mutex<LogState>,
     open: AtomicBool,
     totals: [Counters; MAX_PLAYERS],
+}
+
+impl std::fmt::Debug for GameLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GameLog")
+            .field("open", &self.is_open())
+            .field("diagnostics", &self.diagnostics().is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for GameLog {
     fn default() -> Self {
         Self {
             last_selection: Mutex::default(),
-            sim_stderr: std::sync::OnceLock::new(),
+            diagnostics: std::sync::OnceLock::new(),
             state: Mutex::default(),
             open: AtomicBool::new(false),
             totals: std::array::from_fn(|_| Counters::default()),
@@ -84,12 +96,12 @@ impl Default for GameLog {
 impl GameLog {
     /// The simulator mirrors AI diagnostics even when the regular game log is closed.
     /// Attach the stream before loading the AI catalog or starting the physics loop.
-    pub fn attach_sim_stderr(&self, stream: std::io::Stderr) {
-        self.sim_stderr.set(stream).expect("simulator stderr already attached");
+    pub fn attach_diagnostics(&self, stream: impl Diagnostics + 'static) {
+        assert!(self.diagnostics.set(Box::new(stream)).is_ok(), "simulator diagnostics already attached");
     }
 
-    pub(crate) fn sim_stderr(&self) -> Option<&std::io::Stderr> {
-        self.sim_stderr.get()
+    pub(crate) fn diagnostics(&self) -> Option<&dyn Diagnostics> {
+        self.diagnostics.get().map(Box::as_ref)
     }
 
     pub fn is_open(&self) -> bool {
@@ -163,8 +175,8 @@ pub struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    pub fn open(&mut self, file: File) {
-        self.state.file = Some(file);
+    pub fn open(&mut self, output: impl Write + Send + 'static) {
+        self.state.output = Some(Box::new(output));
         self.state.ended = false;
         self.state.epoch = [-1; MAX_PLAYERS];
         self.state.next_sample = 0;
@@ -175,32 +187,23 @@ impl Writer<'_> {
     }
 
     pub fn is_open(&self) -> bool {
-        self.state.file.is_some()
+        self.state.output.is_some()
     }
 
     pub fn close(&mut self) {
-        self.state.file = None;
+        self.state.output = None;
         self.log.open.store(false, Ordering::SeqCst);
     }
 
     pub fn write(&mut self, text: &str) {
-        if let Some(file) = self.state.file.as_mut() {
-            let _ = file.write_all(text_mode(text).as_bytes());
-            let _ = file.flush();
+        if let Some(output) = self.state.output.as_mut() {
+            let _ = output.write_all(text.as_bytes());
+            let _ = output.flush();
         }
     }
 
     pub fn take(&self, player: usize) -> Sample {
         self.log.totals[player].take()
-    }
-}
-
-/// A line as the C library's text mode writes it (CR LF on Windows).
-pub fn text_mode(text: &str) -> std::borrow::Cow<'_, str> {
-    if cfg!(windows) {
-        text.replace('\n', "\r\n").into()
-    } else {
-        text.into()
     }
 }
 
@@ -243,16 +246,55 @@ mod tests {
     use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, Unit, UnitClass};
 
+    #[derive(Clone, Default)]
+    struct Memory(std::sync::Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Memory {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Diagnostics for Memory {
+        fn write(&self, parts: &[&[u8]]) {
+            let mut lines = self.0.lock().unwrap();
+            for part in parts {
+                lines.extend_from_slice(part);
+            }
+        }
+    }
+
     #[test]
     fn only_the_drivers_session_mirrors_ai_diagnostics() {
         let mut simulator = crate::World::new();
         let game = crate::World::new();
-        assert!(simulator.ai_session.shared.log.sim_stderr().is_none());
-        simulator.shared.log.attach_sim_stderr(std::io::stderr());
+        let output = Memory::default();
+        assert!(simulator.ai_session.shared.log.diagnostics().is_none());
+        simulator.shared.log.attach_diagnostics(output.clone());
         simulator.clear();
-        assert!(simulator.ai_session.shared.log.sim_stderr().is_some());
         assert!(!simulator.shared.log.is_open());
-        assert!(game.ai_session.shared.log.sim_stderr().is_none());
+        crate::ai::manifest::write_engine_log(&simulator.ai_session.shared.log, b"one\xff\0two", |_| {});
+        crate::ai::manifest::write_engine_log(&game.ai_session.shared.log, b"other", |_| {});
+        assert_eq!(output.0.lock().unwrap().as_slice(), b"SIM EE-AI engine one\xff\n");
+    }
+
+    #[test]
+    fn replacing_the_game_output_preserves_the_raw_diagnostic_stream() {
+        let log = GameLog::default();
+        let (first, second, mirror) = (Memory::default(), Memory::default(), Memory::default());
+        log.attach_diagnostics(mirror.clone());
+        log.writer().open(first.clone());
+        crate::ai::manifest::write_engine_log(&log, b"first\xff", |_| {});
+        log.writer().open(second.clone());
+        crate::ai::manifest::write_engine_log(&log, b"second", |_| {});
+        assert_eq!(first.0.lock().unwrap().as_slice(), "EE-AI engine first\u{fffd}\n".as_bytes());
+        assert_eq!(second.0.lock().unwrap().as_slice(), b"EE-AI engine second\n");
+        assert_eq!(mirror.0.lock().unwrap().as_slice(), b"SIM EE-AI engine first\xff\nSIM EE-AI engine second\n");
     }
 
     #[test]
@@ -265,12 +307,10 @@ mod tests {
         two.rts.mPlayerID = 2;
         let ai = &world.ai_session.shared.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("ee-log-{}-{now}.txt", std::process::id()));
-        let file = File::create_new(&path).unwrap();
+        let output = Memory::default();
         {
             let mut writer = log.writer();
-            writer.open(file);
+            writer.open(output.clone());
             assert!(!crate::World::new().shared.log.is_open());
             writer.write("start\n");
             ai.income(&one, 2, 8);
@@ -288,9 +328,7 @@ mod tests {
             writer.close();
         }
         ai.line(b"ignored\n");
-        let output = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(output, text_mode("start\nAI\nend\n"));
+        assert_eq!(output.0.lock().unwrap().as_slice(), b"start\nAI\nend\n");
     }
 
     #[test]

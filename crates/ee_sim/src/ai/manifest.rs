@@ -12,12 +12,8 @@ pub fn write_engine_log(log: &crate::world::game_log::GameLog, text: &[u8], debu
     let line = [b"EE-AI engine ".as_slice(), text, b"\n"].concat();
     debug(&line);
     log.line(&line);
-    if let Some(stream) = log.sim_stderr() {
-        use std::io::Write;
-        let mut e = stream.lock();
-        let _ = e.write_all(b"SIM ");
-        let _ = e.write_all(&line);
-        let _ = e.flush();
+    if let Some(stream) = log.diagnostics() {
+        stream.write(&[b"SIM ", &line]);
     }
 }
 

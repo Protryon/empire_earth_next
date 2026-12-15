@@ -1820,11 +1820,8 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let c = cstr(line.as_bytes());
         session.shared.log.line(c.to_bytes());
     }
-    if let Some(stream) = session.shared.log.sim_stderr() {
-        next_host::stderr_write(
-            stream,
-            &format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"),
-        );
+    if let Some(stream) = session.shared.log.diagnostics() {
+        stream.write(&[format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n").as_bytes()]);
     }
 }
 
@@ -2337,7 +2334,7 @@ fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHos
     if let Some((st, e)) = err {
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        let sim = session.shared.log.sim_stderr();
+        let sim = session.shared.log.diagnostics();
         let trace = trace_on(session);
         if trace || sim.is_some() {
             let sample = super::trace_line::TraceSample::capture(cp);
@@ -2346,10 +2343,8 @@ fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHos
                 sample.write(NEXT, b"next.error", format!("in=micro status={status} msg={msg}").as_bytes());
             }
             if let Some(stream) = sim {
-                next_host::stderr_write(
-                    stream,
-                    &format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n"),
-                );
+                stream
+                    .write(&[format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n").as_bytes()]);
             }
         }
     }
