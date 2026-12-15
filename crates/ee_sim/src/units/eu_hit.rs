@@ -34,11 +34,16 @@ pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
 }
 
+impl Defense {
+    fn uses_modifiers(&self, hit: Hit) -> bool {
+        self.complex && self.previous == 0 && self.points > 0 && !self.visual_only && hit.mode != 2
+    }
+}
+
 trait Combatant {
     type Panel;
-    fn defense(&self) -> Defense;
+    fn defense(&mut self, hit: Hit) -> (Defense, i32);
     fn forward(&mut self, previous: u64, hit: Hit);
-    fn adjust_damage(&mut self, damage: i32) -> i32;
     fn enemy_target(&self, attacker: u64) -> Option<u64>;
     fn remember_attacker(&mut self, target: u64) -> bool;
     fn calculate(&mut self, points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut;
@@ -48,8 +53,7 @@ trait Combatant {
     fn attack_event(&mut self, attacker: u64);
     fn damage_effect(&mut self, points: i32);
     fn impact(&mut self, sparks: bool);
-    fn store_points(&mut self, points: i32);
-    fn update_timers(&mut self, points: i32);
+    fn store_points(&mut self, points: i32, reset_timers: bool);
     fn loss(&self, attacker: u32) -> Loss;
     fn record_loss(&mut self, handle: u64, series: i32);
     fn kill(&mut self);
@@ -64,7 +68,7 @@ trait Combatant {
 }
 
 fn take_hit(h: &mut impl Combatant, hit: Hit) {
-    let Defense { complex, previous, visual_only, points } = h.defense();
+    let (Defense { complex, previous, visual_only, points }, damage) = h.defense(hit);
     if previous != 0 {
         h.forward(previous, hit);
         return;
@@ -76,7 +80,6 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         h.impact(true);
         return;
     }
-    let damage = if complex && hit.mode != 2 { h.adjust_damage(hit.damage) } else { hit.damage };
     let tracers =
         complex && hit.attacker != 0 && h.enemy_target(hit.attacker).is_some_and(|target| h.remember_attacker(target));
     let result = h.calculate(points, damage);
@@ -92,21 +95,18 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
     if points > 0 {
         h.damage_effect(points);
         h.impact(!tracers);
-        h.store_points(points);
-        if complex {
-            h.update_timers(points)
-        }
+        h.store_points(points, complex);
     } else {
         let loss = h.loss(hit.player);
         if matches!(loss.category, 0 | RESOURCE) {
-            h.store_points(0)
+            h.store_points(0, false)
         } else {
             if complex && loss.owner != loss.first && loss.owner != hit.player {
                 let buildings = matches!(loss.complex_category, 2 | 0x13 | GATE | 0x18);
                 h.record_loss(loss.credited_player, if buildings { 2 } else { 3 });
             }
             h.kill();
-            h.store_points(points);
+            h.store_points(points, false);
             let (kind, target) = h.kind();
             if kind == CP_ICBM && points == 0 {
                 h.explode(target)
@@ -176,61 +176,70 @@ pub mod game {
 
     impl Combatant for LiveUnit {
         type Panel = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
-        fn defense(&self) -> Defense {
-            rec::with_unit_and_class(self.0, |w, u, _| {
-                let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
-                let cinematic = crate::world::WorldView::from_world(w).is_some_and(|v| v.fields().get().mInCinematic);
-                let disabled =
-                    cx.is_some_and(|x| x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c));
-                Defense {
-                    complex: cx.is_some(),
-                    previous: w.units().handle_of_opt(cx.and_then(|x| x.complex.mPreviousPart)),
-                    visual_only: cinematic || disabled,
-                    points: u.unit.mHitPoints,
-                }
-            })
-            .unwrap_or_default()
-        }
-        fn forward(&mut self, previous: u64, hit: Hit) {
-            take_hit(&mut LiveUnit(previous), hit)
-        }
-        fn adjust_damage(&mut self, damage: i32) -> i32 {
+        fn defense(&mut self, hit: Hit) -> (Defense, i32) {
             use std::ops::ControlFlow::{Break, Continue};
-            let mut pass = crate::tech::area_records::ModifierPass::damage(damage);
-            let mut target = rec::UnitKey::ComplexOf(self.0);
+            let mut pass = crate::tech::area_records::ModifierPass::damage(hit.damage);
+            let mut target = self.0;
+            let mut defense = Defense::default();
             let mut trace = None;
             let (positive, negative) = loop {
-                let step = rec::with_world_unit(target, |world, _, unit| {
-                    trace.get_or_insert_with(|| crate::combat::captured::FormulaTrace::for_session(&world.shared));
-                    target = rec::UnitKey::Handle(unit.as_handle());
+                // Only the first read follows the hit part to its complex unit.
+                // A graphic can change the list, so resume on the original
+                // complex unit while keeping the hit's initial defenses.
+                let step = rec::with_unit_and_class(target, |world, u, _| {
+                    let unit = if trace.is_none() {
+                        let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
+                        let cinematic =
+                            crate::world::WorldView::from_world(world).is_some_and(|v| v.fields().get().mInCinematic);
+                        let disabled = cx.is_some_and(|x| {
+                            x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
+                        });
+                        defense = Defense {
+                            complex: cx.is_some(),
+                            previous: world.units().handle_of_opt(cx.and_then(|x| x.complex.mPreviousPart)),
+                            visual_only: cinematic || disabled,
+                            points: u.unit.mHitPoints,
+                        };
+                        if !defense.uses_modifiers(hit) {
+                            return None;
+                        }
+                        let unit = cx?;
+                        target = unit.as_handle();
+                        trace = Some(crate::combat::captured::FormulaTrace::for_session(&world.shared));
+                        unit
+                    } else {
+                        u
+                    };
                     if let Some(graphic) = pass.advance(world, unit) {
-                        return Continue(graphic);
+                        return Some(Continue(graphic));
                     }
                     // A graphic may have replaced the original target's complex link.
-                    // Read morale from the current link after the last callback.
-                    Break(
+                    Some(Break(
                         rec::UnitKey::ComplexOf(self.0)
                             .resolve(world)
                             .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
                             .unwrap_or_default(),
-                    )
+                    ))
                 })
-                .expect("live unit");
+                .flatten();
                 match step {
-                    Break(morale) => break morale,
-                    Continue(graphic) => graphic.show(),
+                    None => return (defense, hit.damage),
+                    Some(Continue(graphic)) => graphic.show(),
+                    Some(Break(morale)) => break morale,
                 }
             };
-            let trace = trace.expect("damage pass visited its target");
-            let value = pass.value;
             let rules = &crate::tech::civ::rules().combat;
-            trace.morale(&crate::combat::EeCombatMoraleIn {
-                value,
+            let damage = trace.expect("damage pass visited its target").morale(&crate::combat::EeCombatMoraleIn {
+                value: pass.value,
                 positive,
                 negative,
                 positive_share: rules.positive_morale,
                 negative_share: rules.negative_morale,
-            })
+            });
+            (defense, damage)
+        }
+        fn forward(&mut self, previous: u64, hit: Hit) {
+            take_hit(&mut LiveUnit(previous), hit)
         }
         fn enemy_target(&self, attacker: u64) -> Option<u64> {
             let owner = rec::with_unit_and_class(self.0, |w, u, _| {
@@ -341,26 +350,9 @@ pub mod game {
                 host_fwd::create_unit_effect(provider, self.0, effect.raw() as u64, false);
             }
         }
-        fn store_points(&mut self, points: i32) {
-            UnitEdit::HitPoints(points).apply(self.0)
-        }
-        fn update_timers(&mut self, points: i32) {
-            let (search, flight) = rec::with_unit_and_class(self.0, |w, u, _| {
-                let cx = w.units().get(u.unit.mComplexUnit?)?;
-                let airborne = w.class(cx.unit.mUnitClass?).is_some_and(|c| matches!(c.fields.mCategory, 3 | 0x22));
-                Some((
-                    cx.complex.mTargetSearchTimer != 0,
-                    airborne && cx.complex.mAmmunition > 0 && points == 1 && cx.complex.mFlightTime != 0,
-                ))
-            })
-            .flatten()
-            .unwrap_or_default();
-            if search {
-                UnitEdit::ClearTargetSearchTimer.apply(self.0)
-            }
-            if flight {
-                UnitEdit::ClearFlightTime.apply(self.0)
-            }
+        fn store_points(&mut self, points: i32, reset_timers: bool) {
+            let edit = if reset_timers { UnitEdit::SurvivedHit(points) } else { UnitEdit::HitPoints(points) };
+            edit.apply(self.0)
         }
         fn loss(&self, attacker: u32) -> Loss {
             rec::with_unit_and_class(self.0, |w, u, c| {
