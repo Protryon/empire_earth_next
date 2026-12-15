@@ -1,12 +1,37 @@
 use super::*;
 use crate::units::obj_fields::with_doppelganger;
+fn configure(dop: u64, edit: impl FnOnce(&mut crate::units::obj_fields::DoppelgangerObj)) {
+    crate::world::game_hooks::with_world_mut(|w| edit(w.doppelganger_mut(doppelganger_id(dop).unwrap()).unwrap()));
+}
 fn view() -> u64 {
     crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(Default::default()).to_raw())
 }
 #[test]
+fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
+    use crate::units::{player_objects::HumanPlayerHandle, player_objects::UnitPtrHandle};
+    let mut world = crate::World::new();
+    let mut object = crate::units::obj_fields::DoppelgangerObj::default();
+    object.base.mUnit = UnitPtrHandle::from_raw(u32::MAX as usize);
+    object.base.mPlayer = HumanPlayerHandle::from_raw(u32::MAX as usize);
+    object.base.mIsComplex = true;
+    let id = world.register_doppelganger(object);
+    let saved = TakeImage.apply(&mut world, id.to_raw());
+    assert_eq!((saved.unit, saved.player, saved.model), (u32::MAX, -1, Some(0)));
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    let kind = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(kind, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(kind);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    world.doppelganger_mut(id).unwrap().base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+    let model = GraphicObjectHandle::from_raw(12);
+    assert_eq!(PlaceModel { model, last: 4 }.apply(&mut world, id.to_raw()), Some((true, 0, 0)));
+}
+#[test]
 fn clear_unloads_before_reset_and_preserves_the_transform() {
     let dop = view();
-    with_doppelganger_mut(dop, |d| {
+    configure(dop, |d| {
         d.complex.mModel = GraphicObjectHandle::from_raw(40);
         d.complex.mTransformation.m[1][3] = 5.;
         d.complex.mIsFoundation = true;
@@ -28,11 +53,11 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
 #[test]
 fn simple_images_do_not_consume_a_model_index() {
     let dop = view();
-    with_doppelganger_mut(dop, |d| {
+    configure(dop, |d| {
         d.base.mIsComplex = false;
         d.complex.mModel = GraphicObjectHandle::from_raw(33);
     });
-    assert_eq!(take_saved_model(dop), None);
+    assert_eq!(TakeImage.commit(dop).model, None);
     assert_eq!(with_doppelganger(dop, |d| d.object.complex.mModel.raw()), Some(33));
 }
 
@@ -40,7 +65,7 @@ fn simple_images_do_not_consume_a_model_index() {
 fn only_a_repaired_and_loaded_model_is_placed() {
     let dop = view();
     for (repair, load) in [(false, true), (true, false), (true, true)] {
-        with_doppelganger_mut(dop, |d| {
+        configure(dop, |d| {
             d.base.mIsComplex = true;
             d.complex.mModel = GraphicObjectHandle::from_raw(33);
             d.complex.mTileY = 5;
@@ -48,7 +73,7 @@ fn only_a_repaired_and_loaded_model_is_placed() {
         });
         let placed = restore_model(
             dop,
-            take_saved_model(dop).unwrap(),
+            TakeImage.commit(dop).model.unwrap(),
             || {
                 assert_eq!(with_doppelganger(dop, |d| d.object.complex.mModel.is_null()), Some(true));
                 repair
@@ -63,7 +88,7 @@ fn only_a_repaired_and_loaded_model_is_placed() {
                 12
             },
         );
-        assert_eq!(placed, (repair && load).then_some((0, 0, 5)));
+        assert_eq!(placed, (repair && load).then_some((false, 0, 5)));
         let r = with_doppelganger(dop, |d| d.object.complex).unwrap();
         assert_eq!((r.mFrame, r.mModel.raw()), if repair && load { (11, 40) } else { (24, 0) });
     }

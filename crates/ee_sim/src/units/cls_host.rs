@@ -625,7 +625,7 @@ impl CondHost for ClsGame {
     }
     fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
         let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goal_obj::game_time().wrapping_sub(start) >= ms
+        crate::units::goals::game_time_now().wrapping_sub(start) >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target

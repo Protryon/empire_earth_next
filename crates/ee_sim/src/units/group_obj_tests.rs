@@ -1045,21 +1045,30 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn release_player_media(&mut self, _player: u64) {
         self.log.push("body unload_all_media 0x0 0 0".to_owned());
     }
-    fn disabled(&mut self, unit: u64) -> bool {
+    fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
+        let unit = self.list_at(player, PlayerList::Repatrol, index);
         self.log.push(format!("body disabled {:#x} 0 0", unit));
-        self.answer("disabled") != 0
+        (self.answer("disabled") == 0).then_some(unit)
     }
     fn nearest_town(&mut self, unit: u64) -> u64 {
         self.log.push(format!("body nearest_town {:#x} 0 0", unit));
         self.answer("nearest_town") as u64
     }
-    fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64 {
-        self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.0, tile.1));
-        self.answer("patrol_nearest") as u64
-    }
-    fn patrol_of(&mut self, unit: u64) -> u64 {
-        self.log.push(format!("body patrol_of {:#x} 0 0", unit));
-        self.answer("patrol_of") as u64
+    fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)> {
+        self.log.push(format!("body town_patrol {:#x} 0 0", town));
+        let patrol = self.answer("town_patrol");
+        if patrol == 0 {
+            return None;
+        }
+        let tile = GroupHost::unit(self, unit);
+        self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.tile_x, tile.tile_y));
+        let point = self.answer("patrol_nearest") as u64;
+        if point == 0 {
+            return None;
+        }
+        self.log.push(format!("body patrol_of {:#x} 0 0", point));
+        let group = self.answer("patrol_of") as u64;
+        (group != 0).then_some((point, group))
     }
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
         self.log.push(format!("body new_patrol_goal {:#x} {} 0", point, patrol));
@@ -1077,9 +1086,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn town_patrol(&mut self, town: u64) -> u64 {
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+        let town = self.list_at(player, PlayerList::Towns, index);
+        if town == 0 {
+            return None;
+        }
         self.log.push(format!("body town_patrol {:#x} 0 0", town));
-        self.answer("town_patrol") as u64
+        (self.answer("town_patrol") == 0).then_some(town)
     }
     fn restore_off_map(&mut self, _player: u64, unit: u64) {
         if self.unit_tile(unit).0 != -10000 {
@@ -1211,15 +1224,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn complex_of(&mut self, unit: u64) -> u64 {
         self.log.push(format!("body complex_of {:#x} 0 0", unit));
         self.answer("complex_of") as u64
-    }
-    fn initialize_lists(&mut self, _player: u64) {
-        self.log.push("body queued_new 0x0 0 0".to_owned());
-    }
-    fn destroy_lists(&mut self, _player: u64) {
-        self.log.push("body queued_free 0x0 0 0".to_owned());
-    }
-    fn clear_controllers(&mut self, _player: u64) {
-        self.log.push("body computer_clear 0x0 0 0".to_owned());
     }
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));

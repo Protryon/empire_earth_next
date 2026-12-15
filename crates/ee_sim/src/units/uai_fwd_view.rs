@@ -61,15 +61,17 @@ pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
 
 /// The internal transform and bounding box come from one model frame.
 pub(super) fn sunk_top_z(unit: u64) -> f32 {
-    use crate::units::host_fwd::{unit_frame, unit_pm_model, unit_position, unit_scale, unit_transform};
-
-    let position = unit_position(unit);
-    let model = unit_pm_model(unit);
-    let frame = unit_frame(unit);
+    let (position, model, frame, m, scale) = crate::units::player_units::UnitQuery::Unit(unit)
+        .read(|world, handle| {
+            let u = crate::units::rec::unit_in(world, handle)?;
+            let pm = &u.physical_model;
+            Some((super::uu_cases::unit_position_in(world, u), pm.model, pm.frame, pm.location.m, pm.scale))
+        })
+        .flatten()
+        .unwrap_or(([0.; 3], None, 0, [[0.; 4]; 4], 1.));
     let snapshot = crate::world::game_hooks::shared().models.frame(model, frame);
-    let location = GeTransformation { m: unit_transform(unit) };
     let transform =
-        crate::units::cls_condition::sunk_transform(position, location, snapshot.internal, unit_scale(unit));
+        crate::units::cls_condition::sunk_transform(position, GeTransformation { m }, snapshot.internal, scale);
     snapshot.bounds.transform(&transform).top_right_back.z
 }
 

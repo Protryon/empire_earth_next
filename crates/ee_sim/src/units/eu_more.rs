@@ -409,7 +409,7 @@ pub mod game {
             crate::astar::cm_world::ee_astar_forest_regrow(forest, x, y, radius, count);
         }
         fn time(&self) -> i32 {
-            crate::units::cu_view::game_time() as i32
+            crate::units::rec::current_tick().game_time
         }
         fn renew(&mut self, forest: u64, next: u32) {
             crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);

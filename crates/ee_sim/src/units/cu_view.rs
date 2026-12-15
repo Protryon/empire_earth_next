@@ -100,11 +100,6 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
         .unwrap_or(0)
 }
 
-/// `gPhysics->mGameTime` (the physics' `long`)
-pub(crate) fn game_time() -> i64 {
-    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame {
@@ -749,7 +744,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(other).complex().0
     }
     fn game_time(&mut self, _unit: u64) -> u32 {
-        game_time() as u32
+        crate::units::goals::game_time_now()
     }
     fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> usize {
         goals::unit_queues(other).len()

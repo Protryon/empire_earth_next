@@ -217,6 +217,37 @@ merging the reload range cache read and write removes a hook and also
 moves two callers outside the thin-wrapper count. Runtime access frequency
 is unmeasured. Unit code still accounts for 455 of the 673 simulation sites.
 
+## Borrowed simulation state after `3f6d480cd`
+
+| Static call sites | `3f6d480cd` | `4815a70f8` | `c88d390c2` |
+| --- | ---: | ---: | ---: |
+| ee_sim | 673 | 598 | 350 |
+| ee_game | 140 | 97 | 40 |
+| ee_render | 11 | 11 | 4 |
+| Workspace | 824 | 706 | 394 |
+
+The second checkpoint has 195 direct hook calls, 33 token or global view
+reads and 166 calls through thin wrappers. Reproduce those columns with
+`python3 -I tools/port/unsafe_census.py --ratchet 4815a70f8`. Use
+`--world-sites` for individual locations. The wrapper heuristic can stop
+recognizing a function when it grows. Review the direct hook and token
+counts separately when assessing progress. Some consolidations preserve
+the same number of static calls while removing reads inside loops.
+
+The first pass scopes the driver lock and token together, separates tick
+checks from their reporting callbacks, and reads class, combat, map and
+queue facts from their owners. The next pass removes the transitional
+class and projectile accessors. A unit view built from a borrowed World
+now follows linked units, players, tiles, classes and goals in that World.
+A token alone cannot retain a reference to an arena that may be replaced.
+
+Resolve saved IDs, live handles and retained generations according to the
+operation. Preserve the staged player lookup during reload. For callbacks
+that can change the arena, copy the immediate inputs, drop the borrow,
+then resolve any remaining work against the current generation. This
+matters for AI scripts, group orders, save restoration, effects and unit
+destruction. The nested-access guard stays enabled.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop

@@ -219,11 +219,6 @@ const ACTION_IDLE: u32 = 5000;
 
 pub(crate) use crate::units::rec::with_read as with_world_read;
 
-/// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
-pub(crate) fn game_time() -> u32 {
-    with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
-}
-
 /// Allocates a new goal in `w` stamped with `time`.
 pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
     w.goals_mut().alloc(kind, arg, time).to_raw()
