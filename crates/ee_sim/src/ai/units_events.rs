@@ -22,6 +22,29 @@ pub(super) enum Notice {
     Status(i32),
 }
 
+pub(super) enum Event {
+    Unit(u64, Notice),
+    Player { kind: i32, player: i32, x: i32, y: i32 },
+}
+
+impl Event {
+    pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: u64, now: i32) {
+        match self {
+            Self::Player { kind, player, x, y } => {
+                let Some(key) = cp.units_key(world) else { return };
+                if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+                    let (x, y) = if kind == EV_FLARE { (x, y) } else { (-1, 0) };
+                    state.event_add(kind, 0, player, x, y, now);
+                }
+            }
+            Self::Unit(handle, notice) => {
+                let Some(id) = world.units().id_of_handle(handle) else { return };
+                notice.record(world, cp, id, gaia, now);
+            }
+        }
+    }
+}
+
 fn on_map(world: &World, u: &UnitView<'_>) -> bool {
     u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()
 }
@@ -110,6 +133,21 @@ mod tests {
     use crate::world::{Map, Player, Unit, UnitClass};
 
     #[test]
+    fn player_events_keep_flare_coordinates_and_ignore_absent_state() {
+        let mut world = World::new();
+        let cp = CpHandle(world.register_unplaced_player(Box::new(Player::new_computer())));
+        let event = |kind| Event::Player { kind, player: 3, x: 17, y: 41 };
+        event(EV_FLARE).record(&mut world, cp, 0, 10);
+        assert!(cp.units_in(&world).is_none());
+        cp.ensure_units(&mut world);
+        event(EV_ATTACK_PLAYER).record(&mut world, cp, 0, 20);
+        event(EV_FLARE).record(&mut world, cp, 0, 30);
+        let events = &cp.units_in(&world).unwrap().events;
+        assert_eq!((events[0].other, events[0].unit_type, events[0].amount, events[0].time), (3, -1, 0, 20));
+        assert_eq!((events[1].other, events[1].unit_type, events[1].amount, events[1].time), (3, 17, 41, 30));
+    }
+
+    #[test]
     fn events_use_the_supplied_world_and_keep_damage_and_removal_rules_distinct() {
         let mut world = World::new();
         let me = PlayerId::new(1).unwrap();
@@ -151,10 +189,10 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.unit.mUnitClass = Some(ClassId::new(3));
         unit.complex.mLastAttacker = Some(attacker_id);
-        let (id, _) = world.units_mut().insert(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
-        Notice::Status(EV_IDLE).record(&mut world, cp, id, 0, 10);
+        Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, 0, 10);
         Notice::Damage { attacker_player: 2, amount: 3, lost: 3 }.record(&mut world, cp, id, 0, 20);
         Notice::Dealt(8).record(&mut world, cp, id, 0, 30);
         Notice::Taken.record(&mut world, cp, id, 0, 40);

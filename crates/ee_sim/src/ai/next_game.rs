@@ -2319,48 +2319,38 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The micro step (EECPUnitsMicroTick)
 
-use crate::ai::units_state::{micro_step, MICRO_BUDGET, MICRO_NONE};
+use crate::ai::units_state::{MICRO_BUDGET, MICRO_NONE};
 
-/// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
-/// `micro` every 250 game ms.
-pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
-    let players = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()));
-    for p in 1..players.min(64) {
-        let Some((cp, micro)) = crate::ai::units_bind::player_tick(p as u8, time as i32) else { continue };
-        let Some((deadline, due)) = micro_step(micro, time as i32) else { continue };
-        match with_next_mut(cp, |s| micro_vm(s, due)) {
-            MicroVm::Wait => continue,
-            MicroVm::Restore if !ee_ai_next_prepare(session, cp, scripts) => continue,
-            MicroVm::Ready | MicroVm::Restore => {}
+/// Prepare or run a seat's Lua VM only after releasing the schedule borrow.
+fn micro_script(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>, cp: CpHandle, deadline: i32, due: bool) {
+    match with_next_mut(cp, |s| micro_vm(s, due)) {
+        MicroVm::Wait => return,
+        MicroVm::Restore if !ee_ai_next_prepare(session, cp, scripts) => return,
+        MicroVm::Ready | MicroVm::Restore => {}
+    }
+    crate::ai::units_bind::set_micro_next(cp, deadline);
+    if !due {
+        return;
+    }
+    let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
+    let mut result = Value::Nil;
+    let mut found = false;
+    let Some(mut lua) = with_next_mut(cp, |s| s.lua.take()) else { return };
+    let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
+    let err = if ok { None } else { Some(last_error(&lua)) };
+    with_next_mut(cp, |s| s.lua = Some(lua));
+    if let Some((st, e)) = err {
+        let status = status_text(st);
+        let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
+        if trace_on(session) {
+            trace_line(cp, NEXT, "next.error", format!("in=micro status={status} msg={msg}").as_bytes());
         }
-        crate::ai::units_bind::set_micro_next(cp, deadline);
-        if !due {
-            continue;
+        if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+            let id = player_id(cp);
+            next_host::stderr_write(&format!("SIM next.error p{id} t={} in=micro status={status} msg={msg}\n", now()));
         }
-        let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
-        let mut result = Value::Nil;
-        let mut found = false;
-        let Some(mut lua) = with_next_mut(cp, |s| s.lua.take()) else { continue };
-        let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
-        let err = if ok { None } else { Some(last_error(&lua)) };
-        with_next_mut(cp, |s| s.lua = Some(lua));
-        if let Some((st, e)) = err {
-            let status = status_text(st);
-            let msg =
-                String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-            if trace_on(session) {
-                trace_line(cp, NEXT, "next.error", format!("in=micro status={status} msg={msg}").as_bytes());
-            }
-            if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-                let id = player_id(cp);
-                next_host::stderr_write(&format!(
-                    "SIM next.error p{id} t={} in=micro status={status} msg={msg}\n",
-                    now()
-                ));
-            }
-        } else if !found {
-            crate::ai::units_bind::set_micro_next(cp, MICRO_NONE);
-        }
+    } else if !found {
+        crate::ai::units_bind::set_micro_next(cp, MICRO_NONE);
     }
 }
 

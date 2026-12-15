@@ -94,10 +94,6 @@ fn reflex_on(me: CpHandle, name: &CStr) -> bool {
     crate::ai::units_bind::reflex_on(me, name)
 }
 
-fn holds(me: CpHandle, id: i32) -> bool {
-    crate::ai::units_bind::holds_id(me, id)
-}
-
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
 /// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
 fn order_attack(c: &UnitView<'_>, target: u64, reference: bool) {
@@ -154,13 +150,21 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     }
     let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
-    for u in g.me.units() {
-        let Some(c) = u.complex_unit() else { continue };
-        let category = u.class().map_or(u64::MAX, |k| k.category());
-        let held_citizen = category == CAT_LAND_CITIZEN && reflex_on(me, c"held") && holds(me, c.id() as i32);
-        if hp(&u) <= 0 || disabled(&c) || (detached(&c) && !held_citizen) || c.container_handle() != 0 {
-            continue;
+    // Resolve the held set, class and containment links together. The
+    // cursor reads the next link before the caller processes a candidate.
+    let mut cursor = g.me.first_unit();
+    while let Some((u, c, category)) = next_matching(&mut cursor, |world, u| {
+        let c = u.complex_unit_in(world)?;
+        let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+        if hp(&u) <= 0
+            || disabled(&c)
+            || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
+            || world.units().handle_of_opt(c.container_id()) != 0
+        {
+            return None;
         }
+        Some((u, c, category))
+    }) {
         if category == CAT_LAND_CITIZEN
             && rm_near(&u, x, y, MILITIA_RANGE)
             && c.complex_fields().mCitizenBuildQueue.is_empty()
@@ -470,19 +474,20 @@ pub(super) fn flee_raids(me: CpHandle) {
         if n == 0 {
             return;
         }
-        let held = reflex_on(me, c"held");
         let mut run = Vec::new();
-        for u in g.me.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if c.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || disabled(&c) || hp(&u) <= 0 {
-                continue;
+        let mut cursor = g.me.first_unit();
+        while let Some(c) = next_matching(&mut cursor, |world, u| {
+            let c = u.complex_unit_in(world)?;
+            if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
+                || disabled(&c)
+                || hp(&u) <= 0
+                || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+                || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
+            {
+                return None;
             }
-            if c.active_goal().is_none_or(|(kind, _)| kind != GOAL_GATHER) {
-                continue;
-            }
-            if detached(&c) && !(held && holds(me, c.id() as i32)) {
-                continue;
-            }
+            Some(c)
+        }) {
             let (ux, uy) = xy(&c);
             if in_danger_range(me, ux, uy, FLEE_RANGE) {
                 run.push(c);

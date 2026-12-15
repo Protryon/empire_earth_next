@@ -78,16 +78,35 @@ impl Tick {
     /// Advance micro scripts, then prepare this interval's player, if due.
     pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
         let Self { time, session } = self;
-        ee_ai_next_micro_tick(&session, time, scripts);
-        let (player, ready) = crate::ai::ai_world(|w| {
-            let s = &w.ai_schedule;
-            let ready = time >= s.next_time && !s.players.is_empty();
-            (s.players.get(s.next_player as usize).copied().unwrap_or(0), ready)
-        });
-        if !ready {
-            return None;
+        enum Work {
+            Micro(CpHandle, i32, bool),
+            Strategy(u64, bool),
         }
-        let active = player != 0 && crate::cp::player_game::ctx_of(player).read_fields(|fields| fields.mActive);
+        let mut scan = crate::ai::units_bind::MicroScan::new();
+        let (player, active) = loop {
+            let work = crate::ai::ai_world_mut(|w| {
+                if let Some((cp, deadline, due)) = scan.next(w, time as i32) {
+                    return Some(Work::Micro(cp, deadline, due));
+                }
+                let s = &w.ai_schedule;
+                if time < s.next_time || s.players.is_empty() {
+                    return None;
+                }
+                let player = s.players.get(s.next_player as usize).copied().unwrap_or(0);
+                let active = player != 0
+                    && w.player_by_handle(player)
+                        .and_then(|p| p.computer())
+                        .expect("registered computer player")
+                        .fields
+                        .mActive;
+                Some(Work::Strategy(player, active))
+            })?;
+
+            match work {
+                Work::Micro(cp, deadline, due) => micro_script(&session, time, scripts, cp, deadline, due),
+                Work::Strategy(player, active) => break (player, active),
+            }
+        };
         let profile = (active && trace_on(&session)).then(std::time::Instant::now);
         let update = active.then(|| crate::cp::player_game::Update::prepare(player, scripts));
         Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
