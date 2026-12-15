@@ -55,6 +55,7 @@ pub fn epoch_count() -> i32 {
 }
 
 /// `EEIsEpochID`: an epoch's id is its position.
+#[cfg(test)]
 pub fn is_epoch_id(id: i32) -> bool {
     super::tree::is_epoch_id(id, epoch_count())
 }
@@ -65,6 +66,7 @@ pub fn epoch_of(id: i32) -> i32 {
 }
 
 pub use epoch_count as ee_tech_epoch_count;
+#[cfg(test)]
 pub use epoch_of as ee_tech_epoch_of;
 
 /// One complete file record, read before borrowing the world to publish it.
@@ -78,6 +80,11 @@ impl store::TechStore {
     /// Count from this database, which can differ from an individual tree's list length.
     pub fn epoch_count(&self) -> i32 {
         self.epochs.count
+    }
+
+    /// `EEIsEpochID` in this database: an epoch's id is its position.
+    pub fn is_epoch_id(&self, id: i32) -> bool {
+        super::tree::is_epoch_id(id, self.epochs.count)
     }
 
     /// `EETechTreeEpochOf` in this database: an epoch's own id, else the block the node was loaded in, else -1.

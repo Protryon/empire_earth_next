@@ -266,33 +266,28 @@ pub fn with_mut<R>(f: impl FnOnce(&mut TechStore) -> R) -> R {
 }
 
 /// A new tech tree in the world's tech store.
+#[cfg(test)]
 #[track_caller]
 pub fn new_tree() -> TechTreeId {
     with_mut(TechStore::new_tree)
 }
 
 /// Frees a tech tree in the world's tech store.
+#[cfg(test)]
 #[track_caller]
 pub fn remove_tree(id: TechTreeId) -> Option<EeTechTreeFields> {
     with_mut(|s| s.remove_tree(id))
 }
 
-/// The database's global tech tree (`gTechTree`), allocated on first access.
-#[track_caller]
-pub fn global_tree() -> TechTreeId {
-    if let Some(id) = with(|s, _| s.global_tree) {
-        return id;
-    }
-    with_mut(TechStore::global_tree)
-}
-
 /// Reads a live tech tree's fields.
+#[cfg(test)]
 #[track_caller]
 pub fn with_tree<R>(id: TechTreeId, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
     with(|s, _| f(s.tree_fields(id)))
 }
 
 /// Mutates a live tech tree's fields.
+#[cfg(test)]
 #[track_caller]
 pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
     with_mut(|s| f(s.tree_fields_mut(id)))
@@ -314,24 +309,6 @@ pub fn fields(id: TechNodeId) -> EeTechNodeFields {
 #[track_caller]
 pub fn data_fields(id: TechNodeId) -> Option<EeTechNodeDataFields> {
     with(|s, _| s.node_data(id).map(|d| d.fields))
-}
-
-/// Changes the node's plain members.
-#[track_caller]
-pub fn update<R>(id: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    with_mut(|s| f(s.fields_mut(id)))
-}
-
-/// Whether the node is an epoch.
-#[track_caller]
-pub fn is_epoch(id: TechNodeId) -> bool {
-    with(|s, _| s.node(id).is_some_and(TechNode::is_epoch))
-}
-
-/// The epoch's nodes, in their map's order (none for a node).
-#[track_caller]
-pub fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
-    with(|s, _| s.epoch_nodes(epoch))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).

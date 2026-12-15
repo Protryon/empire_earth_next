@@ -77,12 +77,8 @@ impl<'t> TechTreeView<'t> {
     pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
         match self.store {
             Some(s) => f(s.tree_fields(self.id)),
-            None => store::with_tree(self.id, f),
+            None => store::with(|s, _| f(s.tree_fields(self.id))),
         }
-    }
-    /// Changes the tree's record (a write through a view: the scenario hosts' statements).
-    pub fn update<R>(&self, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
-        store::with_tree_mut(self.id, f)
     }
     /// `mCurrentEpoch` in `world`.
     pub fn current_epoch_in(&self, world: &crate::World) -> i64 {
@@ -142,10 +138,6 @@ impl<'t> NodeView<'t> {
             Some(s) => *s.fields(self.id),
             None => store::fields(self.id),
         }
-    }
-    /// Changes the node's record (a write through a view: the scenario hosts' statements).
-    pub fn update<R>(&self, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-        store::update(self.id, f)
     }
     /// `mData`'s record (`EeTechNodeDataFields`, a copy) in `world`.
     pub fn data_in(&self, world: &crate::World) -> Option<EeTechNodeDataFields> {

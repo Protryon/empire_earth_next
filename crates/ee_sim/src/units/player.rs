@@ -339,10 +339,7 @@ pub trait PlayerHost {
         panic!("unexpected production {class} {complex} {unit}");
     }
     fn unit_node(&mut self, unit: u64) -> u64 {
-        use crate::tech::tree_objects as to;
-        self.live().read(super::player_upgrades::UnitTechnology(unit)).map_or(0, |(tree, technology)| {
-            to::tree_get(to::tree_raw(tree), technology).map_or(0, crate::ids::TechNodeId::to_raw)
-        })
+        self.live().read(UnitNode(unit)).map_or(0, crate::ids::TechNodeId::to_raw)
     }
 
     /// Scenario games ignore the normal hero cap.
@@ -1332,6 +1329,15 @@ impl PlayerQuery for PlayerNode {
     type Output = Option<crate::ids::TechNodeId>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
+    }
+}
+
+struct UnitNode(u64);
+impl PlayerQuery for UnitNode {
+    type Output = Option<crate::ids::TechNodeId>;
+    fn read(self, w: &crate::World, p: u64) -> Self::Output {
+        let (tree, technology) = super::player_upgrades::UnitTechnology(self.0).read(w, p)?;
+        w.tech().tree_get(tree?, technology)
     }
 }
 

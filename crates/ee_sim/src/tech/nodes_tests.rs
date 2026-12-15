@@ -149,6 +149,12 @@ impl TreeRecords for World {
     fn verify_failed(&mut self, line: i32) {
         self.log.push(format!("verify {line}"))
     }
+    fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
+        store::with(f)
+    }
+    fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
+        store::with_mut(f)
+    }
 
     fn epochs(&mut self) -> i32 {
         self.epochs.len() as i32
@@ -988,4 +994,275 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(live_node).mIsResearched);
         assert!(w.tech().fields(staged_node).mIsResearched);
     });
+}
+
+#[test]
+fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_across_worlds() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
+    use crate::tech::tech_ids::DatabaseEntry;
+    use crate::units::rust_goal::GoalOp;
+    use crate::units::tech_cases::{goal_in, research_unit_in, GoalCall};
+    use crate::world::game_hooks::{GameWorld, WorldAccess};
+    use crate::world::unit_class_fields::ButtonHandle;
+    use crate::world::{Player, PlayerView, Unit, UnitClass};
+    use std::sync::{Arc, Mutex};
+
+    struct TestOwner(Mutex<WorldAccess>);
+    impl TestOwner {
+        fn new() -> Self {
+            Self(Mutex::new(WorldAccess::new(crate::World::new())))
+        }
+    }
+    impl GameWorld for TestOwner {
+        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.lock().unwrap().read(caller, f);
+        }
+        fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.0.lock().unwrap().write(caller, f);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct TraceGame(Arc<Mutex<Vec<i32>>>);
+    impl std::fmt::Debug for TraceGame {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("TraceGame")
+        }
+    }
+    impl TechGame for TraceGame {
+        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
+        fn update_interface(&self, _: TechTreeId, _: bool) {}
+        fn on_researched(&self, _: TechTreeId, id: i32) {
+            self.0.lock().unwrap().push(id);
+        }
+        fn count_research(&self, _: TechTreeId) {}
+        fn count_epoch(&self, _: TechTreeId) {}
+        fn set_epoch_stat(&self, _: TechTreeId, _: i32) {}
+        fn unload_unit_media(&self, _: TechTreeId, _: i32) {}
+        fn is_local(&self, _: TechTreeId) -> bool {
+            false
+        }
+        fn show_epoch_name(&self, _: TechTreeId, _: i32) {}
+        fn verify_failed(&self, line: i32) {
+            panic!("unexpected tech verify failure at {line}");
+        }
+        fn media(&self, _: &crate::tech::area_records::AreaRecords, _: usize, _: Media, _: i32, _: bool) {}
+    }
+
+    fn build_world(
+        world: &mut crate::World,
+        game: Arc<dyn TechGame>,
+        published_epoch_count: i32,
+        late_epoch: i32,
+        title_base: i32,
+        civ_cost: i32,
+        civ_value: f32,
+    ) -> (u64, u64, TechTreeId, TechNodeId, TechNodeId) {
+        let epoch_slots = 4usize;
+        let store = world.tech_mut();
+        let global = store.global_tree();
+        store.begin_database();
+        for epoch_id in 0..epoch_slots {
+            let epoch = store.prepare_epoch(global, epoch_id);
+            store.load_database_epoch(
+                epoch,
+                DatabaseEntry {
+                    record: EeTechTreeRecord {
+                        mID: epoch_id as i32,
+                        mEpoch: epoch_id as i32,
+                        mObsoleteEpoch: published_epoch_count - 1,
+                        mRequiredSOL: 1,
+                        mTitleID: title_base + epoch_id as i32,
+                        ..Default::default()
+                    },
+                    classes: Vec::new(),
+                    button: ButtonHandle::NONE,
+                },
+            );
+            if epoch_id == 0 {
+                for (id, prereq1, with_epoch) in [(1074, 0, 1), (2080, 9999, 0)] {
+                    let node = store.prepare_node(epoch);
+                    store.load_database_node(
+                        node,
+                        DatabaseEntry {
+                            record: EeTechTreeRecord {
+                                mID: id,
+                                mObsoleteEpoch: published_epoch_count - 1,
+                                mUnitClass: 1,
+                                mAvailableWithEpoch: with_epoch,
+                                mKind: 2,
+                                mPrerequisite1: prereq1,
+                                ..Default::default()
+                            },
+                            classes: vec![1],
+                            button: ButtonHandle::NONE,
+                        },
+                    );
+                    store.index_database_node(epoch, 0, node);
+                }
+            } else if epoch_id == epoch_slots - 1 {
+                let late = store.prepare_node(epoch);
+                store.load_database_node(
+                    late,
+                    DatabaseEntry {
+                        record: EeTechTreeRecord {
+                            mID: 9090,
+                            mObsoleteEpoch: published_epoch_count - 1,
+                            mUnitClass: 1,
+                            mAvailableWithEpoch: 1,
+                            mKind: 2,
+                            mPrerequisite1: -1,
+                            mPrerequisite2: -1,
+                            mPrerequisite3: -1,
+                            mPrerequisite4: -1,
+                            ..Default::default()
+                        },
+                        classes: vec![1],
+                        button: ButtonHandle::NONE,
+                    },
+                );
+                store.index_database_node(epoch, epoch_id as i32, late);
+            }
+        }
+        store.register_node_epoch(9090, late_epoch);
+        store.finish_database(global, epoch_slots as i32);
+        {
+            let civ = store.civ_mut();
+            civ.categories =
+                vec![EeTechCivCategory { mNameID: title_base, mCost: civ_cost, mUnitSet: 0, ..Default::default() }];
+            civ.levels = vec![vec![EeTechCivLevel { mValue: civ_value, mBonus: 0.1 }]];
+            civ.civilizations = vec![EeTechCivEntry { mNameID: title_base + 99, ..Default::default() }];
+        }
+
+        let mut cls = UnitClass::new();
+        cls.fields.mTechnology = 2080;
+        world.unit_classes_mut().insert(ClassId::new(1), cls);
+
+        let tree = world.tech_mut().create_player_tree(Some(game));
+        assert!(world.tech_mut().begin_copy(tree).is_none());
+        world.tech_mut().epochs.count = published_epoch_count;
+        let slot = PlayerId::new(1).unwrap();
+        let mut pl = Box::new(Player::new());
+        pl.rts.mPlayerID = 1;
+        pl.objects.mTechnologies = Some(tree);
+        let player_handle = pl.as_handle();
+        world.set_player(slot, pl);
+        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+
+        let mut unit = Unit::new(true);
+        unit.rts.mUnitID = 77;
+        unit.rts.mPlayer = Some(slot);
+        unit.unit.mUnitClass = Some(ClassId::new(1));
+        unit.complex.mCurrentResearch = 1074;
+        let (_, unit_handle) = world.units_mut().insert(Box::new(unit), true);
+
+        let n1074 = world.tech().tree_get(tree, 1074).unwrap();
+        let n2080 = world.tech().tree_get(tree, 2080).unwrap();
+        (player_handle, unit_handle, tree, n1074, n2080)
+    }
+
+    let first_game = Arc::new(TraceGame::default());
+    let second_game = Arc::new(TraceGame::default());
+    let first = TestOwner::new();
+    let second = TestOwner::new();
+    let first_owner: &dyn GameWorld = &first;
+    let second_owner: &dyn GameWorld = &second;
+
+    let (p1, u1, t1, n1_1074, n1_2080) =
+        first_owner.update(|w| build_world(w, first_game.clone(), 4, 3, 51000, 15, 0.25));
+    let (p2, u2, t2, n2_1074, n2_2080) =
+        second_owner.update(|w| build_world(w, second_game.clone(), 6, 5, 61000, 45, 0.75));
+    // Identical arena IDs across independent worlds.
+    assert_eq!(t1, t2);
+    assert_eq!(n1_1074, n2_1074);
+    assert_eq!(n1_2080, n2_2080);
+
+    // 1. Verify per-world tech_ids & civ catalog isolation and ai::units_tech::player_node_in.
+    first_owner.inspect(|w| {
+        let s = w.tech();
+        assert_eq!(s.epoch_count(), 4);
+        assert!(s.is_epoch_id(3) && !s.is_epoch_id(4));
+        assert_eq!(s.epoch_of(9090), 3);
+        assert_eq!(s.epoch_title_id(0), 51000);
+        let info = s.civ_tables().upgrade_info(0, 1).unwrap();
+        assert_eq!((info.name_id, info.step, info.level.mValue), (51000, 15, 0.25));
+        assert_eq!(s.civ_tables().premade_civilizations()[0].mNameID, 51099);
+        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+        let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
+        assert_eq!(pv.tech_tree_in(w).unwrap().node(1074).map(|n| n.node_id()), Some(n1_1074));
+    });
+    second_owner.inspect(|w| {
+        let s = w.tech();
+        assert_eq!(s.epoch_count(), 6);
+        assert!(s.is_epoch_id(5) && !s.is_epoch_id(6));
+        assert_eq!(s.epoch_of(9090), 5);
+        assert_eq!(s.epoch_title_id(0), 61000);
+        let info = s.civ_tables().upgrade_info(0, 1).unwrap();
+        assert_eq!((info.name_id, info.step, info.level.mValue), (61000, 45, 0.75));
+        assert_eq!(s.civ_tables().premade_civilizations()[0].mNameID, 61099);
+        assert!(UpgradePlan::in_world(w, 1).targets.is_some());
+        let pv = PlayerView::from_world(w, PlayerId::new(1).unwrap()).unwrap();
+        assert_eq!(pv.tech_tree_in(w).unwrap().node(1074).map(|n| n.node_id()), Some(n2_1074));
+    });
+
+    // 2. Exercise BoundTree::walk_in across scenario event / technology effect paths on `first` only.
+    let bound_first = first_owner.inspect(|w| BoundTree::resolve(w, t1).unwrap());
+    let bound_second = second_owner.inspect(|w| BoundTree::resolve(w, t2).unwrap());
+    bound_first.walk_in(first_owner).set_epoch(0);
+    bound_second.walk_in(second_owner).set_epoch(0);
+
+    // Scenario technology-effect sequence on `first` (epoch range, editor-obsoleted, obsolete, prerequisite, research).
+    bound_first.walk_in(first_owner).reset_epoch_range(0, 3);
+    bound_first.walk_in(first_owner).set_editor_obsoleted(n1_1074, true, false);
+    assert!(first_owner.inspect(|w| w.tech().fields(n1_1074).mScenEditorObsoleted));
+    assert!(!second_owner.inspect(|w| w.tech().fields(n2_1074).mScenEditorObsoleted));
+
+    first_owner.update(|w| {
+        let count = w.tech().epoch_count();
+        let f = w.tech_mut().fields_mut(n1_1074);
+        f.mEpoch = 0;
+        f.mObsoleteEpoch = count;
+    });
+    bound_first.walk_in(first_owner).set_editor_obsoleted(n1_1074, false, false);
+    bound_first.walk_in(first_owner).set_obsolete(n1_1074, false);
+    bound_first.walk_in(first_owner).make_available(n1_1074);
+    assert_eq!(bound_first.walk_in(first_owner).research_node_now(n1_1074), tree::RESULT_RESEARCHED);
+
+    // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.
+    bound_first.walk_in(first_owner).require(2080, 9999);
+    assert_eq!(
+        goal_in(Some(first_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p1, b: 0, arg: 2080 }),
+        Some(1)
+    );
+    assert_eq!(
+        goal_in(Some(second_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 2080 }),
+        Some(0)
+    );
+    assert_eq!(
+        goal_in(Some(second_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 1074 }),
+        Some(1)
+    );
+
+    // Obsoleting 1074 and 2080 in `second` refuses research there while `first` researches 2080.
+    bound_second.walk_in(second_owner).make_obsolete(1074);
+    bound_second.walk_in(second_owner).make_obsolete(2080);
+    research_unit_in(second_owner, u2, 2080);
+    assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
+    assert_eq!(goal_in(Some(first_owner), GoalCall { op: GoalOp::ResearchClass, a: p1, b: u1, arg: 0 }), Some(0));
+
+    first_owner.inspect(|w| {
+        assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);
+        assert!(w.tech().fields(n1_1074).mIsResearched);
+        assert!(!w.tech().fields(n1_1074).mIsObsolete);
+        assert!(w.tech().fields(n1_2080).mIsResearched);
+    });
+    second_owner.inspect(|w| {
+        assert_eq!(w.tech().fields(n2_1074).mObsoleteEpoch, 5);
+        assert!(!w.tech().fields(n2_1074).mIsResearched);
+        assert!(w.tech().fields(n2_1074).mIsObsolete);
+        assert!(!w.tech().fields(n2_2080).mIsResearched);
+    });
+    assert_eq!(*first_game.0.lock().unwrap(), vec![0, 1074, 2080]);
+    assert_eq!(*second_game.0.lock().unwrap(), vec![0]);
 }

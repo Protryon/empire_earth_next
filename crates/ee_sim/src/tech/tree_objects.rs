@@ -24,34 +24,18 @@ pub fn from_handle(h: i64) -> Option<TechNodeId> {
 
 /// Runs `f` mutably on a live node.
 pub fn with_node_mut<R>(n: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    store::update(n, f)
-}
-
-/// Reads fields of a live node.
-pub fn with_node<R>(n: TechNodeId, f: impl FnOnce(&EeTechNodeFields) -> R) -> R {
-    store::with(|s, _| f(s.fields(n)))
-}
-
-/// Runs `f` mutably on a live tech tree handle ([`TechTreeId::to_raw`]).
-pub fn with_tree_mut<R>(t: usize, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
-    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
-    store::with_tree_mut(id, f)
+    store::with_mut(|s| f(s.fields_mut(n)))
 }
 
 /// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
 pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
     let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
-    store::with_tree(id, f)
+    store::with(|s, _| f(s.tree_fields(id)))
 }
 
 /// Reads a node's data, if it has some.
 pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
     store::with(|s, _| s.node_data(n).map(f))
-}
-
-/// Whether the object is an epoch (`EETechTreeEpoch`).
-pub fn is_epoch(n: TechNodeId) -> bool {
-    store::is_epoch(n)
 }
 
 impl store::TechStore {
@@ -123,10 +107,6 @@ impl PlayerQuery for TreeOwner {
     }
 }
 
-pub fn tree_player(tree: usize) -> usize {
-    TreeOwner(TechTreeId::from_raw(tree as u64).expect("live tech tree")).query(0) as usize
-}
-
 /// Epochs use the owner's research speed. Ordinary nodes use their recorded time.
 pub fn build_time(world: &crate::World, node: TechNodeId) -> i32 {
     let s = world.tech();
@@ -172,11 +152,11 @@ pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> 
 /// Swap each affected unit class before replacing the node's own button.
 /// A player operation may re-enter the store, so retain only the class list.
 #[cfg(not(test))]
-pub(crate) fn set_button(node: TechNodeId, button: u32) {
-    let classes = with_node_data(node, |d| d.unit_classes().to_vec()).unwrap_or_default();
+pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, button: u32) {
+    let classes = owner.inspect(|w| w.tech().node_data(node).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
     for class in classes {
-        let (player, old) = store::with(|s, world| {
-            let f = s.fields(node);
+        let (player, old) = owner.inspect(|world| {
+            let f = world.tech().fields(node);
             let player = f.mTree.map_or(0, |t| tree_owner_in(world, t));
             (player, f.mButton.raw())
         });
@@ -190,7 +170,9 @@ pub(crate) fn set_button(node: TechNodeId, button: u32) {
         );
     }
     let new = ee_data::db_tables::buttons().at(button as usize);
-    with_node_mut(node, |n| n.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new));
+    owner.update(|w| {
+        w.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+    });
 }
 
 #[cfg(not(test))]
@@ -253,17 +235,8 @@ impl store::TechStore {
     }
 }
 
-pub fn is_available(n: TechNodeId) -> bool {
-    store::with(|s, _| s.is_available(n))
-}
-
 pub fn is_obsolete(n: TechNodeId) -> bool {
     store::with(|s, _| s.is_obsolete(n))
-}
-
-/// `GetUnitClass(i)`: the data's unit class `i`, its default class past the end (0 without data).
-pub fn unit_class(n: TechNodeId, i: usize) -> i32 {
-    with_node_data(n, |d| d.unit_class(i)).unwrap_or(0)
 }
 
 #[path = "tree_lifecycle.rs"]
@@ -278,17 +251,45 @@ mod tests {
     use super::*;
 
     use crate::tech::nodes::{BoundTree, TechGame};
-    use std::sync::Arc;
+    use crate::world::game_hooks::{GameWorld, WorldAccess};
+    use std::panic::Location;
+    use std::sync::{Arc, Mutex};
 
-    #[derive(Debug)]
-    struct Probe(TechTreeId);
+    struct TestOwner(Mutex<WorldAccess>);
+
+    impl TestOwner {
+        fn new() -> Self {
+            Self(Mutex::new(WorldAccess::new(crate::World::new())))
+        }
+    }
+
+    impl GameWorld for TestOwner {
+        fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.lock().unwrap().read(caller, f);
+        }
+        fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.0.lock().unwrap().write(caller, f);
+        }
+    }
+
+    struct Probe {
+        tree: TechTreeId,
+        owner: Option<Arc<TestOwner>>,
+    }
+
+    impl std::fmt::Debug for Probe {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_tuple("Probe").field(&self.tree).finish()
+        }
+    }
 
     impl TechGame for Probe {
         fn update_interface(&self, tree: TechTreeId, changed: bool) {
-            assert_eq!(tree, self.0);
+            assert_eq!(tree, self.tree);
             assert!(!changed);
             // Re-enter the store, retiring this owner while its walk is still in flight.
-            store::remove_tree(tree).unwrap();
+            let owner: &dyn GameWorld = self.owner.as_deref().expect("walk owner");
+            owner.update(|w| w.tech_mut().remove_tree(tree).unwrap());
         }
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {
             unreachable!()
@@ -336,7 +337,7 @@ mod tests {
         let first = Arc::downgrade(&world.shared.recording);
         let second = Arc::downgrade(&other.shared.recording);
         let id = world.tech_mut().new_tree();
-        world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe(id)));
+        world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe { tree: id, owner: None }));
         let tree = BoundTree::resolve(&world, id).unwrap();
         drop((world, other));
         assert!(first.upgrade().is_some());
@@ -347,60 +348,58 @@ mod tests {
 
     #[test]
     fn a_walk_keeps_only_its_own_tree_adapter_alive_across_reentry() {
-        let first = store::new_tree();
-        let second = store::new_tree();
-        let a = Arc::new(Probe(first));
-        let b = Arc::new(Probe(second));
+        let cell = Arc::new(TestOwner::new());
+        let owner: &dyn GameWorld = cell.as_ref();
+        let (first, second) = owner.update(|w| (w.tech_mut().new_tree(), w.tech_mut().new_tree()));
+        let a = Arc::new(Probe { tree: first, owner: Some(cell.clone()) });
+        let b = Arc::new(Probe { tree: second, owner: Some(cell.clone()) });
         let (weak_a, weak_b) = (Arc::downgrade(&a), Arc::downgrade(&b));
-        let node = store::with_mut(|s| {
+        let node = owner.update(|w| {
+            let s = w.tech_mut();
             s.tree_fields_mut(first).game = Some(a);
             s.tree_fields_mut(second).game = Some(b);
             let node = s.new_node(false);
             s.fields_mut(node).mTree = Some(second);
             node
         });
-        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
-            tree.walk().make_available(node);
+        if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
+            tree.walk_in(owner).make_available(node);
         }
-        assert!(store::fields(node).mIsAvailable);
+        assert!(owner.inspect(|w| w.tech().fields(node).mIsAvailable));
         assert!(weak_b.upgrade().is_none());
         assert!(weak_a.upgrade().is_some());
         // A stale tree id cannot select another adapter.
-        with_node_mut(node, |n| n.mIsAvailable = false);
-        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
-            tree.walk().make_available(node);
+        owner.update(|w| w.tech_mut().fields_mut(node).mIsAvailable = false);
+        if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
+            tree.walk_in(owner).make_available(node);
         }
-        assert!(!store::fields(node).mIsAvailable);
-        with_node_mut(node, |n| n.mTree = Some(first));
-        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
-            tree.walk().make_available(node);
+        assert!(!owner.inspect(|w| w.tech().fields(node).mIsAvailable));
+        owner.update(|w| w.tech_mut().fields_mut(node).mTree = Some(first));
+        if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
+            tree.walk_in(owner).make_available(node);
         }
         assert!(weak_a.upgrade().is_none());
-        store::with_mut(|s| s.remove_node(node));
+        owner.update(|w| w.tech_mut().remove_node(node));
     }
 
     #[test]
     fn headless_epoch_checks_need_no_game_adapter() {
-        let tree = store::new_tree();
-        let count = store::with_mut(|s| std::mem::replace(&mut s.epochs.count, 1));
-        let epoch = store::test_node(Default::default(), Some(Default::default()), true);
-        store::with_mut(|s| {
-            s.node_data_mut(epoch).unwrap().fields.mID = 0;
-            s.fields_mut(epoch).mTree = Some(tree);
-            s.fields_mut(epoch).mIsAvailable = true;
-            s.fields_mut(epoch).mIsObsolete = false;
-            s.fields_mut(epoch).mIsResearched = false;
-        });
-        assert!(is_available(epoch));
-        assert!(!is_obsolete(epoch));
-        with_node_mut(epoch, |n| n.mIsObsolete = true);
-        assert!(!is_available(epoch));
-        assert!(is_obsolete(epoch));
-        store::with_mut(|s| s.delete_data(epoch));
-        assert!(with_node(epoch, |f| f.mData.is_none()));
-        store::with_mut(|s| s.remove_node(epoch));
-        store::remove_tree(tree);
-        store::with_mut(|s| s.epochs.count = count);
+        let mut s = store::TechStore::default();
+        s.epochs.count = 1;
+        let tree = s.new_tree();
+        let epoch = s.prepare_epoch(tree, 0);
+        s.node_data_mut(epoch).unwrap().fields.mID = 0;
+        let f = s.fields_mut(epoch);
+        f.mIsAvailable = true;
+        f.mIsObsolete = false;
+        f.mIsResearched = false;
+        assert!(s.is_available(epoch));
+        assert!(!s.is_obsolete(epoch));
+        s.fields_mut(epoch).mIsObsolete = true;
+        assert!(!s.is_available(epoch));
+        assert!(s.is_obsolete(epoch));
+        s.delete_data(epoch);
+        assert!(s.fields(epoch).mData.is_none());
     }
     #[test]
     fn an_epoch_reads_its_explicit_owner_before_the_roster_is_installed() {
