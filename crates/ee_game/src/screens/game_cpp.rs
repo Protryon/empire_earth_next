@@ -175,6 +175,15 @@ impl ShimArg for &mut f32 {
 }
 
 #[cfg(test)]
+impl ShimArg for &mut [f32; 3] {
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        for coordinate in self {
+            coordinate.fake(name, fake);
+        }
+    }
+}
+
+#[cfg(test)]
 impl ShimArg for &crate::screens::lobby_form::LobbyPlayer {}
 
 #[cfg(test)]
@@ -668,9 +677,7 @@ shims! {
     fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
-    fn hot_key_unit_x(index: u32) -> f32 = es_direct::hot_key_unit_x;
-    fn hot_key_unit_y(index: u32) -> f32 = es_direct::hot_key_unit_y;
-    fn hot_key_unit_z(index: u32) -> f32 = es_direct::hot_key_unit_z;
+    fn hot_key_location(index: u32, location: &mut [f32; 3]) = es_direct::hot_key_location;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
