@@ -38,11 +38,14 @@ fn area_contains_unit(
 }
 
 #[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(op: ScenarioRead) -> Option<i64> {
+pub(super) fn compose<G: super::entry::ScenarioGame>(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: ScenarioRead,
+) -> Option<i64> {
     use super::{entry, lists::ScenarioElementKind, world_views};
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
-            let player = world_views::player_handle(i64::from(slot)).unwrap_or_default();
+            let player = scene.player(slot as usize).unwrap_or_default();
             let handle = entry::unit_by_id(i64::from(unit));
             i64::from(world_views::read_world(|w| selected_by(w, player, handle)))
         }
@@ -51,6 +54,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(op: ScenarioRead) -> Option
             area_contains_unit(area, |id| {
                 let handle = entry::unit_by_id(i64::from(unit));
                 entry::ee_scenario_en_area_contains_unit::<G>(
+                    scene,
                     entry::elem_ptr(id),
                     core::ptr::with_exposed_provenance_mut(handle as usize),
                 )
