@@ -154,7 +154,7 @@ impl RandomStream {
     pub fn generate_int(&self, min: i32, max: i32) -> i32 {
         let limit = max.wrapping_add(1);
         let value = self.generate() * limit.wrapping_sub(min) as f32 + min as f32;
-        let result = float_to_long(value);
+        let result = crate::math::um::lrintf(value);
         if result == limit {
             max
         } else {
@@ -293,6 +293,14 @@ mod tests {
         stream.set_seed(saved);
         assert_eq!(stream.generate().to_bits(), next.to_bits());
         assert_eq!(other.seed(), 1);
+    }
+
+    #[test]
+    fn physics_integer_draw_uses_the_engine_conversion_at_the_signed_boundary() {
+        let stream = RandomStream::default();
+        // A value rounded to 2^31 wraps on the engine's lrintf path.
+        let near_limit = i32::MAX - 1;
+        assert_eq!(stream.generate_int(near_limit, near_limit), i32::MIN);
     }
 
     #[test]
