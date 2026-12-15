@@ -78,7 +78,8 @@ impl Shot {
     pub(super) fn place_for_death(&mut self, at: [f32; 3], project: bool) {
         self.events.push(Place(at, project));
     }
-    pub(super) fn death_effect(&mut self) {
+    pub(super) fn death_effect(&mut self, effect: u64) {
+        assert_eq!(effect, self.impact.death);
         self.events.push(DeathEffect);
     }
     pub(super) fn death_sound(&mut self) {
@@ -133,12 +134,11 @@ impl Shot {
         self.events.push(Random);
         self.draw
     }
-    pub(super) fn flame_chance(&mut self) -> f32 {
+    pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
         self.events.push(Chance);
-        self.chance
-    }
-    pub(super) fn cast_fire(&mut self) {
-        self.events.push(Cast);
+        if roll.succeeds(self.chance) {
+            self.events.push(Cast);
+        }
     }
     pub(super) fn start_action(&mut self, action: i32) {
         self.events.push(Start(action));
