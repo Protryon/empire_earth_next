@@ -628,21 +628,6 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
         && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
 }
 
-pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
-    let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
-        let source = w.units().get_by_handle(unit);
-        let target = w.units().get_by_handle(a);
-        let player = |u: &crate::world::Unit| {
-            let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-            w.player_by_handle(h).map_or(0, |p| p.raw_id())
-        };
-        let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
-        let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
-        (ammo, class, source.map_or(0, player), target.map_or(0, player))
-    });
-    crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player)
-}
-
 pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
     crate::units::uu_note::ee_units_uu_note_event(amount, i32::from(near), 3);
     let player = crate::units::rec::unit_player_handle(container);
