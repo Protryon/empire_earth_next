@@ -166,13 +166,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         unit_taken(player_of(self.unit), self.unit, false);
     }
     fn kill_resource(&mut self) {
-        if crate::world::game_hooks::is_installed() {
-            crate::units::player_units::kill_unit(
-                crate::units::player_units::Roster::OwnerOf(self.unit),
-                self.unit,
-                false,
-            );
-        }
+        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);
     }
     fn add_garrison(&mut self, delta: i32) {
         let (c, population) = read_complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64));

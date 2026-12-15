@@ -152,7 +152,7 @@ mod live {
     use crate::scenario::{
         group_orders::{clear_group_goal, plan_group, GroupOrders},
         store,
-        world_views::{self, read_unit, write_world},
+        world_views::{self, write_world},
     };
     use crate::units::{group_host, group_obj, rec};
     use ee_base::math::types::Ge3DPoint;
@@ -212,20 +212,9 @@ mod live {
             );
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
-            super::kill_and_remove(
-                world_views::read_saved_unit(id as i32, |_, unit| unit),
-                |unit| crate::units::unit_calls::game::kill(unit, kill, false, false),
-                |unit| read_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false),
-                |unit| {
-                    if crate::world::game_hooks::is_installed() {
-                        crate::units::player_units::kill_unit(
-                            crate::units::player_units::Roster::OwnerOf(unit),
-                            unit,
-                            false,
-                        );
-                    }
-                },
-            );
+            super::kill_and_remove(world_views::read_saved_unit(id as i32, |_, unit| unit), |unit| {
+                crate::units::unit_calls::game::kill(unit, kill, false, false)
+            });
         }
         fn convert_unit(&mut self, id: u32, player: i32) {
             if self.ctx.run_mut().is_some() {
@@ -364,11 +353,15 @@ mod live {
 
 /// The kill callback can unlink the unit. Inspect the same handle afterwards,
 /// even when resolving its runtime ID again would now return a different unit.
-fn kill_and_remove(unit: u64, kill: impl FnOnce(u64), on_map: impl FnOnce(u64) -> bool, remove: impl FnOnce(u64)) {
+fn kill_and_remove(unit: u64, kill: impl FnOnce(u64)) {
+    use crate::units::player_units::{queue_kill_in, Roster};
     kill(unit);
-    if !on_map(unit) {
-        remove(unit);
-    }
+    super::world_views::write_world(|world| {
+        let Some(held) = world.units().get_by_handle(unit) else { return };
+        if held.rts.mTileNode.is_none() {
+            queue_kill_in(world, Roster::OwnerOf(unit), unit, false);
+        }
+    });
 }
 
 fn needs_turn(transform: Option<ee_base::math::types::GeTransformation>, yaw: f32) -> bool {
@@ -391,23 +384,34 @@ fn facing_compares_the_heading_within_one_degree() {
 
 #[test]
 fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
-    use std::cell::Cell;
-    for still_on_map in [true, false] {
-        let current = Cell::new(19);
-        let mut removed = None;
-        kill_and_remove(
-            current.get(),
-            |held| {
-                assert_eq!(held, 19);
-                current.set(20);
-            },
-            |held| {
-                assert_eq!(current.get(), 20);
-                assert_eq!(held, 19);
-                still_on_map
-            },
-            |held| removed = Some(held),
-        );
-        assert_eq!(removed, (!still_on_map).then_some(19));
-    }
+    use super::world_views::write_world;
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let (id, held) = write_world(|world| {
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
+        world.set_player(slot, owner);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+        world.units_mut().insert(unit, false)
+    });
+    kill_and_remove(held, |_| {});
+    kill_and_remove(held, |current| {
+        assert_eq!(current, held);
+        write_world(|world| {
+            let unit = world.units_mut().get_mut(id).unwrap();
+            assert!(!unit.rts.mIsQueuedForDelete);
+            unit.rts.mTileNode = None;
+        });
+    });
+    kill_and_remove(held, |_| {
+        write_world(|world| {
+            world.units_mut().remove(id).unwrap();
+        });
+    });
+    write_world(|world| {
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
+        world.take_player(slot);
+    });
 }
