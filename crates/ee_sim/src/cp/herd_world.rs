@@ -390,7 +390,7 @@ pub mod game {
             crate::astar::world_view::cm().map_or(0, |r| r.tables().area(id))
         }
         fn map_edge(&mut self) -> u64 {
-            crate::astar::world_view::registered().random_continent(5)
+            crate::astar::world_view::registered().random_continent(5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
             let points: Vec<_> =
