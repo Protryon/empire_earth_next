@@ -107,6 +107,32 @@ impl TechStore {
     }
 }
 
+impl crate::World {
+    /// Database entries own their data. Unlike player copies, the class list
+    /// is gone before destruction, so there are no button or media calls.
+    pub fn discard_database_node(&mut self, node: TechNodeId) {
+        self.tech_mut().delete_data(node);
+        let fields = self.tech().fields(node);
+        if fields.mIsUnitMediaLoaded {
+            assert_eq!(TreeOwner(fields.mTree.expect("player tree")).read(self, 0), 0, "loaded unit technology");
+        }
+        self.tech_mut().remove_node(node);
+    }
+
+    pub fn unload_technology_database(&mut self) {
+        let tree = self.tech_mut().global_tree();
+        let count = self.tech().tree_fields(tree).epochs().len();
+        for index in 0..count {
+            let epoch = self.tech().tree_fields(tree).epochs()[index];
+            let nodes = std::mem::take(&mut self.tech_mut().lists_mut(epoch).expect("epoch").nodes);
+            for node in nodes.into_values() {
+                self.discard_database_node(node);
+            }
+            self.tech_mut().delete_data(epoch);
+        }
+    }
+}
+
 struct ReplaceEpoch {
     source: TechTreeId,
     remaining: std::ops::Range<usize>,
@@ -136,7 +162,7 @@ pub(crate) fn copy_database(tree: TechTreeId) {
 /// Release the children first, then unload this record's media and restore
 /// its class buttons. Re-resolve the player after each external operation.
 #[cfg(not(test))]
-pub fn delete_node(id: TechNodeId) {
+fn delete_node(id: TechNodeId) {
     if is_epoch(id) {
         for child in store::epoch_nodes(id) {
             delete_node(child);
@@ -187,6 +213,33 @@ pub(crate) fn delete_tree(id: TechTreeId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unloading_removes_database_records_but_preserves_the_epoch_slots() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.global_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let indexed = store.prepare_node(epoch);
+        store.lists_mut(epoch).unwrap().nodes.insert(1000, indexed);
+        let rejected = store.prepare_node(epoch);
+        assert_eq!(store.data_count(), 3);
+        world.discard_database_node(rejected);
+        assert_eq!(world.tech().data_count(), 2);
+        assert!(world.tech().node(rejected).is_none());
+        assert!(world.tech().node(indexed).is_some());
+
+        world.unload_technology_database();
+        world.unload_technology_database();
+        let store = world.tech_mut();
+        assert_eq!(store.tree_fields(tree).epochs(), &[epoch]);
+        assert!(store.lists(epoch).unwrap().nodes.is_empty());
+        assert!(store.node(indexed).is_none());
+        assert_eq!(store.node_count(), 1);
+        assert_eq!(store.data_count(), 0);
+        assert_eq!(store.prepare_epoch(tree, 0), epoch);
+        assert_eq!(store.data_count(), 1);
+    }
 
     #[test]
     fn player_epochs_own_copies_but_share_data_and_class_costs() {

@@ -54,13 +54,12 @@ pub fn is_epoch(n: TechNodeId) -> bool {
     store::is_epoch(n)
 }
 
-/// `delete std::exchange(mData, nullptr)`: the node's data (with its class table) freed.
-pub fn data_delete(n: TechNodeId) {
-    store::with_mut(|s| {
-        if let Some(d) = s.fields_mut(n).mData.take() {
-            s.remove_data(d);
+impl store::TechStore {
+    pub fn delete_data(&mut self, node: TechNodeId) {
+        if let Some(data) = self.fields_mut(node).mData.take() {
+            self.remove_data(data);
         }
-    });
+    }
 }
 
 impl EeTechTreeFields {
@@ -240,8 +239,6 @@ pub fn unit_class(n: TechNodeId, i: usize) -> i32 {
 
 #[path = "tree_lifecycle.rs"]
 mod lifecycle;
-#[cfg(not(test))]
-pub use lifecycle::delete_node;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
 pub(crate) use lifecycle::{copy_database, delete_tree};
@@ -369,7 +366,7 @@ mod tests {
         with_node_mut(epoch, |n| n.mIsObsolete = true);
         assert!(!is_available(epoch));
         assert!(is_obsolete(epoch));
-        data_delete(epoch);
+        store::with_mut(|s| s.delete_data(epoch));
         assert!(with_node(epoch, |f| f.mData.is_none()));
         store::with_mut(|s| s.remove_node(epoch));
         store::remove_tree(tree);

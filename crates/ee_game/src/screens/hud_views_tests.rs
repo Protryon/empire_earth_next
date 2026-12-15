@@ -173,8 +173,10 @@ fn hud_reads_over_the_views() {
         store::with_mut(|s| s.node_data_mut(id).unwrap().fields.mMakesUnit = true);
         assert_eq!(portrait_build_scale(unit, node), Some(0.0));
         assert_eq!(portrait_build_scale(airport_h as usize, node), None);
-        tt::data_delete(id);
-        store::with_mut(|s| s.remove_node(id));
+        store::with_mut(|s| {
+            s.delete_data(id);
+            s.remove_node(id);
+        });
         assert_eq!(portrait_build_scale(unit, node), None);
     }
     let c = citizen_h as i64;

@@ -1,11 +1,11 @@
 //! Read database epochs, node data and unit-class costs. Player tree ownership
 //! and save streams are handled by ee_sim::tech.
 
-use ee_sim::ids::{TechNodeId, TechTreeId};
+use ee_sim::ids::TechTreeId;
 use ee_sim::tech::nodes::EeTechTreeRecord;
-use ee_sim::tech::store;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
+use std::panic::Location;
 
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
@@ -43,42 +43,35 @@ fn read_record(f: Pf) -> (DatabaseEntry, i64) {
     (DatabaseEntry { record, classes, button }, result)
 }
 
-/// Each allocation precedes its file reads. File callbacks and cleanup run
+/// Each allocation precedes its file reads. File callbacks run
 /// outside the database borrow. A failed node still receives its record before
 /// Unload, but is never indexed by the epoch.
-pub(super) fn load_epoch(tree: TechTreeId, index: usize, file: Pf) -> i64 {
-    let epoch = store::with_mut(|s| s.prepare_epoch(tree, index));
+pub(super) fn load_epoch(cell: &crate::sim_world::WorldCell, tree: TechTreeId, index: usize, file: Pf) -> i64 {
+    let epoch = cell.update(Location::caller(), |w| w.tech_mut().prepare_epoch(tree, index));
     let mut node_count = 0;
     file.read_ulong(&mut node_count);
     let (entry, mut result) = read_record(file);
     let epoch_id = entry.record.mID;
-    store::with_mut(|s| s.load_database_epoch(epoch, entry));
+    cell.update(Location::caller(), |w| w.tech_mut().load_database_epoch(epoch, entry));
     for _ in 0..node_count {
         if result != TB_OK {
             break;
         }
-        let node = store::with_mut(|s| s.prepare_node(epoch));
+        let node = cell.update(Location::caller(), |w| w.tech_mut().prepare_node(epoch));
         let (entry, status) = read_record(file);
         result = status as i32 as i64;
         let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
-        store::with_mut(|s| {
+        cell.update(Location::caller(), |w| {
+            let s = w.tech_mut();
             s.load_database_node(node, entry);
             if valid {
                 s.index_database_node(epoch, epoch_id, node);
+            } else {
+                w.discard_database_node(node);
             }
         });
-        if !valid {
-            ee_gamecpp_tech_node_unload(node);
-            ee_sim::tech::tree_objects::delete_node(node);
-        }
     }
     result
-}
-
-/// EETechTreeNode::Unload: the node's data deleted; 0.
-pub fn ee_gamecpp_tech_node_unload(node: TechNodeId) -> i32 {
-    ob::data_delete(node);
-    0
 }
 
 #[cfg(test)]
