@@ -199,7 +199,7 @@ pub(crate) mod game {
             crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
         }
         fn attack_frame_set(&mut self) -> i32 {
-            cu_fwd_view::attack_frame_set(self.unit)
+            crate::units::unit_queries::UnitQueries { unit: self.unit, class: self.class }.attack_frame_set() as i32
         }
         fn sound_frame(&mut self, set: i32) -> i32 {
             let model = crate::units::host_fwd::unit_model_state(self.unit);
