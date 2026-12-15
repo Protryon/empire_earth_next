@@ -652,9 +652,6 @@ pub trait UcHost {
     fn animation_paused(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsAnimationPaused).unwrap_or_default()
     }
-    fn unit_terrain(&mut self, unit: u64) -> Option<i32> {
-        crate::units::rec::TileSource::Unit(unit).read(|tile| tile.terrain_type())
-    }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
         crate::units::cu_small::set_animation_frame(
@@ -968,24 +965,13 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
     }
-    fn ripple_times(&mut self, class: u64) -> ([u32; 2], i32) {
+    fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
         #[cfg(not(test))]
         {
-            let (ripple, tick) = crate::units::uc_view::ClassEffect::ripple(class);
-            let times = ripple.map_or([0; 2], |r| {
-                let fx = r.fields();
-                [fx.mTime1, fx.mTime2 as u32]
-            });
-            (times, tick)
+            crate::units::uc_anim::RippleStep::read(class, unit)
         }
         #[cfg(test)]
-        panic!("unexpected ripple times for {class}")
-    }
-    #[cfg(not(test))]
-    fn inverse_max_velocity(&mut self, unit: u64) -> f32;
-    #[cfg(test)]
-    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
-        panic!("unexpected inverse velocity for {unit}")
+        panic!("unexpected ripple timing for {class}, {unit}")
     }
     #[cfg(not(test))]
     fn ripple_points(&mut self, unit: u64) -> usize;
@@ -1821,9 +1807,6 @@ pub(crate) mod game {
             })
             .unwrap_or_default();
             (state == index && advanced && !paused).then_some(frame)
-        }
-        fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
-            crate::units::uc_rest::inverse_max_velocity(self, unit)
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
             let model = crate::units::host_fwd::unit_model_state(unit);

@@ -394,23 +394,57 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
+pub struct RippleStep {
+    pub(super) timer: i32,
+    pub(super) rate: f32,
+    pub(super) interval: [u32; 2],
+    pub(super) tick: i32,
+}
+
+impl RippleStep {
+    pub(super) fn water(terrain: i32) -> bool {
+        matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn read(class: u64, unit: u64) -> Option<Self> {
+        use crate::units::uc_view::ClassEffect;
+        let queries = crate::units::unit_queries::UnitQueries { class, unit };
+        let (timer, rate, tick, effect) = queries.inspect_target(|target| {
+            let world = target.world;
+            let unit = target.unit()?;
+            let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
+            if !Self::water(terrain) {
+                return None;
+            }
+            let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
+            let tick = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            let effect =
+                target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
+            Some((unit.complex.mWakeTimer, rate, tick, effect))
+        })?;
+        // Lock the effect catalog only after releasing the world.
+        let interval = effect.map_or([0; 2], |r| {
+            let fx = r.fields();
+            [fx.mTime1, fx.mTime2 as u32]
+        });
+        Some(Self { timer, rate, tick, interval })
+    }
+}
+
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !matches!(h.unit_terrain(unit), Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)) {
-        return;
-    }
-    let time = h.wake_timer(unit);
-    let velocity = h.unit_velocity(unit);
-    let rate = h.inverse_max_velocity(unit) * velocity;
-    let ([min, max], tick) = h.ripple_times(class);
-    let next = if (time as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
-        time.wrapping_add(tick)
+    let Some(RippleStep { timer, rate, interval: [min, max], tick }) = h.ripple_step(class, unit) else { return };
+    if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
+        if tick != 0 {
+            h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+        }
     } else {
         create_ripples(h, class, unit);
-        0
-    };
-    if h.wake_timer(unit) != next {
-        h.edit_unit(unit, UnitEdit::WakeTimer(next));
+        // Emission can update the unit before the timer reset.
+        if h.wake_timer(unit) != 0 {
+            h.edit_unit(unit, UnitEdit::WakeTimer(0));
+        }
     }
 }
 

@@ -163,8 +163,6 @@ pub trait UcRestRust {
     fn land_continent(&mut self, continent: u64) -> bool;
     fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
 
-    fn group_speed_inverse(&mut self, unit: u64) -> Option<f32>;
-    fn stats_speed_inverse(&mut self, unit: u64) -> f32;
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -384,8 +382,13 @@ pub(crate) fn unit_removed(world: &mut crate::World, unit: u64, now: impl FnOnce
 }
 
 /// `EEComplexUnit::GetInverseMaxVelocity()`: the active group's, or the unit's stats'.
-pub fn inverse_max_velocity<H: UcRestRust + ?Sized>(h: &mut H, unit: u64) -> f32 {
-    h.group_speed_inverse(unit).unwrap_or_else(|| h.stats_speed_inverse(unit))
+pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Unit) -> f32 {
+    use crate::units::cu_records::{FloatField, RecordQuery};
+    unit.complex
+        .mActiveGroup
+        .and_then(|id| world.groups().get(id))
+        .filter(|g| g.fields.mMovesTogether)
+        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.as_handle()), |g| g.fields.mInverseSpeed)
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
@@ -791,15 +794,6 @@ pub mod game {
             crate::units::ucn_noted::faces_point(self.capture, class, unit, x, y, tolerance)
         }
 
-        fn group_speed_inverse(&mut self, unit: u64) -> Option<f32> {
-            let id = crate::units::rec::with_unit(unit, |u| u.complex.mActiveGroup)??;
-            let g = crate::units::group_obj::active_group_fields(id.to_raw());
-            g.mMovesTogether.then_some(g.mInverseSpeed)
-        }
-        fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
-            use crate::units::cu_records::{FloatField, RecordQuery};
-            FloatField::InverseMaxVelocity.live(unit)
-        }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",

@@ -136,14 +136,6 @@ impl UcRestRust for Mock {
         true
     }
 
-    fn group_speed_inverse(&mut self, _: u64) -> Option<f32> {
-        self.group_inverse
-    }
-    fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
-        self.stats_queries.push(unit);
-        0.25
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -357,13 +349,24 @@ fn camouflage_preserves_the_timer() {
 }
 
 #[test]
-fn group_speed_takes_precedence_without_reading_unit_stats() {
-    let mut h = Mock { group_inverse: Some(0.75), ..Default::default() };
-    assert_eq!(inverse_max_velocity(&mut h, 2), 0.75);
-    assert!(h.stats_queries.is_empty());
-    h.group_inverse = None;
-    assert_eq!(inverse_max_velocity(&mut h, 2), 0.25);
-    assert_eq!(h.stats_queries, [2]);
+fn group_speed_takes_precedence_until_the_group_splits_or_retires() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mInverseMaxVelocity = 0.25;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let group = world.groups_mut().alloc(Default::default());
+    unit.complex.mActiveGroup = Some(group);
+    let (id, _) = world.units_mut().insert(unit, false);
+    let read = |world: &crate::World| inverse_max_velocity(world, world.units().get(id).unwrap());
+    let fields = &mut world.groups_mut().get_mut(group).unwrap().fields;
+    fields.mMovesTogether = true;
+    fields.mInverseSpeed = 0.75;
+    assert_eq!(read(&world), 0.75);
+    world.groups_mut().get_mut(group).unwrap().fields.mMovesTogether = false;
+    assert_eq!(read(&world), 0.25);
+    world.groups_mut().remove(group);
+    assert_eq!(read(&world), 0.25);
 }
 
 #[test]
