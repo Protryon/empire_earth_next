@@ -248,7 +248,7 @@ fn retained_effects(
 
 /// A cache miss retains this row's inputs across script I/O. No World
 /// reference escapes and we retain each effect exactly once per row.
-struct Pending<'a> {
+pub struct Pending<'a> {
     row: &'a ClassRow,
     name: std::borrow::Cow<'a, str>,
     links: crate::world::unit_class_fields::EeUnitsUnitClassLinks,
@@ -293,7 +293,6 @@ impl Pending<'_> {
 pub mod game {
     use super::*;
     use crate::units::script::{prepare_script, ScriptSource};
-    use crate::world::unit_class::CatalogUpdate;
     use crate::world::unit_class_fields::{
         ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
         UpgradeDataHandle,
@@ -336,7 +335,7 @@ pub mod game {
 
     /// A script cache miss suspends publication at its exact class. The
     /// resumed transaction installs the script before advancing the row.
-    struct LoadClasses<'a> {
+    pub struct LoadClasses<'a> {
         specs: &'a [ClassSpec],
         remaining: std::slice::Iter<'a, ClassSpec>,
         slots: Option<usize>,
@@ -344,10 +343,8 @@ pub mod game {
         sort: bool,
     }
 
-    impl<'a> CatalogUpdate for &mut LoadClasses<'a> {
-        type Output = Option<Pending<'a>>;
-
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+    impl<'a> LoadClasses<'a> {
+        pub fn apply_in(&mut self, world: &mut crate::World) -> Option<Pending<'a>> {
             if let Some(count) = self.slots.take() {
                 world.unit_classes_mut().assign_slots(count);
             }
@@ -374,7 +371,11 @@ pub mod game {
         }
     }
 
-    pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {
+    pub fn load_classes(
+        mut publish: impl for<'a> FnMut(&mut LoadClasses<'a>) -> Option<Pending<'a>>,
+        objects: Result<(), u32>,
+        scripts: &mut impl ScriptSource,
+    ) {
         // If verification is ignored, keep the previous classes and still
         // build the global tree's media index, as the startup caller did.
         let count = match objects {
@@ -394,7 +395,7 @@ pub mod game {
             resume: None,
             sort: objects.is_ok(),
         };
-        while let Some(pending) = load.apply() {
+        while let Some(pending) = publish(&mut load) {
             let script = prepare_script(pending.name.as_bytes(), scripts);
             load.resume = Some((pending, script));
         }

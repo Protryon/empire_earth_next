@@ -103,9 +103,15 @@ pub fn ee_rust_abi_version() -> u32 {
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
+    init_game(log).1
+}
+
+/// The game entry keeps the same owner for its startup and shutdown work.
+fn init_game(
+    log: impl Fn(&str) + Send + Sync + 'static,
+) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
-    #[cfg(not(test))]
     let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
@@ -146,7 +152,7 @@ pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world
     ee_sim::ai::llm::register_transport(&session.ai, std::sync::Arc::new(dispatch_llm_request));
     #[cfg(test)]
     let session = Default::default();
-    session
+    (owner, session)
 }
 
 /// Bridges `ee_sim::ai::llm` requests onto `ee_net::llm` (`reqwest` + `rustls`/`ring` on the `ee_net` Tokio runtime).

@@ -10,9 +10,13 @@ pub fn cu_release_pool() {
 }
 
 /// `EEUnitClass::CreateUnitClasses()`
-pub fn create_unit_classes() {
+pub fn create_unit_classes(owner: &crate::sim_world::WorldCell) {
     let objects = super::unit_class_host::load_objects();
-    ee_sim::units::uc_class::game::load_classes(objects, &mut super::unit_ai_host::UnitScript::default());
+    ee_sim::units::uc_class::game::load_classes(
+        |batch| owner.update(std::panic::Location::caller(), |world| batch.apply_in(world)),
+        objects,
+        &mut super::unit_ai_host::UnitScript::default(),
+    );
 }
 
 pub fn cu_set_scaled_model(complex: P, model: P) {

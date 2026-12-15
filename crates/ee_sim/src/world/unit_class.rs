@@ -436,17 +436,6 @@ pub(crate) trait ClassQuery: Sized {
     }
 }
 
-/// One database publication step. File reads, media callbacks and disposal
-/// of replaced tables happen outside the mutable simulation borrow.
-pub(crate) trait CatalogUpdate: Sized {
-    type Output;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output;
-
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
-}
-
 struct SlotCount;
 impl ClassQuery for SlotCount {
     type Output = usize;

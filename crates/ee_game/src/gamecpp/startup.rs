@@ -373,6 +373,7 @@ pub fn ee_gamecpp_startup_network_settings() {
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
 pub fn ee_gamecpp_startup_part1(
     net_handle: ee_net::runtime::NetHandle,
+    cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> bool {
     let r = register_shutdown(super::entry::release_instance_mutex);
@@ -409,9 +410,9 @@ pub fn ee_gamecpp_startup_part1(
         ee_gamecpp_startup_thread_fp();
         super::entry::ee_gamecpp_entry_initialize_network(net_handle);
         ee_gamecpp_startup_thread_fp();
-        ee_gamecpp_startup_database(&session.shared);
+        ee_gamecpp_startup_database(cell, &session.shared);
         ee_gamecpp_startup_thread_fp();
-        let generators = ee_gamecpp_startup_game_objects(session);
+        let generators = ee_gamecpp_startup_game_objects(cell, session);
         ee_gamecpp_startup_thread_fp();
         super::app_direct_ops::new_user_interface(generators, &session.shared);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
@@ -1193,12 +1194,14 @@ fn load_world(f: *mut c_void) -> i32 {
     super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
     res as i32
 }
-fn load_family(owner: &ee_sim::app::capture::Recording, f: *mut c_void) -> i32 {
+fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: *mut c_void) -> i32 {
     let percents = core::cell::RefCell::new(Vec::<i32>::new());
     let mut total_count: u32 = 0;
     let mut counted = false;
     const COLS: usize = ee_sim::combat::DAMAGE_COLUMNS;
-    ee_sim::combat::damage_table::replace_damage_tables(None);
+    drop(cell.update(std::panic::Location::caller(), |world| {
+        ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
+    }));
     let res = super::db_media::read_records(
         f as P,
         ee_data::tables::ee_data_damage_table_record_size(),
@@ -1229,7 +1232,7 @@ fn load_family(owner: &ee_sim::app::capture::Recording, f: *mut c_void) -> i32 {
             dmg_scale.mFloatValue,
             dmg_scale.mFloatValue2,
         );
-        ee_sim::combat::damage_table::replace_damage_tables(Some(tables));
+        drop(cell.update(std::panic::Location::caller(), |world| tables.apply_in(world)));
     }
     res as i32
 }
@@ -1256,7 +1259,7 @@ fn load_weapon_to_hit(f: *mut c_void) -> i32 {
         false,
     ) as i32
 }
-fn load_unit_set(f: *mut c_void) -> i32 {
+fn load_unit_set(cell: &crate::sim_world::WorldCell, f: *mut c_void) -> i32 {
     use ee_sim::app::unit_sets;
     let mut records = Vec::new();
     let res = super::db_media::read_records(
@@ -1267,7 +1270,7 @@ fn load_unit_set(f: *mut c_void) -> i32 {
         &mut |_, rec| records.push(unit_sets::DbUnitSet::from_le_bytes(rec)),
         false,
     );
-    unit_sets::replace_records(&records);
+    drop(cell.update(std::panic::Location::caller(), |world| unit_sets::ReplaceSets(&records).apply_in(world)));
     res as i32
 }
 fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: *mut c_void) -> i32 {
@@ -1368,14 +1371,17 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
 
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
-fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) {
+fn ee_gamecpp_startup_database(
+    cell: &'static crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
         load_table(k, load, line);
         k += 1;
     }
-    load_table(k, |file| load_family(&shared.recording, file), 970);
+    load_table(k, |file| load_family(cell, &shared.recording, file), 970);
     k += 1;
     for (load, line) in TABLES_AFTER_FAMILY {
         load_table(k, load, line);
@@ -1406,7 +1412,7 @@ fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) 
         k += 1;
     }
     load_table(k, |f| super::calamity_objects::calamity_load_classes(&shared.environment, f as P), 1090);
-    load_table(k + 1, load_unit_set, 1098);
+    load_table(k + 1, |file| load_unit_set(cell, file), 1098);
     load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
     for (index, (load, line)) in TABLES_4.into_iter().enumerate() {
         load_table(k + 3 + index, load, line);
@@ -1455,7 +1461,7 @@ fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) 
     ee_gamecpp_startup_game_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
     let environment = shared.environment.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_database(&environment));
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
     verify(r == KESE_OK, 0x4cb);
 }
 
@@ -1471,6 +1477,7 @@ pub fn ee_gamecpp_startup_game_pools() {
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
 pub fn ee_gamecpp_startup_game_objects(
+    cell: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
@@ -1485,7 +1492,7 @@ pub fn ee_gamecpp_startup_game_objects(
     super::mouse_set_position_xy(512.0, 384.0);
     ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_pref(|p| p.mMouseSensitivity));
     ee_render::gfx::input_views::set_mouse_pointer(0);
-    crate::gamecpp::sim_calls::create_unit_classes();
+    crate::gamecpp::sim_calls::create_unit_classes(cell);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
@@ -1525,17 +1532,22 @@ fn ee_gamecpp_startup_delete_game_objects(areas: &ee_sim::tech::area_records::Ar
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
-fn ee_gamecpp_startup_delete_database(env: &ee_sim::world::environment::Environment) {
+fn ee_gamecpp_startup_delete_database(
+    cell: &crate::sim_world::WorldCell,
+    env: &ee_sim::world::environment::Environment,
+) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
-    ee_sim::units::uc_rest::game::release_unit_database();
+    cell.update(std::panic::Location::caller(), ee_sim::units::uc_rest::game::release_unit_database);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
-    ee_sim::combat::damage_table::replace_damage_tables(None);
+    drop(cell.update(std::panic::Location::caller(), |world| {
+        ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
+    }));
     let calamities = &env.calamities;
     if calamities.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(env);

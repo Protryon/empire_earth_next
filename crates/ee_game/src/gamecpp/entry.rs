@@ -545,7 +545,8 @@ pub fn run(command_line: &str) -> i32 {
     // only borrows this session's log once startup completes, without keeping it alive.
     let panic_log = std::sync::Arc::new(std::sync::OnceLock::new());
     let sink = panic_log.clone();
-    let session = crate::ee_rust_init(move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
+    let (world, session) =
+        crate::init_game(move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
     panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
@@ -611,7 +612,7 @@ pub fn run(command_line: &str) -> i32 {
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session);
+            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), world, &session);
             if !sim {
                 splash.stop();
             }
