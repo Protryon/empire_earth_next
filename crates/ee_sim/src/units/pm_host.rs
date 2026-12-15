@@ -16,7 +16,7 @@ use crate::units::host_fwd::with_unit_and_class;
 use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::with_unit_class;
-use crate::world::effects::{effects, EffectPlace, EffectRequest};
+use crate::world::effects::{EffectPlace, EffectRequest, Provider};
 use crate::world::view::UnitView;
 
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
@@ -25,13 +25,19 @@ const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: u64 = 0x19;
 
-/// Snapshot the class link before calling into the renderer. Impact decals
-/// can immediately refresh another effect or create multiple new ones.
+/// Copy the manager and class link together. The renderer can immediately
+/// refresh another effect or create several new ones, so call it after the read.
+fn class_effect(unit: u64, slot: usize) -> (Provider, u64) {
+    with_unit_and_class(unit, |world, _, class| {
+        (world.shared.effects, class.map_or(0, |class| class.effect_handle(slot)))
+    })
+    .unwrap_or_default()
+}
+
 pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
-    if let Some(graphic_effect) =
-        with_unit_class(unit, |_, c| c.links.mShellHoleEffect.raw() as u64).filter(|&e| e != 0)
-    {
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+    let (effects, graphic_effect) = class_effect(unit, CLASS_EFFECT_SHELL_HOLE);
+    if graphic_effect != 0 {
+        effects.create(&EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
     }
 }
 
@@ -614,12 +620,12 @@ impl PmHost for Game<'_> {
         io.z = crate::units::uu_ffi::adjust_dive_depth(obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
-        let graphic_effect = with_unit_class(obj, |_, c| c.links.mSplashEffect.raw() as u64).unwrap_or_default();
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+        let (effects, graphic_effect) = class_effect(obj, CLASS_EFFECT_SPLASH);
+        effects.create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
     }
     fn death_effect(&mut self, obj: u64) {
-        let graphic_effect = with_unit_class(obj, |_, c| c.links.mDeathEffect.raw() as u64).unwrap_or_default();
-        effects().create(&EffectRequest {
+        let (effects, graphic_effect) = class_effect(obj, CLASS_EFFECT_DEATH);
+        effects.create(&EffectRequest {
             graphic_effect,
             place: EffectPlace::Unit { unit: obj, keeps_unit: false, tag_point: 0, goal_index: 0 },
         });
@@ -632,11 +638,11 @@ impl PmHost for Game<'_> {
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 unit.complex.mHasArrived = arrived;
             }
-            ripple.map(|at| (at, step.world.shared.graphic_effects.clone()))
+            ripple.map(|at| (at, step.world.shared.graphic_effects.clone(), step.world.shared.effects))
         });
-        if let Some((at, catalog)) = placement {
+        if let Some((at, catalog, effects)) = placement {
             let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
-            effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+            effects.create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
         }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
