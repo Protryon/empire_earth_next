@@ -35,8 +35,6 @@ enum Step {
     ActiveGoal,
     Motion,
     ClearCollisionCount,
-    Herd,
-    AnimalFields,
     GroundPoint,
     CitizenQueueSize,
     PopBuildTarget,
@@ -256,18 +254,6 @@ impl UaiHost for Mock {
     fn clear_collision_count(&mut self, unit: u64) {
         assert_eq!(unit, 7);
         self.log.push((Step::ClearCollisionCount, 0, 0, 0));
-    }
-    fn herd(&mut self, unit: u64) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Herd, 0, 0, 0));
-        self.answers.get(&(Step::Herd, 0)).copied().unwrap_or(0) as u64
-    }
-    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields {
-        self.log.push((Step::AnimalFields, herd, 0, 0));
-        ee_data::tables::EeDataAnimalFields {
-            mHasGroupFlee: self.answers.get(&(Step::AnimalFields, herd)).copied().unwrap_or_default() != 0,
-            ..Default::default()
-        }
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         self.log.push((Step::GroundPoint, 0, 0, 0));
@@ -505,7 +491,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
 }
 
 #[test]
-fn owner_herd_and_ranges() {
+fn owner_and_ranges() {
     let mut h = Mock::default().answer(Step::HasHuman, 0, 1);
     assert_eq!(owner(&mut h, 7), Owner { computer: false, human: true });
     let mut h = Mock::default().float(Step::DefaultResponseRange, 0, 12.0);
@@ -513,9 +499,6 @@ fn owner_herd_and_ranges() {
     let mut h = Mock::default().answer(Step::HasComputer, 0, 1).float(Step::DefaultResponseRange, 0, 12.0);
     assert_eq!(response_range(&mut h, 7), 0.);
     assert!(h.asked(Step::DefaultResponseRange).is_none());
-    let mut h = Mock::default().answer(Step::Herd, 0, 9).answer(Step::AnimalFields, 9, 1);
-    let herd = herd_behavior(&mut h, 7).unwrap();
-    assert!(herd.mHasGroupFlee && !herd.mHasGroupAttack && !herd.mHasParentalVengeance);
     let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
     assert!(member(&mut h, 7, 4, Member::EnemiesNear));
 }

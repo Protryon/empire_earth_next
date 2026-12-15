@@ -253,6 +253,7 @@ pub struct EeHerdUnit {
     pub holder: u64,
     /// `mHerd` (`EEHerd*`)
     pub herd: u64,
+    pub herd_animal: Option<u64>,
     /// `mPlayer`
     pub player: u64,
     pub last_attacker: u64,
@@ -314,15 +315,43 @@ const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
 const OFF_MAP: i32 = -10000;
 
+/// The editing herd owns its draft. A prey herd must be read from the
+/// live table after releasing the previous target (which can reenter).
+pub enum HerdMembers<'a> {
+    Draft(&'a [u32], &'a mut [u64]),
+    Prey(u64, &'a mut Vec<u64>),
+}
+
+impl HerdMembers<'_> {
+    pub(super) fn fill<'w>(self, members: impl FnOnce(u64) -> &'w [u32], resolve: impl Fn(u32) -> u64) {
+        match self {
+            Self::Draft(ids, out) => {
+                for (&id, handle) in ids.iter().zip(out) {
+                    *handle = resolve(id);
+                }
+            }
+            Self::Prey(herd, out) => out.extend(members(herd).iter().copied().map(resolve)),
+        }
+    }
+}
+
+/// Non-owning hunting candidate. Only the winner needs its unit roster.
+pub struct Candidate {
+    pub handle: u64,
+    pub animal_id: u32,
+    pub animal: u64,
+    pub continent: u16,
+}
+
 /// The world the herd asks.
 pub trait HerdHost: AreaHost {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]);
+    fn resolve_members(&mut self, members: HerdMembers<'_>);
     fn resolve(&mut self, id: u32) -> u64 {
         let mut handle = [0];
-        self.resolve_members(&[id], &mut handle);
+        self.resolve_members(HerdMembers::Draft(&[id], &mut handle));
         handle[0]
     }
     fn reference(&mut self, u: u64);
@@ -361,7 +390,7 @@ pub trait HerdHost: AreaHost {
     fn map_z(&mut self, x: i32, y: i32) -> f32;
     fn map_size(&mut self) -> MapSize;
     fn birth(&mut self, parent: u64, animal: u64);
-    fn player_herds(&mut self, player: u64) -> Vec<u64>;
+    fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
     fn goals(&mut self, u: u64) -> usize;
     fn goal_location(&mut self, u: u64, index: usize) -> Option<[f32; 2]>;
     fn physical(&mut self, u: u64) -> [f32; 2];
@@ -373,7 +402,6 @@ pub trait HerdHost: AreaHost {
     fn unit_by_id(&mut self, id: u32) -> u64;
     fn animal_on_map(&mut self, u: u64) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
-    fn with_other_fields(&mut self, herd: u64, f: &mut dyn FnMut(&EeHerdFields));
 }
 
 /// A slot of a placed formation.
@@ -407,20 +435,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mTarget = NO_UNIT;
     }
 
-    fn with_other_fields<R>(&mut self, herd: u64, f: impl FnOnce(&EeHerdFields) -> R) -> R {
-        if herd == self.h.this() {
-            return f(self.f);
-        }
-        let mut f = Some(f);
-        let mut out = None;
-        self.h.with_other_fields(herd, &mut |fields| {
-            if let Some(f) = f.take() {
-                out = Some(f(fields));
-            }
-        });
-        out.expect("live herd fields")
-    }
-
     fn unit_count(&mut self) -> usize {
         self.lists().units.len()
     }
@@ -441,7 +455,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     fn units(&mut self) -> Vec<u64> {
         let ids = &self.f.mLists.units;
         let mut handles = vec![0; ids.len()];
-        self.h.resolve_members(ids, &mut handles);
+        self.h.resolve_members(HerdMembers::Draft(ids, &mut handles));
         handles
     }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
@@ -604,7 +618,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let u = self.h.unit(unit);
         let attacker = u.last_attacker;
         let herd = u.herd;
-        let herd_animal = self.with_other_fields(herd, |p| p.mAnimal);
+        let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
         let predator = self.h.animal_fields(herd_animal).mIsPredator;
         if predator && !(self.h.draw() < 0.75) {
             if attacker != 0 && u.attack > 0 {
@@ -1023,15 +1037,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let this = self.h.this();
         let player = self.f().mPlayer;
-        let all = self.h.player_herds(player);
+        let all = self.h.other_herds(player);
         let (own_animal, own_continent) = (self.f().mAnimalID, self.f().mContinent);
         let mut herds = Vec::new();
-        for herd in all {
-            if herd == this {
-                continue;
-            }
-            let (animal_id, animal, continent) =
-                self.with_other_fields(herd, |p| (p.mAnimalID, p.mAnimal, p.mContinent));
+        for Candidate { handle: herd, animal_id, animal, continent } in all {
             if animal_id != own_animal
                 && animal != 0
                 && !self.h.animal_fields(animal).mIsPredator
@@ -1051,11 +1060,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             }
         }
         if best_herd != 0 {
-            let others: Vec<u32> = self.with_other_fields(best_herd, |f| f.mLists.units.to_vec());
+            let mut others = Vec::new();
+            self.h.resolve_members(HerdMembers::Prey(best_herd, &mut others));
             let mut target = 0u64;
             let mut nearest = 0.0f32;
-            for &handle in others.iter().rev() {
-                let u = self.h.resolve(handle);
+            for &u in others.iter().rev() {
                 let d = self.h.distance_squared(leader, u);
                 if target == 0 || d <= nearest {
                     target = u;

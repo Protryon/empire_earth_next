@@ -187,6 +187,13 @@ impl CondHost for Mock {
             Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
                 unreachable!("mock supplies goal answers directly")
             }
+            Focus::Herd => {
+                self.log.push((Trace::Herd, 0));
+                state.herd = self.herd.map(|_| HerdTrigger {
+                    animal: 9,
+                    can_attack: self.classes[&self.units[&unit].class_obj].mAttack > 0,
+                });
+            }
             Focus::Unit => self.log.push((Trace::Goal, 1)),
             Focus::Terrain => {
                 self.log.push((Trace::MineDepleted, 0));
@@ -340,9 +347,9 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn herd_behavior(&mut self, _unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
-        self.log.push((Trace::Herd, 0));
-        self.herd
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
+        assert_eq!(animal, 9);
+        self.herd.expect("animal requested without a herd")
     }
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool {
         let key = (Trace::AttackNearby, unit, class, goal as i64);
@@ -420,6 +427,23 @@ fn the_active_goal_answers_first_and_two_when_it_is_not_the_current_goal() {
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, i64::from(TRIGGER_UNIT_HAS_GOAL), 0);
     assert_eq!(answer(&mut m, TRIGGER_UNIT_HAS_GOAL), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CALAMITY), 1);
+}
+
+#[test]
+fn herd_triggers_require_membership_and_a_capable_parent() {
+    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE), 0);
+    m.herd = Some(ee_data::tables::EeDataAnimalFields {
+        mHasGroupFlee: true,
+        mHasParentalVengeance: true,
+        ..Default::default()
+    });
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_FLEE), 1);
+    assert_eq!(answer(&mut m, TRIGGER_HAS_GROUP_ATTACK), 0);
+    m.classes.get_mut(&CLASS).unwrap().mAttack = 0;
+    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 0);
+    m.classes.get_mut(&CLASS).unwrap().mAttack = 1;
+    assert_eq!(answer(&mut m, TRIGGER_HAS_PARENTAL_VENGANCE), 1);
 }
 
 #[test]

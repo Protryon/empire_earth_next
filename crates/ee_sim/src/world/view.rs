@@ -790,11 +790,6 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`; its record `EeHerdFields`'s).
-pub fn herd_id(herd: u64) -> u16 {
-    crate::astar::objects::with_herd_fields(herd, |f| f.mID).unwrap_or(0)
-}
-
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
 fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
