@@ -230,6 +230,7 @@ pub trait UnitActions {
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     #[cfg(test)]
     fn clear_model(&mut self, unit: u64);
+    #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn affecting_removed_from(&mut self, unit: u64, index: usize);
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
@@ -366,14 +367,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     #[cfg(test)]
     fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
         Vec::new()
-    }
-
-    #[cfg(not(test))]
-    fn effect_origin(&mut self, unit: u64) -> Option<[f32; 2]> {
-        crate::units::rec::with_unit(unit, |u| {
-            let loc = &u.physical_model.location;
-            [loc.m[0][3], loc.m[1][3]]
-        })
     }
 
     #[cfg(test)]

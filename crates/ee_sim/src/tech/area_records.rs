@@ -476,6 +476,19 @@ impl AreaRecords {
         let e = self.fields(effect);
         ae::radius(&mut Owner(e.mUnit), &self.template(&e))
     }
+    /// Same defaults as OwnerScale. A missing owner uses the template radius,
+    /// but an owner without stats has scale zero.
+    pub(crate) fn radius_in(&self, world: &crate::World, effect: AreaEffectHandle) -> f32 {
+        let fields = self.fields(effect.raw());
+        let scale = fields.mUnit.map_or(1., |owner| {
+            rec::unit_in(world, owner.raw() as u64)
+                .and_then(|u| u.unit.mStats)
+                .and_then(|s| world.upgrade(s.raw_u64()))
+                .map_or(0., |s| s.fields.mAreaEffectScale)
+        });
+        self.template(&fields).mRadius * scale
+    }
+
     fn strength(&self, effect: AreaEffectHandle) -> u32 {
         let e = self.fields(effect.raw());
         ae::strength(&mut Owner(e.mUnit), &e, &self.template(&e)) as u32
