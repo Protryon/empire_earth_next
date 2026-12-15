@@ -1048,14 +1048,8 @@ pub mod game {
 
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
-    pub fn construct(
-        player: Box<crate::world::Player>,
-        kind: NewKind,
-        named: bool,
-        services: &'static dyn player::PlayerServices,
-    ) -> u64 {
+    pub fn construct(player: Box<crate::world::Player>, kind: NewKind, named: bool) -> u64 {
         let p = RegisterPlayer(player).apply();
-        player::ee_units_player_set_host(services);
         let h = &mut GameGroups;
         reset(h, p);
         FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply();

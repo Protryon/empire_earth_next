@@ -809,8 +809,7 @@ impl PlayerMutation for RecountRoster<'_> {
 
 #[cfg(not(test))]
 pub fn recount_roster(players: &[u64]) {
-    // The old per-player path did nothing until the player host was installed.
-    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+    if players.iter().any(|&p| p != 0) {
         RecountRoster(players).apply();
     }
 }
@@ -969,7 +968,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
     pub fn unit_placed(&mut self, x: u64) {
-        if self.h.play_state().loading || !self.h.play_state().game_screen {
+        let state = self.h.play_state();
+        if state.loading || !state.game_screen {
             return;
         }
         let u = self.unit(x);
@@ -1109,7 +1109,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if self.unit(c).wall {
             self.h.changes().remove_site(c);
         }
-        if self.h.play_state().loading || !self.h.play_state().game_screen {
+        let state = self.h.play_state();
+        if state.loading || !state.game_screen {
             return;
         }
         self.h.changes().join_town(c);

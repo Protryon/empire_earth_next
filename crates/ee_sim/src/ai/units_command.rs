@@ -1,4 +1,4 @@
-//! AI commands become ordinary game messages. Keep values on the stack so a Lua
+//! AI commands use game messages or an immediate stance update. Keep values on the stack so a Lua
 //! budget error never skips a destructor.
 
 use crate::message_ids::EEMessageID;
@@ -6,6 +6,8 @@ use crate::message_ids::EEMessageID;
 /// Issue the same synchronous messages used by human players. Lua bindings
 /// use a fresh stateless executor per call, without keeping a game borrow.
 pub trait CommandExecutor {
+    /// Diplomacy applies directly without borrowing a human network slot.
+    fn set_diplomacy(&self, order: crate::units::player_diplomacy::WorldStance);
     fn execute(&self, message: &Message, slot: u8);
 }
 

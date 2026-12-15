@@ -32,8 +32,7 @@ mod game {
             player.rts.mPlayerID = id;
             player.rts.mSaveVisMap = id != 0;
         }
-        ee_sim::units::player_body::game::construct(player, kind, name != 0, &crate::gamecpp::player_hosts::Services)
-            as P
+        ee_sim::units::player_body::game::construct(player, kind, name != 0) as P
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
