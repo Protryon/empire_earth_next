@@ -260,6 +260,34 @@ pub(super) trait RecordUpdate: Sized {
     }
 }
 
+/// Read the pending ID, find its owning player's route and transfer the
+/// unit reference without exposing an unretained group between operations.
+pub(super) struct RestorePatrol(pub i32);
+
+impl RecordUpdate for RestorePatrol {
+    type Output = i32;
+
+    fn apply(self, world: &mut World, target: u64) -> i32 {
+        use super::player::PlayerQuery;
+        use super::player_body::PatrolById;
+        let Some(unit) = rec::unit_in(world, target) else { return 3 };
+        let saved = unit.pending_load_refs().map_or(0, |p| p.patrol_group);
+        let id = if saved == u32::MAX {
+            None
+        } else {
+            let player = rec::player_handle_in(world, unit.rts.mPlayer);
+            PatrolGroupId::from_raw(PatrolById(saved).read(world, player))
+        };
+        UnitEdit::Patrol(id).apply(rec::unit_mut_in(world, target).expect("live patrol unit"));
+        if let Some(group) = id {
+            world.patrol_groups_mut().get_raw_mut(group.to_raw()).expect("live patrol group handle").retain();
+        } else if saved != u32::MAX {
+            return 3;
+        }
+        self.0
+    }
+}
+
 /// A live image inherits its owner's footprint and tile. Save records
 /// supply their own kind before the links are read from disk.
 pub(super) enum NewImage {

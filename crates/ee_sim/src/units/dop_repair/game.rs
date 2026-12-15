@@ -1,7 +1,6 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
-use crate::ids::PatrolGroupId;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
 use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
@@ -88,23 +87,7 @@ impl Repair {
     }
 
     fn patrol(&self, result: i32) -> i32 {
-        let saved = self.pending(|p| p.patrol_group);
-        if saved == u32::MAX {
-            self.edit(UnitEdit::Patrol(None));
-            return result;
-        }
-        let group = crate::units::player_body::patrol_group(
-            &mut crate::units::group_host::GameGroups,
-            self.player(),
-            saved.into(),
-        );
-        self.edit(UnitEdit::Patrol(PatrolGroupId::from_raw(group)));
-        if let Some(id) = self.read(|u| u.complex.mPatrolGroup) {
-            crate::units::patrol_group::reference(id.to_raw());
-            result
-        } else {
-            3
-        }
+        crate::units::dop_records::RestorePatrol(result).commit(self.unit)
     }
     fn research(&self) {
         let current = self.read(|u| u.complex.mCurrentResearch);

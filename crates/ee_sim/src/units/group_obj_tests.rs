@@ -1308,9 +1308,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         let l = self.body_lists.entry(list).or_default();
         crate::units::player_lists::apply_vec(l, list, op)
     }
-    fn patrol_id(&mut self, group: u64) -> u64 {
-        group >> 4
-    }
     fn clear_off_map(&mut self, _: u64) {
         self.log.push("clear off map".to_string());
     }
@@ -1705,9 +1702,6 @@ fn the_nearest_site_the_passability_and_the_team() {
     w.body_answers.insert("team_count", [3].into());
     w.body_answers.insert("team_has", [0, 1].into());
     assert_eq!(team_index(&mut w, PLAYER), 1);
-    // the patrol of id 3 (the mock's id: the address >> 4)
-    w.body_lists.insert(PlayerList::Patrols, vec![0x20, 0x30]);
-    assert_eq!(patrol_group(&mut w, PLAYER, 3), 0x30);
 }
 
 #[test]
