@@ -25,18 +25,23 @@ pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, pe
 /// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
 /// (`ScenarioRead::ContextUnit`); None when the host must answer (a member no record holds, an index the arrays
 /// do not have).
-pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -> Option<i64> {
-    use crate::scenario::world_views;
+pub(super) fn read(
+    scene: super::world_views::ScenarioContext<'_>,
+    cpp: &mut dyn FnMut(ScenarioRead) -> i64,
+    op: ScenarioRead,
+) -> Option<i64> {
     if op == ScenarioRead::UnitHasComplex {
         let handle = cpp(ScenarioRead::ContextUnit) as u64;
-        return world_views::read_unit(handle, |unit| i64::from(unit.unit.mComplexUnit.is_some()));
+        return scene.owner().inspect(|world| {
+            world.units().get_by_handle(handle).map(|unit| i64::from(unit.unit.mComplexUnit.is_some()))
+        });
     }
     // Unrelated requests (including recursive host reads) must not borrow the class table.
     use ScenarioRead::*;
     match op {
         ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
         | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
-            world_views::read_world(|world| class_read(world, op))
+            scene.owner().inspect(|world| class_read(world, op))
         }
         _ => None,
     }
@@ -88,7 +93,8 @@ mod tests {
         row.fields.mIsScenarioSelectable = true;
         let (_guard, _) = crate::world::unit_class::install_test_classes(vec![None, Some(row)]);
         use ScenarioRead::*;
-        let query = |op| read(&mut |_| panic!("unexpected host read"), op);
+        let query =
+            |op| read(crate::scenario::world_views::fixture_scene(None), &mut |_| panic!("unexpected host read"), op);
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
@@ -138,7 +144,14 @@ mod tests {
             // Attribute 33 is the upgrade bonus as a percentage of the current class.
             assert_eq!(read_attribute(w, handle, 33, true), 50);
         });
-        assert_eq!(read(&mut |_| handle as i64, ScenarioRead::UnitHasComplex), Some(0));
+        assert_eq!(
+            read(
+                crate::scenario::world_views::fixture_scene(None),
+                &mut |_| handle as i64,
+                ScenarioRead::UnitHasComplex
+            ),
+            Some(0)
+        );
 
         write_world(|w| {
             w.units_mut().remove(id);

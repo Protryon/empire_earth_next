@@ -134,7 +134,7 @@ mod live {
 
         fn pending_media(&self) -> Option<i32> {
             let player = self.player_handle();
-            world_views::read_world(|world| {
+            self.scene.owner().inspect(|world| {
                 let tech =
                     effect_bindings::effect_technology(world.scenario(), self.source).expect("the running effect");
                 let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
@@ -148,7 +148,7 @@ mod live {
         }
 
         fn add(&self) {
-            let epoch = world_views::read_world(|world| {
+            let epoch = self.scene.owner().inspect(|world| {
                 unlock_epoch(self.technology(world), ADD_EPOCH_BOUND, || {
                     let id = active_tree(world, self.player_handle()).expect("the player's technology tree");
                     let tree = world.tech().tree_fields(id);
@@ -158,14 +158,14 @@ mod live {
             if let Epoch::Extend(Some(tree), start, tech) = &epoch {
                 tree.walk().reset_epoch_range(*start, *tech);
             }
-            if let Some((tree, node)) = world_views::read_world(|world| self.action_node(world)) {
+            if let Some((tree, node)) = self.scene.owner().inspect(|world| self.action_node(world)) {
                 tree.walk().make_available(node);
             }
             if !matches!(epoch, Epoch::Research) {
                 return;
             }
             let count = crate::tech::tech_ids::epoch_count();
-            let action = world_views::write_world(|world| {
+            let action = self.scene.owner().update(|world| {
                 let node = self.node(world);
                 let fields = world.tech_mut().fields_mut(node);
                 fields.mEpoch = 0;
@@ -175,7 +175,7 @@ mod live {
             if let Some((tree, node)) = action {
                 tree.walk().set_editor_obsoleted(node, false, false);
             }
-            if let Some((tree, node)) = world_views::read_world(|world| self.action_node(world)) {
+            if let Some((tree, node)) = self.scene.owner().inspect(|world| self.action_node(world)) {
                 tree.walk().set_obsolete(node, false);
             }
             let media = self.pending_media();
@@ -187,7 +187,7 @@ mod live {
                 );
             }
             let player = self.player_handle();
-            let (tree, technology) = world_views::write_world(|world| {
+            let (tree, technology) = self.scene.owner().update(|world| {
                 let technology = self.technology(world);
                 let id = active_tree(world, player).expect("the player's technology tree");
                 let store = world.tech_mut();
@@ -206,7 +206,7 @@ mod live {
 
         fn remove(&self) {
             let player = self.scene.player(self.player as usize).unwrap_or_default();
-            let class = world_views::read_world(|world| {
+            let class = self.scene.owner().inspect(|world| {
                 let technology = self.technology(world);
                 let owner = crate::world::PlayerView::from_world_handle(world, player).expect("a scenario player");
                 let tree = owner.player().objects.mTechnologies.expect("the player's technology tree");
@@ -225,9 +225,10 @@ mod live {
                     100000,
                 );
             }
-            let action = world_views::read_world(|world| {
-                Some((ActiveTree.read(world, self.player_handle())?, self.technology(world)))
-            });
+            let action = self
+                .scene
+                .owner()
+                .inspect(|world| Some((ActiveTree.read(world, self.player_handle())?, self.technology(world))));
             if let Some((tree, technology)) = action {
                 tree.walk().make_obsolete(technology);
             }
@@ -262,13 +263,11 @@ mod live {
             if toggle == AiToggle::Active {
                 ee_cp_pl_set_active(self.scene.player(player as usize).unwrap_or_default(), on);
             } else {
-                world_views::with_cp_fields_by_index_mut(player.into(), &mut |fields| {
-                    update_toggle(fields, toggle, on)
-                });
+                self.scene.edit_computer(player.into(), &mut |fields| update_toggle(fields, toggle, on));
             }
         }
         fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
-            world_views::with_cp_fields_by_index_mut(player.into(), &mut |fields| update_favorite(fields, slot, class));
+            self.scene.edit_computer(player.into(), &mut |fields| update_favorite(fields, slot, class));
         }
         fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
             apply_ai_write(
@@ -277,7 +276,7 @@ mod live {
                     let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
                     ee_cp_pl_set_next_attack_time(self.scene.player(player as usize).unwrap_or_default(), time);
                 },
-                |edit| world_views::with_cp_fields_by_index_mut(player.into(), edit),
+                |edit| self.scene.edit_computer(player.into(), edit),
             );
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {

@@ -110,7 +110,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {
-        super::world_views::update_player(player.into(), |p| p.rts.mSeesAll = enabled);
+        self.scene.update_player(player.into(), |p| p.rts.mSeesAll = enabled);
         if self.scene.view.is_some_and(|view| is_current(view, player)) {
             G::redraw_minimap();
         }

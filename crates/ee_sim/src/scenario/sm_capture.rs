@@ -78,6 +78,8 @@ pub struct CaptureScene {
 
 /// The world as the records read it.
 pub trait CaptureWorld {
+    /// Unit and player snapshots must belong to the world being recorded.
+    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     /// The default capture file starts with one 1000-byte block and doubles.
     fn new_file(&mut self) -> EeFsMemFileObj {
         EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
@@ -534,7 +536,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     let sum = r.w.unit_checksum(u);
     r.i32(sum as i32);
 
-    let state = capture_unit(u);
+    let state = r.w.owner().inspect(|world| capture_unit(world, u));
     r.i32(state.player);
     r.i32(state.hp);
     r.i32(state.x);
@@ -624,7 +626,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
             continue;
         }
 
-        let state = capture_player(player, n);
+        let state = r.w.owner().inspect(|world| capture_player(world, player, n));
         r.u32(state.result);
         r.u32(b(state.sees_all) | (b(state.observer) << 1));
         for enemy in state.enemies {
@@ -754,7 +756,7 @@ pub fn player_attribute<W: CaptureWorld>(
     };
     r.u32((p != 0) as u32);
     if p != 0 {
-        let state = capture_player(p, 0);
+        let state = r.w.owner().inspect(|world| capture_player(world, p, 0));
         for v in state.resources {
             r.i32(v);
         }
@@ -839,11 +841,11 @@ pub fn unit_change<W: CaptureWorld>(
         ChangeTarget::Unit(unit) => {
             r.u32((unit != 0) as u32);
             if unit != 0 {
-                let id = super::world_views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or_default();
+                let id = r.w.owner().inspect(|world| world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID));
                 r.u32(id);
                 let sum = r.w.unit_checksum(unit);
                 r.i32(sum as i32);
-                let state = capture_unit(unit);
+                let state = r.w.owner().inspect(|world| capture_unit(world, unit));
                 r.i32(state.hp);
                 r.i32(state.amount);
                 r.i32(state.resource);

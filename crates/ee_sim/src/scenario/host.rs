@@ -391,10 +391,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
             return 0;
         }
-        if let Some(value) = unit_views::read(&mut |op| self.call_read(op), op) {
+        if let Some(value) = unit_views::read(self.scene, &mut |op| self.call_read(op), op) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene.view, op, &entry::host_object) {
+        if let Some(value) = world_views::read_from(self.scene, op, &entry::host_object) {
             return value;
         }
         if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
@@ -416,7 +416,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::entry::object_write::<G>(self.scene, self.ctx.host_mut().object, edit);
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
-        use crate::scenario::world_views::update_player;
         use crate::units::player_stats::{series, Tribute};
         let slot = i64::from(player);
         match change {
@@ -459,22 +458,22 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
                 }
             }
             PlayerChange::Resource(index, cap) => {
-                update_player(slot, |p| p.saved.mResourceCaps[index] = cap);
+                self.scene.update_player(slot, |p| p.saved.mResourceCaps[index] = cap);
             }
             PlayerChange::ShareBonus(bonus) => {
-                update_player(slot, |p| p.fields.mShareBonus = bonus);
+                self.scene.update_player(slot, |p| p.fields.mShareBonus = bonus);
             }
             PlayerChange::Variable(index, value) => {
-                update_player(slot, |p| p.saved.mScenarioVariables[index] = value);
+                self.scene.update_player(slot, |p| p.saved.mScenarioVariables[index] = value);
             }
             PlayerChange::Tribute(index, value) => {
-                update_player(slot, |p| p.saved.mTributes[index] = value);
+                self.scene.update_player(slot, |p| p.saved.mTributes[index] = value);
             }
             PlayerChange::MiningLimit(limit) => {
-                update_player(slot, |p| p.fields.mMiningLimit = limit);
+                self.scene.update_player(slot, |p| p.fields.mMiningLimit = limit);
             }
             PlayerChange::Difficulty(difficulty) => {
-                update_player(slot, |p| {
+                self.scene.update_player(slot, |p| {
                     if let Some(cp) = p.computer.as_deref_mut() {
                         cp.fields.mDifficulty = difficulty as u32;
                     }
@@ -515,7 +514,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
     }
     fn can_favor(&mut self, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
-        crate::scenario::world_views::can_favor(slot, class)
+        self.scene.owner().inspect(|w| crate::scenario::world_views::can_favor(w, slot, class))
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
         let (graphic, table) = G::load_graphic(index)?;
@@ -546,7 +545,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         G::on_unit(self.scene.saved_unit(id as i32, |_, unit| unit), graphic)
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
-        crate::scenario::world_views::effect_unit(id)
+        self.scene.effect_unit(id)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(index)

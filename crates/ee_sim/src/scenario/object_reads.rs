@@ -42,16 +42,16 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
     op: ScenarioRead,
 ) -> Option<i64> {
-    use super::{entry, lists::ScenarioElementKind, world_views};
+    use super::{entry, lists::ScenarioElementKind};
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(world_views::read_saved_unit(unit, |w, handle| selected_by(w, player, handle)))
+            i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
             let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);
             area_contains_unit(area, |id| {
-                let handle = world_views::read_saved_unit(unit as i32, |_, unit| unit);
+                let handle = scene.saved_unit(unit as i32, |_, unit| unit);
                 entry::ee_scenario_en_area_contains_unit::<G>(
                     scene,
                     entry::elem_ptr(id),
@@ -59,9 +59,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
                 )
             })
         }
-        ScenarioRead::MapTileDry(x, y) => {
-            i64::from(dry_tile(world_views::read_tile(x, y, crate::world::Tile::terrain_type)))
-        }
+        ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
         _ => return None,
     })
 }
@@ -95,11 +93,14 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
             list
         }
         TileQuery::Town(a, b) => {
-            let points = crate::scenario::world_views::read_world(|w| {
-                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
-                Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
-            })
-            .unwrap_or_default();
+            let points = scene
+                .owner()
+                .inspect(|w| {
+                    let area =
+                        crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
+                    Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
+                })
+                .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Continent(a) => {

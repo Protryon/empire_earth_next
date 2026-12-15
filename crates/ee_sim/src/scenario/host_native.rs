@@ -13,22 +13,10 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-use crate::scenario::world_views::{mutate_complex, read_world, unit_id_in, write_world};
+use crate::scenario::world_views::unit_id_in;
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
     unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
-}
-
-fn read_complex<R: Default>(h: u64, f: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R) -> R {
-    crate::scenario::world_views::read_complex(h, f).unwrap_or_default()
-}
-
-fn complex_of(h: u64) -> u64 {
-    read_world(|w| complex_in(w, h))
-}
-
-fn player_of(h: u64) -> u64 {
-    crate::units::rec::unit_player_handle(h)
 }
 
 /// Remaining reads after scenario composition and world queries.
@@ -63,20 +51,20 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
         ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
-            let inside = crate::scenario::world_views::read_world(|w| {
+            let inside = scene.owner().inspect(|w| {
                 let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as usize)?;
                 Some(crate::astar::area_ops::hull_contains(&w.shared.recording, area, pt))
             });
             i64::from(inside.unwrap_or(false))
         }
         ScenarioRead::UnitSeenBy(a, b) => {
-            let u = super::world_views::read_saved_unit(a, |_, handle| handle);
+            let u = scene.saved_unit(a, |_, handle| handle);
             let player = scene.player(b as usize).unwrap_or(0);
             crate::combat::cg_query::ee_units_cgq_is_seen_by(u, player, false) as i64
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = crate::scenario::world_views::read_world(|world| {
+            let (needle, haystack) = scene.owner().inspect(|world| {
                 let mid = crate::scenario::entry::current_manager_in(world);
                 let s = world.scenario();
                 let needle = cond
@@ -96,9 +84,8 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::EvaluateObject(a, b) => {
             ee_scenario_en_object_evaluate::<G>(scene, p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
         }
-        ScenarioRead::UnitAttribute(a, b, c) => super::world_views::read_saved_unit(a, |world, unit| {
-            i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))
-        }),
+        ScenarioRead::UnitAttribute(a, b, c) => scene
+            .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),
         ScenarioRead::AreaContainsTile(a, b, c) => {
             ee_scenario_en_area_contains_tile::<G>(scene, p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32)
                 as i64
@@ -107,7 +94,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
         }
         ScenarioRead::UnitCanReachTile(a, b, c) => {
-            let cu = super::world_views::read_saved_unit(a, complex_in);
+            let cu = scene.saved_unit(a, complex_in);
             (cu != 0
                 && crate::units::cu_world::can_reach_tile(
                     &mut crate::units::cu_body::game::Game::default(),
@@ -117,7 +104,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
                 )) as i64
         }
         ScenarioRead::UnitInReach(a, b) => {
-            let (cu, target) = super::world_views::read_saved_unit(a, |w, unit| {
+            let (cu, target) = scene.saved_unit(a, |w, unit| {
                 let cu = complex_in(w, unit);
                 let target = if cu == 0 { 0 } else { crate::units::uu_cases::world_unit_in(w, b as u32) };
                 (cu, target)
@@ -148,13 +135,13 @@ impl<'w, G> LiveChange<'w, G> {
 }
 impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
     fn state(&self) -> Option<ChangeState> {
-        read_world(|world| crate::scenario::world_views::change_state(world, self.unit))
+        self.scene.owner().inspect(|world| crate::scenario::world_views::change_state(world, self.unit))
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
     }
     fn edit(&mut self, edit: crate::scenario::world_views::UnitEdit) {
-        write_world(|world| edit.apply(world, self.unit));
+        self.scene.owner().update(|world| edit.apply(world, self.unit));
     }
     fn hit_points(&mut self, hp: i32) {
         crate::units::eu_body::game::set_hit_points(self.unit, i64::from(hp));
@@ -163,13 +150,23 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         crate::units::unit_calls::game::kill(self.unit, false, false, false);
     }
     fn resource_taken(&mut self) {
-        unit_taken(player_of(self.unit), self.unit, false);
+        unit_taken(
+            self.scene.owner().inspect(|world| {
+                world
+                    .units()
+                    .get_by_handle(self.unit)
+                    .map_or(0, |unit| crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
+            }),
+            self.unit,
+            false,
+        );
     }
     fn kill_resource(&mut self) {
         crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);
     }
     fn add_garrison(&mut self, delta: i32) {
-        let (c, population) = read_complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64));
+        let (c, population) =
+            self.scene.complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64)).unwrap_or_default();
         crate::units::cu_cargo::add_garrison(
             &mut crate::units::cu_body::game::Game::default(),
             c,
@@ -178,12 +175,12 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         );
     }
     fn queue_load(&mut self) {
-        let cx = crate::units::rec::complex_handle(self.unit);
+        let cx = self.scene.owner().inspect(|world| complex_in(world, self.unit));
         let goal = gc::new_load(crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &mut Vec::new());
         crate::units::goals::ee_units_unit_queue_goal(cx, goal as u64, 0);
     }
     fn wait_for_cost(&mut self) {
-        let c = complex_of(self.unit);
+        let c = self.scene.owner().inspect(|world| complex_in(world, self.unit));
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::default(),
             c,
@@ -191,22 +188,31 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         );
     }
     fn action_changed(&mut self) {
-        let (c, cls) = read_complex(self.unit, |w, c, u| {
-            (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
-        });
+        let (c, cls) = self
+            .scene
+            .complex(self.unit, |w, c, u| {
+                (c, u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, crate::world::UnitClass::as_handle))
+            })
+            .unwrap_or_default();
         crate::units::uck_kinds::game::action_changed(cls, c);
     }
     fn pause(&mut self, paused: bool) {
-        let (c, anim, frame) =
-            read_complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64));
+        let (c, anim, frame) = self
+            .scene
+            .complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64))
+            .unwrap_or_default();
         crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), c, anim, frame, paused);
     }
     fn scale(&mut self, scale: f32) {
-        mutate_complex(self.unit, |unit| unit.physical_model.scale = scale)
+        self.scene.edit_complex(self.unit, |unit| unit.physical_model.scale = scale)
     }
     fn built(&mut self, built: bool) {
-        crate::units::cu_body::game::set_built_with_input(complex_of(self.unit), built, true, true, |unit_id| {
-            G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id })
-        });
+        crate::units::cu_body::game::set_built_with_input(
+            self.scene.owner().inspect(|world| complex_in(world, self.unit)),
+            built,
+            true,
+            true,
+            |unit_id| G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id }),
+        );
     }
 }

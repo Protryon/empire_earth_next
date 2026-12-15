@@ -62,13 +62,8 @@ fn cast_destination(target: TaskTarget, unit: impl FnOnce(u32) -> u64) -> (u64, 
 mod live {
     use super::*;
     use crate::ids::TechNodeId;
-    use crate::scenario::world_views::read_saved_unit;
-    use crate::scenario::{
-        entry::ScenarioGame,
-        host::EeScenarioHost,
-        unit_effects::complex_unit,
-        world_views::{read_world, ScenarioUnit},
-    };
+
+    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit};
     use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
     use crate::units::{goal_calls, rec};
 
@@ -100,14 +95,15 @@ mod live {
     impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
         fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
             let state = self.ctx.run_state_mut()?;
-            let snapshot = read_world(|world| world.shared.environment.calamities.class(ClassKey::Index(kind.0)));
+            let snapshot =
+                self.scene.owner().inspect(|world| world.shared.environment.calamities.class(ClassKey::Index(kind.0)));
             select(state, snapshot)
         }
 
         fn can_cast_calamity(&mut self, [x, y]: [i32; 2], target: Option<u32>) -> bool {
             let Some(state) = self.ctx.run_state_mut() else { return false };
             let p = state.mPoint;
-            let cast = read_world(|world| {
+            let cast = self.scene.owner().inspect(|world| {
                 let target = target.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id));
                 calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, target])
             });
@@ -116,7 +112,7 @@ mod live {
 
         fn cast_calamity(&mut self, kind: CalamityIndex, target: CastTarget) {
             let order = immediate_order(kind.0, target);
-            if let Some(pending) = read_world(|world| order.prepare(world)) {
+            if let Some(pending) = self.scene.owner().inspect(|world| order.prepare(world)) {
                 pending.execute();
             }
         }
@@ -124,7 +120,7 @@ mod live {
         fn try_unit_calamity(&mut self, kind: CalamityIndex, handle: u64) -> bool {
             let Some(state) = self.ctx.run_state_mut() else { return false };
             let p = state.mPoint;
-            let Some((cast, tile, id)) = read_world(|world| {
+            let Some((cast, tile, id)) = self.scene.owner().inspect(|world| {
                 let unit = rec::unit_in(world, handle)?;
                 let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
                 let cast = calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, handle])?;
@@ -157,7 +153,7 @@ mod live {
             if handle == 0 {
                 return false;
             }
-            let Some(mut cast) = read_world(|world| {
+            let Some(mut cast) = self.scene.owner().inspect(|world| {
                 let class = world.shared.environment.calamities.class(ClassKey::Handle(handle))?;
                 if !accepts(target_kind(class.kind), target) {
                     return None;
@@ -181,15 +177,21 @@ mod live {
             let Some(state) = self.ctx.run_state_mut() else { return };
             let Some(technology) = first_compatible(&state.lists().calamities, |id| {
                 let n = node(player, id);
-                let Some(ut) = rec::with_unit_class(complex_unit(caster), |_, k| k.fields.mUnitType as i32) else {
+                let Some(ut) = self
+                    .scene
+                    .complex(ScenarioUnit::PlayerBucket(caster), |world, _, unit| {
+                        unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|k| k.fields.mUnitType as i32)
+                    })
+                    .flatten()
+                else {
                     return false;
                 };
                 tree_objects::with_node_data(n, |d| d.contains_class(ut)).expect("a loaded tech node's data")
             }) else {
                 return;
             };
-            let unit = complex_unit(caster);
-            let (target, tile) = cast_destination(target, |id| read_saved_unit(id as i32, |_, unit| unit));
+            let unit = self.scene.complex_unit(caster);
+            let (target, tile) = cast_destination(target, |id| self.scene.saved_unit(id as i32, |_, unit| unit));
             state.mUnitGoal = goal_calls::calamity(true, unit, target, tile, technology);
             activate_cast(self, caster);
         }

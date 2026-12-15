@@ -28,6 +28,9 @@ struct Table {
 }
 
 impl CaptureWorld for Table {
+    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        crate::scenario::world_views::fixture_scene(None).owner()
+    }
     fn commit(&mut self, record: Record) {
         self.committed.push(record);
     }
