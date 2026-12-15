@@ -418,14 +418,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         }
     }
 
-    #[cfg(not(test))]
-    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
-        if handles[0] == handles[1] || handles.contains(&0) {
-            return;
-        }
-        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
-    }
-
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
 

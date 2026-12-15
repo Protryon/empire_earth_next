@@ -267,6 +267,78 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// A copy can replace links and reenter the simulation through media,
+/// owner, effect or reference callbacks. Each local part works against
+/// the source and destination resolved in the same borrowed world.
+struct CopyPair<'a> {
+    world: &'a mut crate::World,
+    pair: [u64; 2],
+}
+
+impl CopyPair<'_> {
+    fn read(&self, query: Query) -> i64 {
+        query.get(self.world, self.pair[0])
+    }
+    fn source(&self, query: Query) -> i64 {
+        query.get(self.world, self.pair[1])
+    }
+    fn transform(&mut self) {
+        crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]).apply_in(self.world, self.pair[0]);
+    }
+    fn restore_behavior(&mut self) {
+        Change::RestoreBehavior.apply(self.world, self.pair[0]);
+    }
+    fn copy(&mut self, step: CopyStep) {
+        if self.pair[0] != self.pair[1] && !self.pair.contains(&0) {
+            step.apply_in(self.world, self.pair);
+        }
+    }
+    fn upgrades(&self) -> [u64; 2] {
+        self.pair.map(|handle| super::player_upgrades::class_upgrade_in(self.world, handle, 0).unwrap_or(0))
+    }
+}
+
+#[cfg(not(test))]
+fn copy_records<H: CuHost + ?Sized, R>(_: &mut H, pair: [u64; 2], edit: impl FnOnce(&mut CopyPair<'_>) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(|world| edit(&mut CopyPair { world, pair }))
+}
+
+/// Preserve the individual statements in the test recorder.
+#[cfg(test)]
+struct RecordedPair<'a, H: ?Sized> {
+    host: &'a mut H,
+    pair: [u64; 2],
+}
+#[cfg(test)]
+impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
+    fn read(&mut self, query: Query) -> i64 {
+        self.host.read_record(self.pair[0], query)
+    }
+    fn source(&mut self, query: Query) -> i64 {
+        self.host.read_peer(self.pair[0], self.pair[1], query)
+    }
+    fn transform(&mut self) {
+        self.host.edit_unit(self.pair[0], crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]));
+    }
+    fn restore_behavior(&mut self) {
+        self.host.write_record(self.pair[0], Change::RestoreBehavior);
+    }
+    fn copy(&mut self, step: CopyStep) {
+        self.host.copy_step(self.pair, step);
+    }
+    fn upgrades(&mut self) -> [u64; 2] {
+        self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
+    }
+}
+#[cfg(test)]
+fn copy_records<H: CuHost + ?Sized, R>(
+    host: &mut H,
+    pair: [u64; 2],
+    edit: impl FnOnce(&mut RecordedPair<'_, H>) -> R,
+) -> R {
+    edit(&mut RecordedPair { host, pair })
+}
+
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links). Returns false for a base-only destination, before any callback.
 pub fn copy_from<H: CuHost + ?Sized>(
@@ -282,34 +354,44 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let pair = [unit, other];
     s.h.copy_animation_frame(s.unit, other);
     s.h.copy_animation(s.unit, other);
-    let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
-    if same_size {
-        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::CopyTransform(other));
-    }
-    s.h.copy_step(pair, CopyStep::State { same_size });
-    s.h.write_record(unit, Change::RestoreBehavior);
-    s.h.copy_step(pair, CopyStep::Height);
-    let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
+    let owner = copy_records(s.h, pair, |records| {
+        let same_size = records.read(Query::SameTileSize(other)) != 0;
+        if same_size {
+            records.transform();
+        }
+        records.copy(CopyStep::State { same_size });
+        records.restore_behavior();
+        records.copy(CopyStep::Height);
+        records.source(Query::Owner) as u64
+    });
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
+    let angles = if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
         let src_parts = s.h.unit_model_parts(s.unit, other);
-        let common_parts = if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 };
-        s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts });
-    }
-    if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
+        Some(if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 })
+    } else {
+        None
+    };
+    let playing = copy_records(s.h, pair, |records| {
+        if let Some(turrets) = angles {
+            records.copy(CopyStep::Angles { turrets });
+        }
+        records.read(Query::Sound) != 0
+    });
+    if playing {
         s.h.stop_sound(s.unit, false);
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let stats = s.h.unit_upgrade(s.unit, unit);
-    let other_stats = s.h.unit_upgrade(s.unit, other);
+    let [stats, other_stats] = copy_records(s.h, pair, |records| records.upgrades());
     let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
-    let copy_cloakable = camouflage != 0
-        && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
-        && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
-    s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+    copy_records(s.h, pair, |records| {
+        let copy_cloakable = camouflage != 0
+            && records.source(Query::SetHasType(camouflage)) != 0
+            && records.read(Query::SetHasType(camouflage)) != 0;
+        records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+    });
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
     transfer_passengers(s.h, other, owners);
@@ -332,19 +414,25 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         i += 1;
     }
-    s.h.copy_step(pair, CopyStep::WaypointsAndBuildQueue);
-    let research = s.h.read_peer(s.unit, other, Query::Research);
+    let research = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::WaypointsAndBuildQueue);
+        records.source(Query::Research)
+    });
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
-    s.h.copy_step(pair, CopyStep::Production);
-    let base = s.h.read_record(s.unit, Query::HomeBase) as u64;
+    let base = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::Production);
+        records.read(Query::HomeBase) as u64
+    });
     if base != 0 {
         s.h.reference_other(s.unit, base);
     }
-    s.h.copy_step(pair, CopyStep::Container);
-    let container = s.h.read_record(s.unit, Query::Container) as u64;
+    let container = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::Container);
+        records.read(Query::Container) as u64
+    });
     if container != 0 {
         s.h.reference_other(s.unit, container);
         s.h.replace_cargo_with_this(s.unit, (container, other));
