@@ -146,13 +146,17 @@ fn game_time_bits(game_time: i64) -> u32 {
 
 fn tick() -> EeGfxEffectTick {
     let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
-    let w = crate::gamecpp::records::g_fields().mWindDirection;
+    let (w, viewer) = {
+        let fields = crate::gamecpp::records::g_fields();
+        (fields.mWindDirection, fields.mCurrentPlayer)
+    };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
         free_camera: crate::sim_world::shared().camera.free(),
+        viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
         game_time,
