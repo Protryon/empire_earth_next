@@ -95,9 +95,6 @@ fn unit_release(u: u64) {
 fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
-fn graphic_effect_media(table: &ee_sim::world::graphic_effects::GraphicEffects, e: u64) -> u64 {
-    crate::preload_media::effect_media_of(table, e as P) as u64
-}
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
@@ -278,7 +275,6 @@ fn world() -> EeGfxEffectWorld {
         unit_reference,
         unit_release,
         unit_by_id,
-        graphic_effect_media,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,
