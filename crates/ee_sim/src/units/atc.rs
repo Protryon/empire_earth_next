@@ -159,6 +159,8 @@ pub trait PlaneRecords {
     fn unit_id(&self, world: &crate::World, unit: Unit) -> u32;
     fn weight(&self, world: &crate::World, unit: Unit) -> i32;
     fn slot_room(&self, world: &crate::World, slot: &Slot) -> i32;
+    /// Clear the matching passenger after a plane's last reference callback.
+    fn release_exiting(&mut self, world: &mut crate::World, airport: Unit, plane: Unit);
     /// Revocation also applies to dying planes and never grants clearance.
     fn set_clearance(&mut self, units: &mut crate::world::Units, unit: Unit, requested: bool) -> bool;
 }
@@ -167,7 +169,6 @@ pub trait PlaneRecords {
 pub trait AtcHost: PlaneRecords {
     fn reference(&mut self, unit: Unit);
     fn dereference(&mut self, unit: Unit);
-    fn release_exiting(&mut self, airport: Unit, plane: Unit);
     fn kill(&mut self, unit: Unit);
     fn reroute(&mut self, plane: Unit, target: Unit);
     fn resolve(&mut self, id: u32) -> Unit;
@@ -501,6 +502,22 @@ impl<H: PlaneRecords + ?Sized> PlayerMutation for ClearIdle<'_, H> {
     }
 }
 
+/// Reacquire the controller only after dereferencing the plane. The callback
+/// can replace its queue or the passenger currently leaving the airport.
+struct FinishDeparture<'a, H: ?Sized> {
+    h: &'a mut H,
+    airport: Unit,
+    plane: Unit,
+    entry: QueueEntry,
+}
+impl<H: PlaneRecords + ?Sized> PlayerMutation for FinishDeparture<'_, H> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        self.h.release_exiting(world, self.airport, self.plane);
+        QueueEdit::Remove(self.entry).apply_in(world);
+    }
+}
+
 /// Clear idle departures by family, preserving release order at each callback.
 pub fn clear_airport_queue<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, kind: i32) -> bool {
     let Some(s) = p.find(airport, false) else {
@@ -510,8 +527,7 @@ pub fn clear_airport_queue<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: U
     let mut start = 0;
     while let Some((i, unit)) = (ClearIdle { p, s, start, kind, h }).apply() {
         h.dereference(unit);
-        h.release_exiting(airport, unit);
-        p.remove_item(s, true, i);
+        FinishDeparture { h, airport, plane: unit, entry: QueueEntry { p, s, takeoff: true, i } }.apply();
         result = true;
         start = i;
     }

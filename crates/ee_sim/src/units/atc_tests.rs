@@ -99,6 +99,11 @@ impl PlaneRecords for World {
             |p| self.units[&(p as usize)].weight as i32,
         )
     }
+    fn release_exiting(&mut self, _: &mut crate::World, airport: Unit, plane: Unit) {
+        if self.unit(airport).exiting == Some(plane) {
+            self.unit(airport).exiting = None;
+        }
+    }
     fn set_clearance(&mut self, _: &mut crate::world::Units, unit: Unit, requested: bool) -> bool {
         let plane = self.unit(unit);
         if requested && plane.hp as i32 <= 0 {
@@ -122,11 +127,6 @@ impl AtcHost for World {
         }
         if let Some((control, airport)) = self.append_on_release.take() {
             add_airport(control, self, airport);
-        }
-    }
-    fn release_exiting(&mut self, airport: Unit, plane: Unit) {
-        if self.unit(airport).exiting == Some(plane) {
-            self.unit(airport).exiting = None;
         }
     }
     fn kill(&mut self, unit: Unit) {

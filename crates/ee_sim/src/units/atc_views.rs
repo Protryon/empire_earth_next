@@ -92,6 +92,9 @@ impl PlaneRecords for Live {
     fn slot_room(&self, world: &crate::World, slot: &Slot) -> i32 {
         projected_room(world, slot.airport_ptr() as u64, slot)
     }
+    fn release_exiting(&mut self, world: &mut crate::World, airport: Unit, plane: Unit) {
+        super::cu_records::Change::ReleaseExiting(plane as u64).apply(world, airport as u64);
+    }
     fn set_clearance(&mut self, units: &mut crate::world::Units, unit: Unit, requested: bool) -> bool {
         units.get_by_handle_mut(unit as u64).is_some_and(|u| update_clearance(u, requested))
     }
@@ -123,14 +126,6 @@ impl AtcHost for Live {
         });
     }
     #[cfg(not(test))]
-    fn release_exiting(&mut self, airport: Unit, plane: Unit) {
-        if crate::world::game_hooks::is_installed() {
-            crate::units::step::UnitStep::live(airport as u64, |mut step| {
-                step.change(super::cu_records::Change::ReleaseExiting(plane as u64))
-            });
-        }
-    }
-    #[cfg(not(test))]
     fn kill(&mut self, unit: Unit) {
         super::unit_calls::game::kill(unit as u64, true, false, false);
     }
@@ -143,10 +138,6 @@ impl AtcHost for Live {
         // The action change can enqueue the plane at its new airport.
         let class = rec::unit_class_handle(u);
         crate::units::uck_kinds::game::action_changed(class, u);
-    }
-    #[cfg(test)]
-    fn release_exiting(&mut self, _: Unit, _: Unit) {
-        unreachable!("use the ATC fixture for passenger actions")
     }
     #[cfg(test)]
     fn kill(&mut self, _: Unit) {
