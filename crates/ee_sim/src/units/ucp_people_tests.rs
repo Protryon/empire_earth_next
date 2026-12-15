@@ -258,8 +258,8 @@ impl UcHost for Priest {
         }
         self.base.edit_unit(unit, edit);
     }
-    fn capture_formula(&mut self, r: crate::combat::captured::UnitCapture<'_>) {
-        self.base.capture_formula(r);
+    fn capture_formula(&mut self, trace: FormulaTrace, r: crate::combat::captured::UnitCapture<'_>) {
+        self.base.capture_formula(trace, r);
     }
 }
 impl ConversionHost for Priest {
@@ -306,10 +306,14 @@ impl ConversionHost for Priest {
         _: u64,
         work_timer: i32,
         tick_seconds: f32,
-    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>) {
+    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace) {
         let random = ee_base::random::RandomStream::default();
         random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("conversion is not due"))));
-        (EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() }, std::sync::Arc::new(random))
+        (
+            EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() },
+            std::sync::Arc::new(random),
+            Default::default(),
+        )
     }
     fn available(&self, _: u64) -> bool {
         unreachable!()
@@ -360,10 +364,10 @@ impl ConversionHost for Priest {
     fn destroy(&mut self, handle: u32) {
         self.events.push(Destroy(handle))
     }
-    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);
         self.conversion_checks.push(target);
-        EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }
+        (EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }, Default::default())
     }
 }
 fn convert(h: &mut Priest, target: u64) -> u64 {

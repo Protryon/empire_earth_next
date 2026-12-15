@@ -5,7 +5,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
@@ -479,8 +478,8 @@ impl super::step::UnitStep<'_> {
 
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some(state) = h.regeneration_input(unit, true) else { return };
-    let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
+    let Some((state, trace)) = h.regeneration_input(unit, true) else { return };
+    let timer = trace.timer(&crate::combat::EeCombatTimerIn {
         timer: state.timer,
         tick_ms: state.tick_ms,
         interval: state.interval,
@@ -490,7 +489,7 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         let mut scan = GarrisonScan::new(unit);
         while !scan.finished() {
             let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
-            let change = ee_combat_heal_captured(&input);
+            let change = trace.heal(&input);
             if change.set != 0 {
                 h.set_unit_hit_points(cargo, change.hit_points);
                 healed = true;
@@ -505,8 +504,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
 pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let Some(state) = h.regeneration_input(unit, false) else { return };
-    let change = ee_combat_regenerate_captured(&state);
+    let Some((state, trace)) = h.regeneration_input(unit, false) else { return };
+    let change = trace.regenerate(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
         h.refresh_active_group(unit);

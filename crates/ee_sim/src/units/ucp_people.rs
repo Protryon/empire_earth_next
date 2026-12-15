@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
 use crate::units::uc_body::*;
@@ -223,8 +224,8 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     }
     let work_timer = h.elapsed(unit);
     let tick_seconds = h.tick_seconds();
-    let (i, random) = h.attempt(unit, target, work_timer, tick_seconds);
-    let o = crate::combat::captured::ee_combat_conversion_captured(&i);
+    let (i, random, trace) = h.attempt(unit, target, work_timer, tick_seconds);
+    let o = trace.conversion(&i);
     let time = o.timer;
     if o.due != 0 {
         if random.generate() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
@@ -302,7 +303,7 @@ trait ConversionHost: UcHost {
         target: u64,
         work_timer: i32,
         tick_seconds: f32,
-    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>);
+    ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace);
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn stats(&self, unit: u64) -> u64;
@@ -317,7 +318,7 @@ trait ConversionHost: UcHost {
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
     fn destroy(&mut self, handle: u32);
-    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
+    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
 }
 
 /// Missing ammunition skips the damage table, including its world access.
@@ -331,10 +332,10 @@ fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
 
 /// Record the same inputs that determined the answer, including when no flag is written.
 fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (bool, Option<bool>) {
-    let i = h.conversion_input(priest, target);
+    let (i, trace) = h.conversion_input(priest, target);
     let o: EeCombatCanConvertOut = decide_can_convert(&i);
     let flag = (o.flag_written != 0).then_some(o.flag != 0);
-    h.capture_formula(crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
+    h.capture_formula(trace, crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
     (o.result != 0, flag)
 }
 
@@ -675,13 +676,13 @@ pub mod game {
             target: u64,
             work_timer: i32,
             tick_seconds: f32,
-        ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>) {
+        ) -> (EeCombatConversionIn, std::sync::Arc<ee_base::random::RandomStream>, FormulaTrace) {
             use crate::units::cu_records::{FloatField, RecordQuery};
             use crate::units::unit_queries::UnitQueries;
             let resistance = FloatField::ConversionResistance.live(target);
             let can_adapt = resistance == 1.
                 && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32);
-            let (rate, factor, adaptation, random) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
+            let (rate, factor, adaptation, random, trace) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
                 let world = source.world;
                 let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
                 let adaptation = can_adapt
@@ -696,7 +697,7 @@ pub mod game {
                 let rate = source.stats().map_or(0., |s| s.mConversionRate);
                 let factor =
                     other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor);
-                (rate, factor, adaptation, world.shared.random.clone())
+                (rate, factor, adaptation, world.shared.random.clone(), FormulaTrace::for_session(&world.shared))
             });
             (
                 EeCombatConversionIn {
@@ -708,6 +709,7 @@ pub mod game {
                     factor,
                 },
                 random,
+                trace,
             )
         }
         fn available(&self, target: u64) -> bool {
@@ -770,9 +772,9 @@ pub mod game {
         fn destroy(&mut self, handle: u32) {
             host_fwd::destroy_effect(handle);
         }
-        fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+        fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
             use crate::units::{host_fwd, rec, uc_host_fwd};
-            let cost = uc_host_fwd::conversion_cost(priest);
+            let (cost, trace) = uc_host_fwd::conversion_cost_and_trace(priest);
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
             // The class and player queries may call other simulation bodies. Keep
             // their order and never hold a mutable world borrow across them.
@@ -838,7 +840,7 @@ pub mod game {
                     4,
                 ));
             });
-            i
+            (i, trace)
         }
     }
 

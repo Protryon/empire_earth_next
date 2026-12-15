@@ -317,12 +317,28 @@ pub fn payload(input: &[u8], chain: &[u8], output: &[u8]) -> Vec<u8> {
     p
 }
 
-fn record<I: CaptureBytes, O: CaptureBytes>(name: &[u8; 4], input: &I, output: &O) {
-    if !capture::ee_app_capture_active() {
-        return;
+/// Retain only the stream belonging to the source of a combat formula.
+/// The world can be released before rule lookup and reentrant callbacks.
+#[derive(Default, Debug)]
+pub struct FormulaTrace(Option<std::sync::Arc<capture::Recording>>);
+
+impl FormulaTrace {
+    pub(crate) fn for_session(session: &crate::world::game_hooks::SharedWorld) -> Self {
+        Self(session.recording.active().then(|| session.recording.clone()))
     }
-    let (i, o) = (bytes_of(input), bytes_of(output));
-    capture::commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
+
+    pub(super) fn record_bytes(&self, tag: u32, input: &[u8], output: &[u8]) {
+        if let Some(owner) = &self.0 {
+            owner.commit(tag, &payload(input, &[], output));
+        }
+    }
+
+    pub(super) fn record<I: CaptureBytes, O: CaptureBytes>(&self, name: &[u8; 4], input: &I, output: &O) {
+        if let Some(owner) = &self.0 {
+            let (i, o) = (bytes_of(input), bytes_of(output));
+            owner.commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
+        }
+    }
 }
 
 /// The unit formulas keep their native inputs alive until capture completes.
@@ -361,10 +377,10 @@ impl UnitCapture<'_> {
         }
     }
 
-    pub(crate) fn commit(self) {
-        if capture::ee_app_capture_active() {
+    pub(crate) fn commit(self, trace: FormulaTrace) {
+        if let Some(owner) = trace.0 {
             let (tag, bytes) = self.encode();
-            capture::commit(tag, &bytes);
+            owner.commit(tag, &bytes);
         }
     }
 }
@@ -388,68 +404,69 @@ pub fn effect_weapon_point(
     owner.commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
 }
 
-/// EEToHitTable::GetAttackFactor, with its CBAF record.
-/// EEUnitClass::GetElevationFactor, with its CBEL record.
-pub fn ee_combat_elevation_captured(input: &EeCombatElevationIn) -> f32 {
-    let output = elevation(input);
-    record(b"CBEL", input, &output);
-    output
-}
+impl FormulaTrace {
+    /// EEUnitClass::GetElevationFactor, with its CBEL record.
+    pub fn elevation(&self, input: &EeCombatElevationIn) -> f32 {
+        let output = elevation(input);
+        self.record(b"CBEL", input, &output);
+        output
+    }
 
-/// EEComplexUnit::ApplyMorale, with its CBMO record.
-pub fn ee_combat_morale_captured(input: &EeCombatMoraleIn) -> i32 {
-    let output = morale(input);
-    record(b"CBMO", input, &output);
-    output
-}
+    /// EEComplexUnit::ApplyMorale, with its CBMO record.
+    pub fn morale(&self, input: &EeCombatMoraleIn) -> i32 {
+        let output = morale(input);
+        self.record(b"CBMO", input, &output);
+        output
+    }
 
-/// EEUnit::TakeHit's hit points, with its CBTH record.
-pub fn ee_combat_hit_points_captured(input: &EeCombatHitPointsIn) -> EeCombatHitPointsOut {
-    let output = hit_points(input);
-    record(b"CBTH", input, &output);
-    output
-}
+    /// EEUnit::TakeHit's hit points, with its CBTH record.
+    pub fn hit_points(&self, input: &EeCombatHitPointsIn) -> EeCombatHitPointsOut {
+        let output = hit_points(input);
+        self.record(b"CBTH", input, &output);
+        output
+    }
 
-/// EEUnit::TakeHit's damage effect test, with its CBDE record.
-pub fn ee_combat_damage_effect_captured(input: &EeCombatDamageEffectIn) -> i32 {
-    let output = damage_effect(input);
-    record(b"CBDE", input, &output);
-    output
-}
+    /// EEUnit::TakeHit's damage effect test, with its CBDE record.
+    pub fn damage_effect(&self, input: &EeCombatDamageEffectIn) -> i32 {
+        let output = damage_effect(input);
+        self.record(b"CBDE", input, &output);
+        output
+    }
 
-/// EEUnitClass::Regenerate, with its CBRG record.
-pub fn ee_combat_regenerate_captured(input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
-    let output = regenerate(input);
-    record(b"CBRG", input, &output);
-    output
-}
+    /// EEUnitClass::Regenerate, with its CBRG record.
+    pub fn regenerate(&self, input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
+        let output = regenerate(input);
+        self.record(b"CBRG", input, &output);
+        output
+    }
 
-/// EEUnitClass::HealGarrison's timer, with its CBTM record.
-pub fn ee_combat_timer_captured(input: &EeCombatTimerIn) -> EeCombatTimerOut {
-    let output = timer(input);
-    record(b"CBTM", input, &output);
-    output
-}
+    /// EEUnitClass::HealGarrison's timer, with its CBTM record.
+    pub fn timer(&self, input: &EeCombatTimerIn) -> EeCombatTimerOut {
+        let output = timer(input);
+        self.record(b"CBTM", input, &output);
+        output
+    }
 
-/// a heal, with its CBHL record.
-pub fn ee_combat_heal_captured(input: &EeCombatHealIn) -> EeCombatHealOut {
-    let output = heal(input);
-    record(b"CBHL", input, &output);
-    output
-}
+    /// a heal, with its CBHL record.
+    pub fn heal(&self, input: &EeCombatHealIn) -> EeCombatHealOut {
+        let output = heal(input);
+        self.record(b"CBHL", input, &output);
+        output
+    }
 
-/// EEGetConversionCost, with its CBCC record.
-pub fn ee_combat_conversion_cost_captured(input: &EeCombatConversionCostIn) -> i32 {
-    let output = conversion_cost(input);
-    record(b"CBCC", input, &output);
-    output
-}
+    /// EEGetConversionCost, with its CBCC record.
+    pub fn conversion_cost(&self, input: &EeCombatConversionCostIn) -> i32 {
+        let output = conversion_cost(input);
+        self.record(b"CBCC", input, &output);
+        output
+    }
 
-/// UpdateConversion's clock and chance, with its CBCV record.
-pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatConversionOut {
-    let output = conversion(input);
-    record(b"CBCV", input, &output);
-    output
+    /// UpdateConversion's clock and chance, with its CBCV record.
+    pub fn conversion(&self, input: &EeCombatConversionIn) -> EeCombatConversionOut {
+        let output = conversion(input);
+        self.record(b"CBCV", input, &output);
+        output
+    }
 }
 
 /// Search uses the attacker's class ammunition. Damage already has a
@@ -481,7 +498,7 @@ fn attack_pair(
 /// player kinds and difficulty together, then consult rules and emit CBAF after release.
 #[cfg(not(test))]
 pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
-    let Some((mut input, difficulty)) = crate::combat::world_views::read_world(|w| {
+    let Some((mut input, difficulty, trace)) = crate::combat::world_views::read_world(|w| {
         let (kind, class, players) = attack_pair(w, source, target, ammo)?;
         let mut difficulty = 0;
         let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
@@ -501,7 +518,7 @@ pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<
                 input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
             }
         }
-        Some((input, difficulty))
+        Some((input, difficulty, FormulaTrace::for_session(&w.shared)))
     }) else {
         return 0.0;
     };
@@ -515,7 +532,7 @@ pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<
         }
     }
     let output = attack_factor(&input);
-    record(b"CBAF", &input, &output);
+    trace.record(b"CBAF", &input, &output);
     output
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::captured::FormulaTrace;
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -103,7 +104,11 @@ impl UcHost for Mock {
         input.time = 0;
         input.frame = self.animation_frame(unit);
     }
-    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+    fn regeneration_input(
+        &mut self,
+        unit: u64,
+        garrison: bool,
+    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
         assert!(garrison);
         self.healing_reads.push(unit);
         None
