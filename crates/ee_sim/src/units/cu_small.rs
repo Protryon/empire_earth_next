@@ -98,8 +98,7 @@ pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     h.reference_other(unit, other);
     h.hold_peer(unit, other);
-    h.write_record(unit, Change::Link(Link::AppendHeld, other));
-    h.held_sort(unit);
+    h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
 }
 
 /// `ClearAllGoalQueues()`.
@@ -352,7 +351,7 @@ mod tests {
     fn holding_queues_and_parts() {
         let mut r = Rec::default();
         hold_unit(&mut r, 1, 7);
-        assert_eq!(ops(&r), [Trace::ReferenceOther, Trace::HoldPeer, Trace::Link(Link::AppendHeld), Trace::HeldSort]);
+        assert_eq!(ops(&r), [Trace::ReferenceOther, Trace::HoldPeer, Trace::Link(Link::HoldByGrowth)]);
         assert!(r.log[..3].iter().all(|e| e.1 == 7));
         let mut r = Rec { queues: 2, ..Default::default() };
         clear_all_goal_queues(&mut r, 1);

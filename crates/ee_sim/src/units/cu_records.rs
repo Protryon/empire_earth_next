@@ -516,7 +516,7 @@ pub enum Link {
     HomeBase,
     LastAttacker,
     Container,
-    AppendHeld,
+    HoldByGrowth,
     AppendCargo,
     CargoAt(usize),
     AppendTarget,
@@ -637,7 +637,18 @@ impl Change {
                     Link::HomeBase => cx.mHomeBase = link,
                     Link::LastAttacker => cx.mLastAttacker = link,
                     Link::Container => cx.mContainer = link,
-                    Link::AppendHeld => cx.mHeldUnits.push(link),
+                    Link::HoldByGrowth => {
+                        // A held unit can refer back to the holder. Detach the
+                        // list to allow shared access to every growth value.
+                        let mut held = std::mem::take(&mut cx.mHeldUnits);
+                        held.push(link);
+                        let growth = |item: Option<crate::ids::UnitId>| {
+                            item.and_then(|i| world.units().get(i)).map_or(0.0, |u| u.complex.mGrowth)
+                        };
+                        crate::units::msvc_sort::sort_by(&mut held, |x, y| growth(*x) < growth(*y));
+                        world.units_mut().get_mut(id).expect("holder remains live during sort").complex.mHeldUnits =
+                            held;
+                    }
                     Link::AppendCargo => cx.mCargo.push(link),
                     Link::CargoAt(index) => cx.mCargo[index] = link,
                     Link::AppendTarget => cx.mCitizenBuildQueue.push(link),
@@ -977,7 +988,6 @@ mod recording {
         UnitDisabledUnprotected,
         IsTransport,
         IsAirBase,
-        HeldSort,
         TileTerrain,
         TileLevel,
         ComplexUnit,
@@ -1424,6 +1434,19 @@ mod tests {
         assert!(!remove().apply(&mut world, 0));
         assert!(remove().apply(&mut world, source));
         assert!(!remove().apply(&mut world, source));
+    }
+
+    #[test]
+    fn holding_sorts_by_live_growth_including_self_and_missing_links() {
+        let mut w = World::new();
+        let (id, holder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (pid, peer) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        w.units_mut().get_mut(id).unwrap().complex.mGrowth = 3.;
+        w.units_mut().get_mut(pid).unwrap().complex.mGrowth = 2.;
+        for target in [holder, 0, peer] {
+            Change::Link(Link::HoldByGrowth, target).apply(&mut w, holder);
+        }
+        assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [None, Some(pid), Some(id)]);
     }
 
     #[test]

@@ -308,9 +308,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn is_air_base(&mut self, unit: u64) -> bool {
         self.record(Trace::IsAirBase, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn held_sort(&mut self, unit: u64) {
-        self.record(Trace::HeldSort, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
     fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32 {
         self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32
     }
