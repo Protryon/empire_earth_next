@@ -17,7 +17,7 @@ use ee_base::fs::CppFile;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active::StepList;
 use ee_sim::app::active_ffi::{active_set_list, ee_app_active_set};
-use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
+use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
 use ee_sim::combat::regions::{regions_order, regions_restore};
@@ -335,17 +335,25 @@ fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
         WorldPart::PathRunning => path(SavedPart::Running),
         WorldPart::PathSearches => path(SavedPart::Searches),
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
-        WorldPart::ExperimentTimers | WorldPart::ResourceState => state(crate::sim_world::with_world_mut(|world| {
-            if matches!(which, WorldPart::ExperimentTimers) {
-                experiment_timers(world, file as u64, load)
-            } else {
-                resource_state(world, file as u64, load)
-            }
-        })),
-        WorldPart::ContinentRegions if load => ({ ee_astar_cm_load_regions(file) }) as i64,
-        WorldPart::ContinentRegions => {
+        WorldPart::ContinentRegions if !load => {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
+        }
+        WorldPart::ExperimentTimers | WorldPart::ResourceState | WorldPart::ContinentRegions => {
+            // Region I/O can finish before borrowing the destination. Even
+            // a short read supplies an empty block to replace the old one.
+            let regions = (which == WorldPart::ContinentRegions).then(|| cm_file::load(&mut CppFile(file)));
+            let result = crate::sim_world::with_world_mut(|world| {
+                if let Some((status, bytes)) = regions {
+                    cm_file::stage_regions(world, bytes);
+                    (status, None)
+                } else if which == WorldPart::ExperimentTimers {
+                    experiment_timers(world, file as u64, load)
+                } else {
+                    resource_state(world, file as u64, load)
+                }
+            });
+            state(result)
         }
         WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file) }) as i64,
         WorldPart::ActiveGroups => {
