@@ -61,7 +61,14 @@ fn get(goal: u64) -> Cast {
 }
 
 fn put(goal: u64, state: Cast) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Calamity(state)));
+    let _ = replace(goal, Some(state));
+}
+
+fn replace(goal: u64, state: Option<Cast>) -> Option<Cast> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Calamity))) {
+        Some(GoalKind::Calamity(previous)) => Some(previous),
+        _ => None,
+    }
 }
 
 /// One immutable class read per goal decision. The node's calamity index and the
@@ -137,7 +144,12 @@ pub fn create_empty(goal: u64) {
 
 /// The destructor: the source and the target released.
 pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
-    let Some(GoalKind::Calamity(c)) = with_goals_mut(|g| g.take_kind_state(goal)) else { return };
+    if let Some(state) = replace(goal, None) {
+        release(state, host);
+    }
+}
+
+pub(super) fn release(c: Cast, host: &mut dyn CalamityHost) {
     if let Held::Object(s) = c.source {
         host.dereference(s, false);
     }

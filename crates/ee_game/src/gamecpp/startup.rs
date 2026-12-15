@@ -1191,7 +1191,7 @@ fn load_family(f: *mut c_void) -> i32 {
     let mut total_count: u32 = 0;
     let mut counted = false;
     const COLS: usize = ee_sim::combat::DAMAGE_COLUMNS;
-    ee_sim::combat::damage_table::ee_combat_damage_table_clear();
+    ee_sim::combat::damage_table::replace_damage_tables(None);
     let res = super::db_media::read_records(
         f as P,
         ee_data::tables::ee_data_damage_table_record_size(),
@@ -1215,7 +1215,13 @@ fn load_family(f: *mut c_void) -> i32 {
         );
         let (rows, _) = v.as_chunks::<COLS>();
         let rows = &rows[..rows.len().min(total_count as usize)];
-        ee_sim::combat::damage_table::load_damage_table(rows, 0.01f32, dmg_scale.mFloatValue, dmg_scale.mFloatValue2);
+        let tables = ee_sim::combat::damage_table::prepare_damage_tables(
+            rows,
+            0.01f32,
+            dmg_scale.mFloatValue,
+            dmg_scale.mFloatValue2,
+        );
+        ee_sim::combat::damage_table::replace_damage_tables(Some(tables));
     }
     res as i32
 }
@@ -1442,7 +1448,7 @@ pub fn ee_gamecpp_startup_game_pools() {
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
 pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
-    ee_sim::rmap::object::ee_rmap_initialize_generators();
+    ee_sim::rmap::object::discover_generators().install();
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
@@ -1494,7 +1500,7 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
     crate::rts::minimap::remove();
     crate::gamecpp::sim_calls::ae_clear(false);
     crate::gamecpp::sim_calls::game_state_clear();
-    ee_sim::rmap::object::ee_rmap_generators_clear();
+    ee_sim::rmap::object::GeneratorCatalog::default().install();
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
@@ -1502,16 +1508,14 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
 pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
-    super::records::with_units_mut(ee_sim::world::unit::Units::clear_pooled_holders);
-    ee_sim::units::script::ee_units_script_delete_all();
-    crate::gamecpp::sim_calls::release_unit_classes();
+    ee_sim::units::uc_rest::game::release_unit_database();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
-    ee_sim::combat::damage_table::ee_combat_damage_table_clear();
+    ee_sim::combat::damage_table::replace_damage_tables(None);
     let calamities = crate::gamecpp::calamity_objects::calamity_manager();
     if calamities != 0 {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(calamities);

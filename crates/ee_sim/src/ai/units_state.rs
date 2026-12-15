@@ -73,6 +73,28 @@ pub(super) fn micro_step(previous: i32, now: i32) -> Option<(i32, bool)> {
     }
     Some((deadline, true))
 }
+
+/// The VM may restore or replace its per-unit state during script entry.
+/// Carry only the player and pending deadline between scheduler borrows.
+pub(super) struct MicroDeadline {
+    pub player: super::CpHandle,
+    pub time: i32,
+    pub due: bool,
+}
+
+impl MicroDeadline {
+    /// Commit before invoking a due script. When it isn't due, or the VM
+    /// has no micro entry, the scheduler can keep scanning the same World.
+    pub fn apply(self, world: &mut crate::World) -> Option<super::CpHandle> {
+        if let Some(key) = self.player.units_key(world) {
+            if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+                state.micro_next = self.time;
+            }
+        }
+        self.due.then_some(self.player)
+    }
+}
+
 /// A swap's forwarding entry lives 10 minutes.
 pub const FORWARD_MS: i32 = 600_000;
 
@@ -116,6 +138,39 @@ pub struct UnitsStateId {
     gen: u32,
 }
 
+impl crate::cp::objects::EeCpObjects {
+    /// Resolve the script's generation alongside the player's next-engine state.
+    pub(super) fn units_state<'w>(&self, world: &'w crate::World) -> Option<&'w UnitsState> {
+        world.ai_units_states().get(self.mUnitsState?)
+    }
+}
+
+/// A player reset must retain its units until the old interpreter closes.
+/// Destruction releases list contents, then units, before closing the interpreter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retirement {
+    Reset,
+    Destroy,
+}
+
+pub(super) const ENGINE_NEXT: u8 = 1;
+
+impl Retirement {
+    pub(super) fn detach(self, me: super::CpHandle, world: &mut crate::World) -> crate::cp::objects::CpNextStateHandle {
+        fn computer(world: &mut crate::World, me: super::CpHandle) -> &mut crate::world::ComputerPlayer {
+            world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player")
+        }
+        match self {
+            Self::Reset => computer(world, me).objects.mEngine = ENGINE_NEXT,
+            Self::Destroy => {
+                computer(world, me).fields.mLists = None;
+                me.remove_units(world);
+            }
+        }
+        std::mem::replace(&mut computer(world, me).objects.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
+    }
+}
+
 impl super::CpHandle {
     /// State lookup, including players under construction before slot assignment.
     pub(super) fn units_key(self, world: &crate::World) -> Option<UnitsStateId> {
@@ -137,6 +192,14 @@ impl super::CpHandle {
         self.units_in(world).is_some_and(|s| s.reflex_held && s.held.contains(&id))
     }
 
+    /// None suppresses the response. Otherwise the flag says whether the
+    /// personality may choose militia instead of a danger zone.
+    pub(crate) fn danger_response(self, world: &crate::World, unit: Option<i32>) -> Option<bool> {
+        let Some(state) = self.units_in(world) else { return Some(true) };
+        let held = unit.is_some_and(|id| state.held.contains(&id));
+        (state.reflex_danger && (!held || state.reflex_held)).then_some(state.reflex_militia)
+    }
+
     /// Install the arena entry and its key in the same exclusive world borrow.
     pub(super) fn ensure_units(self, world: &mut crate::World) -> UnitsStateId {
         if let Some(key) = self.units_key(world) {
@@ -147,7 +210,7 @@ impl super::CpHandle {
         key
     }
 
-    /// The caller releases any route references after leaving the world borrow.
+    /// Drop this script’s route references in the same world as its generational state.
     pub(super) fn remove_units(self, world: &mut crate::World) -> Option<UnitsState> {
         let key = world
             .player_by_handle_mut(self.0)
@@ -157,7 +220,11 @@ impl super::CpHandle {
             .objects
             .mUnitsState
             .take()?;
-        world.ai_units_states_mut().remove(key)
+        let mut state = world.ai_units_states_mut().remove(key)?;
+        for handle in std::mem::take(&mut state.routes).into_values() {
+            crate::astar::request::release_in(world, handle);
+        }
+        Some(state)
     }
 }
 
@@ -188,6 +255,31 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
 }
 
 impl UnitsStateId {
+    /// Update the script's held set and the engine's detachment together.
+    /// Buildings change ownership in the script only.
+    pub(super) fn set_held(self, world: &mut crate::World, id: crate::ids::UnitId, take: bool) {
+        let Some(unit) = world.units().get(id) else { return };
+        let saved = unit.rts.mUnitID as i32;
+        let class = unit.unit.mUnitClass;
+        let held = &mut world.ai_units_states_mut().get_mut(self).expect("live UnitsState").held;
+        let changed = if take { held.insert(saved) } else { held.remove(&saved) };
+        if !changed
+            || class
+                .and_then(|k| world.class(k))
+                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory as usize))
+        {
+            return;
+        }
+        let Some(unit) = world.units_mut().get_mut(id) else { return };
+        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            if take {
+                crate::cp::player_ops::detach_unit(&mut unit.complex);
+            } else {
+                unit.complex.mIsDetachedFromAI = false;
+            }
+        }
+    }
+
     pub const fn to_raw(self) -> u64 {
         ((self.gen as u64) << 32) | (self.index as u64)
     }
@@ -963,6 +1055,8 @@ mod tests {
         let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         assert!(cp.units_key(&world).is_none());
         let key = cp.ensure_units(&mut world);
+        let old = world.player_by_handle(cp.0).unwrap().computer().unwrap().objects.clone();
+        assert!(old.units_state(&world).is_some());
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
         assert!(!cp.held_for_reflex(&world, 42));
         world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
@@ -975,7 +1069,70 @@ mod tests {
         assert!(cp.remove_units(&mut world).is_none());
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
+        assert!(old.units_state(&world).is_none());
         assert!(!cp.held_for_reflex(&world, 42));
+    }
+
+    #[test]
+    fn reset_preserves_units_until_lua_closes_but_destruction_drops_them_first() {
+        let mut world = crate::World::new();
+        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = me.ensure_units(&mut world);
+        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
+        cp.fields.mLists = Some(Box::default());
+        cp.objects.mEngine = 0;
+        assert!(Retirement::Reset.detach(me, &mut world).is_null());
+        assert_eq!(me.units_key(&world), Some(key));
+        let cp = world.player_by_handle(me.0).unwrap().computer().unwrap();
+        assert_eq!(cp.objects.mEngine, ENGINE_NEXT);
+        assert!(cp.fields.mLists.is_some());
+        assert!(Retirement::Destroy.detach(me, &mut world).is_null());
+        assert!(me.units_key(&world).is_none());
+        assert!(world.ai_units_states().get(key).is_none());
+        assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.mLists.is_none());
+    }
+
+    #[test]
+    fn citizen_response_respects_held_militia_and_danger_switches() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        assert_eq!(cp.danger_response(&world, Some(42)), Some(true));
+        let key = cp.ensure_units(&mut world);
+        let s = world.ai_units_states_mut().get_mut(key).unwrap();
+        s.held.insert(42);
+        s.reflex_militia = false;
+        assert_eq!(cp.danger_response(&world, Some(42)), None);
+        assert_eq!(cp.danger_response(&world, None), Some(false));
+        world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
+        assert_eq!(cp.danger_response(&world, Some(42)), Some(false));
+        world.ai_units_states_mut().get_mut(key).unwrap().reflex_danger = false;
+        assert_eq!(cp.danger_response(&world, Some(43)), None);
+    }
+
+    #[test]
+    fn holding_detaches_once_and_release_preserves_the_current_ai_state() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = cp.ensure_units(&mut world);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 42;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, _) = world.units_mut().insert(unit, false);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units_mut().get_mut(id).unwrap();
+        assert!(unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 290008);
+        unit.complex.mAIState = 17;
+        key.set_held(&mut world, id, true);
+        key.set_held(&mut world, id, false);
+        assert!(!cp.units_in(&world).unwrap().held.contains(&42));
+        let unit = world.units().get(id).unwrap();
+        assert!(!unit.complex.mIsDetachedFromAI);
+        assert_eq!(unit.complex.mAIState, 17);
+        world.units_mut().remove(id);
+        key.set_held(&mut world, id, true);
+        assert!(cp.units_in(&world).unwrap().held.is_empty());
     }
 
     #[test]
@@ -1030,6 +1187,22 @@ mod tests {
             }
             assert_eq!(ids, expected[..count]);
         }
+    }
+
+    #[test]
+    fn micro_deadline_targets_the_state_after_restore_and_skips_an_absent_entry() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let deadline = MicroDeadline { player, time: 1200, due: true };
+        player.remove_units(&mut world);
+        assert_ne!(key, player.ensure_units(&mut world));
+        assert_eq!(deadline.apply(&mut world), Some(player));
+        assert_eq!(player.units_in(&world).unwrap().micro_next, 1200);
+        let disabled = MicroDeadline { player, time: MICRO_NONE, due: false };
+        assert_eq!(disabled.apply(&mut world), None);
+        assert_eq!(player.units_in(&world).unwrap().micro_next, MICRO_NONE);
     }
 
     #[test]

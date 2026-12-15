@@ -146,9 +146,15 @@ impl MoveHost for Mock {
         }
         (*self.u(obj).cx).clone()
     }
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
+    fn edit_motion(&mut self, obj: u64, f: impl FnOnce(&EeUnitsUnitFields, &mut EeUnitsComplexUnitFields)) {
         if obj != 0 {
-            f(&mut self.u(obj).cx);
+            let cx = &mut self.u(obj).cx;
+            let before = cx.mVelocity;
+            f(&EeUnitsUnitFields::default(), cx);
+            let after = cx.mVelocity;
+            if after != before {
+                self.say(format!("velocity {after}"));
+            }
         }
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
@@ -256,21 +262,15 @@ impl MoveHost for Mock {
         self.u(unit).last_attacker = 0;
         self.say("clear_last_attacker".into());
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        self.g(goal).kind
+    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
+        let g = self.g(goal);
+        crate::units::goal_obj::GoalBaseSnapshot { kind: g.kind as u8, b1c: g.b1c, b1d: g.b1d, ..Default::default() }
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         self.g(goal).location
     }
     fn goal_destination(&mut self, goal: u64, _unit: u64, _from: Ge3DPoint) -> Ge3DPoint {
         self.g(goal).location
-    }
-    fn goal_flag(&mut self, goal: u64, b1d: bool) -> bool {
-        if b1d {
-            self.g(goal).b1d
-        } else {
-            self.g(goal).b1c
-        }
     }
     fn add_path_attempts(&mut self, goal: u64, n: i32) {
         self.g(goal).path_attempts += n;
@@ -284,11 +284,13 @@ impl MoveHost for Mock {
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
     }
-    fn auto_waypoint(&mut self, goal: u64) -> bool {
-        self.g(goal).auto_waypoint
-    }
-    fn group_path_state(&mut self, goal: u64) -> u8 {
-        self.g(goal).group_path_state
+    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
+        let g = self.g(goal);
+        crate::units::location::EeUnitsLocationGoal {
+            auto_waypoint: g.auto_waypoint,
+            group_path_state: g.group_path_state,
+            ..Default::default()
+        }
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
         self.g(goal).group_path_state = state;
@@ -348,9 +350,6 @@ impl MoveHost for Mock {
     }
     fn merge_waypoints(&mut self, _unit: u64, _path: &mut Vec<Ge3DPoint>) {
         self.say("merge".into());
-    }
-    fn set_velocity(&mut self, _unit: u64, v: f32) {
-        self.say(format!("velocity {v}"));
     }
     fn start_action(&mut self, _unit: u64, action: i32) {
         self.say(format!("action {action}"));
@@ -453,7 +452,11 @@ fn find_path_without_a_path_waits_then_idles() {
     find_path(&mut m, c, u);
     assert_eq!(m.u(u).cx.mCollisionState, 2);
     m.log.clear();
+    m.u(u).cx.mVelocity = 1.0;
+    m.u(u).cx.mCollisionResolutionCount = 2.0;
     find_path(&mut m, c, u);
+    assert_eq!(m.u(u).cx.mVelocity, 0.0);
+    assert_eq!(m.u(u).cx.mCollisionResolutionCount, 0.0);
     assert_eq!(m.u(u).cx.mCollisionState, 0);
     assert_eq!(m.u(u).cx.mCurrentPhysicsAction, 6);
     let tail: Vec<_> = m.log.iter().rev().take(4).rev().cloned().collect();
@@ -633,6 +636,15 @@ fn path_to_goal_requests_or_cancels() {
     m.g(g).auto_waypoint = true;
     path_to_goal(&mut m, c, u);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
+    m.log.clear();
+    m.g(g).auto_waypoint = false;
+    m.g(g).b1d = true;
+    path_to_goal(&mut m, c, u);
+    assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
+    m.log.clear();
+    m.g(g).kind = MV_GOAL_EXPLORE;
+    path_to_goal(&mut m, c, u);
+    assert_eq!(m.log, ["drop_path", "request 8 3 -1 false false"]);
 }
 
 #[test]

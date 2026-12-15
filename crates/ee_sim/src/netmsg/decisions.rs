@@ -202,18 +202,17 @@ pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
     }
 }
 
-/// Capture all player facts from the same world snapshot.
-fn capture_players_in(w: &crate::World, rates: &[f32; 7]) {
-    let owner = &w.recording;
-    if !owner.active() {
-        return;
-    }
-    let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
-    let mut d = Decisions { out: &mut out };
-    if owner.claim_decision_tables() {
-        d.tables();
-    }
-    let Some(world) = WorldView::from_world(w) else { return };
+struct PlayerDecisions {
+    index: u32,
+    trade: [i64; 5],
+    caps: [i64; 7],
+    units: Vec<(i64, i64, u8)>,
+}
+
+/// Decisions follow occupied simulation slots. Box selection instead follows
+/// the published players, which can include staged players during loading.
+fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<PlayerDecisions> {
+    let mut players = Vec::new();
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player_in(w, p) else { continue };
         let saved = &player.player().saved;
@@ -229,14 +228,41 @@ fn capture_players_in(w: &crate::World, rates: &[f32; 7]) {
             let can = class.unit_class().fields.mCanDisband;
             units.push((c.hit_points(), stats.max_hit_points(), can as u8));
         }
-        d.player(p as u32, &trade, &caps, rates, &units);
+        players.push(PlayerDecisions { index: p as u32, trade, caps, units });
     }
+    players
 }
 
-/// The decisions' sweep (EE-SIM's capture, under the world): the tables once per recording, then every player's.
-/// `rates` holds the world table's trade rates by resource (7 of them; `EEGetTradePrice`'s, 1 for gold).
-pub fn ee_netmsg_capture_decision_sweep(rates: &[f32; 7]) {
-    crate::world::game_hooks::with_world(|w| capture_players_in(w, rates));
+/// The five-minute sweep samples decisions, box selection and group fill
+/// together. Retain the recorder for that world, but release the simulation
+/// borrow before emitting any records.
+pub fn capture_unit_sweeps(rates: &[f32; 7]) {
+    let Some((owner, players, selection)) = crate::world::game_hooks::with_world_mut(|w| {
+        if !w.recording.active() {
+            return None;
+        }
+        let (players, selection) = if let Some(view) = WorldView::from_world(w) {
+            let players = player_decisions(w, view);
+            let selection = crate::units::pick_sweep::SelectionInputs::read(w, view);
+            (players, selection.records(w))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Some((w.recording.clone(), players, selection))
+    }) else {
+        return;
+    };
+    let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
+    let mut d = Decisions { out: &mut out };
+    if owner.claim_decision_tables() {
+        d.tables();
+    }
+    for p in players {
+        d.player(p.index, &p.trade, &p.caps, rates, &p.units);
+    }
+    for (tag, bytes) in selection {
+        owner.commit(tag, &bytes);
+    }
 }
 
 #[cfg(test)]

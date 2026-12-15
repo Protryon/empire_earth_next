@@ -88,9 +88,6 @@ impl EventEffects for Fake {
         self.upgrades.push((player, index));
         self.upgrade_slot
     }
-    fn upgrade_class(&mut self, _upgrade: Option<StatsHandle>) -> Option<EventClass> {
-        self.class_info(0)
-    }
     fn unit_state(&mut self, unit: u64) -> EventUnit {
         let (hp, complex, next) = self.units.get(&unit).copied().unwrap_or_default();
         EventUnit {
@@ -169,11 +166,14 @@ impl EventEffects for Fake {
     fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
         false
     }
-    fn variant_factor(&mut self, _unit_type: u32) -> f32 {
-        1.0
+    fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
+        change_max_hp(upgrade.map(|_| self.upgrade.as_mut()), base, 1., values)
     }
-    fn copy_levels(&mut self, from: Option<StatsHandle>, to: Option<StatsHandle>) {
-        self.copies.push((from, to))
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
+        let destination = self.upgrade(source.player, to as usize);
+        let origin = self.upgrade(source.player, source.unit_type as usize);
+        self.copies.push((origin, destination));
+        (CLASS, self.class.mTechnology)
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         self.queued.push((player, class, technology))
@@ -344,6 +344,26 @@ fn a_bad_event_or_effect_runs_nothing() {
     assert_eq!(trigger(&mut h, -1, 0, 0, 0, 0), 0);
     assert_eq!(trigger(&mut h, 3, 0, 0, 0, 0), 0);
     assert_eq!(trigger(&mut h, 0, 0, 0, 0, 0), 9); // effect 5 is not in the table
+}
+
+#[test]
+fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mTechnology = 203;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![handle, handle];
+    let player = world.register_unplaced_player(player);
+    let source = ClassTarget { player, unit_type: 0 };
+    assert_eq!(convert_levels(&mut world, source, 1), (class_handle, 203));
+    assert_eq!(convert_levels(&mut world, source, 2), (class_handle, 0));
+    assert_eq!(convert_levels(&mut world, ClassTarget { player, unit_type: 2 }, 0), (0, 203));
+    let _removed = world.remove_upgrade(handle);
+    assert_eq!(convert_levels(&mut world, source, 1), (0, 0));
 }
 
 #[test]

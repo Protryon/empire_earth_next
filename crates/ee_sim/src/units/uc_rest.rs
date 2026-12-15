@@ -2,21 +2,75 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
+use crate::ids::ClassId;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
-/// `EEUnitClass::GetUnitTypes().size()`.
-pub fn ee_units_unit_type_count() -> u32 {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().sorted_types().len() as u32)
+/// A selectable unit class in the localized order used by the scenario editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScenarioUnitType {
+    pub unit_type: i32,
+    pub domains: u8,
 }
 
-/// `EEUnitClass::GetUnitTypes()[index]`.
-pub fn ee_units_unit_type_at(index: u32) -> u32 {
-    crate::world::game_hooks::with_world(|w| {
-        w.unit_classes().sorted_types().get(index as usize).map_or(0, |id| u32::from(id.raw()))
-    })
+#[derive(Clone, Copy)]
+struct ScenarioClass {
+    name: i32,
+    category: u32,
+    selectable: Option<ScenarioUnitType>,
+}
+
+/// The editor needs slot order for object filters, registered type order for favorites,
+/// and all names (including unselectable classes) for technology labels.
+pub struct ScenarioUnitCatalog {
+    slots: Vec<Option<ScenarioClass>>,
+    registered: Vec<ClassId>,
+}
+
+impl ScenarioUnitCatalog {
+    fn collect(table: &crate::world::UnitClassTable) -> Self {
+        let mut slots = vec![None; table.len()];
+        for (id, class) in table.iter() {
+            let f = &class.fields;
+            slots[id.index()] = Some(ScenarioClass {
+                name: f.mNameStringID,
+                category: f.mCategory,
+                selectable: f
+                    .mIsScenarioSelectable
+                    .then_some(ScenarioUnitType { unit_type: f.mUnitType as i32, domains: f.mDomains }),
+            });
+        }
+        Self { slots, registered: table.sorted_types().to_vec() }
+    }
+
+    pub fn class_name(&self, slot: i32) -> Option<i32> {
+        self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
+    }
+
+    pub fn favorites(&self) -> Vec<ScenarioUnitType> {
+        self.registered.iter().filter_map(|id| self.slots.get(id.index())?.as_ref()?.selectable).collect()
+    }
+
+    /// Class zero means "any class" even when the table has no slot zero.
+    pub fn objects(&self) -> Vec<(ClassId, Option<i32>)> {
+        const PROJECTILE: u32 = 9;
+        const MISSILE: u32 = 0xc;
+        let mut entries = vec![(ClassId::new(0), self.class_name(0))];
+        for (index, slot) in self.slots.iter().enumerate().skip(1) {
+            let Some(class) = slot else { continue };
+            if class.selectable.is_some() && !matches!(class.category, PROJECTILE | MISSILE) {
+                entries.push((ClassId::new(index as u16), Some(class.name)));
+            }
+        }
+        entries
+    }
+
+    /// No World borrow remains when the editor asks for localized resources.
+    pub fn snapshot() -> Self {
+        crate::world::game_hooks::with_world(|world| Self::collect(world.unit_classes()))
+    }
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
@@ -40,9 +94,8 @@ pub trait UcRestRust {
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     fn target_category(&mut self, target: u64) -> u32;
     fn elevation_launcher(&mut self, category: u32) -> bool;
-    fn launcher_category(&mut self, unit: u64) -> u32;
+    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32);
     fn elevation_applies(&mut self, category: u32, target: u32) -> bool;
-    fn launch_height(&mut self, unit: u64) -> f32;
     fn elevation_value(&mut self, row: i64) -> f32;
     fn ground_bonus(&mut self, unit: u64) -> f32;
     fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
@@ -164,18 +217,19 @@ pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, 
     let mut s = UnitContext { h, class, unit };
     let mut category = s.h.class_profile(s.class).category as u32;
     let target_category = s.h.target_category(target);
-    let own_height = if s.h.elevation_launcher(category) {
-        category = s.h.launcher_category(unit);
-        false
+    let height = if s.h.elevation_launcher(category) {
+        let (launcher, z) = s.h.launcher_elevation(unit);
+        category = launcher;
+        Some(z)
     } else {
-        true
+        None
     };
     let mut input = EeCombatElevationIn {
         applies: i32::from(s.h.elevation_applies(category, target_category) && target != 0),
         ..Default::default()
     };
     if input.applies != 0 {
-        input.own_z = if own_height { position_of(&location(&mut s, unit))[2] } else { s.h.launch_height(unit) };
+        input.own_z = height.unwrap_or_else(|| position_of(&location(&mut s, unit))[2]);
         input.target_z = position_of(&location(&mut s, target))[2];
         input.high_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[0]);
         input.low_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[1]);
@@ -546,10 +600,11 @@ pub mod game {
         fn elevation_launcher(&mut self, category: u32) -> bool {
             crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
         }
-        fn launcher_category(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_read(|t| {
-                let class = crate::units::rec::unit_view(t, unit)?.launcher_class_handle();
-                Some(crate::units::rec::class_view(t, class)?.unit_class().fields.mCategory)
+        fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
+            crate::units::rec::with_world_unit(unit, |world, u| {
+                let category =
+                    u.complex.mLauncherClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory);
+                (category, u.complex.mHeight)
             })
             .unwrap_or_default()
         }
@@ -557,9 +612,6 @@ pub mod game {
             let combat = &crate::tech::civ::rules().combat;
             combat.elevation_attackers.contains(&(category as i32))
                 && combat.elevation_targets.contains(&(target as i32))
-        }
-        fn launch_height(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0., |u| u.height()))
         }
         fn elevation_value(&mut self, row: i64) -> f32 {
             crate::units::host_fwd::world_float(row as u32)
@@ -705,8 +757,13 @@ pub mod game {
     pub fn fourth_part(gate: u64) -> u64 {
         super::fourth_part(&mut Game::default(), gate)
     }
-    pub fn release_classes() {
-        crate::world::game_hooks::with_world_mut(|w| super::release_classes(w.unit_classes_mut()));
+    /// The three consecutive database teardown operations share one World.
+    pub fn release_unit_database() {
+        crate::world::game_hooks::with_world_mut(|world| {
+            world.units_mut().clear_pooled_holders();
+            crate::units::script::delete_all(&mut world.scripts);
+            super::release_classes(world.unit_classes_mut());
+        });
     }
 }
 

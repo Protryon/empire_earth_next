@@ -118,9 +118,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn tile_height(&mut self, tile: u64) -> f32 {
         rec::with_tile_mut(tile, |t| t.height()).unwrap_or(0.)
     }
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
-        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
     }
@@ -129,12 +126,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     }
     fn player_id(&mut self, player: u64) -> u32 {
         rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
-    }
-    fn unit_type_of(&mut self, unit: u64) -> u32 {
-        rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
-    }
-    fn complex_of_unit(&mut self, unit: u64) -> u64 {
-        rec::complex_handle(unit)
     }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
         crate::units::goal_spec::resolve(unit)
@@ -451,14 +442,22 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mInsuranceRefunds.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn resource(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mResourceCaps.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
         let (index, total) = refund;
-        rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
                 *slot = total as i32;
             }

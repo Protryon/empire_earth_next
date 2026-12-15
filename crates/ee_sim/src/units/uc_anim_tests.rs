@@ -206,8 +206,8 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     g.mSound2Frames[8] = 10;
     for paused in [false, true] {
         u.complex.mIsAnimationPaused = paused;
-        let snapshot = AnimationSnapshot::read(&world, &u, class, 100).unwrap();
-        assert_eq!(snapshot.model, 47);
+        let snapshot = AnimationSnapshot::read(&world, Some(&u), class, Some(100));
+        assert_eq!(snapshot.model, Some(47));
         u.complex.mIsAnimationPaused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
         h.animation_state = 8;
@@ -234,8 +234,41 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
         assert_eq!(snapshot.input(&g), animation_fields(&mut h, class, 1));
     }
     u.complex.mIsFoundation = true;
-    assert!(AnimationSnapshot::read(&world, &u, class, 100).is_none());
+    assert!(AnimationSnapshot::read(&world, Some(&u), class, Some(100)).model.is_none());
+    u.complex.mAnimationTime = 99;
+    let mut projected = EeUnitsAnimateIn { state: 4, speed_scaled: true, ..Default::default() };
+    AnimationSnapshot::read(&world, Some(&u), class, Some(120)).apply_clock(&mut projected);
+    assert_eq!((projected.state, projected.time, projected.tick_ms), (4, 99, 120));
+    assert_eq!((projected.velocity, projected.max_velocity, projected.yaw_velocity), (4.5, 6., -2.));
     u.complex.mIsFoundation = false;
     world.remove_upgrade(stats);
-    assert!(AnimationSnapshot::read(&world, &u, class, 100).is_none());
+    assert!(AnimationSnapshot::read(&world, Some(&u), class, Some(100)).model.is_none());
+}
+
+#[test]
+fn regeneration_checks_healing_and_cargo_before_reading_passengers() {
+    use crate::ids::StatsHandle;
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mHealingPoints = 3;
+    stats.fields.mRegeneration = 4;
+    stats.fields.mMaxHitPoints = 9;
+    let mut u = Unit::new(true);
+    u.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    u.unit.mHitPoints = 7;
+    u.complex.mRegenerationTimer = 13;
+    let (key, handle) = world.units_mut().insert(Box::new(u), true);
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_none());
+    let state = UnitStep::new(&mut world, handle, false).regeneration(false, Some(5)).unwrap();
+    assert_eq!(
+        (state.timer, state.tick_ms, state.hit_points, state.regeneration, state.max_hit_points),
+        (13, 5, 7, 4, 9)
+    );
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.push(None);
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_some());
+    world.units_mut().get_mut(key).unwrap().unit.mStats = None;
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_none());
+    assert_eq!(UnitStep::new(&mut world, handle, false).regeneration(false, Some(5)).unwrap().tick_ms, 0);
 }

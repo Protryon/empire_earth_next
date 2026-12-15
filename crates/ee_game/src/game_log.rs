@@ -319,7 +319,7 @@ pub fn ee_game_log_on() -> bool {
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(time: u32) {
+pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
     let time = u64::from(time);
     let shared = crate::sim_world::shared();
     let mut l = shared.log.writer();
@@ -333,11 +333,8 @@ pub fn ee_game_log_tick(time: u32) {
     if !l.is_open() {
         return;
     }
-    // SAFETY: the physics thread reads the world it steps
-    let t = crate::gamecpp::records::world_read();
-    let Some(world) = WorldView::global(&t) else { return };
     if starting {
-        write_header(&mut l, &world);
+        write_header(&mut l, world);
     }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let e = world.player(i).map_or(-1, |p| epoch_of(&p));
@@ -350,7 +347,7 @@ pub fn ee_game_log_tick(time: u32) {
     }
     if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
-        sample(&mut l, &world, time);
+        sample(&mut l, world, time);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
         l.state.ended = true;
         return;
@@ -359,7 +356,7 @@ pub fn ee_game_log_tick(time: u32) {
         return;
     }
     if time >= l.state.next_sample {
-        sample(&mut l, &world, time);
+        sample(&mut l, world, time);
         l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
 }

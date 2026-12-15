@@ -2,13 +2,13 @@
 //! change the current order, class, physics model or visibility.
 #![cfg(not(test))]
 
-use super::shots::{AttackTarget, Flight, Impact};
-use crate::combat::world_views::{read_class, read_world, stats_in, write_unit, write_world};
+use super::shots::{AttackTarget, Flight, IgnitionRoll, Impact};
+use crate::combat::world_views::{read_world, stats_in, write_unit, write_world};
 use crate::units::{
     audio::{self, Playback},
     cu_body,
     rust_goal::GoalAction,
-    uc_body::{self, apply_unit_edit, UnitEdit},
+    uc_body::{self, UnitEdit},
 };
 use crate::world::{
     goal::GoalKind,
@@ -49,14 +49,24 @@ impl Shot {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
         effects().create(&EffectRequest { graphic_effect: effect, place });
     }
-    pub(super) fn place_for_death(&self, at: [f32; 3], ground: bool) {
-        let [x, y, z] = if ground { crate::terrain::ground::project(0, at) } else { at };
-        apply_unit_edit(self.unit, UnitEdit::Position(x, y, Some(z)));
+    pub(super) fn place_for_death(&self, [x, y, z]: [f32; 3], ground: bool) {
+        use ee_base::math::types::Ge3DPoint;
+        write_world(|w| {
+            // Project against the published map, which can differ from the map
+            // under construction. No callback separates projection from placement.
+            let height = if ground {
+                let map = WorldView::from_world(w)
+                    .and_then(|world| w.map_by_handle(world.rts().get().mMap as usize as u64))
+                    .expect("terrain map");
+                crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
+            } else {
+                z
+            };
+            UnitEdit::Position(x, y, Some(height)).apply_in(w, self.unit);
+        });
     }
-    pub(super) fn death_effect(&self) {
-        if let Some(effect) = read_class(self.class, |c| c.links.mDeathEffect.raw() as u64) {
-            crate::units::uc_host_fwd::unit_effect(self.unit, effect, false);
-        }
+    pub(super) fn death_effect(&self, effect: u64) {
+        crate::units::uc_host_fwd::unit_effect(self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
         let sound = read_world(|w| {
@@ -134,44 +144,41 @@ impl Shot {
         crate::units::eu_body::game::set_hit_points(self.unit, 0);
     }
     pub(super) fn flammable(&self) -> bool {
-        let Some(target_type) = read_world(|w| {
+        let set = crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
+            .map_or(0, |c| c.unit_set as usize);
+        read_world(|w| {
             let cx = UnitView::from_world_handle(w, self.unit)?.complex_unit_in(w)?;
             let goal = cx.goal_id()?;
             if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
                 return None;
             }
             let target = attack_target(w, cx.goal_handle());
-            Some(
-                UnitView::from_world_handle(w, target)
-                    .and_then(|t| t.class_in(w))
-                    .map_or(0, |class| class.unit_type() as u32),
-            )
-        }) else {
-            return false;
-        };
-        let set = crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
-            .map_or(0, |c| c.unit_set as usize);
-        crate::app::unit_sets::ee_unit_sets_contains(set, target_type)
+            let target_type = UnitView::from_world_handle(w, target)
+                .and_then(|t| t.class_in(w))
+                .map_or(0, |class| class.unit_type() as u32);
+            Some(crate::app::unit_sets::contains_in(w, set, target_type))
+        })
+        .unwrap_or(false)
     }
     pub(super) fn random(&self) -> f32 {
         crate::units::uc_view::physics_generate()
     }
-    pub(super) fn flame_chance(&self) -> f32 {
-        let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-        crate::tech::civ::with_tables(|t| t.power(power).map_or(0., |p| p.mChance as f32))
-    }
-    pub(super) fn cast_fire(&self) {
+    pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
         CastOrder::execute_from(|w| {
-            let source = crate::units::rec::unit_in(w, self.unit);
-            let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
-            let goal = source
-                .and_then(|u| u.unit.mComplexUnit)
-                .and_then(|id| w.units().get(id))
-                .and_then(|cx| cx.complex.mGoalState);
-            let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
-            let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
-            CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+            let chance = w.civ_tables.power(power).map_or(0., |p| p.mChance as f32);
+            roll.succeeds(chance).then(|| {
+                let source = crate::units::rec::unit_in(w, self.unit);
+                let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
+                let goal = source
+                    .and_then(|u| u.unit.mComplexUnit)
+                    .and_then(|id| w.units().get(id))
+                    .and_then(|cx| cx.complex.mGoalState);
+                let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
+                let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
+                CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+            })
         });
     }
     pub(super) fn start_action(&self, action: i32) {

@@ -235,6 +235,7 @@ mod live {
             );
         }
         fn rename_class(&mut self, player: i32, class: u32) {
+            let scene = self.scene;
             rename(
                 self,
                 |world, owner| {
@@ -242,7 +243,7 @@ mod live {
                     let kind = world.class(id)?.fields.mUnitType;
                     world.player_by_handle(owner)?.objects.upgrades.get(kind as usize).copied()
                 },
-                || world_views::player_handle(player.into()).unwrap_or_default(),
+                || scene.player(player as usize).unwrap_or_default(),
             );
         }
         fn refresh_panel(&mut self) {
@@ -278,11 +279,22 @@ mod live {
             if town == 0 {
                 return;
             }
-            let Some(patrol) = crate::astar::objects::with_town_fields(town, |t| t.mPatrolGroup).flatten() else {
+            // Scenario actions use the saved unit's complex part, even if its
+            // RTS id is shadowed in the command registry during a reload.
+            let Some((patrol, target)) = world_views::read_saved_unit(id as i32, |world, handle| {
+                let patrol = world.towns().get(town)?.town.mPatrolGroup?;
+                let tile = world
+                    .units()
+                    .get_by_handle(handle)
+                    .and_then(|unit| unit.unit.mComplexUnit)
+                    .and_then(|cid| world.units().get(cid))
+                    .map(|u| [u.rts.mTileX, u.rts.mTileY])
+                    .unwrap_or_default();
+                let route = world.patrol_groups().get(patrol)?;
+                Some((patrol, route.closest(world.units(), tile)))
+            }) else {
                 return;
             };
-            let tile = read_complex(world_unit(id), |_, _, u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-            let target = crate::units::patrol_group::ee_units_pg_nearest(patrol.to_raw(), tile);
             if target == 0 {
                 return;
             }

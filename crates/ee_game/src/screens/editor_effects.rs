@@ -54,19 +54,8 @@ pub const EE_SCREENS_SEET_OP_GRAPHIC: u32 = 70;
 /// -> the computer player behaviours' count / the behaviour i2's value i3 (`EE_SCREENS_SEET_B_*`).
 pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
 pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;
-/// -> the unit types' count / the type i2's: -1 not scenario selectable, else its domain (`EE_SCREENS_SEET_D_*`),
-/// its unit type into i2 and its name string into i3.
-pub const EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: u32 = 73;
-pub const EE_SCREENS_SEET_OP_UNIT_TYPE: u32 = 74;
 /// -> the unit type i2's name string.
 pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
-/// The editor's technologies kept by the host (the tree's nodes shown in the editor and the epochs, sorted by
-/// name; i2 = 1: only those making no unit, the condition types') -> their count / the kept technology i2 / the technology i2's line into the output slice.
-pub const EE_SCREENS_SEET_OP_TECHS: u32 = 76;
-pub const EE_SCREENS_SEET_OP_TECH: u32 = 77;
-pub const EE_SCREENS_SEET_OP_TECH_LINE: u32 = 78;
-/// The technology i2's name (the unit class's for a unit-making node, "" for none) into the output slice.
-pub const EE_SCREENS_SEET_OP_TECH_NAME: u32 = 82;
 /// Look up the scenario condition or effect at i2 and return its packed store id in Statement::object.
 pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
 /// The conditions' / effects' list operation i2 (`EE_SCREENS_SEOB_SM_*`) on the entry i3.
@@ -104,10 +93,25 @@ pub const EE_SCREENS_SEET_B_FLOAT_MIN: i32 = 5;
 pub const EE_SCREENS_SEET_B_FLOAT_MAX: i32 = 6;
 pub const EE_SCREENS_SEET_B_FLOAT_SCALE: i32 = 7;
 
-/// A unit type's domain: air, sea, land.
-pub const EE_SCREENS_SEET_D_AIR: i32 = 0;
-pub const EE_SCREENS_SEET_D_SEA: i32 = 1;
-pub const EE_SCREENS_SEET_D_LAND: i32 = 2;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FavoriteDomain {
+    Air,
+    Sea,
+    Land,
+}
+
+impl FavoriteDomain {
+    pub(crate) fn of(domains: u8) -> Self {
+        use ee_sim::unit_ids::EEUnitMovementFlag;
+        if domains & EEUnitMovementFlag::kMovementAir as u8 != 0 {
+            Self::Air
+        } else if domains & EEUnitMovementFlag::kMovementSea as u8 != 0 {
+            Self::Sea
+        } else {
+            Self::Land
+        }
+    }
+}
 
 /// The type slots (`EESETSEffectType`'s virtuals): ChangeAction, Store, VirtualC (hide), Load, Show, UpdateName.
 pub const EE_SCREENS_SEET_CHANGE_ACTION: u32 = 1;
@@ -559,27 +563,14 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn behavior(&mut self, k: u32, what: i32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what)
     }
-    /// The unit type list's entry `k`: (its domain or -1 when it is not scenario selectable, its unit type).
-    pub(crate) fn unit_type(&mut self, k: u32) -> (i32, i32) {
-        let (r, i, _) = self.call(EE_SCREENS_SEET_OP_UNIT_TYPE, 0, [0, 0, k as i32, 0], [0.0; 4]);
-        (r, i[2])
-    }
-    /// The editor's technologies (the host's sorted list).
-    pub(crate) fn techs(&mut self) -> Vec<i32> {
-        self.techs_of(false)
-    }
-    /// The editor's technologies; `no_units`: only those making no unit.
-    pub(crate) fn techs_of(&mut self, no_units: bool) -> Vec<i32> {
-        let n = self.op(EE_SCREENS_SEET_OP_TECHS, 0, 0, no_units as i32, 0).max(0);
-        (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_TECH, 0, 0, k, 0)).collect()
-    }
-    /// The technology `t`'s line in the technology combo box.
-    pub(crate) fn tech_line(&mut self, t: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TECH_LINE, 0, [0, 0, t, 0], 1).unwrap_or_default()
-    }
-    /// The technology `t`'s name ("" for none).
-    pub(crate) fn tech_name(&mut self, t: i32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_TECH_NAME, 0, [0, 0, t, 0], 1).unwrap_or_default()
+    /// The page retains its original IDs and refreshes just the labels on subsequent shows.
+    pub(crate) fn technology_lines(&mut self, ids: &ChoiceIds) -> Vec<Vec<u8>> {
+        let kept = ids.snapshot();
+        let rows = self.h.technologies(&kept);
+        if kept.is_empty() {
+            ids.replace(rows.iter().map(|row| row.0).collect());
+        }
+        rows.into_iter().map(|row| row.1).collect()
     }
 
     // -- the screens (`editor_subscreens.rs`)
@@ -797,9 +788,6 @@ impl ChoiceIds {
     }
     pub(crate) fn push(&self, id: i32) {
         self.ids().push(id);
-    }
-    pub(crate) fn is_empty(&self) -> bool {
-        self.ids().is_empty()
     }
     pub(crate) fn replace(&self, ids: Vec<i32>) {
         *self.ids() = ids;

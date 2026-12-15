@@ -9,6 +9,12 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// `DetachUnitFromAI` on an already resolved complex unit.
+pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+    unit.mIsDetachedFromAI = true;
+    unit.mAIState = 290008;
+}
+
 /// CPEV's method ids (TEST ONLY; ee/EECPPlaceCapture.h had them as `kCpev*`).
 pub(crate) mod cpev {
     pub(crate) const WORK_OUT_POPULATION: u32 = 1;

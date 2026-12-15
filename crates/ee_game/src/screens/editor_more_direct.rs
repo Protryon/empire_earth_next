@@ -22,18 +22,6 @@ fn ptr<T>(h: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h)
 }
 
-/// Resource counts and sorted technology IDs shared by condition and effect screens.
-pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_effects::*;
-    Some(match op {
-        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
-        EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
-        EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT => ee_sim::units::uc_rest::ee_units_unit_type_count() as i32,
-        EE_SCREENS_SEET_OP_TECH => crate::screens::editor_sorted::tech_at(i[2]),
-        _ => return None,
-    })
-}
-
 /// `EESEOut`: stores a handle in `i[0]` (low 32 bits) and `i[1]` (high 32 bits).
 fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
     let v = v as u64;

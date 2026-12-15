@@ -10,8 +10,10 @@ use ee_base::math::um::lrintf;
 pub(super) mod record;
 use record::UnitEdit;
 
-pub(super) trait Lifecycle {
+pub(super) trait UnitRecords {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
+}
+pub(super) trait Lifecycle: UnitRecords {
     fn rts_reset(&mut self, unit: u64);
     fn reset_complex(&mut self, unit: u64);
     fn initialize(&mut self, unit: u64, linked: bool);
@@ -25,6 +27,73 @@ pub(super) trait Lifecycle {
     fn invalidate(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn reference(&mut self, unit: u64);
+}
+
+/// RTSUnit::Reset preserves dynamic kind and store membership.
+fn reset_rts(u: &mut crate::world::Unit) {
+    let f = &mut u.rts;
+    f.mUnitID = u32::MAX;
+    f.mTileNode = None;
+    f.mTile = None;
+    f.mTileX = -10000;
+    f.mTileY = -10000;
+    f.mNext = None;
+    f.mPrevious = None;
+    f.mPlayer = None;
+    f.mIsQueuedForDelete = false;
+    f.mIsEditorSelected = false;
+    f.mIsValid = false;
+    f.mIsNodeFreed = false;
+    u.tile_node = None;
+}
+
+fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
+    let id = rec::unit_id_in(w, unit).expect("live unit");
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    reset_rts(u);
+    if linked {
+        u.tile_node = Some(Default::default());
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    }
+    u.rts.mIsValid = true;
+}
+
+/// Invalidation removes the live ID. Final release clears its deferred entry.
+/// A failed check can reenter and replace the unit. Only retry on the same generation.
+fn release_node(
+    w: &mut crate::World,
+    unit: u64,
+    verified: Option<crate::ids::UnitId>,
+) -> Result<(), crate::ids::UnitId> {
+    let id = if let Some(id) = verified {
+        if w.units().handle_of(id) != Some(unit) {
+            return Ok(());
+        }
+        id
+    } else {
+        rec::unit_id_in(w, unit).expect("live unit")
+    };
+    let record = w.units().get(id).expect("live unit");
+    if verified.is_none() && record.rts.mIsValid {
+        return Err(id);
+    }
+    let key = record.rts.mUnitID;
+    if key != u32::MAX {
+        w.unit_ids.unregister(key, unit as usize);
+    }
+    w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    u.tile_node = None;
+    u.rts.mTileNode = None;
+    u.rts.mIsNodeFreed = true;
+    Ok(())
+}
+
+pub(super) fn rts_free_node(h: &mut impl UnitRecords, unit: u64) {
+    if let Err(id) = h.records(|w| release_node(w, unit, None)) {
+        ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+        h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
+    }
 }
 
 fn reset_in(w: &mut crate::World, unit: u64) {
@@ -43,23 +112,74 @@ fn zero_holders(w: &mut crate::World, unit: u64) -> Option<crate::ids::UnitId> {
     Some(id)
 }
 
-fn construct(h: &mut impl Lifecycle, unit: u64, complex: bool) {
+fn prepare_complex(record: &mut crate::world::unit::Unit) {
+    record.waypoints = Some(Box::default());
+    crate::world::unit_arrays::clear(&mut record.complex);
+}
+
+/// Publish the base object before the first reset. A complex unit becomes
+/// visible as such only after that callback and the base record reset.
+fn construct(
+    h: &mut impl Lifecycle,
+    mut record: Box<crate::world::Unit>,
+    complex: bool,
+    pooled: bool,
+) -> (crate::ids::UnitId, u64) {
+    record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    let (id, unit) = h.records(|w| w.units_mut().insert(record, pooled));
+    h.rts_reset(unit);
     h.records(|w| {
-        UnitEdit::ObjectKind(if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT }).apply_in(w, unit);
+        reset_in(w, unit);
+        zero_holders(w, unit);
         if complex {
-            UnitEdit::ClearDisabledReason.apply_in(w, unit)
+            let record = w.units_mut().get_mut(id).expect("new unit");
+            prepare_complex(record);
+            record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            record.complex.mDisabledReason = 0;
         }
     });
-    h.rts_reset(unit);
-    reset(h, unit);
     if complex {
-        h.reset_complex(unit)
+        h.rts_reset(unit);
+        h.records(|w| reset_in(w, unit));
+        h.reset_complex(unit);
+        h.records(|w| zero_holders(w, unit));
     }
-    h.records(|w| zero_holders(w, unit));
+    (id, unit)
 }
-fn destroy(h: &mut impl Lifecycle, unit: u64) {
-    h.records(|w| UnitEdit::ObjectKind(EE_OBJECT_UNIT).apply_in(w, unit));
+
+/// Final store removal and unlinking must operate on the same generation.
+/// Return the entry to let its owned fields drop outside the world borrow.
+fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::unit::UnitEntry> {
+    let unit = w.units().handle_of(id)?;
+    w.with_unit_store_ctx(|store, _| store.remove_stored_unit(unit));
+    unlink_unit(w.units_mut(), id)
+}
+
+fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
+    let Some(unit) = h.records(|w| {
+        let record = w.units_mut().get_mut(id)?;
+        record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        Some(record.as_handle())
+    }) else {
+        return;
+    };
     h.free_node(unit);
+    finish_destruction(h, id);
+}
+
+fn finish_destruction(h: &mut impl UnitRecords, id: crate::ids::UnitId) {
+    let detached = h.records(|w| {
+        let Some(record) = w.units_mut().get_mut(id) else { return Ok(None) };
+        record.rts.mObjectKind.mValue = 0;
+        if record.rts.mIsValid {
+            return Err(());
+        }
+        Ok(detach(w, id))
+    });
+    if detached.is_err() {
+        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
+        drop(h.records(|w| detach(w, id)));
+    }
 }
 pub(super) fn clear(h: &mut impl Lifecycle, unit: u64) {
     reset(h, unit);
@@ -176,47 +296,24 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
-    let (id, handle) = crate::units::rec::with_units_mut(|arena| arena.insert(unit, pooled));
-    #[cfg(not(test))]
-    construct(&mut game::Game, handle, false);
+    #[cfg(test)]
     if complex {
-        crate::units::rec::with_units_mut(|arena| {
-            let record = arena.get_mut(id).expect("new complex unit");
-            record.waypoints = Some(Box::default());
-            crate::world::unit_arrays::clear(&mut record.complex);
-        });
-        #[cfg(not(test))]
-        construct(&mut game::Game, handle, true);
+        prepare_complex(&mut unit);
     }
-    handle
+    #[cfg(not(test))]
+    return construct(&mut Game, unit, complex, pooled).1;
+    #[cfg(test)]
+    rec::with_units_mut(|arena| arena.insert(unit, pooled).1)
 }
 
-/// Final base destruction is shared by plain and complex units. Keep the
-/// original generation visible until verification and store removal finish.
+/// Keep the original generation visible through the last FreeNode callback.
+/// Headless tests skip the game callback but use the same validity check,
+/// store cleanup and arena retirement.
 pub(super) fn retire_unit(id: crate::ids::UnitId) {
-    use crate::units::rec::with_units_mut;
     #[cfg(not(test))]
-    let unit = crate::units::rec::unit_handle(Some(id));
-    #[cfg(not(test))]
-    {
-        if unit == 0 {
-            return;
-        }
-        destroy(&mut game::Game, unit);
-    }
-    let Some(valid) = with_units_mut(|units| {
-        let record = units.get_mut(id)?;
-        record.rts.mObjectKind.mValue = 0;
-        Some(record.rts.mIsValid)
-    }) else {
-        return;
-    };
-    if valid {
-        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-    }
-    #[cfg(not(test))]
-    crate::units::us_fill::game::ee_units_store_remove_object(unit);
-    drop(with_units_mut(|units| unlink_unit(units, id)));
+    destroy(&mut Game, id);
+    #[cfg(test)]
+    finish_destruction(&mut Game, id);
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
@@ -231,24 +328,28 @@ pub(super) fn unlink_unit(
     units.remove(id)
 }
 
+pub(crate) struct Game;
+impl UnitRecords for Game {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        crate::world::game_hooks::with_world_mut(change)
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view as fwd, host_fwd};
 
-    pub(crate) struct Game;
+    pub(crate) use super::Game;
     impl Lifecycle for Game {
-        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-            crate::world::game_hooks::with_world_mut(change)
-        }
         fn rts_reset(&mut self, unit: u64) {
-            crate::world::game_hooks::rts_reset(unit);
+            self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
         }
         fn reset_complex(&mut self, unit: u64) {
             crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
         }
         fn initialize(&mut self, unit: u64, linked: bool) {
-            crate::world::game_hooks::rts_initialize(unit, i64::from(linked));
+            self.records(|w| initialize_rts(w, unit, linked));
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
             crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)
@@ -278,7 +379,7 @@ pub mod game {
             fwd::unit_dereference(unit)
         }
         fn reference(&mut self, unit: u64) {
-            fwd::unit_reference(unit)
+            fwd::unit_reference(unit);
         }
     }
     impl Forest for Game {

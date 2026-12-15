@@ -335,8 +335,9 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
 // ------------------------------------------------------------------------------------------------ the cursor
 
 /// Local player, selection and target for one cursor update.
-#[derive(Clone, Copy)]
 pub struct EeScreensCursorRead {
+    // The frame owns the world throughout one cursor update, including pick and release.
+    pub(super) token: ee_sim::world::WorldRead,
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,
     pub(crate) first: *mut c_void,
@@ -344,10 +345,9 @@ pub struct EeScreensCursorRead {
 }
 
 impl EeScreensCursorRead {
-    /// The reads of one `UpdateCursorKind`: the local player, its selected group and the group's first
-    /// unit (no target yet).
+    #[cfg(test)]
     pub(crate) fn new(player: *mut c_void, group: *mut c_void, first: *mut c_void) -> Self {
-        Self { player, group, first, target: core::ptr::null_mut() }
+        Self { token: ee_sim::world::WorldRead::begin(), player, group, first, target: core::ptr::null_mut() }
     }
 }
 
@@ -358,12 +358,10 @@ impl EeScreensCursorRead {
 pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> Option<i32> {
     use crate::screens::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView};
-    // SAFETY: the UI thread holds the world's read or write lock over the cursor's update
-    let t = crate::gamecpp::records::world_read();
-    let EeScreensCursorRead { player, group, first, target } = *read;
-    let unit = |h: *mut c_void| ee_sim::world::UnitView::of(&t, h as u64);
+    let EeScreensCursorRead { token: ref t, player, group, first, target } = *read;
+    let unit = |h: *mut c_void| ee_sim::world::UnitView::of(t, h as u64);
     let selected = || {
-        let g = GroupView::of(&t, group as u64)?;
+        let g = GroupView::of(t, group as u64)?;
         unit(g.unit_handle(a as usize) as *mut c_void)
     };
     let cargo = || selected()?.complex_unit()?.cargo(b as usize);
@@ -396,7 +394,7 @@ pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mu
             if owner.as_ref().map_or(0, |p| p.handle()) == player as u64 {
                 0
             } else {
-                let me = { PlayerView::of(&t, player as u64) };
+                let me = { PlayerView::of(t, player as u64) };
                 let id = owner.map_or(0, |p| p.id()) as usize;
                 if me.is_some_and(|p| p.enemy(id) != 0) {
                     1
@@ -417,7 +415,7 @@ pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mu
             target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32
         }
         EE_SCREENS_CURSOR_OP_T_COMPLEX => target().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(&t, group as u64).map_or(0, |g| g.len() as i32),
+        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(t, group as u64).map_or(0, |g| g.len() as i32),
         EE_SCREENS_CURSOR_OP_SEL_KIND => kind_flags(selected()),
         EE_SCREENS_CURSOR_OP_SEL_ATTACK => attack(selected()),
         EE_SCREENS_CURSOR_OP_SEL_BUILT => {

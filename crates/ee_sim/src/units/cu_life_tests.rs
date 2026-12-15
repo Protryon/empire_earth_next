@@ -48,8 +48,17 @@ impl CuHost for Mock {
         self.placement = Some(*m);
         self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
     }
+    fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
+        assert_eq!(source, 8);
+        self.copy_step([unit, 7], CopyStep::ProjectileStart);
+        Some(7)
+    }
+
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
+        if step == CopyStep::WaypointsAndBuildQueue {
+            self.record(Trace::CopyWaypoints, handles[0], handles[1], 0, 0, &mut [0.0; 4]);
+        }
         self.copies.push((self.log.len(), step));
         let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
         step.apply(&mut self.record, &self.source, limits);
@@ -105,7 +114,10 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(Trace::GoalClone, 40, 0, 41)
         .answer(Trace::Read(Query::Container), 0, 0, 90);
     let mut transferred = None;
-    copy_from(&mut h, 1, other, 8, |h| transferred = Some(h.log.len()));
+    assert!(copy_from(&mut h, 1, 8, |h, src, _| {
+        assert_eq!(src, other);
+        transferred = Some(h.log.len());
+    }));
     let transfer = transferred.expect("transfer called after movement");
     assert_eq!(h.count(Trace::CopyLocation), 1);
     assert_eq!(h.copies[1], (h.at(Trace::CopyLocation) + 1, CopyStep::State { same_size: true }));
@@ -121,6 +133,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         )
     );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
+    assert_eq!(h.copies[5], (h.at(Trace::CopyWaypoints) + 1, CopyStep::WaypointsAndBuildQueue));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::TakeOverLoad));
     assert!(transfer < h.at(Trace::GoalClone));
@@ -141,7 +154,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
     h.source.mHomeBase = Some(crate::ids::UnitId::from_parts(7, 1));
     h.source.mU0DC.x = 123.5;
     h.source.mIsDisabled = true;
-    copy_from(&mut h, 1, 7, 8, |_| {});
+    assert!(copy_from(&mut h, 1, 8, |_, _, _| {}));
     let dst = &h.record;
     assert_eq!((dst.mLastHitPoints, dst.mPower, dst.mFlightTime, dst.mReloadTimer), (75, 20, 20, 25));
     assert_eq!(dst.mHomeBase, h.source.mHomeBase);
@@ -152,7 +165,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
 #[test]
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let mut h = Mock::default();
-    copy_from(&mut h, 1, 7, 8, |_| {});
+    assert!(copy_from(&mut h, 1, 8, |_, _, _| {}));
     assert_eq!(h.copies[1].1, CopyStep::State { same_size: false });
     let ops: Vec<_> = h
         .log
@@ -399,6 +412,35 @@ fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
 }
 
 #[test]
+fn world_pulse_skips_expired_and_repeat_samples_and_rechecks_the_generation() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mIsTinted = true;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1).is_none());
+    world.units_mut().get_mut(key).unwrap().complex.mCloaked = 1250;
+    let sample = PulseSample::begin(UnitStep::new(&mut world, handle, false), 1000).unwrap();
+    let params = [1., 0., 0., 0., 0., 0.];
+    sample.finish(UnitStep::new(&mut world, handle, false), 500, params);
+    let palette = world.fanaticism_colors;
+    assert_eq!(palette.color, [0.5, 0., 0.]);
+    assert_eq!(palette.time, 1000);
+    world.units_mut().get_mut(key).unwrap().complex.mColor.red = 0.;
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1000).is_none());
+    assert_eq!(world.units().get(key).unwrap().complex.mColor.red, 0.5);
+    let pending = PulseSample::begin(UnitStep::new(&mut world, handle, false), 1250).unwrap();
+    assert!(PulseSample::begin(UnitStep::new(&mut world, handle, false), 1251).is_none());
+    let c = &world.units().get(key).unwrap().complex;
+    assert!(!c.mIsTinted);
+    assert_eq!(c.mCloaked, 0);
+    world.units_mut().remove(key);
+    let (_, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    pending.finish(UnitStep::new(&mut world, other, false), 500, params);
+    assert_eq!(world.fanaticism_colors, palette);
+}
+
+#[test]
 fn the_fanaticism_colour_pulses_once_a_tick() {
     let mut world = crate::World::new();
     let c = &mut world.fanaticism_colors;
@@ -563,4 +605,74 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }.apply_in(&mut world, [dst, src]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
+}
+
+#[test]
+fn copy_queues_preserves_absent_paths_and_clones_existing_ones() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (source, src) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (target, dst) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_mut(target).unwrap();
+    u.waypoints.insert(Box::default()).add([1.; 3], [0.; 3]);
+    u.complex.mBuildQueue.push(Default::default());
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    let u = world.units().get(target).unwrap();
+    assert!(u.complex.mBuildQueue.is_empty());
+    assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[1.; 3]]);
+    let u = world.units_mut().get_mut(source).unwrap();
+    u.waypoints.insert(Box::default()).add([2.; 3], [0.; 3]);
+    u.complex.mBuildQueue.push(Default::default());
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    let u = world.units_mut().get_mut(source).unwrap();
+    u.waypoints.as_mut().unwrap().clear();
+    u.complex.mBuildQueue.clear();
+    let u = world.units().get(target).unwrap();
+    assert_eq!(u.complex.mBuildQueue.len(), 1);
+    assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[2.; 3]]);
+}
+
+#[test]
+fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
+    use crate::units::step::UnitStep;
+    use crate::world::{player::Player, Unit};
+    let mut w = crate::World::new();
+    let p = crate::ids::PlayerId::new(1).unwrap();
+    w.set_player(p, Box::new(Player::new()));
+    let mut source = Box::new(Unit::new(true));
+    source.complex.mLastMapPosition.x = 4.5;
+    let (key, src) = w.units_mut().insert(source, true);
+    let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let same = UnitStep::new(&mut w, dst, false).copy_movement(src);
+    assert_eq!(same, PassengerTransfer::default());
+    assert_eq!(w.units().get(id).unwrap().complex.mLastMapPosition.x, 4.5);
+    w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(p);
+    let owners = UnitStep::new(&mut w, dst, false).copy_movement(src);
+    assert_eq!(owners, PassengerTransfer { player: w.player_handle(p), conversion: true });
+    w.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(p);
+    assert!(owners.conversion);
+    assert!(!UnitStep::new(&mut w, dst, false).copy_movement(src).conversion);
+    w.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    assert!(UnitStep::new(&mut w, dst, false).copy_movement(0).conversion);
+}
+
+#[test]
+fn copy_dispatch_uses_live_kinds_before_animation() {
+    use crate::units::{kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    use crate::world::Unit;
+    let mut w = crate::World::new();
+    let mut source = Box::new(Unit::new(true));
+    source.complex.mProjectileStart.x = 9.0;
+    source.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    let (src_id, src) = w.units_mut().insert(source, true);
+    let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), None);
+    w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(dst), Some(dst));
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(src));
+    w.units_mut().get_mut(src_id).unwrap().rts.mObjectKind.mValue = 0;
+    w.units_mut().get_mut(src_id).unwrap().complex.mProjectileStart.x = 12.0;
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(0));
+    assert_eq!(w.units().get(id).unwrap().complex.mProjectileStart.x, 9.0);
 }

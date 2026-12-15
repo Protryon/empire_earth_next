@@ -151,6 +151,11 @@ pub(crate) struct FormationStore {
 }
 
 impl FormationStore {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub(crate) fn new() -> Self {
         Self { next_id: 1, entries: HashMap::new() }
     }
@@ -302,11 +307,6 @@ pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut
     &mut world.formations.entries.get_mut(&formation).expect("live formation handle").fields
 }
 
-/// Runs `f` on the fields of the live formation `formation` (a [`formation_new`] handle).
-pub fn with_formation_fields_ref<R>(formation: u64, f: impl FnOnce(&EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(formation_fields_in(w, formation)))
-}
-
 /// Runs `f` mutably on the fields of the live formation `formation` (a [`formation_new`] handle).
 pub fn with_formation_fields<R>(formation: u64, f: impl FnOnce(&mut EeFormationFields) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(formation_fields_mut_in(w, formation)))
@@ -330,17 +330,48 @@ pub fn formation_arrange_in(world: &crate::World, formation: u64, group: u64) ->
     formation_place_in(world, formation, units)
 }
 
-pub(crate) enum Placement<'a> {
-    Group { group: u64, yaw: Option<f32> },
-    Path { formation: u64, units: &'a [u64] },
+/// A path request keeps its member order across all centres. Hold only the
+/// request's slice and copied geometry, never the World or a formation borrow.
+pub struct PathFormation<'a> {
+    recording: Arc<Recording>,
+    kind: i32,
+    min_radius: f32,
+    frame: EeFormationFrame,
+    radii: Vec<f32>,
+    units: &'a [u64],
 }
 
-/// Resolve the same formation and member list for both the update and placement.
-fn place_at_in(w: &mut crate::World, center: Vec3, placement: Placement<'_>) -> Vec<EeFormationUnitSlot> {
-    let (formation, yaw) = match placement {
-        Placement::Group { group, yaw } => (crate::units::group_obj::formation_of_in(w, group), yaw),
-        Placement::Path { formation, .. } => (formation, None),
-    };
+impl<'a> PathFormation<'a> {
+    pub(crate) fn new(w: &crate::World, formation: u64, units: &'a [u64]) -> Self {
+        let f = formation_fields_in(w, formation);
+        Self {
+            recording: w.recording.clone(),
+            kind: f.mType,
+            min_radius: f.mMinRadius,
+            frame: frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading),
+            radii: units.iter().map(|&unit| outer_radius_in(w, unit)).collect(),
+            units,
+        }
+    }
+}
+
+impl crate::units::group_obj::PathLayout for PathFormation<'_> {
+    fn positions(&self, center: Vec3) -> Vec<Vec3> {
+        let frame = EeFormationFrame { center, ..self.frame };
+        let slots = place(&self.recording, self.kind, self.min_radius, &frame, &self.radii, &|j, k| {
+            self.units[j] == self.units[k]
+        })
+        .unwrap_or_default();
+        debug_assert_eq!(slots.len(), self.units.len());
+        let mut positions: Vec<_> = slots.into_iter().map(|slot| slot.position).collect();
+        positions.resize(self.units.len(), [0.0; 3]);
+        positions
+    }
+}
+
+/// Active group placement persists its new centre and optional yaw.
+fn place_at_in(w: &mut crate::World, center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
+    let formation = crate::units::group_obj::formation_of_in(w, group);
     let fields = formation_fields_mut_in(w, formation);
     fields.mCenter = center;
     if let Some(yaw) = yaw {
@@ -349,15 +380,12 @@ fn place_at_in(w: &mut crate::World, center: Vec3, placement: Placement<'_>) -> 
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         fields.mOrientation = t.m;
     }
-    match placement {
-        Placement::Group { group, .. } => formation_arrange_in(w, formation, group),
-        Placement::Path { units, .. } => formation_place_in(w, formation, units),
-    }
+    formation_arrange_in(w, formation, group)
 }
 
 #[cfg(not(test))]
-pub(crate) fn place_at(center: Vec3, placement: Placement<'_>) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world_mut(|w| place_at_in(w, center, placement))
+pub(crate) fn place_at(center: Vec3, group: u64, yaw: Option<f32>) -> Vec<EeFormationUnitSlot> {
+    crate::world::game_hooks::with_world_mut(|w| place_at_in(w, center, group, yaw))
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
@@ -487,10 +515,46 @@ mod tests {
         assert_eq!(w.formations.entries[&shared].references, 2);
         formation_dereference_in(&mut w, shared);
         let center = [8.0, 9.0, 3.0];
-        assert!(place_at_in(&mut w, center, Placement::Path { formation: shared, units: &[] }).is_empty());
-        assert_eq!(formation_fields_in(&w, shared).mCenter, center);
+        use crate::units::group_obj::PathLayout;
+        let original = formation_fields_in(&w, shared).mCenter;
+        assert!(PathFormation::new(&w, shared, &[]).positions(center).is_empty());
+        assert_eq!(formation_fields_in(&w, shared).mCenter, original);
         replace_in(&mut w, shared, FormationSource::Shared(0));
         assert!(w.formations.entries.is_empty());
+    }
+
+    #[test]
+    fn projecting_a_path_matches_place_without_writing_the_shared_frame() {
+        use crate::units::group_obj::PathLayout;
+        let mut w = crate::World::new();
+        let mut members = Vec::new();
+        for (id, radius) in [1.0, 0.25, 0.75].into_iter().enumerate() {
+            let class_id = crate::ids::ClassId::new(id as u16);
+            let mut class = crate::world::unit_class::UnitClass::new();
+            class.fields.mOuterCollisionSphere = radius;
+            w.unit_classes_mut().insert(class_id, class);
+            let mut unit = Box::new(crate::world::unit::Unit::new(true));
+            unit.unit.mUnitClass = Some(class_id);
+            members.push(w.units_mut().insert(unit, false).1);
+        }
+        members.push(members[0]);
+        for kind in 0..=7 {
+            let f = formation_new_in(&mut w, kind);
+            let reference = formation_new_in(&mut w, kind);
+            for handle in [f, reference] {
+                let fields = formation_fields_mut_in(&mut w, handle);
+                fields.mHeading = 0.75;
+                fields.mMinRadius = 2.5;
+                fields.mCenter = [11.5, 12.5, 0.0];
+            }
+            let layout = PathFormation::new(&w, f, &members);
+            for center in [[5.5, 6.5, 0.0], [9.5, 12.5, 0.0]] {
+                formation_fields_mut_in(&mut w, reference).mCenter = center;
+                let slots = formation_place_in(&w, reference, &members);
+                assert_eq!(layout.positions(center), slots.iter().map(|s| s.position).collect::<Vec<_>>());
+                assert_eq!(formation_fields_in(&w, f).mCenter, [11.5, 12.5, 0.0]);
+            }
+        }
     }
 
     #[test]
@@ -498,10 +562,9 @@ mod tests {
         let mut w = crate::World::new();
         let f = formation_new_in(&mut w, 6);
         let g = w.groups_mut().alloc(crate::world::Group { formation: f, ..Default::default() }).to_raw();
-        let first = Placement::Group { group: g, yaw: Some(0.25) };
-        place_at_in(&mut w, [0.0; 3], first);
+        place_at_in(&mut w, [0.0; 3], g, Some(0.25));
         let orientation = formation_fields_in(&w, f).mOrientation;
-        place_at_in(&mut w, [1.0; 3], Placement::Group { group: g, yaw: None });
+        place_at_in(&mut w, [1.0; 3], g, None);
         let fields = formation_fields_in(&w, f);
         assert_eq!(fields.mCenter, [1.0; 3]);
         assert_eq!(fields.mHeading, 0.25);

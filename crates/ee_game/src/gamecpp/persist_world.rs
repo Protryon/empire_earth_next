@@ -154,14 +154,14 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
     f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
     f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
     f.mC36 = 0;
-    super::teams::helper_from_world(helper);
+    let ids = super::teams::helper_from_world(helper);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
     f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
     f.mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
     f.mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
-    f.mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
-    f.mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
+    f.mTownIDCounter = ids.town;
+    f.mHerdIDCounter = ids.herd;
     f.mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
 }
 
@@ -407,7 +407,9 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
-                crate::physics::after_load_rust(Box::new(ee_sim::units::town_save::ee_units_towns_clear));
+                crate::physics::after_load_world_rust(ee_sim::world::game_hooks::WorldFixup::Apply(Box::new(
+                    ee_sim::units::town_save::clear_pending,
+                )));
             }
             r as i64
         }
@@ -525,11 +527,11 @@ impl WorldHost for PwCtx {
     fn forest_size(&self, forest: u64) -> usize {
         cm_io::area_tile_count(forest) as usize
     }
-    fn ai_schedule(&self) -> (u32, u32, u32) {
+    fn ai_schedule(&self) -> SavedSchedule {
         schedule::snapshot()
     }
-    fn set_ai_schedule(&mut self, next: u32, time: u32) {
-        schedule::restore(next, time);
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
+        schedule::queue_restore(saved);
     }
     fn tile_count(&self) -> u32 {
         let m = map();
@@ -592,8 +594,8 @@ impl WorldHost for PwCtx {
         }
         ghost
     }
-    fn dereference(&mut self, unit: u64) {
-        super::unit_dereference(unit as P);
+    fn after_load_ghosts(&mut self) {
+        crate::physics::after_load_ghosts();
     }
     fn player_count(&self) -> u32 {
         num_players()

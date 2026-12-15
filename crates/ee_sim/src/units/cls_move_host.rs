@@ -45,8 +45,15 @@ impl MoveHost for ClsGame {
     fn cx(&mut self, obj: u64) -> crate::world::unit_fields::EeUnitsComplexUnitFields {
         crate::units::rec::with_unit(obj, |u| u.complex.clone()).unwrap_or_default()
     }
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
+    fn edit_motion(
+        &mut self,
+        obj: u64,
+        f: impl FnOnce(
+            &crate::world::unit_fields::EeUnitsUnitFields,
+            &mut crate::world::unit_fields::EeUnitsComplexUnitFields,
+        ),
+    ) {
+        crate::units::rec::with_unit_mut(obj, |u| f(&u.unit, &mut u.complex));
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
         crate::units::host_fwd::with_unit_and_class(obj, |_, _, cls| cls.map(|c| c.fields))
@@ -147,14 +154,10 @@ impl MoveHost for ClsGame {
         if attacker != 0 {
             crate::units::cu_fwd_view::unit_dereference(attacker);
         }
-        self.edit_cx(unit, &mut |cx| cx.mLastAttacker = None);
+        self.edit_cx(unit, |cx| cx.mLastAttacker = None);
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        if goal == 0 {
-            0
-        } else {
-            i32::from(goal_obj::goal_kind_at(goal as usize))
-        }
+    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
+        goal_obj::goal_base(goal).unwrap_or_default()
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -178,15 +181,6 @@ impl MoveHost for ClsGame {
         );
         point(p)
     }
-    fn goal_flag(&mut self, goal: u64, b1d: bool) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            if b1d {
-                goal_obj::goal_b1d_in(w, goal)
-            } else {
-                goal_obj::goal_b1c_in(w, goal)
-            }
-        })
-    }
     fn add_path_attempts(&mut self, goal: u64, n: i32) {
         crate::world::game_hooks::with_world_mut(|w| goal_obj::goal_add_path_attempts_in(w, goal, n));
     }
@@ -199,11 +193,8 @@ impl MoveHost for ClsGame {
     fn attack_target(&mut self, goal: u64) -> u64 {
         rec::complex_handle(crate::combat::goal_attack::attack_of(goal).target)
     }
-    fn auto_waypoint(&mut self, goal: u64) -> bool {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).auto_waypoint
-    }
-    fn group_path_state(&mut self, goal: u64) -> u8 {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).group_path_state
+    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal {
+        crate::units::goal_calls::ee_units_location_goal_of(goal)
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
         crate::units::goal_calls::set_group_path_state(goal, state);
@@ -264,10 +255,10 @@ impl MoveHost for ClsGame {
         crate::units::uc_rest::game::distance_3d(unit, [p.x, p.y, p.z])
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
-        self.edit_cx(unit, &mut |cx| cx.mBoundedPathTiles.clear());
+        self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
     }
     fn push_bounded_tile(&mut self, unit: u64, tile: Tile) {
-        self.edit_cx(unit, &mut |cx| {
+        self.edit_cx(unit, |cx| {
             cx.mBoundedPathTiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: tile[0], mY: tile[1] })
         });
     }
@@ -296,9 +287,6 @@ impl MoveHost for ClsGame {
         }
         *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();
     }
-    fn set_velocity(&mut self, unit: u64, v: f32) {
-        rec::with_unit_mut(unit, |u| crate::units::cu_inline::ee_units_cu_set_velocity(&u.unit, &mut u.complex, v));
-    }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
     }
@@ -312,7 +300,7 @@ impl MoveHost for ClsGame {
         crate::units::waypoints::cancel_paths(unit);
     }
     fn set_initial_contact_location(&mut self, unit: u64, p: Ge3DPoint) {
-        self.edit_cx(unit, &mut |cx| {
+        self.edit_cx(unit, |cx| {
             if cx.mInitialContactLocation != p {
                 cx.mInitialContactLocation = p;
             }

@@ -13,6 +13,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+#[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
 
@@ -226,8 +227,8 @@ pub trait Host {
     fn unit_clear_goals(&mut self, unit: u32);
     /// `unit->mHitPoints` read on the object, for a unit the store does not hold
     fn object_hit_points(&mut self, unit: u32) -> i32;
-    /// A player object's diplomacy table (`players`), None when it has none.
-    fn player_record(&mut self, player: u64) -> Option<PlayerRecord>;
+    /// The target owner's stance towards the acting player, looked up in one table snapshot.
+    fn hostile_to(&mut self, owner: u64, player: u64) -> bool;
     /// `player->mActiveGroup` (null: none)
     fn player_selection(&mut self, player: HostRef) -> HostRef;
     /// `EEIsSeenBy(unit, player, true)`, read on the objects
@@ -317,14 +318,10 @@ pub trait Host {
     fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool);
     /// `player->mHackUnitClass`
     fn player_hack_class(&mut self, player: HostRef) -> i32;
-    /// `EEUnitClassCount()`
-    fn unit_class_count(&mut self) -> usize;
     /// `gUnitClassTable[unit_type]`'s `mCategory` and `IsLandBuilding()`, None for no class
     fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)>;
-    /// `gWorld.mPlayers[player_id]->mUnitClassUpgrades[the class's type]->mScale`
-    fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32;
-    /// `gWorld.GetMap()->GetTile(x, y) != NULL`
-    fn map_has_tile(&mut self, x: i64, y: i64) -> bool;
+    /// A lower-left corner when the player's class footprint fits the published map.
+    fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]>;
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64);
@@ -452,10 +449,21 @@ pub mod game {
             crate::units::store::with_store(|s| s.get(id).copied())
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
-            // the group object's units as ids (0xffffffff for none)
-            // SAFETY: a live group the host handed out
-            let units = go::units(grp(group));
-            *out = units.into_iter().map(|u| if u == 0 { u32::MAX } else { GameGroups.unit(u).id }).collect();
+            // Freeze all IDs before an order can change membership.
+            *out = GameGroups.inspect(|world, _| {
+                let Some(group) = world.groups().get_raw(grp(group) as u64) else { return Vec::new() };
+                group
+                    .units
+                    .iter()
+                    .map(|&member| {
+                        if member == 0 {
+                            u32::MAX
+                        } else {
+                            world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+                        }
+                    })
+                    .collect()
+            });
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
@@ -582,7 +590,7 @@ pub mod game {
             pg::game_insert_at(route, x, y, player_id(player), object as usize as u64)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            href(uh::unit_goal_patrol_route(&mut UhGame::default(), unit))
+            href(crate::units::grp_fwd_view::unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
             pg::game_add_point(route.0 as usize as u64, x, y, player_id(player))
@@ -704,7 +712,7 @@ pub mod game {
             uh::unit_start_action(&mut UhGame::default(), unit, action)
         }
         fn unit_load_farm(&mut self, unit: u32) -> u32 {
-            uh::unit_load_farm(&mut UhGame::default(), unit)
+            crate::units::grp_fwd_view::unit_load_farm(unit)
         }
         fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
             uh::farm_drop_sites(&mut UhGame::default(), farm, out)
@@ -819,8 +827,9 @@ pub mod game {
         fn object_hit_points(&mut self, unit: u32) -> i32 {
             view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
         }
-        fn player_record(&mut self, player: u64) -> Option<PlayerRecord> {
-            crate::units::players::with_players(|p| p.get(player).copied())
+        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
+            use crate::units::player::PlayerQuery;
+            crate::units::players::HostileTo(player).query(owner)
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
@@ -1054,23 +1063,19 @@ pub mod game {
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
-        fn unit_class_count(&mut self) -> usize {
-            read_world_view(|t| crate::world::view::ClassView::count(t))
-        }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
             read_world_view(|t| {
                 let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
                 Some((c.unit_class().fields.mCategory, c.land_building()))
             })
         }
-        fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
-            crate::units::host_fwd::placement_upgrade(player_id, crate::units::uh_body::Creation::Unit(unit_type))
-                .map_or(0.0, |u| u.scale)
-        }
-        fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
-            read_world_view(|t| {
-                crate::world::WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some()
-            })
+        fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
+            crate::units::host_fwd::placement_upgrade(
+                player_id,
+                crate::units::uh_body::Creation::Unit(unit_type),
+                Some(center),
+            )
+            .origin
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)
@@ -1693,8 +1698,8 @@ pub(crate) mod tests {
             self.calls.push(Call::ObjectHitPoints(unit));
             self.object_hp.get(&unit).copied().unwrap_or(0)
         }
-        fn player_record(&mut self, player: u64) -> Option<PlayerRecord> {
-            self.players.get(&player).copied()
+        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
+            crate::units::players::hostile_to(&self.players, owner, player)
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             self.calls.push(Call::PlayerSelection(player));
@@ -1852,17 +1857,16 @@ pub(crate) mod tests {
         fn player_hack_class(&mut self, _player: HostRef) -> i32 {
             self.hack_class
         }
-        fn unit_class_count(&mut self) -> usize {
-            self.class_count
-        }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
+            if unit_type as u32 as usize >= self.class_count {
+                return None;
+            }
             self.classes.get(&unit_type).copied()
         }
-        fn player_class_scale(&mut self, _player_id: i64, _unit_type: i32) -> f32 {
-            self.scale
-        }
-        fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
-            (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
+        fn building_origin(&mut self, _player_id: i64, _unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
+            crate::units::hack::building_origin(center, self.scale, |x, y| {
+                (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
+            })
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));

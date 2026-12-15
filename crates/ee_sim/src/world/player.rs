@@ -44,7 +44,7 @@ pub struct Player {
     pub buckets: EePlayerUnitBuckets,
     pub civilization: EeGameCivFields,
     pub statistics: EeUnitsPlayerStatistics,
-    /// Owned player statistics series (pointed to by `statistics.mStats` for transitional FFI readers).
+    /// Owned player statistics series.
     pub stats_store: Box<crate::units::player_stats::EeUnitsPlayerStats>,
     pub events: EeUnitsPlayerEventList,
     /// Player-owned lists, including off-map units.
@@ -57,11 +57,6 @@ pub struct Player {
 
 impl Default for Player {
     fn default() -> Self {
-        let mut stats_store = Box::new(crate::units::player_stats::EeUnitsPlayerStats::default());
-        let statistics = EeUnitsPlayerStatistics {
-            mStats: crate::units::player_stats::PlayerStatsHandle::from_ptr(&mut *stats_store),
-            ..EeUnitsPlayerStatistics::default()
-        };
         Self {
             ai_session: None,
             kind: EeUnitsPlayerKind::default(),
@@ -72,8 +67,8 @@ impl Default for Player {
             names: EeUnitsPlayerNames::default(),
             buckets: [Default::default(); EE_UNITS_PLAYER_UNIT_BUCKETS],
             civilization: EeGameCivFields::default(),
-            statistics,
-            stats_store,
+            statistics: EeUnitsPlayerStatistics::default(),
+            stats_store: Box::default(),
             events: EeUnitsPlayerEventList::default(),
             lists: None,
             group_lists: None,

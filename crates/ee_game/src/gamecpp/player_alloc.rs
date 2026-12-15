@@ -37,19 +37,14 @@ mod game {
         player.statistics.mName = WideText::new();
         player.events =
             ee_sim::units::player_events::EeUnitsPlayerEventList::new(crate::gamecpp::player_hosts::Alerts::load());
+        if name != 0 {
+            player.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
+            player.rts.mPlayerID = id;
+            player.rts.mSaveVisMap = id != 0;
+        }
         let pv = std::ptr::from_mut(&mut *player).cast::<c_void>();
         let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
-        // the constructor's body
         ee_sim::units::player::ee_units_player_set_host(&crate::gamecpp::player_hosts::Services);
-        if name != 0 {
-            let name = crate::gamecpp::wstr::bytes(name);
-            with_player_mut(p as u64, |pl| {
-                pl.names.mName.assign_bytes(&name);
-                pl.rts.mPlayerID = id;
-                pl.rts.mSaveVisMap = id != 0;
-            })
-            .expect("registered player");
-        }
         ee_sim::units::player_body::construct(
             &mut ee_sim::units::group_host::GameGroups,
             p as u64,
@@ -83,10 +78,9 @@ mod game {
         }
         with_player_mut(pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain).expect("registered player");
         ee_sim::units::player_body::destroy(&mut ee_sim::units::group_host::GameGroups, p as u64);
-        ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
         // Detach the allocation before releasing its owned resources. Audio
         // cleanup may re-enter the game and must not hold a World borrow.
-        let Some(mut pl) = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p)) else {
+        let Some(mut pl) = crate::sim_world::with_world_mut(|w| ee_sim::units::us_fill::detach_player(w, p)) else {
             return;
         };
         pl.events.shutdown();

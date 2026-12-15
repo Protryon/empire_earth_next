@@ -6,25 +6,7 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::units::patrol_group as pg;
-use ee_sim::units::player_lists::{player_list, player_town_snapshots, PlayerList};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
-
-/// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
-fn pg_id(group: usize) -> i64 {
-    i64::from(pg::group_id(group as u64))
-}
-
-/// A patrol group's town and loop flags.
-fn pg_flags(group: usize) -> (i64, i64) {
-    let f = pg::group_fields(group as u64);
-    (i64::from(f.is_town_patrol), i64::from(f.is_loop))
-}
-
-/// A patrol group's points (complex units; 0: none).
-fn pg_points(group: usize) -> Vec<usize> {
-    pg::group_points(group as u64).into_iter().map(|p| p as usize).collect()
-}
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -414,39 +396,28 @@ fn dump_players(o: &mut Out) {
         }
         s.push('\n');
         // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        for (tf, hull) in player_town_snapshots(p as u64) {
-            let group = tf.mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64;
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(p as u64);
+        for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
-                ld(tf.mTownID as i64),
-                ld(tf.mNumUnits as i64),
-                if group != 0 { ld(pg_id(group as usize)) } else { -1 }
+                town.id,
+                town.units,
+                town.patrol.map_or(-1, |id| id as i32)
             ));
-            for point in hull {
+            for point in town.hull {
                 s.push_str(&format!("{},{} ", ld(point.x as i64), ld(point.y as i64)));
             }
             s.push('\n');
         }
-        for group in player_list(p as u64, PlayerList::Patrols) {
-            let group = group as usize;
-            if group == 0 {
-                continue;
-            }
+        for group in snapshot.patrols {
             s.push_str(&format!(
                 "PATROL {i} {} town={} loop={} points=",
-                lu(pg_id(group)),
-                pg_flags(group).0,
-                pg_flags(group).1
+                group.id,
+                u8::from(group.town),
+                u8::from(group.is_loop)
             ));
-            for point in pg_points(group) {
-                if point != 0 {
-                    s.push_str(&format!(
-                        "{}@{},{} ",
-                        lu(gc::unit_id(point)),
-                        ld(crate::gamecpp::records::rts(point).mTileX as i64),
-                        ld(crate::gamecpp::records::rts(point).mTileY as i64)
-                    ));
-                }
+            for (id, x, y) in group.points {
+                s.push_str(&format!("{id}@{x},{y} "));
             }
             s.push('\n');
         }
@@ -485,15 +456,6 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
 /// `(unsigned)goal->mKind`
 fn goal_kind(goal: usize) -> u32 {
     u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
-}
-
-/// A unit's id (0: none).
-fn unit_id(u: usize) -> u32 {
-    if u == 0 {
-        0
-    } else {
-        gc::unit_id(u) as u32
-    }
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -542,7 +504,9 @@ fn dump_unit(o: &mut Out, u: usize) {
         i64::from(r.mIsPathDone),
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
-        unit_id(crate::gamecpp::records::unit_handle_opt(r.mBlockingUnit))
+        r.mBlockingUnit
+            .and_then(|id| gc::records::read_unit(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID)))
+            .unwrap_or(0)
     ));
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",
@@ -574,24 +538,17 @@ fn dump_unit(o: &mut Out, u: usize) {
     s.push_str("\n  refs contacts=");
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
-    let (attacker_h, owner_h, holder_h) = crate::gamecpp::records::with_units(|units| {
-        units.get_by_handle(x as u64).map_or((0, 0, 0), |u| {
-            append_contacts(&mut s, units, u);
-            (
-                units.handle_of_opt(u.complex.mLastAttacker) as usize,
-                units.handle_of_opt(u.complex.mOwner) as usize,
-                units.handle_of_opt(u.complex.mHolder) as usize,
-            )
-        })
-    });
-    s.push_str(&format!(
-        " attacker={} owner={} holder={} ae={}/{}",
-        unit_id(attacker_h),
-        unit_id(owner_h),
-        unit_id(holder_h),
-        ae as u64,
-        affecting as u64
-    ));
+    let [attacker, owner, holder] = gc::records::read_unit(gc::records::UnitKey::Handle(x), |world, unit| {
+        let units = world.units();
+        append_contacts(&mut s, units, unit);
+        let cx = &unit.complex;
+        Some(
+            [cx.mLastAttacker, cx.mOwner, cx.mHolder]
+                .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+        )
+    })
+    .unwrap_or_default();
+    s.push_str(&format!(" attacker={attacker} owner={owner} holder={holder} ae={}/{}", ae as u64, affecting as u64));
     for a in 0..affecting {
         s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a]))));
     }

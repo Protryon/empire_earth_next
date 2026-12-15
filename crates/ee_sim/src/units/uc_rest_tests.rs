@@ -61,15 +61,12 @@ impl UcRestRust for Mock {
     fn elevation_launcher(&mut self, _: u32) -> bool {
         self.rest.applies
     }
-    fn launcher_category(&mut self, unit: u64) -> u32 {
+    fn launcher_elevation(&mut self, unit: u64) -> (u32, f32) {
         self.rest.launcher_reads.push(unit);
-        7
+        (7, 6.)
     }
     fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
         (attacker, target) == (7, 11)
-    }
-    fn launch_height(&mut self, _: u64) -> f32 {
-        6.
     }
     fn elevation_value(&mut self, row: i64) -> f32 {
         self.rest.elevation_rows.push(row);
@@ -166,7 +163,7 @@ impl UcRestRust for Mock {
     ) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_| ()).is_some());
+        assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_, _| ()).is_some());
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 
@@ -443,10 +440,10 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mCreationSound = SoundObjectHandle::from_raw(23);
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
-    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
-    let upgrade = new_upgrade(Some(crate::ids::ClassId::new(0)));
+    let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
+    let upgrade = new_upgrade(handles[0]);
     let mut h = Mock::default();
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.total_cost = 79).unwrap();
+    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, _| u.total_cost = 79).unwrap();
     upgrade_init(&mut h, upgrade);
     assert_eq!(
         h.args(-6),
@@ -496,4 +493,52 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
     edit.apply_in(&mut world, target).unwrap();
     let angles: Vec<_> = world.units().get(id).unwrap().complex.mOrbitals.iter().map(|o| o.angle).collect();
     assert_eq!(angles, [4.0 - TWO_PI, -4.0 + TWO_PI, PI, 1.0]);
+}
+
+#[test]
+fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
+    let mut world = crate::World::new();
+    let table = world.unit_classes_mut();
+    for (index, unit_type, domains, selectable) in [(1, 99, 0x81, true), (2, 12, 1, false), (3, 17, 4, true)] {
+        let mut c = crate::world::UnitClass::new();
+        c.fields.mUnitType = unit_type;
+        c.fields.mDomains = domains;
+        c.fields.mIsScenarioSelectable = selectable;
+        table.insert(crate::ids::ClassId::new(index), c);
+    }
+    for index in [3, 2, 4, 1] {
+        table.push_sorted_type(crate::ids::ClassId::new(index));
+    }
+    assert_eq!(
+        ScenarioUnitCatalog::collect(table).favorites(),
+        [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
+    );
+}
+
+#[test]
+fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero() {
+    let mut table = crate::world::UnitClassTable::new();
+    for (slot, category, selectable) in [(1, 9, true), (3, 12, true), (5, 0, false), (7, 0, true), (9, 1, true)] {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = category;
+        class.fields.mIsScenarioSelectable = selectable;
+        class.fields.mNameStringID = 100 + i32::from(slot);
+        table.insert(ClassId::new(slot), class);
+    }
+    table.push_sorted_type(ClassId::new(9));
+    table.push_sorted_type(ClassId::new(1));
+    let mut expected = [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ClassId::new(id), name));
+    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
+
+    let catalog = ScenarioUnitCatalog::collect(&table);
+    assert_eq!(catalog.class_name(5), Some(105));
+    assert_eq!(catalog.class_name(-1), None);
+    assert_eq!(catalog.class_name(8), None);
+    assert_eq!(catalog.class_name(65543), None);
+    let mut zero = crate::world::UnitClass::new();
+    zero.fields.mNameStringID = 42;
+    zero.fields.mIsScenarioSelectable = true;
+    table.insert(ClassId::new(0), zero);
+    expected[0].1 = Some(42);
+    assert_eq!(ScenarioUnitCatalog::collect(&table).objects(), expected);
 }

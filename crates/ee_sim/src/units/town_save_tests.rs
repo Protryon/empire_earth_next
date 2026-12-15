@@ -60,9 +60,6 @@ impl TownHost for Mock {
     fn counter(&self) -> i32 {
         self.counter
     }
-    fn set_counter(&mut self, counter: i32) {
-        self.counter = counter;
-    }
     fn players(&self) -> u32 {
         self.towns.len() as u32
     }
@@ -136,7 +133,11 @@ fn a_save_loads_back_as_pending_towns() {
     let mut r = Mock { file: w.file.clone(), bytes: w.bytes.clone(), ..Default::default() };
     let (result, pending) = load(&mut r, true);
     assert_eq!(result, OK);
-    let pending = pending.unwrap();
+    let mut arena = crate::World::new();
+    arena.pending_towns = pending.map(std::sync::Arc::new);
+    let pending = arena.pending_towns.clone().unwrap();
+    clear_pending(&mut arena);
+    assert!(arena.pending_towns.is_none());
     assert_eq!(pending.counter, 41);
     assert!(!pending.players.contains_key(&0), "a player without towns has no entry");
     assert_eq!(pending.players[&1], vec![town(7, &[(1, 2), (3, 4)], &[9, 8]), town(8, &[(5, 6)], &[])]);
@@ -189,6 +190,7 @@ fn rebuilt_towns_take_the_saved_ids_and_order_by_hull() {
         areas: false,
     };
     let mut w = world();
+    restore_counter(&mut w.counter, Some(&pending));
     apply(&mut w, Some(&pending), 1);
     assert_eq!(w.counter, 50);
     let ids: Vec<i32> = w.towns[1].iter().map(|t| t.as_ref().unwrap().id).collect();
@@ -200,11 +202,36 @@ fn rebuilt_towns_take_the_saved_ids_and_order_by_hull() {
         ..pending
     };
     let mut w = world();
+    restore_counter(&mut w.counter, Some(&pending));
     apply(&mut w, Some(&pending), 1);
     let ids: Vec<i32> = w.towns[1].iter().flatten().map(|t| t.id).collect();
     assert_eq!(ids, [31, 8]);
     assert!(w.log[0].contains("player 1 rebuilt 2 towns, 1 of the 2 saved ones"));
     let mut w = world();
+    restore_counter(&mut w.counter, None);
     apply(&mut w, None, 1);
     assert_eq!(w.counter, 41, "nothing pending: the counter is the game's");
+}
+
+#[test]
+fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
+    let mut w = crate::World::new();
+    w.area_ids.town = 90;
+    w.area_ids.herd = 17;
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 4;
+    let p = w.register_unplaced_player(player);
+    w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: 12, ..Default::default() }));
+    assert!(prepare(&mut w, 0, true).is_none());
+    let staged = prepare(&mut w, p, false).unwrap();
+    assert_eq!(staged.player, 4);
+    assert_eq!(w.area_ids.town, 90);
+    let applied = prepare(&mut w, p, true).unwrap();
+    assert_eq!(w.area_ids.town, 12);
+    assert_eq!(w.area_ids.herd, 17);
+    clear_pending(&mut w);
+    assert_eq!(applied.towns.unwrap().counter, 12);
+    w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: -1, ..Default::default() }));
+    assert!(prepare(&mut w, p, true).is_some());
+    assert_eq!(w.area_ids.town, 12);
 }

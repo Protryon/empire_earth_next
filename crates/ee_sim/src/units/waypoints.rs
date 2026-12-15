@@ -275,6 +275,33 @@ fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map
     false
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum WaypointSource {
+    Group(Option<u64>),
+    Individual { forced: bool },
+}
+
+/// Each inserted goal may change the unit's current command. Resolve its
+/// argument afresh. Group paths recheck the original goal on each insertion,
+/// while individual paths retain the flag from the start of the request.
+fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (bool, bool) {
+    let goals = world.goals();
+    let arg = world
+        .units()
+        .get_by_handle(unit)
+        .and_then(|u| u.complex.mGoalState)
+        .and_then(|id| goals.get(id))
+        .is_some_and(|g| g.b1c);
+    let forced = match source {
+        WaypointSource::Individual { forced } => forced,
+        WaypointSource::Group(original) => matches!(
+            original.and_then(|g| goals.kind_state(g)),
+            Some(crate::world::goal::GoalKind::Location(l)) if l.forced_move
+        ),
+    };
+    (arg, forced)
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
@@ -485,20 +512,19 @@ mod game {
     }
 
     /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub fn new_auto_waypoint(at: [f32; 3], arg: bool, forced: bool) -> u64 {
-        let goal = goal_obj::goal_new(crate::units::location::GOAL_LOCATION, arg);
+    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
+        use crate::units::location::GOAL_LOCATION;
+        let (goal, forced) = goal_obj::allocate(|world| {
+            let (arg, forced) = waypoint_flags(world, unit, source);
+            Some((GOAL_LOCATION, arg, forced))
+        })
+        .expect("waypoints need no target");
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = i64::from(forced);
         io.i[2] = 1;
         io.f[..3].copy_from_slice(&at);
-        goal_call(GoalAction::NewLocation, goal, 0, Some(&mut io));
+        goal_obj::initialize(goal, GOAL_LOCATION, GoalAction::NewLocation, (0, 0), &mut io);
         goal
-    }
-
-    fn set_group_path_state(goal: u64, state: u8) {
-        let mut r = crate::units::location::get(goal);
-        r.group_path_state = state;
-        crate::units::location::put(goal, r);
     }
 
     fn goal_kind(g: u64) -> u8 {
@@ -550,7 +576,7 @@ mod game {
                 }
             }
         } else if location {
-            set_group_path_state(goal, 3);
+            crate::units::goal_calls::set_group_path_state(goal, 3);
         }
         if !keep_attack {
             let (queued, back) = main_queue(unit);
@@ -568,10 +594,7 @@ mod game {
                 distance_squared(sector_center(start), sector_center(s)) < 2
             });
             for p in kept.iter().rev() {
-                let current = goal_of(unit);
-                let arg = current != 0 && goal_obj::goal_b1c(current);
-                let forced = location && crate::units::location::get(goal).forced_move;
-                let g = new_auto_waypoint(*p, arg, forced);
+                let g = new_auto_waypoint(unit, WaypointSource::Group(location.then_some(goal)), *p);
                 if !keep_attack {
                     crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
                     replaced = true;
@@ -599,7 +622,7 @@ mod game {
                 }
             }
             if k == GOAL_LOCATION {
-                set_group_path_state(current, 4);
+                crate::units::goal_calls::set_group_path_state(current, 4);
             }
         }
         prepare_to_move(unit);

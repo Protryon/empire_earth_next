@@ -31,7 +31,6 @@ mod sys {
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
     pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
-    pub(crate) use ee_sim::units::script::ee_units_script_find;
 }
 
 #[inline]
@@ -187,20 +186,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h as u64, [c.f[0], c.f[1], c.f[2]]);
             0
         }
-        Op::PatrolAction => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            let uc = rec::unit_class(c.h as usize);
-            if uc == 0 {
-                return Some(0);
-            }
-            let script = rec::uc_links(uc).mAIScript.raw();
-            if script == 0 {
-                return Some(0);
-            }
-            i64::from(sys::ee_units_script_find(script as u64, K_ACTION_GET_NEXT_PATROL_POINT) != 0)
-        }
+        Op::PatrolAction => rec::read_unit(rec::UnitKey::Handle(c.h as usize), |world, unit| {
+            let class = world.class(unit.unit.mUnitClass?)?;
+            Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+        })
+        .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
             if rec::g_rts().mMap.is_null() {
@@ -453,13 +443,10 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 rec::physics_obj(phys as usize).members.mInputMessagesProcessed as i64
             }
         }
-        O::DmCxCommand => {
-            if p == 0 {
-                return Some(-1);
-            }
-            let cmd = ee_sim::ids::ActionHandle::opt_raw(rec::cx(p).mCommand);
-            ee_sim::units::script::action_kind(cmd as u64).map_or(-1, |kind| i64::from(kind as i32))
-        }
+        O::DmCxCommand => rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+            ee_sim::units::script::registered_command(world, unit.complex.mCommand)
+        })
+        .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
             let Some(effect) = unit_effect(p, a[0], true) else { return Some(0) };
             let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(effect).mUnit);
@@ -733,19 +720,19 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             sys::ee_units_ghost_create(a[0] as i32 as i64, pl, f[2], 0);
             0
         }
-        O::GhostLocationToTile => {
+        O::GhostLocationToTile | O::GhostSetFarmSlot => {
             if p == 0 {
                 return Some(0);
             }
             // p is the ghost's id (`to_raw`): its tile worked out from a copy, then stored
-            let Some(g) = rec::ghost(p as u64) else { return Some(0) };
-            let (mut x, mut y) = (g.fields.mTileX, g.fields.mTileY);
-            ee_sim::units::uck_dispatch::game::location_to_tile(
-                g.fields.class_handle(),
-                [f[0], f[1], f[2]],
-                &mut x,
-                &mut y,
-            );
+            let ghost = rec::ghost(p as u64);
+            let [mut x, mut y] = ghost.as_ref().map_or([0, 0], |g| [g.fields.mTileX, g.fields.mTileY]);
+            if matches!(op, O::GhostSetFarmSlot) {
+                [x, y] = ee_sim::units::uu_ffi::slot_tile(x, y, a[0] as i32);
+            } else {
+                let Some(g) = ghost else { return Some(0) };
+                ee_sim::units::uck_dispatch::game::location_to_tile(g.class.handle, [f[0], f[1], f[2]], &mut x, &mut y);
+            }
             ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| (g.fields.mTileX, g.fields.mTileY) = (x, y));
             0
         }
@@ -763,35 +750,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 rec::saved(p).mEnemies[a[0] as usize] as i32 as i64
             }
         }
-        O::GhostUnitType => {
-            if p == 0 {
-                return Some(0);
-            }
-            let uc = rec::ghost(p as u64).map_or(0, |g| g.fields.class_handle()) as usize;
-            if uc == 0 {
-                0
-            } else {
-                rec::uc(uc).mUnitType as i32 as i64
-            }
-        }
-        O::GhostTileSize => {
-            if p == 0 {
-                return Some(0);
-            }
-            let uc = rec::ghost(p as u64).map_or(0, |g| g.fields.class_handle()) as usize;
-            if uc == 0 {
-                0
-            } else {
-                rec::uc(uc).mTileSize as i64
-            }
-        }
-        O::GhostSetFarmSlot => {
-            if p == 0 {
-                return Some(0);
-            }
-            ee_sim::units::ghost_more::move_to_farm_slot(p as u64, a[0] as i32);
-            0
-        }
+        O::GhostUnitType => rec::ghost(p as u64).map_or(0, |g| g.class.kind),
+        O::GhostTileSize => rec::ghost(p as u64).map_or(0, |g| g.class.size),
         #[cfg(not(test))]
         O::SeaNew => {
             gc::editor_actions_host::sea_new(a[0] as u32, p, [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32])

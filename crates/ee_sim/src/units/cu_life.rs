@@ -50,7 +50,7 @@ pub enum CopyStep {
     Angles { turrets: usize },
     Scaled { src_upgrade: u64, dst_upgrade: u64, copy_cloakable: bool },
     Movement,
-    BuildQueue,
+    WaypointsAndBuildQueue,
     Production,
     Container,
 }
@@ -69,6 +69,13 @@ impl CopyStep {
                 .unwrap_or_default()
         });
         if let Some((dst, src)) = world.units_mut().get2_by_handle_mut(handles) {
+            // A missing source path leaves the destination path intact. The
+            // build queue is replaced unconditionally, even for an empty source.
+            if self == Self::WaypointsAndBuildQueue {
+                if let Some(path) = &src.waypoints {
+                    dst.waypoints = Some(path.clone());
+                }
+            }
             self.apply(&mut dst.complex, &src.complex, limits);
         }
     }
@@ -112,7 +119,7 @@ impl CopyStep {
                 dst.mCommand = src.mCommand;
                 crate::units::unit_bulk::copy_second(dst, src);
             }
-            Self::BuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
+            Self::WaypointsAndBuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
             Self::Production => {
                 crate::units::unit_bulk::copy_third(dst, src);
                 dst.mHomeBase = src.mHomeBase;
@@ -220,18 +227,59 @@ fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
 
+/// The receiving player and whether the source and destination have
+/// different owners at the moment movement was copied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PassengerTransfer {
+    pub player: u64,
+    pub conversion: bool,
+}
+
+impl super::step::UnitStep<'_> {
+    /// Check the live object kinds and copy the first field before the animation
+    /// callbacks. A simple source still reaches the base copy via its RTS handle.
+    pub(super) fn begin_copy(self, source: u64) -> Option<u64> {
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let dst = self.world.units().get(self.key?)?;
+        if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        if !super::rec::unit_in(self.world, source)
+            .is_some_and(|src| src.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+        {
+            return Some(0);
+        }
+        if source != self.handle {
+            CopyStep::ProjectileStart.apply_in(self.world, [self.handle, source]);
+        }
+        Some(source)
+    }
+
+    pub(super) fn copy_movement(self, other: u64) -> PassengerTransfer {
+        if self.handle != other && other != 0 && self.key.is_some() {
+            CopyStep::Movement.apply_in(self.world, [self.handle, other]);
+        }
+        let units = self.world.units();
+        let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
+        let src = units.get_by_handle(other).map(|u| u.rts.mPlayer);
+        // A missing record is distinct from an existing unit without a player.
+        PassengerTransfer { player: super::rec::player_handle_in(self.world, dst.flatten()), conversion: dst != src }
+    }
+}
+
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
-/// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
+/// cargo, links). Returns false for a base-only destination, before any callback.
 pub fn copy_from<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    other: u64,
     rts: u64,
-    transfer_passengers: impl FnOnce(&mut H),
-) {
+    transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
+) -> bool {
+    let Some(other) = h.begin_copy(unit, rts) else {
+        return false;
+    };
     let s = &mut S { h, unit };
     let pair = [unit, other];
-    s.h.copy_step(pair, CopyStep::ProjectileStart);
     s.h.copy_animation_frame(s.unit, other);
     s.h.copy_animation(s.unit, other);
     let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
@@ -263,8 +311,8 @@ pub fn copy_from<H: CuHost + ?Sized>(
         && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
     s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
     s.h.update_camouflage_command(s.unit);
-    s.h.copy_step(pair, CopyStep::Movement);
-    transfer_passengers(s.h);
+    let owners = s.h.copy_movement(pair);
+    transfer_passengers(s.h, other, owners);
     s.h.take_over_load(s.unit, other);
     let mut i = 0;
     while i < s.h.unit_goal_queue_count(s.unit, other) && i < s.h.unit_goal_queue_count(s.unit, unit) {
@@ -284,8 +332,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         i += 1;
     }
-    s.h.copy_waypoints(s.unit, other);
-    s.h.copy_step(pair, CopyStep::BuildQueue);
+    s.h.copy_step(pair, CopyStep::WaypointsAndBuildQueue);
     let research = s.h.read_peer(s.unit, other, Query::Research);
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
@@ -304,6 +351,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.h.refresh_goals(s.unit);
     s.h.unit_copy_from(s.unit, rts);
+    true
 }
 
 /// Human replacements drop harass and cautious. A missing table row
@@ -606,29 +654,10 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
         for (k, v) in p.iter_mut().enumerate() {
             *v = s.h.fanaticism_param(k as i64 + 1);
         }
-        c.cloaked = [p[0], p[1], p[2]];
-        c.base = [p[3], p[4], p[5]];
-        // (mCloaked - mGameTime) % (unsigned long)(period * 2), as a long
         let left = (s.h.read_record(s.unit, Query::CloakTime) as u32).wrapping_sub(s.h.game_time(s.unit));
-        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
-        if phase > period {
-            phase = period * 2 - phase;
-        }
-        c.time = now;
-        let fraction = phase as f32 / period as f32;
-        let rest = 1.0 - fraction;
-        for k in 0..3 {
-            c.color[k] = c.base[k] * rest + c.cloaked[k] * fraction;
-        }
+        c = FanaticismColors::sample(now, left, period, p);
     }
-    s.h.edit_unit(
-        unit,
-        crate::units::uc_body::UnitEdit::Color(ee_base::math::types::GeColor {
-            red: c.color[0],
-            green: c.color[1],
-            blue: c.color[2],
-        }),
-    );
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::Color(c.tint()));
     changed.then_some(c)
 }
 
@@ -690,11 +719,80 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
 }
 
-/// Skip the world color read entirely when a unit is not pulsing.
+impl FanaticismColors {
+    fn sample(now: u32, left: u32, period: i32, p: [f32; 6]) -> Self {
+        let cloaked = [p[0], p[1], p[2]];
+        let base = [p[3], p[4], p[5]];
+        let mut phase = (left % (period.wrapping_mul(2) as u32)) as i32;
+        if phase > period {
+            phase = period * 2 - phase;
+        }
+        let fraction = phase as f32 / period as f32;
+        let rest = 1.0 - fraction;
+        let color = std::array::from_fn(|k| base[k] * rest + cloaked[k] * fraction);
+        Self { cloaked, base, color, time: now }
+    }
+
+    fn tint(self) -> ee_base::math::types::GeColor {
+        let [red, green, blue] = self.color;
+        ee_base::math::types::GeColor { red, green, blue }
+    }
+}
+
+/// Only the first active pulse of a tick needs a sample from the effect catalog.
+/// Do not hold the world while reading the catalog's table lock.
+struct PulseSample {
+    key: crate::ids::UnitId,
+    now: u32,
+    left: u32,
+}
+
+impl PulseSample {
+    fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
+        let key = step.key?;
+        let unit = step.world.units().get(key)?;
+        let end = unit.complex.mCloaked;
+        if end == 0 {
+            return None;
+        }
+        if now > end {
+            let c = &mut step.world.units_mut().get_mut(key)?.complex;
+            c.mIsTinted = false;
+            c.mCloaked = 0;
+            return None;
+        }
+        let colors = step.world.fanaticism_colors;
+        if colors.time == now {
+            crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
+            return None;
+        }
+        Some(Self { key, now, left: end.wrapping_sub(now) })
+    }
+
+    fn finish(self, step: crate::units::step::UnitStep<'_>, period: i32, params: [f32; 6]) {
+        if Some(self.key) != step.key {
+            return;
+        }
+        let colors = FanaticismColors::sample(self.now, self.left, period, params);
+        crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
+        step.world.fanaticism_colors = colors;
+    }
+}
+
 #[cfg(not(test))]
-pub(crate) fn pulse_live_colors<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(colors) = fanaticism_pulse(h, unit, || crate::world::game_hooks::with_world(|w| w.fanaticism_colors)) {
-        crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
+pub(crate) fn pulse_live_colors(unit: u64) {
+    use crate::units::step::UnitStep;
+    let pending = UnitStep::live(unit, |step| {
+        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        PulseSample::begin(step, now)
+    });
+    if let Some(sample) = pending {
+        let effect = crate::world::game_hooks::shared()
+            .graphic_effects
+            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
+            .unwrap_or_default();
+        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
+        UnitStep::live(unit, |step| sample.finish(step, effect.mIntParam1, params));
     }
 }
 

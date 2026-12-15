@@ -15,7 +15,6 @@ const BEYOND_END: i32 = 0xa;
 
 pub trait TownHost: SaveIo + FilePrims {
     fn counter(&self) -> i32;
-    fn set_counter(&mut self, counter: i32);
     fn players(&self) -> u32;
     fn occupied(&mut self, player: u32) -> Vec<usize>;
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown;
@@ -204,15 +203,22 @@ pub fn make(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32
     true
 }
 
-/// `EEApplySavedTowns`: the id counter as saved; each rebuilt town whose hull equals a saved one's (the first unmatched,
+/// Restore the counter only when applying the pending data. Staging,
+/// constructing, and a failed load must all leave the active sequence alone.
+fn restore_counter(counter: &mut i32, pending: Option<&PendingTowns>) {
+    if let Some(saved) = pending.filter(|p| p.counter >= 0) {
+        *counter = saved.counter;
+    }
+}
+
+/// `EEApplySavedTowns`: each rebuilt town whose hull equals a saved one's (the first unmatched,
 /// in slot order) takes its id, counters and flags; the towns are indexed by id again, and when every saved town
 /// is matched and no other was rebuilt they take the saved order.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-pub fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) {
+fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) {
     let Some(pending) = pending.filter(|p| p.counter >= 0) else {
         return;
     };
-    host.set_counter(pending.counter);
     let Some(saved) = pending.players.get(&player) else {
         return;
     };
@@ -248,11 +254,11 @@ pub fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u3
 /// `EESaveTowns` on the saved game's `FSFile` (`file`).
 #[cfg(not(test))]
 pub fn save_file(file: usize) -> i32 {
-    save(&mut crate::units::town_split::game::host(file, 0))
+    save(&mut crate::units::town_split::game::writer(file))
 }
 
 /// `EELoadTowns` from the saved game's `FSFile` (`file`): on success the towns are pending (true when they are;
-/// the caller drops them at the loaded game's first tick: [`ee_units_towns_clear`]), and the read result.
+/// the caller drops them at the loaded game's first tick: [`clear_pending`]), and the read result.
 #[cfg(not(test))]
 pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
     let (r, towns) = load(&mut crate::units::town_split::game::host(file, 0), areas);
@@ -264,16 +270,40 @@ pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
 }
 
 /// The loaded game's own towns from here on (the pending towns dropped).
-pub fn ee_units_towns_clear() {
-    crate::world::game_hooks::with_world_mut(|w| w.pending_towns = None);
+pub fn clear_pending(world: &mut crate::World) {
+    world.pending_towns = None;
+}
+
+struct RepairSource {
+    player: u32,
+    towns: Option<std::sync::Arc<PendingTowns>>,
+}
+
+fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource> {
+    let player = world.player_by_handle(p)?.raw_id();
+    if apply {
+        restore_counter(&mut world.area_ids.town, world.pending_towns.as_deref());
+    }
+    Some(RepairSource { player, towns: world.pending_towns.clone() })
 }
 
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
 #[cfg(not(test))]
-pub fn repair(p: u64, player: u32, apply: bool) -> bool {
+pub fn repair(p: u64, apply: bool) -> bool {
     // Keep the immutable save alive without holding an arena borrow during repair.
-    let towns = crate::world::game_hooks::with_world(|w| w.pending_towns.clone());
+    use super::player_native::PlayerMutation;
+    struct PrepareRepair {
+        player: u64,
+        apply: bool,
+    }
+    impl PlayerMutation for PrepareRepair {
+        type Output = Option<RepairSource>;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            prepare(world, self.player, self.apply)
+        }
+    }
+    let Some(RepairSource { player, towns }) = (PrepareRepair { player: p, apply }).apply() else { return false };
     let mut host = crate::units::town_split::game::host(0, p);
     if apply {
         self::apply(&mut host, towns.as_deref(), player);

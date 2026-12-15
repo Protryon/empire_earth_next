@@ -23,13 +23,14 @@ struct Loss {
     complex_category: u32,
     owner: u32,
     first: u32,
+    credited_player: u64,
 }
 
 const RESOURCE: u32 = 1;
 const GATE: u32 = 0x19;
 const CP_ICBM: u32 = 0x2ee;
 
-fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
+pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
 }
 
@@ -48,8 +49,8 @@ trait Combatant {
     fn impact(&mut self, sparks: bool);
     fn store_points(&mut self, points: i32);
     fn update_timers(&mut self, points: i32);
-    fn loss(&self) -> Loss;
-    fn record_loss(&mut self, player: u32, series: i32);
+    fn loss(&self, attacker: u32) -> Loss;
+    fn record_loss(&mut self, handle: u64, series: i32);
     fn kill(&mut self);
     fn kind(&self) -> u32;
     fn explode(&mut self);
@@ -94,13 +95,13 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
             h.update_timers(points)
         }
     } else {
-        let loss = h.loss();
+        let loss = h.loss(hit.player);
         if matches!(loss.category, 0 | RESOURCE) {
             h.store_points(0)
         } else {
             if complex && loss.owner != loss.first && loss.owner != hit.player {
                 let buildings = matches!(loss.complex_category, 2 | 0x13 | GATE | 0x18);
-                h.record_loss(hit.player, if buildings { 2 } else { 3 });
+                h.record_loss(loss.credited_player, if buildings { 2 } else { 3 });
             }
             h.kill();
             h.store_points(points);
@@ -147,16 +148,16 @@ pub mod game {
     fn react_if_idle(unit: u64) {
         const IDLE: u32 = 5000;
         const UNDER_ATTACK: i32 = 2018;
-        let script = rec::with_unit_and_class(unit, |w, u, _| {
+        let reaction = rec::with_unit_and_class(unit, |w, u, _| {
             let cx = w.units().get(u.unit.mComplexUnit?)?;
             let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
             if crate::units::script::action_kind_in(&w.scripts, action) != Some(IDLE) {
                 return None;
             }
-            Some(w.class(cx.unit.mUnitClass?)?.links.mAIScript.raw() as u64)
+            Some(crate::units::script::class_action(w, w.class(cx.unit.mUnitClass?)?, UNDER_ATTACK))
         })
         .flatten();
-        if !script.is_some_and(|s| crate::units::script::ee_units_script_find(s, UNDER_ATTACK) != 0) {
+        if reaction.unwrap_or(0) == 0 {
             return;
         }
         crate::units::cu_body::start_action(
@@ -254,36 +255,10 @@ pub mod game {
         }
         fn dealt(&mut self, player: u32, damage: i32) {
             let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
-            let computer = crate::world::game_hooks::with_world(|w| {
-                let count = crate::world::WorldView::from_world(w)?.rts().get().mNumPlayers;
-                if player >= count {
-                    return None;
-                }
-                let p = w.player(pid)?;
-                p.computer()?.objects.mUnitsState?;
-                Some(p.objects.mComputerPlayer.raw() as u64)
-            });
-            if let Some(id) = computer.filter(|&id| id != 0 && self.0 != 0) {
-                crate::ai::units_bind::ee_ai_units_on_dealt(id, damage, self.0);
-            }
+            crate::ai::units_bind::on_dealt(pid, damage, self.0);
         }
         fn attack_event(&mut self, attacker: u64) {
-            let Some((player, (x, y), from)) = rec::with_world_unit(self.0, |w, u| {
-                let here = (u.rts.mTileX, u.rts.mTileY);
-                let other = rec::unit_in(w, attacker);
-                let owner = other
-                    .filter(|o| o.rts.mTileNode.is_some())
-                    .and_then(|o| w.units().get(o.unit.mComplexUnit?))
-                    .and_then(|cx| w.units().get(cx.complex.mOwner?));
-                let source = owner.and_then(|o| w.units().get(o.complex.mContainer?)).or(owner).or(other);
-                let from = event_origin(here, source.map(|o| (o.rts.mTileX, o.rts.mTileY)));
-                (rec::player_handle_in(w, u.rts.mPlayer), here, from)
-            }) else {
-                return;
-            };
-            if i64::from(x) != crate::units::eu_body::OFF_MAP {
-                host_fwd::add_event(player, x, y, from, 1, -1);
-            }
+            crate::units::player_events::UnitAlert::Attack(attacker).post(self.0);
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((effect, gate, input)) = rec::with_unit_and_class(self.0, |w, u, c| {
@@ -351,10 +326,12 @@ pub mod game {
                 UnitEdit::ClearFlightTime.apply(self.0)
             }
         }
-        fn loss(&self) -> Loss {
+        fn loss(&self, attacker: u32) -> Loss {
             rec::with_unit_and_class(self.0, |w, u, c| {
                 let cx = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
+                let credited_player = u8::try_from(attacker).ok().and_then(crate::ids::PlayerId::new);
                 Loss {
+                    credited_player: rec::player_handle_in(w, credited_player),
                     category: c.map_or(0, |c| c.fields.mCategory),
                     complex_category: cx.and_then(|cx| w.class(cx.unit.mUnitClass?)).map_or(0, |c| c.fields.mCategory),
                     owner: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
@@ -363,9 +340,7 @@ pub mod game {
             })
             .unwrap_or_default()
         }
-        fn record_loss(&mut self, player: u32, series: i32) {
-            let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
-            let handle = crate::world::game_hooks::with_world(|w| w.player_handle(pid));
+        fn record_loss(&mut self, handle: u64, series: i32) {
             if handle != 0 {
                 crate::units::player_stats::series(handle, series).raise(1);
             }

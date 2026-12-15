@@ -18,7 +18,7 @@ pub struct Class {
 pub struct Placement {
     pub class: Class,
     pub tile: [i32; 2],
-    pub position: [f32; 3],
+    pub transformation: ee_base::math::types::GeTransformation,
     pub player: u64,
     pub player_id: Option<u32>,
     pub free_camera: bool,
@@ -26,6 +26,12 @@ pub struct Placement {
     pub no_media: bool,
     pub upgrade: Option<u64>,
     pub model: Option<u64>,
+}
+
+impl Placement {
+    pub(super) fn position(&self) -> [f32; 3] {
+        std::array::from_fn(|i| self.transformation.m[i][3])
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -69,7 +75,7 @@ pub trait GhostHost {
     fn in_view(&self) -> bool;
     fn ground(&mut self) -> (bool, [f32; 3]);
     fn land_building(&self, class: Class) -> bool;
-    fn move_farm(&mut self, g: u64, direction: i32);
+    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn locate(&mut self, g: u64, position: [f32; 3]);
     fn pick(&self) -> u64;
     fn wall(&self, unit: u64) -> Option<Wall>;
@@ -198,7 +204,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
                         border += 1;
                     }
                 } else {
-                    let cell = t.is_some() && h.can_place(g, p.position, x as i32, y as i32);
+                    let cell = t.is_some() && h.can_place(g, p.position(), x as i32, y as i32);
                     h.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, cell));
                     valid &= cell;
                 }
@@ -255,7 +261,7 @@ fn plain<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, volcano: bool) 
             let index = i * ROW + j;
             let cell = if h.terrain(x, y).is_some() {
                 let (tx, ty) = (x as i32, y as i32);
-                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position, tx, ty) };
+                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position(), tx, ty) };
                 sample(h, g, index, x, y, false);
                 allowed && (!volcano || (!h.edge(tx, ty) && !h.volcano_blocked(g, [tx, ty])))
             } else {
@@ -298,7 +304,8 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     while i < h.count() {
         let g = h.at(i);
         h.edit(g, |o| o.tile(x, y));
-        let class = h.placement(g).class;
+        let initial = h.placement(g);
+        let class = initial.class;
         match class.kind {
             UNIT_TYPE_AIRPORT => {
                 let half = (h.class(UNIT_TYPE_AIRPORT).size / 2) as i32;
@@ -317,7 +324,10 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
                     _ => {}
                 });
             }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if h.count() != 1 => h.move_farm(g, i as i32),
+            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if h.count() != 1 => {
+                let [tx, ty] = h.farm_slot(initial.tile, i as i32);
+                h.edit(g, |o| o.tile(tx, ty));
+            }
             _ => {}
         }
         let p = h.placement(g);

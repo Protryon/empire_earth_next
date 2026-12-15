@@ -4,8 +4,6 @@
 use core::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 
-use ee_sim::world::view::WorldRead;
-
 use crate::gamecpp::records::{g_fields, try_with_unit, unit_handle_opt, with_unit_mut};
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
@@ -62,7 +60,7 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    let ghost = || ee_sim::units::obj_fields::with_ghost(p as u64, |g| g.fields).unwrap_or_default();
+    let ghost = || crate::gamecpp::records::ghost(p as u64).unwrap_or_default();
     let linked = |part| unit_handle_opt(part) as isize;
     Some(match op {
         // the actions' and events' references (UReferenceCounter's: Rust's)
@@ -100,30 +98,26 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         #[cfg(not(test))]
         EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
         EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p) as isize,
-        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID | EE_SCREENS_SEAX_ATC_REMOVE => {
-            let atc = {
-                let t = WorldRead::begin();
-                let Some(unit) = ee_sim::world::UnitView::of(&t, p as u64) else { return Some(0) };
-                let Some(player) = unit.player() else { return Some(0) };
-                if op == EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID {
-                    return Some(player.id() as i32 as isize);
-                }
-                let Some(class) = unit.class() else { return Some(0) };
-                let kind = class.unit_class().fields.mAirTrafficType as usize;
-                kind.checked_sub(1).and_then(|i| player.objects().get().mAirTraffic.get(i).copied().flatten())
-            };
+        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => crate::screens::editor_tech::owner_id(p) as isize,
+        EE_SCREENS_SEAX_ATC_REMOVE => {
+            let atc = crate::screens::hud_views::unit_owner(
+                crate::gamecpp::records::UnitKey::Handle(p),
+                |world, unit, player| {
+                    let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
+                    player.objects().get().mAirTraffic.get(kind.checked_sub(1)?).copied().flatten()
+                },
+            );
             if let Some(atc) = atc {
                 ee_sim::units::atc::ee_units_atc_remove_airport(atc, p as *mut c_void);
             }
             0
         }
-        EE_SCREENS_SEAX_GHOST_TYPE | EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => {
-            class_value(op, ghost().class_handle() as u64)
-        }
-        EE_SCREENS_SEAX_GHOST_TILE_X => ghost().mTileX as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_TILE_Y => ghost().mTileY as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().mAnimation as i32 as isize,
-        EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().mCanPlace as isize,
+        EE_SCREENS_SEAX_GHOST_TYPE => ghost().class.kind as u32 as isize,
+        EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => ghost().class.size as isize,
+        EE_SCREENS_SEAX_GHOST_TILE_X => ghost().fields.mTileX as i32 as isize,
+        EE_SCREENS_SEAX_GHOST_TILE_Y => ghost().fields.mTileY as i32 as isize,
+        EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().fields.mAnimation as i32 as isize,
+        EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().fields.mCanPlace as isize,
         EE_SCREENS_SEAX_UNIT_COMPLEX => crate::gamecpp::records::complex_of(p) as isize,
         EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
             try_with_unit(p, |u| unit_member(op, u)).flatten().unwrap_or(0)

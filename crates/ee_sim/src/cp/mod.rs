@@ -80,17 +80,6 @@ pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
     crate::units::rec::with_read(f)
 }
 
-/// Towns and herds share the two runtime transition flags. Fetch the
-/// runtime record once, before changing patrol or herd membership.
-#[cfg(not(test))]
-fn transition_flags() -> i64 {
-    cp_world_read(|token| {
-        let Some(runtime) = crate::world::WorldView::global(token) else { return 0 };
-        let fields = runtime.fields().get();
-        i64::from(fields.mLoadingSavedGame) | (i64::from(fields.mClearing) << 1)
-    })
-}
-
 /// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 #[track_caller]
@@ -100,7 +89,7 @@ pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
 
 /// Loading and save capture resolve slots in the installed roster only.
 /// Direct player handles (e.g. herd save) may also refer to a staged player.
-enum Owner {
+pub(crate) enum Owner {
     Player(u64),
     Installed(u64),
     Slot(u32),
@@ -115,7 +104,7 @@ impl Owner {
         }
     }
 
-    fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
+    pub(crate) fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
         cp_world(|w| self.in_world(w).map(|owner| read(w, owner)))
     }
 }

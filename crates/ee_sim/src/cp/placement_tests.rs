@@ -221,9 +221,12 @@ impl PlaceHost for Fake {
         }
         self.units[unit as usize - 1]
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        let (a, b) = (self.unit(a).tile, self.unit(b).tile);
-        distance_squared(a, b) as f32
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+        let a = self.unit(site).tile;
+        ids.iter().any(|&id| {
+            let b = self.resolve(id);
+            (distance_squared(a, self.unit(b).tile) as f32) < area
+        })
     }
     fn class_count(&mut self) -> u32 {
         0x400
@@ -234,8 +237,11 @@ impl PlaceHost for Fake {
     fn class_tile_size(&mut self, _class: i32) -> i32 {
         self.class_size
     }
-    fn class_terrain(&mut self, _class: i32, terrain: i32) -> bool {
-        terrain == 0
+    fn can_stand(&mut self, _class: i32, tile: Tile) -> bool {
+        self.tile_terrain(tile) == Some(0)
+    }
+    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
+        border_passes(tiles, site, |t| self.can_stand(builder, t))
     }
     fn class_technology(&mut self, _class: i32) -> i32 {
         0
@@ -245,9 +251,6 @@ impl PlaceHost for Fake {
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         Fake::on_map(t).then(|| self.terrain[(t[1] * SIZE + t[0]) as usize])
-    }
-    fn map_tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        self.tile_terrain(t)
     }
     fn tile_free(&mut self, t: Tile) -> Option<bool> {
         Fake::on_map(t).then(|| !self.occupied(t))
@@ -560,4 +563,16 @@ fn placement_object_layout() {
     let obj = EeCpPlacementObj::new(42);
     assert_eq!(obj.town_tile(), [CP_NO_TILE, CP_NO_TILE]);
     assert_eq!(obj.player, 42);
+}
+
+#[test]
+fn border_counts_one_blocked_run_across_the_first_corner() {
+    let ring = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]];
+    for mask in 0u32..64 {
+        let open = |tile: Tile| mask & (1 << tile[0]) != 0;
+        let blocked = 6 - mask.count_ones();
+        let contiguous = (0..6).any(|start| (0..6).all(|i| open(ring[(i + start) % 6]) == (i >= blocked as usize)));
+        assert_eq!(border_passes(&ring, false, open), contiguous, "{mask:06b}");
+        assert_eq!(border_passes(&ring, true, open), contiguous && blocked >= 3, "{mask:06b}");
+    }
 }

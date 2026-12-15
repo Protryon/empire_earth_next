@@ -192,7 +192,6 @@ impl ClassRow {
         animal: Option<i32>,
         epoch: Option<i32>,
         is_calamity: impl FnMut(i32) -> bool,
-        script: u64,
     ) -> EeUnitsUnitClassFillIn {
         EeUnitsUnitClassFillIn {
             is_complex: i32::from(complex),
@@ -201,7 +200,7 @@ impl ClassRow {
             has_tech_node: epoch.is_some(),
             tech_epoch: epoch.unwrap_or_default(),
             has_calamity_powers: self.technologies().any(is_calamity),
-            ai_script: script,
+            has_patrol_action: false,
         }
     }
 }
@@ -252,7 +251,7 @@ fn retained_effects(
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::script::{get_script, ScriptSource};
+    use crate::units::script::{prepare_script, ScriptSource};
     use crate::world::game_hooks::with_world_mut;
     use crate::world::unit_class_fields::{
         AiScriptHandle, ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
@@ -274,9 +273,9 @@ pub mod game {
         let death = sound(media.death);
 
         let animal = ee_data::db_tables::find_animal_id(spec.kind);
-        let tree = crate::tech::store::global_tree().to_raw() as usize;
-        let node = |tech| crate::tech::tree_objects::tree_get(tree, tech);
-        let epoch = node(row.technology()).map(crate::units::tech_cases::class_epoch);
+        let tree = crate::tech::store::global_tree();
+        let epoch = crate::tech::store::tree_get(tree, row.technology())
+            .map(|node| crate::tech::store::fields(node).mEpoch as i32);
         let upgrade = ee_data::tables::ee_data_list_get(
             ee_data::tables::EeDataList::Upgrades,
             row.integer(offset_of!(D, mUpgradeTableIndex)) as usize,
@@ -285,42 +284,55 @@ pub mod game {
             crate::world::effects::retain_media(h);
         });
         let name = row.script_name();
-        let script = if name.is_empty() { 0 } else { get_script(name.as_bytes(), scripts) as u64 };
-        let input = row.fill_input(
-            model_id >= 0,
-            animal,
-            epoch,
-            |tech| node(tech).is_some_and(crate::units::tech_cases::is_calamity),
-            script,
-        );
-        let fields = crate::units::unit_class_fields::fill_from_bytes(&row.0, &input);
-        let behavior =
-            crate::world::unit_fields::behavior_id_from_index(row.integer(offset_of!(D, mBehavior)) as usize);
-        // Resolve catalogs and scripts before borrowing the world. Publish the
-        // completed class under its filled type while still holding the table.
-        with_world_mut(|world| {
-            let table = world.unit_classes_mut();
-            let handle = table.alloc_pending();
-            let class = table.by_handle_mut(handle).expect("pending class");
-            row.initialize(class);
-            class.fields = fields;
-            let links = &mut class.links;
-            links.mButton = button;
-            links.mModel = model;
-            links.mCreationSound = creation;
-            links.mAcknowledgeSounds = acknowledge;
-            links.mSelectionSounds = selection;
-            links.mDeathSound = death;
+        // A cache hit constructs the class immediately. On a miss, release
+        // the world for file callbacks and retry with the linked script.
+        let publish = |loaded| {
+            let behavior =
+                crate::world::unit_fields::behavior_id_from_index(row.integer(offset_of!(D, mBehavior)) as usize);
+            with_world_mut(|world| {
+                let (script, has_patrol_action) = if name.is_empty() {
+                    (AiScriptHandle::NONE, false)
+                } else {
+                    let script = world.scripts.get_or_publish(name.as_bytes(), loaded)?;
+                    (
+                        AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize),
+                        crate::units::unit_class_fields::has_patrol_action(script),
+                    )
+                };
+                let tech = world.tech();
+                let mut input = row.fill_input(model_id >= 0, animal, epoch, |id| {
+                    tech.tree_get(tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
+                });
+                input.has_patrol_action = has_patrol_action;
+                let fields = crate::units::unit_class_fields::fill_from_bytes(&row.0, &input);
+                let table = world.unit_classes_mut();
+                let handle = table.alloc_pending();
+                let class = table.by_handle_mut(handle).expect("pending class");
+                row.initialize(class);
+                class.fields = fields;
+                let links = &mut class.links;
+                links.mButton = button;
+                links.mModel = model;
+                links.mCreationSound = creation;
+                links.mAcknowledgeSounds = acknowledge;
+                links.mSelectionSounds = selection;
+                links.mDeathSound = death;
 
-            links.mPhysicsModel = PhysicsModelHandle::from_raw(physics);
-            links.mImprovements = UpgradeDataHandle::from_ptr(upgrade.cast());
-            links.mAIScript = AiScriptHandle::from_raw(script as usize);
-            links.mBehavior = behavior;
-            for (i, effect) in effects.into_iter().enumerate() {
-                *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
-            }
-            table.register_pending(handle);
-        });
+                links.mPhysicsModel = PhysicsModelHandle::from_raw(physics);
+                links.mImprovements = UpgradeDataHandle::from_ptr(upgrade.cast());
+                links.mAIScript = script;
+                links.mBehavior = behavior;
+                for (i, effect) in effects.into_iter().enumerate() {
+                    *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
+                }
+                table.register_pending(handle);
+                Some(())
+            })
+        };
+        if publish(None).is_none() {
+            let script = prepare_script(name.as_bytes(), scripts);
+            publish(Some(script)).expect("a linked script satisfies a cache miss");
+        }
     }
 
     pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {

@@ -107,31 +107,12 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
-    // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
-    #[cfg(not(test))]
-    ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
         after_load: physics::after_load_sim,
         after_load_world: physics::after_load_world_rust,
-        rts_free_node: |unit| {
-            rts::units::ffi::ee_rts_unit_free_node(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
-                unit as usize,
-            ))
-        },
-        rts_reset: |unit| {
-            rts::units::ffi::ee_rts_unit_reset(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
-                unit as usize,
-            ))
-        },
-        rts_initialize: |unit, linked| {
-            rts::units::ffi::ee_rts_unit_initialize(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(unit as usize),
-                linked as i32,
-            )
-        },
         msg_group_command: |group, target, player_id, command, queue| {
             gamecpp::message::ee_gamecpp_msg_group_command(
                 core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),

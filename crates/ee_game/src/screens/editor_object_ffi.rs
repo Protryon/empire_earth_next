@@ -90,15 +90,11 @@ impl ObjectHost for Host {
         ee_sim::app::unit_sets::editor_sets()
     }
 
-    fn class_name(&mut self, id: u32) -> Vec<u8> {
-        let name = if id == 0 {
-            EE_SCREENS_SEOB_IDS_ANY_CLASS
-        } else {
-            let token = crate::gamecpp::records::world_read();
-            ee_sim::world::ClassView::by_index(&token, id as usize)
-                .map_or(0, |c| c.unit_class().fields.mNameStringID as u32)
-        };
-        crate::screens::hud_direct::resource_string(name as i64).unwrap_or_default().to_vec()
+    fn object_classes(&mut self) -> Vec<(u32, Vec<u8>)> {
+        let entries = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().objects();
+        super::editor_sorted::object_classes(entries, |id| {
+            crate::screens::hud_direct::resource_string(id as i64).unwrap_or_default()
+        })
     }
 
     fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String> {

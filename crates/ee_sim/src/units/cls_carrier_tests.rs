@@ -18,8 +18,8 @@ impl CarrierHost for Mock {
     fn set_orientation(&mut self, _unit: u64, o: GeOrientation) {
         self.say(format!("orientation {}", o.yaw));
     }
-    fn command_type(&mut self, _unit: u64) -> i32 {
-        self.command
+    fn cruise_and_command(&mut self, cls: u64, _unit: u64) -> (f32, i32) {
+        (class(self, cls).mCruiseAltitude, self.command)
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         self.u(unit).location = [p.x, p.y, p.z];

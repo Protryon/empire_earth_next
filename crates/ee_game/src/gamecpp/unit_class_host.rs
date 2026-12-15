@@ -53,12 +53,12 @@ mod upgrade_level_tests {
             MediaSlot,
         };
         use ee_sim::world::unit_class_upgrade::{new_upgrade, with_upgrade, with_upgrade_mut};
-        let handle = new_upgrade(None);
-        with_upgrade_mut(handle, |u| u.links.set_media_slot(MediaSlot::SelectionFirst, 123)).unwrap();
+        let handle = new_upgrade(0);
+        with_upgrade_mut(handle, |u, _| u.links.set_media_slot(MediaSlot::SelectionFirst, 123)).unwrap();
         let read = || sound(handle, true, 0);
         assert_eq!(read(), 123);
         destroy_upgrade(handle);
-        assert!(with_upgrade(handle, |_| ()).is_none());
+        assert!(with_upgrade(handle, |_, _| ()).is_none());
         assert_eq!(read(), 0);
         destroy_upgrade(handle);
         assert_eq!(sound(0, true, 0), 0);
@@ -82,14 +82,14 @@ mod upgrade_level_tests {
             shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_ptr(table.cast());
             (t.insert(ClassId::new(0), shooter), t.insert(ClassId::new(1), UnitClass::new()))
         });
-        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(Some(ClassId::new(0)));
-        let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels).unwrap();
+        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(cls);
+        let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
             change_level_with_classes(u, c, p, 9, 1);
             (c.unwrap().as_handle(), p.unwrap().as_handle())
         });
         assert_eq!(seen, Some((cls, proj)));
-        let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels).unwrap();
+        let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         assert_eq!(after[9], before[9] + 1);
         drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
         crate::sim_world::with_world_mut(|w| w.unit_classes_mut().clear());

@@ -6,7 +6,7 @@ use crate::units::{
     ag_sweep::{ActiveGroups, GroupCapture},
     group_host::GameGroups,
     group_obj as go,
-    unit_sweep::{ClassInfo, PlacementHost, UnitOrders},
+    unit_sweep::{PlacementHost, UnitOrders},
 };
 
 use crate::units::{cls_dispatch, goal_calls as goals, rust_goal::GoalAction};
@@ -26,7 +26,10 @@ fn position(unit: u64) -> [f32; 3] {
 
 impl PlacementHost for Game {
     fn create_unit(&mut self, class: u64, player: u64, (x, y): (i64, i64)) -> u64 {
-        let id = crate::units::rec::with_player_ref(player, |pl| pl.rts.mPlayerID as i64).unwrap_or(0);
+        let id = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+            pl.rts.mPlayerID as i64
+        })
+        .unwrap_or(0);
         crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], id as i32, false) as u64
     }
     fn add_pending(&mut self, player: u64) {
@@ -42,18 +45,6 @@ impl PlacementHost for Game {
 impl UnitOrders for Game {
     fn is_building(&mut self, class: u64) -> bool {
         crate::units::uu_host::class_read(class, |c| cls_dispatch::is_building(c.category() as usize))
-    }
-    fn class_info(&mut self, class: u64) -> ClassInfo {
-        let building = self.is_building(class);
-        let land = cls_dispatch::class_is_land_building(class);
-        let aircraft = crate::units::cu_fwd_view::is_aircraft(class) != 0;
-        let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
-        ClassInfo {
-            building,
-            land_building: land,
-            aircraft,
-            model: crate::units::uc_view::physics_model_kind(model).map(|k| k as u8),
-        }
     }
     fn produce(&mut self, from: u64, class: u64) -> bool {
         let producer = crate::units::rec::unit_class_handle(from);
@@ -88,9 +79,6 @@ impl GroupCapture for Game {
         goals::ee_units_goal_point(GoalAction::Location, goal, 0, &mut point, true);
         point
     }
-    fn pending_count(&mut self, player: u64) -> u32 {
-        crate::units::group_host::with_lists(player, |groups| groups.pending.len() as u32)
-    }
     fn random(&mut self) -> i32 {
         crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i32
     }
@@ -103,8 +91,7 @@ impl ActiveGroups for Game {
         go::add_member(&mut GameGroups, group as go::G, unit, true);
     }
     fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource) {
-        use go::GroupHost;
-        GameGroups.acquire_formation(Some(group), source);
+        go::set_formation(group as go::G, source);
     }
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups, group as go::G, goal, queued);

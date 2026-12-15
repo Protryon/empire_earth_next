@@ -26,7 +26,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
@@ -36,9 +36,9 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::unit_ids::EEUnitGoalKind as GK;
 
+use super::records::UnitKey;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::{group_host as gh, group_obj, selection};
-use ee_sim::world::view::PlayerView;
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
 /// `kGraphicEffectCommandConfirmationMove`, `...Attack`, `...GatherOther`, `kGraphicEffectDisbandUnitEmitter`.
@@ -112,8 +112,10 @@ pub(crate) fn group_contains(g: P, unit: P) -> bool {
 
 /// Selection and viewed unit are read together before copying the group.
 fn selected_group_and_viewed(pl: P) -> (P, u64) {
-    let token = crate::gamecpp::records::world_read();
-    PlayerView::of(&token, pl as u64).map_or((0, 0), |v| (v.selected_group_handle() as P, v.viewed_unit_handle()))
+    ee_sim::units::player::with_player(pl as u64, |p| {
+        (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
+    })
+    .unwrap_or_default()
 }
 
 pub(crate) fn selected_group(pl: P) -> P {
@@ -185,11 +187,6 @@ fn set_local(e: P, player: i32) {
 pub(super) fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
     // SAFETY: a live unit's record, used before the next C++ call
     crate::gamecpp::records::un_rts_mut(u)
-}
-
-pub(super) fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
 }
 
 pub(super) fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
@@ -436,12 +433,13 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
 fn immediate_cargo_unload(m: P) {
-    let transport = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
-    let cargo = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 2) as i64], &[]) as usize;
-    if transport == 0 || cargo == 0 {
-        return;
-    }
-    let Some((carrier, passenger)) = super::records::with_units(|units| unload_pair(units, transport, cargo)) else {
+    let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
+    let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
+    let Some((transport, (carrier, passenger))) = super::records::read_unit(transport, |world, unit| {
+        let handle = unit.as_handle() as P;
+        let cargo = cargo.resolve(world)?.as_handle() as P;
+        Some((handle, unload_pair(world.units(), handle, cargo)?))
+    }) else {
         return;
     };
     if !ee_sim::units::cu_cargo::unload_cargo_now(
@@ -537,23 +535,23 @@ fn load_unit_data(m: P) {
     let pl = sender(m);
     let class = get_i32(m, 1) as u32;
     if pfields(pl).mHackUnitClass != class {
-        let preload = |load: bool, pl: P| {
-            for i in 1..num_players() {
-                let hack = pfields(pl).mHackUnitClass;
-                if (hack as i64) < crate::tech_tree::objects::class_count()
-                    && crate::tech_tree::objects::class_at(hack as i64) != 0
-                {
-                    crate::sim_world::shared().preload.post_media(
-                        ee_sim::world::preload::MediaPost::class(load),
-                        prts(world_player(i as i64)).mPlayerID as i32,
-                        hack as i32,
-                    );
-                }
+        let preload = |load: bool, hack: u32| {
+            if crate::tech_tree::objects::class_at(i64::from(hack)) == 0 {
+                return;
+            }
+            let players = super::records::PlayerRoster::capture();
+            let shared = crate::sim_world::shared();
+            for i in 1..players.count {
+                shared.preload.post_media(
+                    ee_sim::world::preload::MediaPost::class(load),
+                    prts(players.at(i64::from(i))).mPlayerID as i32,
+                    hack as i32,
+                );
             }
         };
-        preload(false, pl);
-        pfields(pl).mHackUnitClass = get_i32(m, 1) as i32 as u32;
-        preload(true, pl);
+        preload(false, pfields(pl).mHackUnitClass);
+        pfields(pl).mHackUnitClass = class;
+        preload(true, class);
     }
 }
 
@@ -610,6 +608,7 @@ fn add_event(pl: P, x: i64, y: i64, kind: i32, from: P, text: i64, force: bool) 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
 fn saved_group_select(m: P) {
+    use ee_sim::units::group_obj::GroupHost;
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
@@ -622,7 +621,7 @@ fn saved_group_select(m: P) {
         group(md::saved_group(pl, get_byte(m, 1) as i64)),
         true,
     );
-    if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
+    if slot == local_slot && gh::GameGroups.inspect(|world, _| world.executing_local_selection) {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
@@ -639,8 +638,14 @@ fn saved_group_select(m: P) {
                 super::minimap::ee_gamecpp_minimap_refresh();
                 crate::sim_world::shared().camera.set_following(false);
             }
-            if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-                let stats = ee_sim::ids::StatsHandle::opt_u64(uf(unit).mStats);
+            // The UI and camera callbacks may have changed the selection.
+            let stats = gh::GameGroups.inspect(|world, _| {
+                if !world.executing_local_selection {
+                    return None;
+                }
+                Some(ee_sim::ids::StatsHandle::opt_u64(world.units().get_by_handle(unit as u64)?.unit.mStats))
+            });
+            if let Some(stats) = stats {
                 let sound = ee_sim::units::upgrade_media::game::sound(stats, true, -1) as *mut c_void;
                 super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
             }
@@ -716,13 +721,16 @@ pub fn msg_start_loading(m: P) {
 /// click and sees the reason in the chat log.
 fn improve_unit(m: P) {
     let mut text = new_str();
-    let unit = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
-    if unit != 0 && uf(unit).mHitPoints > 0 {
-        let owner = crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize;
+    let Some(key) = UnitKey::message(get_i32(m, 1) as u32) else { return };
+    if let Some((owner, ty)) = super::records::read_unit(key, |world, unit| {
+        if unit.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let owner = world.player_handle(unit.rts.mPlayer?) as P;
+        Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
+    }) {
         let kind = get_i32(m, 2);
-        let ty = ucf(unit_class(unit)).mUnitType;
         if md::player_refs(owner).is_some_and(|refs| refs.economy(|e| e.can_buy(ty, kind, Some(text.output())))) {
-            let ty = ucf(unit_class(unit)).mUnitType;
             if let Some(refs) = md::player_refs(owner) {
                 refs.economy(|e| e.queue(ty, kind as u32, false, false));
             }

@@ -34,12 +34,12 @@ fn with_unit_id_mut<R>(
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref(unit: u64) {
-    with_unit_id_mut(unit, |units, id| units.add_holder(id));
+    unit_reference(unit);
 }
 
-/// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
-pub fn unit_reference(unit: u64) {
-    add_unit_ref(unit);
+/// Retain the unit and return the same arena generation the holder protects.
+pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
+    with_unit_id_mut(unit, |units, id| units.add_holder(id).map(|_| id)).flatten()
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -81,13 +81,12 @@ pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
 }
 
-/// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
+/// `mUnitClass->FindAction(key)`
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script =
-        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript.raw() as u64))
-            .flatten()
-            .unwrap_or(0);
-    crate::units::script::ee_units_script_find(script, key)
+    crate::units::host_fwd::with_unit_and_class(unit, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, key))
+    })
+    .unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -160,19 +159,7 @@ pub(crate) fn human(player: u64) -> i64 {
 
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
-    use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    crate::units::host_fwd::with_class(class, |c| {
-        let (air_type, category) = (c.fields.mAirTrafficType, c.fields.mCategory);
-        if air_type == 0
-            || category == kUnitCategoryNavalBuilding as u32
-            || category == kUnitCategorySpaceBuilding as u32
-        {
-            0
-        } else {
-            i64::from(!crate::units::cls_dispatch::is_land_building(category as usize))
-        }
-    })
-    .unwrap_or(0)
+    i64::from(crate::units::host_fwd::with_class(class, crate::units::cls_dispatch::is_aircraft).unwrap_or(false))
 }
 
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
@@ -180,7 +167,7 @@ fn with_player_objects<R>(
     player: u64,
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
-    crate::units::rec::with_player_ref(player, |p| f(&p.objects))
+    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
@@ -255,11 +242,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         );
     }
     fn set_off_map_reason(&mut self, other: u64, reason: i64) {
-        let _ = crate::units::player_lists::with_player_lists_mut(owner(other), |l| {
-            if let Some(info) = l.off_map_find(other) {
-                info.mReason = reason as i32;
-            }
-        });
+        crate::units::player_lists::set_off_map_reason(other, reason as i32);
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))
@@ -436,7 +419,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_reset(unit);
+        eu_more::Lifecycle::rts_reset(&mut Simple, unit);
     }
     fn generated_count(&mut self, unit: u64) -> usize {
         with_unit(unit, |u| u.complex.mAreaEffects.len()).unwrap_or(0)
@@ -557,7 +540,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         unit_dereference(other);
     }
     fn unit_free_node(&mut self, unit: u64) {
-        crate::world::game_hooks::rts_free_node(unit);
+        eu_more::rts_free_node(&mut Simple, unit);
     }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
