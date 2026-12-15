@@ -8,9 +8,11 @@
 /// # Safety
 /// `p` is a live player.
 pub fn restart_towns(p: u64) {
-    let n = player_op(p, PlayerList::Towns, ListOp::Len) as usize;
-    for i in (0..n).rev() {
-        let t = player_op(p, PlayerList::Towns, ListOp::At(i));
+    // UpdateNearWater changes only the flags on each town. Release the
+    // roster before any geometry queries or captures.
+    let towns =
+        super::player_lists::with_player_lists(p, |l| l[PlayerList::Towns].clone()).expect("live player for mLists");
+    for t in towns.into_iter().rev() {
         if t != 0 {
             crate::cp::town_game::update_near_water(t);
         }
@@ -308,9 +310,7 @@ impl Areas for EeUnitsPlayerRefs {
         }
     }
     fn merge_members(&mut self, town: u64, old: u64) {
-        if let Some(fields) = crate::astar::objects::town_fields_get(old) {
-            town_game::ee_cp_town_merge(town, old, &fields);
-        }
+        town_game::ee_cp_town_merge(town, old);
     }
     fn group(&self, town: u64) -> u64 {
         self.read(PatrolGroup(town))

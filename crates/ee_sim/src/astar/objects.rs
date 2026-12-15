@@ -805,6 +805,16 @@ pub(crate) enum AreaEdit<F: PlayerArea> {
 
 impl<F: PlayerArea> AreaEdit<F> {
     pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, AreaRuntime) -> R) -> R {
+        self.run_with(|_| (), |h, fields, runtime, ()| body(h, fields, runtime))
+    }
+
+    /// Project companion fields in the same generation as the destination.
+    /// Only owned values enter the body, which can delete either area.
+    pub(crate) fn run_with<T, R>(
+        self,
+        inputs: impl FnOnce(&crate::World) -> T,
+        body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
+    ) -> R {
         let deleting = matches!(self, Self::Delete(_));
         let timed = matches!(self, Self::TimedUpdate(_));
         let read = |world: &crate::World, h: u64| {
@@ -816,9 +826,9 @@ impl<F: PlayerArea> AreaEdit<F> {
                     time: if timed { view.physics().map(|clock| clock.get().mGameTime) } else { None },
                 }
             });
-            (h, before, runtime)
+            (h, before, runtime, inputs(world))
         };
-        let (handle, before, runtime) = match self {
+        let (handle, before, runtime, companion) = match self {
             Self::Create(init) => crate::world::game_hooks::with_world_mut(|world| {
                 let handle = F::allocate(world, init);
                 read(world, handle)
@@ -827,11 +837,11 @@ impl<F: PlayerArea> AreaEdit<F> {
                 crate::world::game_hooks::with_world(|world| read(world, h))
             }
         };
-        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime) };
+        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
         // The live record remains readable throughout the callback. A nested
         // deletion may immediately recycle both its slot and heap address.
         let mut fields = before.clone();
-        let result = body(handle, &mut fields, runtime);
+        let result = body(handle, &mut fields, runtime, companion);
         let removed = crate::world::game_hooks::with_world_mut(|world| {
             if deleting {
                 if F::lookup(world, handle)?.0 == id {
@@ -882,18 +892,12 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
     })
 }
 
-/// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
-pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
+/// Resolve only the patrol link, without copying the entire town.
+pub(crate) fn town_patrol(handle: u64) -> Option<crate::ids::PatrolGroupId> {
     if handle == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| w.towns().get(handle).map(|obj| f(&obj.town)))
-}
-
-/// Reads a copy of the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
-#[cfg(not(test))]
-pub(crate) fn town_fields_get(handle: u64) -> Option<EeTownFields> {
-    with_town_fields(handle, |f| *f)
+    crate::world::game_hooks::with_world(|w| w.towns().get(handle)?.town.mPatrolGroup)
 }
 
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
@@ -912,6 +916,29 @@ pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_town_fields<R>(h: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|w| w.towns().get(h).map(|obj| f(&obj.town)))
+    }
+
+    #[test]
+    fn companion_town_can_be_retired_during_the_edit() {
+        let source = AreaEdit::<EeTownFields>::Create(0).run(|h, fields, _| {
+            fields.mValue = 23;
+            h
+        });
+        let dest = new_town_storage(0);
+        AreaEdit::<EeTownFields>::Update(dest).run_with(
+            |world| world.towns().get(source).map(|obj| obj.town),
+            |_, fields, _, before| {
+                delete_town_storage(source);
+                fields.mValue = before.unwrap().mValue;
+            },
+        );
+        assert_eq!(with_town_fields(dest, |t| t.mValue), Some(23));
+        assert!(town_patrol(source).is_none());
+        delete_town_storage(dest);
+    }
 
     const ALL: [EeAStarCmTable; 8] = [
         EeAStarCmTable::Continents,
