@@ -1519,16 +1519,7 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
     crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32) as usize
 }
 
-/// Follow the current player's published slot, including a staged player
-/// during a load. A missing class or stale upgrade has no display name.
-fn class_upgrade_name(key: ee_sim::units::rec::ClassRef) -> Option<Vec<u8>> {
-    ee_sim::units::rec::with_class_ref(key, |class, world| {
-        let handle = ee_sim::world::WorldView::from_world(world)?.current_player()?.handle();
-        let player = world.player_by_handle(handle)?;
-        let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
-        Some(world.upgrade(upgrade)?.name().bytes_vec())
-    })?
-}
+use ee_sim::units::player::current_upgrade_name as class_upgrade_name;
 
 pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
     class_upgrade_name(ee_sim::units::rec::ClassRef::Handle(class as u64)).is_some_and(|name| !name.is_empty())

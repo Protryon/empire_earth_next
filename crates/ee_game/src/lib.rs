@@ -104,9 +104,6 @@ pub fn ee_rust_abi_version() -> u32 {
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
     ee_base::panic::install(log);
-    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
-    #[cfg(not(test))]
-    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
