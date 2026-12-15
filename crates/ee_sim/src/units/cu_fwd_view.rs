@@ -34,12 +34,12 @@ fn with_unit_id_mut<R>(
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref(unit: u64) {
-    with_unit_id_mut(unit, |units, id| units.add_holder(id));
+    unit_reference(unit);
 }
 
-/// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
-pub fn unit_reference(unit: u64) {
-    add_unit_ref(unit);
+/// Retain the unit and return the same arena generation the holder protects.
+pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
+    with_unit_id_mut(unit, |units, id| units.add_holder(id).map(|_| id)).flatten()
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual

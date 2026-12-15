@@ -389,16 +389,16 @@ pub unsafe fn ee_gfx_manager_free(m: *mut EeGfxEffectManager) {
 pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_handle: *mut u32) -> i32 {
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
-    let (unit_in_arena, to_in_arena) = crate::gfx::effect_reads::with_units(|units| {
-        let check = |u: u64| {
-            crate::gfx::effect_reads::resolve_unit_id_in(units, u)
-                .and_then(|id| units.get(id))
-                .map(|e| e.unit.mComplexUnit.is_some())
-        };
-        (check(args.unit), check(args.to_unit))
-    });
-    let unit_alive = unit_in_arena.unwrap_or(false);
-    let to_alive = to_in_arena.unwrap_or(false);
+    let (unit_alive, to_alive) = if args.unit == 0 && args.to_unit == 0 {
+        (false, false)
+    } else {
+        ee_sim::world::game_hooks::with_world(|world| {
+            let alive = |handle| {
+                handle != 0 && world.units().get_by_handle(handle).is_some_and(|u| u.unit.mComplexUnit.is_some())
+            };
+            (alive(args.unit), alive(args.to_unit))
+        })
+    };
     let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, unit_alive, to_alive);
     if !plan.create {
         return plan.result;
