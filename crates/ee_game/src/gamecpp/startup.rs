@@ -613,7 +613,7 @@ pub(crate) fn set_game_view(input: GeRectangle) {
 
 /// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
 /// shutdown registered.
-pub fn ee_gamecpp_startup_threads() {
+pub fn ee_gamecpp_startup_threads(clock: std::sync::Arc<ee_sim::units::physics_save::SessionClock>) {
     super::music_io::create();
     crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
@@ -622,10 +622,12 @@ pub fn ee_gamecpp_startup_threads() {
     super::app_direct_ops::new_data_preloading();
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
     let physics = crate::physics::new_physics(
+        clock.clone(),
         crate::gamecpp::globals::get!(gGraphics) as usize,
         GAME_TIMER.load(Ordering::Relaxed) as usize,
     );
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
+    clock.publish();
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
@@ -724,8 +726,8 @@ pub fn ee_gamecpp_startup_clear_game() {
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
-pub fn ee_gamecpp_startup_part2() {
-    ee_gamecpp_startup_threads();
+pub fn ee_gamecpp_startup_part2(clock: std::sync::Arc<ee_sim::units::physics_save::SessionClock>) {
+    ee_gamecpp_startup_threads(clock);
     ee_gamecpp_startup_thread_fp();
     ee_gamecpp_startup_persistents();
     ee_gamecpp_startup_thread_fp();

@@ -716,7 +716,7 @@ impl<'a> Selection for SyncRequest<'a> {
                 }
                 let (count, units) = crate::units::us_check::chain_hash(w);
                 let published = WorldView::from_world(w);
-                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
+                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
                 sample.trace = Some(crate::ai::next_sync::TraceHash {
                     time,
                     units: [tick, count, units],

@@ -495,11 +495,10 @@ impl TimerStep {
     #[cfg(not(test))]
     fn apply(handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
         crate::units::step::UnitStep::live(handle, |frame| {
-            // Both addresses come from the installed world and physics records.
-            // The address getters perform no simulation work or registration.
+            // Read both fields from the same clock snapshot.
             let (ms, seconds) = crate::world::WorldView::from_world(frame.world)
                 .and_then(|view| view.physics())
-                .map(|p| (p.get().mTickTimeMs as i32, p.get().mTickTime))
+                .map(|p| (p.mTickTimeMs, p.mTickTime))
                 .unwrap_or_default();
             step(ms, seconds).advance(frame).unwrap_or(0)
         })

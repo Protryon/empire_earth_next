@@ -945,9 +945,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
         }
     }
-    let physics = crate::gamecpp::records::g_physics_saved();
-    physics.mGameStarted = true;
-    physics.mAutoSaveClock = 0;
+    super::records::physics_obj(super::globals::get!(gPhysics) as usize).clock.update(|physics| {
+        physics.mGameStarted = true;
+        physics.mAutoSaveClock = 0;
+    });
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);

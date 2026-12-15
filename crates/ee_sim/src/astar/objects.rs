@@ -818,7 +818,7 @@ impl<F: PlayerArea> AreaEdit<F> {
                 let fields = view.fields().get();
                 AreaRuntime {
                     transition: (fields.mLoadingSavedGame, fields.mClearing),
-                    time: if timed { view.physics().map(|clock| clock.get().mGameTime) } else { None },
+                    time: if timed { view.physics().map(|clock| clock.mGameTime) } else { None },
                 }
             });
             (h, before, runtime, inputs(world))

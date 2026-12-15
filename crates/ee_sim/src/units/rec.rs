@@ -382,10 +382,9 @@ pub(super) struct Tick {
 
 pub(super) fn current_tick() -> Tick {
     with_read(|token| {
-        let Some(record) = token.view().and_then(|w| w.physics()) else {
+        let Some(tick) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
-        let tick = record.get();
         Tick {
             game_time: tick.mGameTime,
             ms: tick.mTickTimeMs,

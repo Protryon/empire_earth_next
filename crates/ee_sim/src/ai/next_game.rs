@@ -35,18 +35,18 @@ pub struct ScriptInputs<'a> {
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     open: lua_host::OpenFn,
-    world: crate::world::view::WorldPublication,
+    world: &'a WorldRead,
 }
 
 impl<'a> ScriptInputs<'a> {
     /// Specialize the Lua bindings when the script opens. No input reference
     /// survives in the persistent interpreter or its command closures.
     pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
-        token: &WorldRead,
+        token: &'a WorldRead,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token.publication() }
+        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token }
     }
 }
 
@@ -1896,7 +1896,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         read: Some(Box::new(|path: &str| read_script(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        world: scripts.map(|s| s.world),
+        world: scripts.map(|s| s.world.publication()),
         open: scripts.map(|s| s.open),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
