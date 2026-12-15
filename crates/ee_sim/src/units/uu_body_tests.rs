@@ -910,7 +910,7 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     let mut world = crate::World::new();
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.names.mName.assign_bytes(b"after");
+    player.names.mName = crate::wide_text::WideText::from_bytes(b"after");
     player.objects.mColor.red = 0.25;
     let recipient = player.as_handle();
     world.set_player(owner, player);
