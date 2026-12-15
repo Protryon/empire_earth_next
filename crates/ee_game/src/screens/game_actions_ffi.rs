@@ -267,7 +267,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_FOLLOWING_OFF) => {
-            crate::sim_world::shared().camera.set_following(false);
+            screen.queued_camera.expect("queued player event").set_following(false);
             0
         }
         // the communications' state (the network engine's) and the client's and server's plain tails (only a LAN
@@ -452,7 +452,9 @@ impl GaHost for ScreenWorld<'_> {
             GaEditorCall::LassoInRectangle { action, rectangle } => {
                 sea::ee_screens_seu_lasso_in_rectangle(action, rectangle)
             }
-            GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(&paint),
+            GaEditorCall::PaintRun(paint) => {
+                sea::ee_screens_sea_paint_run(&paint, self.queued_camera.expect("queued editor paint"))
+            }
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
                 return i64::from(sea::ee_screens_sea_paint_set_area(&paint, l, t, r, b))
             }
@@ -461,8 +463,11 @@ impl GaHost for ScreenWorld<'_> {
             GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(&action),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::screens::actions_ffi as actions;
-                return (if undo { actions::ee_screens_actions_undo() } else { actions::ee_screens_actions_redo() })
-                    as i64;
+                return (if undo {
+                    actions::ee_screens_actions_undo()
+                } else {
+                    actions::ee_screens_actions_redo(self.queued_camera.expect("queued editor redo"))
+                }) as i64;
             }
         }
         0
@@ -487,8 +492,12 @@ pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
 }
 
 /// `Virtual4`.
-pub fn ee_screens_ga_run(r: &mut EeScreensGaFields) {
-    dispatch(|h| Ga::new(r, h).run())
+pub fn ee_screens_ga_run(r: &mut EeScreensGaFields, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let mut h = ScreenWorld::new(scope);
+        h.queued_camera = Some(camera);
+        Ga::new(r, &mut h).run()
+    })
 }
 
 /// The mouse click's `Execute`.

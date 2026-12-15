@@ -11,8 +11,8 @@ use ee_base::math::types::GeTransformation;
 
 use crate::screens::editor_actions::{
     EE_SCREENS_SEA_ELEVATION_MODE, EE_SCREENS_SEA_PLANT, EE_SCREENS_SEA_POINT, EE_SCREENS_SEA_RAISE,
-    EE_SCREENS_SEA_STOP_FOLLOW, EE_SCREENS_SEA_TERRAIN, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC,
-    EE_SCREENS_SEU_REMOVE_SIMPLE, EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
+    EE_SCREENS_SEA_TERRAIN, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, EE_SCREENS_SEU_REMOVE_SIMPLE,
+    EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
 };
 use crate::screens::editor_ids::{EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE_SCREENS_SE_RB_UNIT_TYPES_TECH_LIST};
 use crate::screens::editor_place::{
@@ -40,7 +40,6 @@ pub const EE_SCREENS_SEAX_POST_ACTION: u32 = 3000;
 pub const EE_SCREENS_SEAX_DEREFERENCE_ACTION: u32 = 3001;
 /// `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false` (each its own statement).
 pub const EE_SCREENS_SEAX_FOLLOW_529066: u32 = 3002;
-pub const EE_SCREENS_SEAX_CAMERA_FOLLOWING: u32 = 3003;
 pub const EE_SCREENS_SEAX_FOLLOW_529068: u32 = 3004;
 /// -> whether the mesh point (i0, i1) is valid; its height -> f0.
 pub const EE_SCREENS_SEAX_MESH_VALID_POINT: u32 = 3005;
@@ -344,15 +343,16 @@ fn remove<H: SeaxHost + ?Sized>(h: &mut H, unit: usize) {
 
 // ---- the paint actions' host (`ee_screenscpp_sea`)
 
+/// The camera flag is written between the two legacy follow flags.
+pub(crate) fn stop_following(h: &mut (impl SeaxHost + ?Sized), camera: &ee_sim::world::camera_targets::CameraTargets) {
+    c(h, EE_SCREENS_SEAX_FOLLOW_529066, 0, 0, &[]);
+    camera.set_following(false);
+    c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[]);
+}
+
 /// The `ee_screenscpp_sea` op answered by its statements, `None` for the C++'s own.
 pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> Option<i32> {
     match op {
-        EE_SCREENS_SEA_STOP_FOLLOW => {
-            c(h, EE_SCREENS_SEAX_FOLLOW_529066, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_CAMERA_FOLLOWING, 0, 0, &[]);
-            c(h, EE_SCREENS_SEAX_FOLLOW_529068, 0, 0, &[]);
-            Some(0)
-        }
         EE_SCREENS_SEA_POINT => {
             if c(h, EE_SCREENS_SEAX_MESH_VALID_POINT, 0, 0, &[i[0], i[1]]) == 0 {
                 return Some(0);

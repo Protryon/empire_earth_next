@@ -27,6 +27,9 @@ impl ActionHost for Replay<'_> {
     fn minimap(&mut self, _: MinimapAction) {
         panic!("unexpected HUD event in the toolkit replay");
     }
+    fn run(&mut self, action: Action, _: &CameraTargets) {
+        self.call(EE_SCREENS_ACTION_RUN, action);
+    }
     fn call(&mut self, op: u32, action: Action) -> u32 {
         let want = self.calls.next().unwrap_or_else(|| panic!("{}: an extra call {op} {action}", self.case));
         assert_eq!([op, action as u32], want[..2], "{}", self.case);
@@ -70,7 +73,9 @@ fn replays_the_golden() {
                 actions.process(&mut h, &Default::default());
             }
             "undo" => assert_eq!(Some(actions.undo(&mut h).to_string().as_str()), *result, "{header}"),
-            "redo" => assert_eq!(Some(actions.redo(&mut h).to_string().as_str()), *result, "{header}"),
+            "redo" => {
+                assert_eq!(Some(actions.redo(&mut h, &Default::default()).to_string().as_str()), *result, "{header}")
+            }
             "clear" => {
                 let queue = match words[3] {
                     "0" => Queue::Actions,
@@ -99,6 +104,9 @@ impl ActionHost for Record {
     fn minimap(&mut self, action: MinimapAction) {
         self.1.push((self.0.len(), action));
     }
+    fn run(&mut self, action: Action, _: &CameraTargets) {
+        self.call(EE_SCREENS_ACTION_RUN, action);
+    }
     fn call(&mut self, op: u32, action: Action) -> u32 {
         self.0.push((op, action));
         (op == EE_SCREENS_ACTION_UNDOABLE) as u32
@@ -114,7 +122,7 @@ fn undo_and_redo_move_an_action_between_the_lists() {
     actions.process(&mut h, &Default::default());
     assert_eq!(actions.undo(&mut h), 0);
     assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (0, 1));
-    assert_eq!(actions.redo(&mut h), 0);
+    assert_eq!(actions.redo(&mut h, &Default::default()), 0);
     assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (1, 0));
     assert_eq!(h.0.last(), Some(&(EE_SCREENS_ACTION_RUN, 5)));
 }
@@ -225,6 +233,9 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         }
         fn minimap(&mut self, _: MinimapAction) {
             unreachable!()
+        }
+        fn run(&mut self, action: Action, _: &CameraTargets) {
+            self.call(EE_SCREENS_ACTION_RUN, action);
         }
         fn call(&mut self, op: u32, action: Action) -> u32 {
             match op {

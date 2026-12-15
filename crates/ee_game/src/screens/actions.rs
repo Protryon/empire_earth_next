@@ -4,6 +4,7 @@
 //! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
 
 use ee_base::math::types::Ge2DPoint;
+use ee_sim::world::camera_targets::CameraTargets;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -11,6 +12,7 @@ use std::sync::Mutex;
 /// (`Virtual8`), asked whether it is undoable; the UI copy lock and the world's write lock taken and released.
 pub const EE_SCREENS_ACTION_REFERENCE: u32 = 0;
 pub const EE_SCREENS_ACTION_DEREFERENCE: u32 = 1;
+#[cfg(test)]
 pub const EE_SCREENS_ACTION_RUN: u32 = 2;
 pub const EE_SCREENS_ACTION_UNDO: u32 = 3;
 pub const EE_SCREENS_ACTION_UNDOABLE: u32 = 4;
@@ -80,6 +82,7 @@ enum Pending {
 pub trait ActionHost {
     fn lobby(&mut self, action: LobbyTransition);
     fn minimap(&mut self, action: MinimapAction);
+    fn run(&mut self, action: Action, camera: &CameraTargets);
     fn call(&mut self, op: u32, action: Action) -> u32;
 }
 
@@ -173,7 +176,7 @@ impl Actions {
                     continue;
                 }
             };
-            h.call(EE_SCREENS_ACTION_RUN, action.id());
+            h.run(action.id(), &session.camera);
             if h.call(EE_SCREENS_ACTION_UNDOABLE, action.id()) == 0 {
                 action.release(h);
                 continue;
@@ -204,9 +207,9 @@ impl Actions {
     }
 
     /// `Redo`: the last undone action run again onto the undo list; `EE_SCREENS_ACTION_NONE` when there is none.
-    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H) -> i32 {
+    pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H, camera: &CameraTargets) -> i32 {
         let Some(action) = pop_back(&self.redo) else { return EE_SCREENS_ACTION_NONE };
-        h.call(EE_SCREENS_ACTION_RUN, action.id());
+        h.run(action.id(), camera);
         push_back(&self.undo, action);
         0
     }
