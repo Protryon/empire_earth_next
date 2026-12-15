@@ -427,19 +427,19 @@ pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
 }
 
 #[cfg(not(test))]
-impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame {
+impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame<'_> {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        wall_class(player, technology)
+        self.0.inspect(|w| TechnologyClass(technology as i32).read(w, player).class.unwrap_or(0))
     }
     fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
-        h(node_of(player as usize, technology)) as u64
+        self.0.inspect(|w| h(crate::tech::nodes::PlayerTechnology(technology as i32).read(w, player)) as u64)
     }
     fn research_properties(
         &mut self,
         player: u64,
         technology: i32,
     ) -> Option<crate::units::uh_body::ResearchProperties> {
-        super::uh_body::ResearchOptions(technology).query(player)
+        self.0.inspect(|w| super::uh_body::ResearchOptions(technology).read(w, player))
     }
 }
 

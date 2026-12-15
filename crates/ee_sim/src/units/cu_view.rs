@@ -36,10 +36,6 @@ impl U {
     fn player(self) -> u64 {
         rec::unit_player_handle(self.0)
     }
-    /// `mTileNode`
-    fn tile_node(self) -> u64 {
-        with_unit(self.0, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0)
-    }
     /// `mObjectKind`
     fn object_kind(self) -> u8 {
         with_unit(self.0, |u| u.rts.mObjectKind.mValue).unwrap_or(0)
@@ -73,43 +69,51 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
-impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame {
+impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        map_tile(x, y) as u64
+        self.0.inspect(|w| {
+            w.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |tile| tile.as_handle())
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        rec::with_tile_mut(tile, |t| t.height()).unwrap_or(0.)
+        self.tile(tile, crate::world::Tile::height).unwrap_or(0.)
     }
     fn object_id(&mut self, unit: u64) -> u32 {
-        rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
+        self.0.inspect(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
     }
     fn set_shift_queued(&mut self, unit: u32) {
-        UnitEdit::QueueShiftBuild.apply(crate::units::goal_spec::resolve(unit));
+        self.0.update(|w| {
+            let actor = w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
+            UnitEdit::QueueShiftBuild.apply_in(w, actor);
+        });
     }
     fn player_id(&mut self, player: u64) -> u32 {
-        rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
+        self.0.inspect(|w| w.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID))
     }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
-        crate::units::goal_spec::resolve(unit)
+        self.0.inspect(|w| w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64)
     }
     fn max_velocity(&mut self, unit: u32) -> f32 {
-        crate::world::RecordRead::scope(|t| {
-            Some(rec::unit_view(t, crate::units::goal_spec::resolve(unit))?.stats()?.fields().get().mMaxVelocity)
+        self.inspect_order(unit, |order| {
+            order
+                .unit()
+                .and_then(|u| order.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                .map_or(0., |stats| stats.fields.mMaxVelocity)
         })
-        .unwrap_or(0.0)
     }
     fn goal_state(&mut self, unit: u32) -> u64 {
-        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| u.complex.mGoalState.map_or(0, GoalId::to_raw))
-            .unwrap_or_default()
+        self.inspect_order(unit, |order| order.unit().and_then(|u| u.complex.mGoalState).map_or(0, GoalId::to_raw))
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
-        crate::units::goal_obj::goal_kind_at(goal as usize)
+        self.0.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
     }
     fn has_tile_node(&mut self, unit: u64) -> bool {
-        U(unit).tile_node() != 0
+        self.0.inspect(|w| w.units().get_by_handle(unit).is_some_and(|u| u.rts.mTileNode.is_some()))
     }
     fn can_garrison(&mut self, unit: u32) -> bool {
-        rec::with_unit_class(crate::units::goal_spec::resolve(unit), |_, c| c.fields.mCanGarrison).unwrap_or(false)
+        self.inspect_order(unit, |order| {
+            order.unit().and_then(|u| order.world.class(u.unit.mUnitClass?)).is_some_and(|c| c.fields.mCanGarrison)
+        })
     }
 }
 

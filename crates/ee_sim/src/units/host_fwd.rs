@@ -490,59 +490,59 @@ pub(super) enum Placement {
     Finish(crate::units::uh_body::Creation),
 }
 
-pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgrade {
+pub(super) fn placement_upgrade(world: &mut crate::World, player: i64, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
-    crate::world::game_hooks::with_world_mut(|world| {
-        if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
-            crate::units::uc_body::ready_placed_unit(world, handle);
+    if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
+        crate::units::uc_body::ready_placed_unit(world, handle);
+    }
+    let view = crate::world::WorldView::from_world(world);
+    let local = matches!(phase, Placement::Finish(_))
+        && player == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
+    let (unit_type, center) = match phase {
+        Placement::Origin(kind, center) => (kind, Some(center)),
+        Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
+        Placement::Finish(Creation::Building(unit)) => {
+            let creation_sound = if local {
+                crate::units::rec::unit_in(world, unit)
+                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .map_or(0, |u| u.links.mCreationSound.raw() as u64)
+            } else {
+                0
+            };
+            return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
         }
-        let view = crate::world::WorldView::from_world(world);
-        let local = matches!(phase, Placement::Finish(_))
-            && player
-                == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
-        let (unit_type, center) = match phase {
-            Placement::Origin(kind, center) => (kind, Some(center)),
-            Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
-            Placement::Finish(Creation::Building(unit)) => {
-                let creation_sound = if local {
-                    crate::units::rec::unit_in(world, unit)
-                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                        .map_or(0, |u| u.links.mCreationSound.raw() as u64)
-                } else {
-                    0
-                };
-                return PlacementUpgrade { origin: None, creation_sound: Some(audio::Cue::new(world, creation_sound)) };
-            }
-        };
-        let player = view.as_ref().and_then(|w| w.player(player as usize));
-        let class = world.unit_classes().at(unit_type as usize);
-        let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
-        let upgrade = player
-            .as_ref()
-            .and_then(|p| world.player_by_handle(p.handle()))
-            .and_then(|p| p.objects.upgrades.get(slot))
-            .and_then(|&id| world.upgrade(id));
-        let origin = center.and_then(|point| {
-            let map = view?.map()?;
-            let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
-            crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
-        });
-        let creation_sound =
-            player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
-        PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
-    })
+    };
+    let player = view.as_ref().and_then(|w| w.player(player as usize));
+    let class = world.unit_classes().at(unit_type as usize);
+    let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
+    let upgrade = player
+        .as_ref()
+        .and_then(|p| world.player_by_handle(p.handle()))
+        .and_then(|p| p.objects.upgrades.get(slot))
+        .and_then(|&id| world.upgrade(id));
+    let origin = center.and_then(|point| {
+        let map = view?.map()?;
+        let scale = class.and(upgrade).map_or(0., |u| u.fields.mScale);
+        crate::units::hack::building_origin(point, scale, |x, y| map.tile(x, y).is_some())
+    });
+    let creation_sound = player.map(|_| upgrade.filter(|_| local).map_or(0, |u| u.links.mCreationSound.raw() as u64));
+    PlacementUpgrade { origin, creation_sound: creation_sound.map(|id| audio::Cue::new(world, id)) }
 }
 
-impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
+impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
     fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
-        let cue = placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player");
+        let cue = self
+            .0
+            .update(|w| placement_upgrade(w, player, Placement::Finish(source)))
+            .creation_sound
+            .expect("live player");
         if cue.handle != 0 {
             cue.play(Playback::DefaultVolume);
         }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
         use crate::units::ffi::UnitLookup;
-        let cast = crate::scenario::world_views::read_world(|world| {
+        let cast = self.0.inspect(|world| {
             // Resolve both IDs through the reload-aware registry, including
             // its sentinel handling for an absent caster or target.
             let [caster, target] = [unit, target].map(|id| world.unit_ids.resolve(id, UnitLookup::Live) as u64);

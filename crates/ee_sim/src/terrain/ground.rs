@@ -54,14 +54,15 @@ pub(crate) fn project(map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
 }
 
 #[cfg(not(test))]
-pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
-    crate::units::rec::MapSource::terrain(0)
-        .read(|_, m| {
-            let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
-            let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
-            (handle, tx, ty)
-        })
-        .expect("terrain map")
+pub(crate) fn closest_tile(point: [f32; 3]) -> (u64, i32, i32) {
+    crate::units::rec::MapSource::terrain(0).read(|_, m| closest_tile_in(m, point)).expect("terrain map")
+}
+
+#[cfg(not(test))]
+pub(crate) fn closest_tile_in(m: &crate::world::Map, [x, y, z]: [f32; 3]) -> (u64, i32, i32) {
+    let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
+    let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
+    (handle, tx, ty)
 }
 
 #[cfg(not(test))]

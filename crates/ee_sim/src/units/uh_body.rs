@@ -550,39 +550,51 @@ pub(crate) mod game {
     use super::*;
 
     /// Unit helpers, patrol groups and unit utilities.
-    #[derive(Default)]
-    pub(crate) struct UhGame {}
-    impl UhHost for UhGame {
+    pub(crate) struct UhGame<'a>(pub(crate) &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl UhGame<'_> {
+        pub(super) fn terrain<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> R {
+            self.0.inspect(|world| read(crate::units::rec::MapSource::Published.select(world).expect("terrain map")))
+        }
+
+        pub(in crate::units) fn tile<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
+            self.0.inspect(|world| {
+                let map = world.map()?;
+                let idx = map.array_index_of_handle(handle)?;
+                map.tile_by_array_index(idx as usize).map(read)
+            })
+        }
+    }
+    impl UhHost for UhGame<'_> {
         fn technology_calamity(
             &mut self,
             player: u64,
             technology: i32,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             use crate::units::player::PlayerQuery;
-            crate::units::tech_cases::TechnologyCalamity(technology).query(player)?.1
+            self.0.inspect(|w| crate::units::tech_cases::TechnologyCalamity(technology).read(w, player))?.1
         }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+            self.tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
+            self.terrain(|m| m.terrain.mesh_z(x, y))
         }
         fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
-            crate::terrain::ground::closest_tile([x as f32 + 0.5, y as f32 + 0.5, 0.0])
+            self.terrain(|m| crate::terrain::ground::closest_tile_in(m, [x as f32 + 0.5, y as f32 + 0.5, 0.0]))
         }
         fn nearest_footprint(&mut self, first: u32, other: u64, mut tile: [i32; 2]) -> [i32; 2] {
             let [x, y] = &mut tile;
-            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
-                crate::units::goal_spec::resolve(first),
-                other,
-                x,
-                y,
-            );
+            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(self.resolve_unit(first), other, x, y);
             tile
         }
         fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
-            crate::terrain::ground::project(0, [x, y, 0.0])
+            self.terrain(|map| {
+                let p =
+                    crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, 0.));
+                [p.x, p.y, p.z]
+            })
         }
         fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
             crate::units::uck_dispatch::game::create_unit_at(
@@ -595,7 +607,7 @@ pub(crate) mod game {
         }
         fn pg_new(&mut self, player: u64) -> (u64, u32) {
             use crate::units::player_native::PlayerMutation;
-            crate::units::patrol_group::NewLone(player).apply()
+            self.0.update(|w| crate::units::patrol_group::NewLone(player).apply_in(w))
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
             crate::units::patrol_group::game_add_point(group, x, y, player)
@@ -622,13 +634,16 @@ pub(crate) mod game {
             crate::units::uu_ffi::farm_drop_sites(farm)
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
-            crate::units::rec::with_unit(unit, |u| FarmKey {
-                built: u.complex.mIsBuilt,
-                paid: u.complex.mIsPaidFor,
-                tile_x: u.rts.mTileX,
-                tile_y: u.rts.mTileY,
-            })
-            .unwrap_or_default()
+            self.0
+                .inspect(|w| {
+                    w.units().get_by_handle(unit).map(|u| FarmKey {
+                        built: u.complex.mIsBuilt,
+                        paid: u.complex.mIsPaidFor,
+                        tile_x: u.rts.mTileX,
+                        tile_y: u.rts.mTileY,
+                    })
+                })
+                .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             crate::units::goal_calls::new_load(kind, arg, container, units)
