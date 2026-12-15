@@ -536,16 +536,50 @@ pub(crate) fn delete_goal(goal: u64) {
     dealloc(goal);
 }
 
+/// Only orders with no external references can be copied directly during
+/// allocation. Exploration starts a fresh search, whereas movement preserves
+/// all location flags (including formation and automatic waypoint).
+fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
+    use crate::world::GoalKind;
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
+        (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
+        (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
+            Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
+        }
+        _ => None,
+    }
+}
+
 /// Clone a goal with its original construction argument. Release the read
-/// of the base fields before the clone invokes its host.
+/// of the base fields before any constructor invokes its host.
 pub fn clone_goal(goal: u64) -> u64 {
+    clone_order(goal, None)
+}
+
+/// The unit host historically dispatched kind zero and a false argument
+/// for missing goal handles, unlike the queue's clone which returns zero.
+pub(super) fn clone_unit_order(goal: u64) -> u64 {
+    clone_order(goal, Some((0, false)))
+}
+
+fn clone_order(goal: u64, missing: Option<(u8, bool)>) -> u64 {
     let Some(op) = registered() else { return 0 };
-    let Some(base) = goal_base(goal) else { return 0 };
+    let mut deferred = missing;
+    let allocated = allocate(|world| {
+        let record = world.goals().get_raw(goal)?;
+        deferred = Some((record.kind, record.b1c));
+        Some((copy_seed(record)?, record.b1c, ()))
+    });
+    if let Some((copy, ())) = allocated {
+        return copy;
+    }
+    let Some((kind, arg)) = deferred else { return 0 };
     let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
     crate::units::rust_goal::run_goal(
-        (GoalAction::Clone, base.kind),
+        (GoalAction::Clone, kind),
         goal,
-        (0, u64::from(base.b1c)),
+        (0, u64::from(arg)),
         &mut EeUnitsGoalIo::default(),
         &host,
     ) as u64
@@ -678,6 +712,28 @@ mod tests {
         assert!(matches!(Removal::Goal.apply_in(&mut goals, id.to_raw()), Retirement::Release(GoalKind::Unload(_))));
         Removal::Slot.apply_in(&mut goals, id.to_raw());
         assert!(goals.get(id).is_none());
+    }
+
+    #[test]
+    fn location_clone_preserves_flags_but_gets_a_new_base() {
+        use crate::world::GoalKind;
+        let mut world = World::new();
+        let state = crate::units::location::EeUnitsLocationGoal {
+            group_movement: true,
+            group_path_state: 9,
+            auto_waypoint: true,
+            ..Default::default()
+        };
+        let source = GoalSeed::Location(state).insert_in(&mut world, true, true).unwrap();
+        let original = world.goals_mut().get_raw_mut(source).unwrap();
+        original.path_attempts = 77;
+        let seed = copy_seed(original).unwrap();
+        let arg = original.b1c;
+        let copy = seed.insert_in(&mut world, arg, true).unwrap();
+        let copied = world.goals().get_raw(copy).unwrap();
+        assert_ne!(copied.id, world.goals().get_raw(source).unwrap().id);
+        assert_eq!((copied.b1c, copied.path_attempts), (true, 0));
+        assert!(matches!(&copied.state,GoalKind::Location(l) if *l==state));
     }
 
     #[test]

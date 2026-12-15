@@ -1218,9 +1218,7 @@ pub trait UcHost {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        use crate::units::goal_obj;
-        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Clone, (0, u64::from(goal_obj::goal_b1c(goal))))
-            as u64
+        crate::units::goal_obj::clone_unit_order(goal)
     }
     fn queue_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(test)]
