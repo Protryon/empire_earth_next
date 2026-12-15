@@ -1064,11 +1064,9 @@ fn world_create_players(w: P, st: P) {
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
-        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
-            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
-            let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
-            start = index + 1;
+        while let Some(next) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            super::app_direct::upgrade_hit_points(next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
+            start = next.index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);

@@ -19,13 +19,6 @@ fn player_handle(index: i64) -> u64 {
     crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
 }
 
-/// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
-/// type, else 0.
-pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
-    let v = crate::tech_tree::host::world_variant();
-    ee_sim::app::unit_sets::variant_factor(kind as u32, &v.mSets, &v.mFactors)
-}
-
 /// `unit->SightOnHere()`.
 pub(crate) fn civh_sight_on(unit: usize) {
     // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)

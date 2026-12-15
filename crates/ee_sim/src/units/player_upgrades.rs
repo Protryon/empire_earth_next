@@ -63,21 +63,28 @@ use super::player::{Class, Improvement, PlayerQuery};
 
 /// Resume a player's upgrade walk after a health change. Player slots and
 /// the class table can change while the game applies the previous factor.
+#[derive(Debug, Clone, Copy)]
+pub struct HealthUpgrade {
+    pub index: usize,
+    pub upgrade: u64,
+    pub unit_type: u32,
+    pub factor: f32,
+}
+
 struct NextUpgrade(usize);
 impl PlayerQuery for NextUpgrade {
-    type Output = Option<(usize, u64, Option<crate::ids::ClassId>)>;
+    type Output = Option<HealthUpgrade>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let upgrades = &world.player_by_handle(player)?.objects.upgrades;
-        upgrades
-            .iter()
-            .take(world.class_count())
-            .enumerate()
-            .skip(self.0)
-            .find_map(|(index, &handle)| Some((index, handle, world.upgrade(handle)?.class_id())))
+        upgrades.iter().take(world.class_count()).enumerate().skip(self.0).find_map(|(index, &upgrade)| {
+            let unit_type = world.upgrade(upgrade)?.class_id().map_or(0, |id| u32::from(id.raw()));
+            let factor = super::player_civ::variant_factor(world, unit_type);
+            Some(HealthUpgrade { index, upgrade, unit_type, factor })
+        })
     }
 }
 
-pub fn next_upgrade(player: u64, start: usize) -> Option<(usize, u64, Option<crate::ids::ClassId>)> {
+pub fn next_upgrade(player: u64, start: usize) -> Option<HealthUpgrade> {
     NextUpgrade(start).query(player)
 }
 
