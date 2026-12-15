@@ -1151,7 +1151,8 @@ mod tests {
         use super::super::rust_goal::{GoalBase, GoalUpdate, OpHost};
         let host = OpHost(&inner);
         assert!(goal_b1c(goal));
-        let fields = GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6 };
+        let fields =
+            GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6, path_attempts: 4 };
         GoalUpdate::Active(false).apply(goal);
         GoalUpdate::Restore(fields).apply(goal);
         assert!(!goal_base(goal).unwrap().is_active);
