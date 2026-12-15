@@ -7,9 +7,6 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::goals;
 use crate::units::rec;
 
-/// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
-const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
-
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -81,16 +78,6 @@ impl U {
         crate::units::goal_obj::with_world_read(|t| {
             crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type())
         })
-    }
-    /// `mGoalState` (0: none) and its `mKind`
-    fn goal_state(self) -> Option<(u64, u8)> {
-        crate::world::game_hooks::with_world(|w| {
-            let goal = rec::unit_in(w, self.0)?.complex.mGoalState?.to_raw();
-            (goal != 0).then(|| (goal, crate::units::goal_obj::goal_kind_at_in(w, goal as usize)))
-        })
-    }
-    fn goal_kind(self) -> Option<u8> {
-        self.goal_state().map(|(_, kind)| kind)
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
     fn location(self, i: usize) -> f32 {
@@ -290,18 +277,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
         crate::units::uai_cond::ReadOwner.live(unit)
     }
-    fn disabled(&mut self, target: u64) -> bool {
-        Query::ComplexDisabled.live(target) != 0
-    }
-    fn protected(&mut self, target: u64) -> bool {
-        Query::ComplexProtected.live(target) != 0
-    }
-    fn same_player(&mut self, unit: u64, target: u64) -> bool {
-        Query::SamePlayer(target).live(unit) != 0
-    }
-    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
-        Query::Stance(target).live(unit) == 0
-    }
     fn default_response_range(&mut self) -> f32 {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
@@ -359,21 +334,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::uai_fwd_view::start_action(unit, i64::from(action));
-    }
-    fn attack_goal(&mut self, unit: u64) -> u64 {
-        U(unit)
-            .goal_state()
-            .filter(|(_, kind)| *kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT)
-            .map_or(0, |(goal, _)| goal)
-    }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_attack::ee_combat_attack_of(goal).target
-    }
-    fn on_map(&mut self, target: u64) -> bool {
-        U(target).tile_node() != 0
-    }
-    fn convert_attack(&mut self, goal: u64) -> bool {
-        crate::combat::goal_attack::ee_combat_attack_of(goal).convert != 0
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit)
@@ -498,14 +458,22 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mInsuranceRefunds.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mInsuranceRefunds.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn resource(&mut self, player: u64, index: i64) -> i32 {
-        rec::with_player_ref(player, |p| p.saved.mResourceCaps.get(index as usize).copied()).flatten().unwrap_or(0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.saved.mResourceCaps.get(index as usize).copied()
+        })
+        .flatten()
+        .unwrap_or(0)
     }
     fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
         let (index, total) = refund;
-        rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
                 *slot = total as i32;
             }
@@ -769,12 +737,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn goal_kind_of(&mut self, _unit: u64, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
-    }
-    fn goal_is_build(&mut self, unit: u64) -> bool {
-        U(unit).goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)
-    }
-    fn goal_kind(&mut self, unit: u64) -> u8 {
-        U(unit).goal_kind().unwrap_or(0)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)

@@ -152,6 +152,14 @@ use super::player_areas::{
 use super::player_lists::{player_op, ListOp, PlayerList};
 use crate::cp::{herd_game, town_game};
 
+struct ReserveArea(AreaKind, u64);
+impl PlayerMutation for ReserveArea {
+    type Output = Option<super::player_areas::Reservation>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        super::player_areas::reserve(world, self.0, self.1)
+    }
+}
+
 impl AreaKind {
     fn list(self) -> PlayerList {
         match self {
@@ -268,30 +276,10 @@ impl Areas for EeUnitsPlayerRefs {
             .unwrap_or_default()
     }
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
-        // Reserve an ID in the matching sequence and release the world fields
-        // before invoking either reentrant constructor.
-        enum Reservation {
-            Town(i32),
-            Herd { animal: i32, id: u16 },
-        }
-        let animal = match kind {
-            Town => None,
-            Herd => {
-                let Some(animal) = super::rec::with_unit_class(unit, |_, c| c.fields.mAnimalID) else {
-                    return 0;
-                };
-                Some(animal)
-            }
-        };
-        let reservation = super::rec::with_world_fields_mut(|w| {
-            if let Some(animal) = animal {
-                w.mHerdIDCounter = w.mHerdIDCounter.wrapping_add(1);
-                Reservation::Herd { animal, id: w.mHerdIDCounter }
-            } else {
-                w.mTownIDCounter = w.mTownIDCounter.wrapping_add(1);
-                Reservation::Town(w.mTownIDCounter)
-            }
-        });
+        use super::player_areas::Reservation;
+        // Validate the animal class and reserve the ID together, releasing
+        // the world before invoking either reentrant constructor.
+        let reservation = ReserveArea(kind, unit).apply();
         let player = self.player as u64;
         match reservation {
             Some(Reservation::Herd { animal, id }) => herd_game::new_herd(player, animal, id),

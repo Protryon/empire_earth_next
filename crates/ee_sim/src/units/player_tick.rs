@@ -264,23 +264,36 @@ impl super::player::PlayerQuery for HerdAt {
 #[cfg(not(test))]
 impl LivePlayer {
     fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
-        crate::units::rec::with_player_mut(self.player, |p| f(&mut p.fields.mQueued))
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            f(&mut p.fields.mQueued)
+        })
     }
 }
 
 #[cfg(not(test))]
 impl PlayerTickHost for LivePlayer {
     fn heal_timer(&self) -> f32 {
-        crate::units::rec::with_player_ref(self.player, |p| p.saved.mHealTimer).unwrap_or(0.0)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            p.saved.mHealTimer
+        })
+        .unwrap_or(0.0)
     }
     fn set_heal_timer(&mut self, value: f32) {
-        crate::units::rec::with_player_mut(self.player, |p| p.saved.mHealTimer = value);
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            p.saved.mHealTimer = value
+        });
     }
     fn instant_build(&self) -> bool {
-        crate::units::rec::with_player_ref(self.player, |p| p.fields.mInstantBuild).unwrap_or(false)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            p.fields.mInstantBuild
+        })
+        .unwrap_or(false)
     }
     fn heals_units(&self) -> bool {
-        crate::units::rec::with_player_ref(self.player, |p| p.fields.mHealsUnits).unwrap_or(false)
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            p.fields.mHealsUnits
+        })
+        .unwrap_or(false)
     }
     fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
         self.with_queued(|q| {

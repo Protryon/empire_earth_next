@@ -273,13 +273,6 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     }
 }
 
-pub(super) fn class_epoch(node: TechNodeId) -> i32 {
-    fields(Some(node)).mEpoch as i32
-}
-pub(super) fn is_calamity(node: TechNodeId) -> bool {
-    data(Some(node)).mKind == 5
-}
-
 /// Resolve one completed queue entry. A unit-producing node returns its
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.

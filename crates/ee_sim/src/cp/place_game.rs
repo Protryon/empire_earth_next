@@ -262,8 +262,17 @@ impl PlaceHost for Game<'_> {
         }
         super::read_unit(unit, pw::unit_info_in).unwrap_or_default()
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        pw::distance_squared_to_unit(a, b)
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+        use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
+        super::UnitKey::Handle(site)
+            .read(|world, id| {
+                let from = physical_xy(world.units().get(id));
+                Some(ids.iter().any(|&id| {
+                    let target = crate::units::ffi::resolve_unit_in(world, id);
+                    distance_squared_y_first(from, target_xy(world, target)) < area
+                }))
+            })
+            .unwrap_or(false)
     }
     fn class_count(&mut self) -> u32 {
         pw::classes(|table| table.len() as u32)

@@ -342,8 +342,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mUnitImprovementsAllowed = true;
     wf(w).mCheatsEnabled = true;
     wf(w).mTeamsLocked = false;
-    wf(w).mTownIDCounter = 0;
-    wf(w).mHerdIDCounter = 0;
     wf(w).mClearing = false;
     wf(w).mStartTime = 0;
     wf(w).mLagStatus = 0;
@@ -789,8 +787,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mInCinematic = false;
     wf(w).mSavedGameSpeed = 0.0;
     wf(w).mMaxPlayers = sf(st).mNumPlayersMade;
-    wf(w).mTownIDCounter = sf(st).mTownIDCounter;
-    wf(w).mHerdIDCounter = sf(st).mHerdIDCounter as u16;
+    // New games stage zeros. A loaded state must not overwrite the running
+    // game's counters until this point, after the old world has been cleared.
+    let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
+    crate::sim_world::with_world_mut(|world| world.area_ids = ids);
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);

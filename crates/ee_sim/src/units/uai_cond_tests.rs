@@ -42,14 +42,6 @@ enum Step {
     PopBuildTarget,
     NewBuildRepair,
     StartAction,
-    AttackGoal,
-    AttackTarget,
-    OnMap,
-    Disabled,
-    Protected,
-    SamePlayer,
-    Stance,
-    ConvertAttack,
     SelectToRelease,
     EruptVolcano,
     HasSunk,
@@ -210,24 +202,6 @@ impl UaiHost for Mock {
         };
         OwnerState { flags, range: self.floats.get(&(Step::CpResponseRange, 0)).copied().unwrap_or_default() }
     }
-    fn disabled(&mut self, target: u64) -> bool {
-        self.log.push((Step::Disabled, target, 0, 0));
-        self.answers.get(&(Step::Disabled, target)).copied().unwrap_or(0) != 0
-    }
-    fn protected(&mut self, target: u64) -> bool {
-        self.log.push((Step::Protected, target, 0, 0));
-        self.answers.get(&(Step::Protected, target)).copied().unwrap_or(0) != 0
-    }
-    fn same_player(&mut self, unit: u64, target: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::SamePlayer, target, 0, 0));
-        self.answers.get(&(Step::SamePlayer, target)).copied().unwrap_or(0) != 0
-    }
-    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Stance, target, 0, 0));
-        self.answers.get(&(Step::Stance, target)).copied().unwrap_or(0) == 0
-    }
     fn default_response_range(&mut self) -> f32 {
         self.log.push((Step::DefaultResponseRange, 0, 0, 0));
         self.floats.get(&(Step::DefaultResponseRange, 0)).copied().unwrap_or_default()
@@ -296,23 +270,6 @@ impl UaiHost for Mock {
     fn start_action(&mut self, unit: u64, action: i32) {
         assert_eq!(unit, 7);
         self.log.push((Step::StartAction, 0, i64::from(action), 0));
-    }
-    fn attack_goal(&mut self, unit: u64) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::AttackGoal, 0, 0, 0));
-        self.answers.get(&(Step::AttackGoal, 0)).copied().unwrap_or(0) as u64
-    }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        self.log.push((Step::AttackTarget, goal, 0, 0));
-        self.answers.get(&(Step::AttackTarget, goal)).copied().unwrap_or(0) as u64
-    }
-    fn on_map(&mut self, target: u64) -> bool {
-        self.log.push((Step::OnMap, target, 0, 0));
-        self.answers.get(&(Step::OnMap, target)).copied().unwrap_or(0) != 0
-    }
-    fn convert_attack(&mut self, goal: u64) -> bool {
-        self.log.push((Step::ConvertAttack, goal, 0, 0));
-        self.answers.get(&(Step::ConvertAttack, goal)).copied().unwrap_or(0) != 0
     }
     fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
         assert_eq!(unit, 7);
@@ -575,22 +532,6 @@ fn the_build_queue_starts_the_next_site() {
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);
     let mut h = Mock::default().answer(Step::CitizenQueueSize, 0, 3);
     assert!(h.has_queued_build(7));
-}
-
-#[test]
-fn the_attack_goal_flags() {
-    let mut h = Mock::default()
-        .answer(Step::AttackGoal, 0, 20)
-        .answer(Step::AttackTarget, 20, 21)
-        .answer(Step::OnMap, 21, 1)
-        .answer(Step::Disabled, 21, 1)
-        .answer(Step::Stance, 21, 1)
-        .answer(Step::ConvertAttack, 20, 1);
-    assert_eq!(attack_goal_info(&mut h, 7), Some(AttackGoal { valid: false, conversion: true, friendly: false }));
-    let mut h = Mock::default();
-    assert_eq!(attack_goal_info(&mut h, 7), None);
-    let mut h = Mock::default().answer(Step::AttackGoal, 0, 20);
-    assert_eq!(attack_goal_info(&mut h, 7), Some(AttackGoal::default()));
 }
 
 #[test]
