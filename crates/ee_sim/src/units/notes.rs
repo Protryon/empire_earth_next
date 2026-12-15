@@ -133,7 +133,7 @@ pub(crate) struct Diagnostics {
     pub(super) last_selection: Vec<String>,
     /// The last tree spot contributes to UUTL even on an unsuccessful search.
     pub(super) gather_spot: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
-    pub(super) utilities: Option<NoteStream<128>>,
+    pub(super) utilities: std::sync::Arc<std::sync::OnceLock<NoteStream<128>>>,
     pub(super) class_bodies: Option<NoteStream<64>>,
     #[cfg(test)]
     pub(super) utility_host: crate::units::uu_note::TestHost,
@@ -190,13 +190,13 @@ mod tests {
         let mut world = crate::World::new();
         let d = &mut world.unit_diagnostics;
         d.last_selection.push("units=1".into());
-        let utility = d.utilities.get_or_insert_with(Default::default).enter(true).unwrap();
+        let utility = d.utilities.get_or_init(Default::default).enter(true).unwrap();
         let body = d.class_bodies.get_or_insert_with(Default::default).enter(true).unwrap();
         utility.push(9);
         world.clear();
         let fresh = &mut world.unit_diagnostics;
         assert!(fresh.last_selection.is_empty());
-        let next_utility = fresh.utilities.get_or_insert_with(Default::default).enter(true).unwrap();
+        let next_utility = fresh.utilities.get_or_init(Default::default).enter(true).unwrap();
         let next_body = fresh.class_bodies.get_or_insert_with(Default::default).enter(true).unwrap();
         utility.finish(1, &[]);
         body.finish(1, &[3]);

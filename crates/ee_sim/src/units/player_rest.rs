@@ -1063,10 +1063,15 @@ pub mod game {
                     let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
                     let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
                     let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
-                    Some((valid, record, if active { tile.handle() } else { 0 }, world.shared.recording.clone()))
+                    Some((
+                        valid,
+                        record,
+                        if active { tile.handle() } else { 0 },
+                        crate::units::uu_note::Session::from_world(world),
+                    ))
                 })??;
             // Terrain movement and capture can both re-enter the simulation.
-            crate::units::uu_ffi::stand_check(&recording, [x, y], unit, record, tile).then_some(valid)
+            crate::units::uu_ffi::stand_check(recording, [x, y], unit, record, tile).then_some(valid)
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::waypoints::ee_units_waypoints_drop(unit);
