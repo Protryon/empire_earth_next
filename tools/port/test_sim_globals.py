@@ -51,7 +51,7 @@ class CensusTests(unittest.TestCase):
     def test_process_input_calls_exclude_comments_and_test_helpers(self):
         sites = rows('''
             fn read() { std::env::var_os("A"); game_hooks::is_installed(); }
-            fn poll() { ee_base::time::ee_time_get(); std::time::Instant::now(); ee_util_shutdown_in_progress(); }
+            fn poll() { ee_base::time::ee_time_get(); active.then(std::time::Instant::now); ee_util_shutdown_in_progress(); }
             // std::env::vars()
             #[cfg(test)]
             fn helper() { std::env::var("B"); }

@@ -1227,7 +1227,10 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),
         );
-        if let Some(turn) = tick.prepare(scripts) {
+        if let Some(turn) = tick.prepare(scripts, || {
+            let start = std::time::Instant::now();
+            move || start.elapsed().as_micros() as i64
+        }) {
             if let Some((player, path)) = turn.civilization_file() {
                 crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
             }

@@ -35,7 +35,7 @@ CRATE = 'crates/ee_sim'
 INPUTS = {
     'environment': re.compile(r'\benv\s*::\s*(?:var|vars)(?:_os)?\s*\('),
     'shutdown': re.compile(r'\bee_util_shutdown_in_progress\s*\('),
-    'wall_clock': re.compile(r'\b(?:ee_time_get|(?:Instant|SystemTime)\s*::\s*now)\s*\('),
+    'wall_clock': re.compile(r'\b(?:ee_time_get|(?:Instant|SystemTime)\s*::\s*now)\b'),
     'registration': re.compile(r'\bgame_hooks\s*::\s*is_installed\s*\('),
 }
 KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable', *INPUTS)

@@ -117,7 +117,11 @@ impl Tick {
     }
 
     /// Advance micro scripts, then prepare this interval's player, if due.
-    pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
+    pub fn prepare<T: FnOnce() -> i64>(
+        self,
+        scripts: ScriptInputs<'_>,
+        start_profile: impl FnOnce() -> T,
+    ) -> Option<Turn<'_, T>> {
         let Self { time, session } = self;
         let mut scan = crate::ai::units_bind::MicroScan::new();
         let mut pending = None;
@@ -132,7 +136,7 @@ impl Tick {
                 Work::Strategy(player, seat) => break (player, seat),
             }
         };
-        let profile = (seat.is_some() && trace_on(&session)).then(std::time::Instant::now);
+        let profile = (seat.is_some() && trace_on(&session)).then(start_profile);
         let update = seat.map(|seat| crate::cp::player_game::Update::prepare(seat, scripts));
         Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
     }
@@ -140,11 +144,11 @@ impl Tick {
 
 /// A scheduled turn, including inactive players whose slot still advances.
 #[must_use = "finish the scheduled turn after loading any selected civilization"]
-pub struct Turn<'a> {
+pub struct Turn<'a, T> {
     time: u32,
     session: Arc<Session>,
     player: CpHandle,
-    profile: Option<std::time::Instant>,
+    profile: Option<T>,
     update: Option<crate::cp::player_game::Update>,
     scripts: ScriptInputs<'a>,
 }
@@ -167,7 +171,7 @@ impl PlayerMutation for FinishSeat {
     }
 }
 
-impl Turn<'_> {
+impl<T: FnOnce() -> i64> Turn<'_, T> {
     pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
         self.update.as_ref()?.civilization_file()
     }
@@ -177,8 +181,8 @@ impl Turn<'_> {
         if let Some(update) = update {
             update.finish(time, scripts, profile.is_some());
             // Unprofiled updates already committed their cursor with the kill list.
-            let Some(start) = profile else { return };
-            let microseconds = start.elapsed().as_micros() as i64;
+            let Some(elapsed_us) = profile else { return };
+            let microseconds = elapsed_us();
             trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
         }
         scripts.owner.write(Location::caller(), &mut |world| {
