@@ -28,13 +28,7 @@ impl UpgradeSource {
     ) -> Option<R> {
         crate::scenario::world_views::read_world(|world| {
             let handle = match self {
-                Self::Class(target) => {
-                    let index = target.unit_type as usize;
-                    if target.player == 0 || index >= world.unit_classes().len() {
-                        return None;
-                    }
-                    StatsHandle::from_u64(*world.player_by_handle(target.player)?.objects.upgrades.get(index)?)?
-                }
+                Self::Class(target) => target.upgrade_in(world)?,
                 Self::Handle(handle) => handle,
             };
             Some(visit(world, handle, world.upgrade(handle.raw_u64())?))
@@ -57,9 +51,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     }
     fn class_info(&mut self, index: u32) -> Option<EventClass> {
         crate::scenario::world_views::read_world(|w| w.unit_classes().at(index as usize).map(EventClass::from))
-    }
-    fn class_upgrade(&mut self, target: ClassTarget) -> Option<StatsHandle> {
-        UpgradeSource::Class(target).read(|_, handle, _| handle)
     }
     fn upgrade(&mut self, player: u64, index: usize) -> Option<StatsHandle> {
         StatsHandle::from_u64(crate::units::player_upgrades::at(player, index))
@@ -91,13 +82,21 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn node_kind(&mut self, node: TechNodeId) -> i32 {
         to::with_node_data(node, |d| d.fields.mKind).expect("live node data")
     }
-    fn prepare_conversion(
-        &mut self,
-        source: ClassTarget,
-        to: u32,
-        mode: crate::tech::effects::EeTechConversion,
-    ) -> u64 {
-        crate::world::game_hooks::with_world_mut(|w| prepare_conversion(w, source, to, mode))
+    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
+        if walk.start.is_none() && walk.restore.is_none() {
+            return walk.units.next().map(|u| (u, self.unit_state(u)));
+        }
+        crate::world::game_hooks::with_world_mut(|world| {
+            if let Some((source, to, mode)) = walk.start.take() {
+                walk.class = prepare_conversion(world, source, to, mode);
+            }
+            // This write is required even when the last unit has already
+            // been replaced. A stale replacement leaves the arena unchanged.
+            if let Some(unit) = walk.restore.take() {
+                crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(world, unit);
+            }
+            walk.units.next().map(|u| (u, EventUnit::read(world, u)))
+        })
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
         to::walk_node(node, crate::tech::nodes::EeTechNodeOp::Research, 0, false, 0)
@@ -136,7 +135,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         NonZeroUsize::new(ee_data::db_tables::buttons().at(index as usize))
     }
     fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: NonZeroUsize) {
-        if let Some(handle) = self.class_upgrade(target) {
+        if let Some(handle) = UpgradeSource::Class(target).read(|_, handle, _| handle) {
             crate::units::upgrade_media::game::set_slot(handle, slot, value.get() as u64);
         }
     }
@@ -236,39 +235,4 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
         crate::units::uu_body::game::replace_for_player(request, &mut C::unit_action)
     }
-    fn restore_behavior(&mut self, unit: u64) {
-        crate::units::uc_body::apply_unit_edit(unit, crate::units::uc_body::UnitEdit::RestoreBehavior);
-    }
-    fn set_range(&mut self, upgrade: Option<StatsHandle>, value: f32) {
-        set_range(StatsHandle::opt_u64(upgrade), value);
-    }
-    fn set_velocity(&mut self, upgrade: Option<StatsHandle>, value: f32) {
-        set_max_velocity(StatsHandle::opt_u64(upgrade), value);
-    }
-    fn unit_types_in_set(&mut self, set: u32) -> Vec<u32> {
-        crate::scenario::world_views::read_world(|world| crate::app::unit_sets::unit_types_in(world, set as usize))
-    }
-}
-/// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,
-/// upgrade->mUnitClass->mProjectileClass, value)` on the records (the class attribute's and the event's statement).
-pub fn set_range(upgrade: u64, value: f32) {
-    crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (own, projectile)| {
-        if let Some(own) = own {
-            crate::units::improve::ee_units_upgrade_set_range(
-                &mut u.fields,
-                &own.fields,
-                projectile.map(|p| &p.fields),
-                value,
-            );
-        }
-    });
-}
-
-/// `upgrade->SetMaxVelocity(value)`: `ee_units_upgrade_set_max_velocity(upgrade, upgrade->mUnitClass, value)`.
-pub fn set_max_velocity(upgrade: u64, value: f32) {
-    crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (own, _)| {
-        if let Some(own) = own {
-            crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
-        }
-    });
 }

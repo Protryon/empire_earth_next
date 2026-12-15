@@ -25,6 +25,7 @@ pub struct MoveOrigin {
     pub regions: u64,
     pub on_tile: bool,
     pub complex: bool,
+    pub owner: u64,
 }
 
 impl MoveOrigin {
@@ -35,6 +36,7 @@ impl MoveOrigin {
             regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
             complex: world.units().handle_of_opt(unit.unit.mComplexUnit) != 0,
+            owner: crate::units::rec::player_handle_in(world, unit.rts.mPlayer),
         }
     }
 }
@@ -46,6 +48,39 @@ pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64,
     unit.hidden_flags.fetch_or(HIDDEN_FLAG_MOVED, std::sync::atomic::Ordering::Relaxed);
     unit.rts.mTileY = y as i32;
     unit.rts.mTileX = x as i32;
+}
+
+/// The hidden-unit test must observe the new coordinates and the old tile.
+pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
+        crate::units::hidden::update_hidden_in(world, unit);
+    }
+    crate::units::rec::unit_in(world, unit)?;
+    let map = crate::world::WorldView::from_world(world)?.rts().get().mMap;
+    if map.is_null() {
+        return None;
+    }
+    crate::units::eu_more::record::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply_in(world, unit);
+    Some(crate::units::rec::unit_in(world, unit)?.rts.mTile.is_some())
+}
+
+fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> Option<MoveOrigin> {
+    let record = crate::units::rec::unit_in(world, unit);
+    let coords = record.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+    if coords == to {
+        return None;
+    }
+    if !update {
+        write_position(world, unit, to);
+        return None;
+    }
+    let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    // Off-map list changes can release a reference. Only ordinary moves can
+    // finish the collision pass before those callbacks.
+    if origin.complex && origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
+        crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
+    }
+    Some(origin)
 }
 
 /// Each phase releases its world borrow before a callback can reenter movement.
@@ -62,20 +97,12 @@ pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 
-fn move_to(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64), update: bool) {
-    if origin.coords == to {
-        return;
-    }
-    let same_region = if update {
+fn update_move(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64)) {
+    let same_region = {
         h.prepare(&origin, to);
         h.leave(&origin, to)
-    } else {
-        false
     };
     let Some(on_tile) = h.relocate(to) else { return };
-    if !update {
-        return;
-    }
     if on_tile {
         h.enter(&origin, to, same_region)
     }
@@ -263,9 +290,12 @@ pub mod game {
     use crate::units::cu_fwd_view::LiveUnit;
     use std::os::raw::c_void;
 
-    pub fn move_to(unit: u64, (x, y): (i64, i64), update: bool) {
-        let origin = crate::units::host_fwd::with_world_unit(unit, MoveOrigin::read).unwrap_or_default();
-        super::move_to(&mut LiveUnit(unit), origin, (x, y), update)
+    pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
+        use crate::units::eu_more::{Game, UnitRecords};
+        let mut live = LiveUnit(unit);
+        if let Some(origin) = Game.records(|world| begin_move(world, unit, to, update)) {
+            update_move(&mut live, origin, to);
+        }
     }
     pub fn set_hit_points(unit: u64, points: i64) {
         super::set_hit_points(&mut LiveUnit(unit), points)

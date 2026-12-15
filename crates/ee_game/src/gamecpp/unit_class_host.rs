@@ -52,8 +52,9 @@ mod upgrade_level_tests {
             game::{destroy_upgrade, sound},
             MediaSlot,
         };
-        use ee_sim::world::unit_class_upgrade::{new_upgrade, with_upgrade, with_upgrade_mut};
-        let handle = new_upgrade(0);
+        use ee_sim::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
+        let handle =
+            crate::sim_world::with_world_mut(|w| w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None)));
         with_upgrade_mut(handle, |u, _| u.links.set_media_slot(MediaSlot::SelectionFirst, 123)).unwrap();
         let read = || sound(handle, true, 0);
         assert_eq!(read(), 123);
@@ -75,14 +76,17 @@ mod upgrade_level_tests {
         ee_data_list_load(list, 0, &vec![0; ee_data_list_record_size(list)]);
         let table = ee_data_list_get(list, 0);
         assert!(!table.is_null());
-        let (cls, proj) = crate::sim_world::with_world_mut(|w| {
+        let (cls, proj, upgrade) = crate::sim_world::with_world_mut(|w| {
             let t = w.unit_classes_mut();
             let mut shooter = UnitClass::new();
             shooter.links.mProjectileClass = Some(ClassId::new(1));
             shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_ptr(table.cast());
-            (t.insert(ClassId::new(0), shooter), t.insert(ClassId::new(1), UnitClass::new()))
+            let id = ClassId::new(0);
+            let cls = t.insert(id, shooter);
+            let proj = t.insert(ClassId::new(1), UnitClass::new());
+            let upgrade = w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(Some(id)));
+            (cls, proj, upgrade)
         });
-        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(cls);
         let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
             change_level_with_classes(u, c, p, 9, 1);

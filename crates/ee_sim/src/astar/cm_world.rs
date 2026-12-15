@@ -29,9 +29,11 @@ pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i
         if !found {
             point = (x, y);
         }
-        const TYPE_RES_EAGLE: usize = 0x147;
-        let class = crate::units::host_fwd::class_at(TYPE_RES_EAGLE);
-        let unit = crate::units::uck_dispatch::game::create_unit(class, 0, [point.0, point.1], 0, false) as u64;
+        const TYPE_RES_EAGLE: u16 = 0x147;
+        let tile = [point.0, point.1];
+        let unit = crate::units::uck_dispatch::game::create_from_slot(crate::ids::ClassId::new(TYPE_RES_EAGLE), tile, 0)
+            .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, 0, false))
+            as u64;
         crate::astar::world_view::write_world(|world| {
             let Some(link) = world.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
             if let Some(complex) = world.units_mut().get_mut(link) {

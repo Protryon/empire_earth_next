@@ -433,7 +433,7 @@ mod game {
     /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
     /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
     pub fn refresh_path(unit: u64) {
-        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
             let path = u
                 .complex
                 .mActiveGroup
@@ -470,7 +470,7 @@ mod game {
 
     /// `ShouldMoveToNextAutoWaypoint()`.
     pub fn next_auto(unit: u64) -> bool {
-        let Some(queued) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let Some(queued) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
             let goal = u.complex.mGoalState?;
             crate::units::goals::auto_waypoint_in(world.goals(), goal.to_raw())
                 .then(|| u.owned_goal_queue(0).map(|q| q.len()))

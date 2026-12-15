@@ -843,16 +843,6 @@ impl<'t> ClassView<'t> {
     pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
         world.unit_classes().by_handle(handle).map(Self::from_class)
     }
-    /// Number of unit-class slots (`World::class_count()`, `EEUnitClassCount()`).
-    pub fn count(token: &'t WorldRead) -> usize {
-        let _ = token;
-        crate::world::unit_class::class_table_len()
-    }
-    /// Unit class at `index` (`None` for an empty slot or past the table).
-    pub fn by_index(token: &'t WorldRead, index: usize) -> Option<Self> {
-        let _ = token;
-        crate::world::unit_class::class_handle_at(index).and_then(|h| Self::at(h as usize))
-    }
     /// The view of the class `handle` (an `EEUnitClass*`; None for 0).
     pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;
@@ -872,10 +862,6 @@ impl<'t> ClassView<'t> {
     /// The class's links record (`EeUnitsUnitClassLinks`).
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
-    }
-    /// `mProjectileClass` (0: none)
-    pub fn projectile_class_handle(&self) -> u64 {
-        self.unit_class().projectile_class_handle()
     }
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, i < 29; 0: none)
     pub fn effect_handle(&self, i: usize) -> u64 {
@@ -983,14 +969,6 @@ impl<'t> StatsView<'t> {
     }
     pub fn power(&self) -> i64 {
         self.upgrade().fields.mPower as i64
-    }
-    /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
-    pub fn class_handle(&self) -> u64 {
-        self.upgrade().class_handle()
-    }
-    /// `mUnitClass`
-    pub fn class(&self) -> Option<ClassView<'t>> {
-        ClassView::at(self.class_handle() as usize)
     }
     /// `mButton`'s handle (an `EEButtonObject*`, 0: none)
     pub fn button_handle(&self) -> u64 {

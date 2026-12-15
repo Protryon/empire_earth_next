@@ -92,8 +92,7 @@ fn the_main_game() {
     assert_eq!(
         f.calls(),
         "formation_new(3)\nsend_change_formation(3)\nmain_form_group_disable(8)\n\
-         main_form_background_visible(152, false)\nformation_set_b5c(70)\nselected_group_set_formation(70)\n\
-         formation_dereference(70)"
+         main_form_background_visible(152, false)\nselected_group_take_formation(70)"
     );
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_GAME_MG_SHIFT, 1, 0, 0, 0);

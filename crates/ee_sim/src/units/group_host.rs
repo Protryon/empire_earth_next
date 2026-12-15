@@ -7,7 +7,6 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::FormationSource;
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -573,14 +572,6 @@ pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
 /// As [`ee_units_group_reference`].
 pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
     go::contains(g, unit as u64)
-}
-
-/// `SetFormation(formation)`.
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `formation` 0 or a live formation.
-pub fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void) {
-    go::set_formation(g, FormationSource::Shared(formation as u64))
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.

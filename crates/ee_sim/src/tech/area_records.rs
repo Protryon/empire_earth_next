@@ -276,20 +276,30 @@ impl AreaRecords {
         let t = self.template(&e);
         let (at, player) = (e.mLocation, e.mPlayer);
         ae::recount(&mut Owner(e.mUnit), &mut e, &t, at, |area| {
-            let player = crate::tech::tree_objects::world_player(i64::from(player)) as u64;
+            use crate::units::{player::PlayerQuery, player_units::Roster};
+            struct MoraleBuilding<'a> {
+                unit: u64,
+                area: &'a ae::BuildingSearch,
+            }
+            impl PlayerQuery for MoraleBuilding<'_> {
+                type Output = Option<i32>;
+                fn read(self, world: &crate::World, owner: u64) -> Self::Output {
+                    let u = crate::world::UnitView::from_world_handle(world, self.unit)?;
+                    let class = u.class()?;
+                    (u.player().map_or(0, |p| p.handle()) == owner
+                        && u.hit_points() as i32 > 0
+                        && u.is_built()
+                        && self.area.includes(u.tile_xy(), class.tile_size()))
+                    .then(|| class.unit_type() as i32)
+                }
+            }
             crate::units::uu_ffi::collect_units(
                 area.rect,
                 |unit| {
-                    crate::units::unit_geom::with_unit(unit, |u| {
-                        let Some(class) = u.class() else { return false };
-                        let ty = class.unit_type() as i32;
-                        u.player().map_or(0, |p| p.handle()) == player
-                            && crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
-                            && u.hit_points() as i32 > 0
-                            && u.is_built()
-                            && area.includes(u.tile_xy(), class.tile_size())
+                    let kind = MoraleBuilding { unit, area: &area }.query(Roster::Slot(player as usize));
+                    kind.is_some_and(|ty| {
+                        crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
                     })
-                    .unwrap_or(false)
                 },
                 &mut Vec::new(),
             )

@@ -82,11 +82,6 @@ impl UnitClassUpgrade {
         self.links.mUnitClass
     }
 
-    /// Handle of the owning `UnitClass` (`mUnitClass`).
-    pub fn class_handle(&self) -> u64 {
-        crate::world::unit_class::class_id_to_handle(self.links.mUnitClass)
-    }
-
     /// Handle of `mButton` (`EEButtonObject*`, 0: none).
     #[inline]
     pub fn button_handle(&self) -> u64 {
@@ -110,15 +105,6 @@ impl UnitClassUpgrade {
     pub fn levels_mut(&mut self) -> &mut [i32; 16] {
         &mut self.levels
     }
-}
-
-/// Resolve the class against the same table that will own the upgrade.
-/// An absent or stale class still creates a classless upgrade.
-pub fn new_upgrade(class: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let id = world.unit_classes().id_of_handle(class);
-        world.register_upgrade(UnitClassUpgrade::new(id))
-    })
 }
 
 /// Resolve the upgrade and any referenced records inside the same shared borrow.

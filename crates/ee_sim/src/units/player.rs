@@ -1164,8 +1164,9 @@ pub struct EeUnitsPlayerRefs {
 pub(crate) trait PlayerQuery: Sized {
     type Output;
     fn read(self, w: &crate::World, player: u64) -> Self::Output;
-    fn query(self, player: u64) -> Self::Output {
-        crate::world::game_hooks::with_world(|w| self.read(w, player))
+    fn query(self, player: impl Into<super::player_units::Roster>) -> Self::Output {
+        let source = player.into();
+        crate::world::game_hooks::with_world(|w| self.read(w, source.resolve(w)))
     }
 }
 

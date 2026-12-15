@@ -419,6 +419,14 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
     crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
+/// A dying unit's owner launches the spawn at its container, or at itself.
+pub struct DeathSpawn {
+    pub class: u64,
+    pub owner: Option<u32>,
+    pub position: [f32; 3],
+    pub tile: [i32; 2],
+}
+
 /// A positional sound, with the initiating class retained for virtual sound projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitSound {
@@ -433,6 +441,44 @@ pub struct UnitSound {
 pub struct PlacementWorld {
     pub map: u64,
     pub player: u64,
+}
+
+/// The passenger count is fixed after the timer capture. The occupants are
+/// resolved again after each heal, which can run other gameplay callbacks.
+pub struct GarrisonScan {
+    pub(super) carrier: u64,
+    slots: Option<core::ops::Range<u32>>,
+}
+
+impl GarrisonScan {
+    pub(super) fn new(carrier: u64) -> Self {
+        Self { carrier, slots: None }
+    }
+
+    pub(super) fn remaining(&mut self, count: u32) -> &mut core::ops::Range<u32> {
+        self.slots.get_or_insert(0..count)
+    }
+
+    pub(super) fn finished(&self) -> bool {
+        self.slots.as_ref().is_some_and(|r| r.is_empty())
+    }
+
+    pub(super) fn next_in(&mut self, w: &crate::World, unit: u64) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        let u = crate::units::rec::unit_in(w, unit)?;
+        let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        self.remaining(u.complex.mCargo.len() as u32).find_map(|index| {
+            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
+            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            Some((
+                target.as_handle(),
+                crate::combat::EeCombatHealIn {
+                    hit_points: target.unit.mHitPoints,
+                    healing: healer_stats.fields.mHealingPoints,
+                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                },
+            ))
+        })
+    }
 }
 
 /// Data and operations consumed by unit-class behavior.
@@ -608,7 +654,7 @@ pub trait UcHost {
         panic!("unexpected advance_combat_timers for {unit}")
     }
     fn projectile_class(&mut self, class: u64) -> u64 {
-        crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
+        self.class_profile(class).projectile
     }
     fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
         #[cfg(not(test))]
@@ -872,23 +918,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
     }
-    fn death_spawn(&mut self, class: u64) -> u64 {
-        let id = crate::units::rec::with_class(class, |c| c.links().mDeathSpawnClass).flatten();
-        crate::world::unit_class::class_id_to_handle(id)
-    }
-    fn death_origin(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            let container = crate::units::cu_records::Query::Container.live(unit) as u64;
-            if container == 0 {
-                unit
-            } else {
-                container
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected death origin {unit}")
+    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
+        super::uc_create::DeathSite::inspect(class, unit, |site| site.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
@@ -1058,11 +1089,10 @@ pub trait UcHost {
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
     fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
-        crate::units::rec::with_read(|token| {
-            let row = crate::world::view::ClassView::by_index(token, unit_type as usize)?;
-            Some((row.handle(), crate::units::uc_create::ClassProfile::from_class(row.unit_class())))
-        })
-        .unwrap_or_default()
+        let profile = super::rec::ClassRef::at(unit_type as usize)
+            .and_then(super::uc_create::ClassProfile::read)
+            .unwrap_or_default();
+        (profile.handle, profile)
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_class_handle(unit)
@@ -1444,21 +1474,11 @@ pub trait UcHost {
         panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
-    /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
-    fn healing_input(&mut self, unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        crate::units::rec::with_world_unit(unit, |w, u| {
-            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
-            let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-            Some((
-                target.as_handle(),
-                crate::combat::EeCombatHealIn {
-                    hit_points: target.unit.mHitPoints,
-                    healing: healer_stats.fields.mHealingPoints,
-                    max_hit_points: target_stats.fields.mMaxHitPoints,
-                },
-            ))
-        })?
+    /// Skip empty slots together, returning one capture before any hit-point update.
+    fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        crate::units::player_units::UnitQuery::Unit(scan.carrier)
+            .read(|world, unit| scan.next_in(world, unit))
+            .flatten()
     }
 
     /// Read one animation state from the current graphic, including both sound cues.
@@ -1635,17 +1655,13 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// that point (a ground attack from there, owned by the dying unit), with the muzzle flash.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the original's `!(z > 0)`: a NaN height is raised too
 pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let spawn = h.death_spawn(class);
-    if spawn == 0 {
+    let Some(DeathSpawn { class: spawn, owner, position: mut point, tile }) = h.death_spawn(class, unit) else {
         return;
-    }
-    let at = h.death_origin(unit);
-    let mut point = h.physical_position(at);
-    let tile = h.tile_coords(at);
+    };
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = h.spawn_owner(unit) {
+    let created = if let Some(id) = owner {
         let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
         h.complex_handle(new_unit)
     } else {

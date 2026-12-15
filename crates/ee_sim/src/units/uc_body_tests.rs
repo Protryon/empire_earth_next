@@ -107,12 +107,14 @@ impl UcHost for Mock {
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
     }
-    fn death_spawn(&mut self, class: u64) -> u64 {
+    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
         assert_eq!(class, 100);
-        40
-    }
-    fn death_origin(&mut self, unit: u64) -> u64 {
-        unit
+        Some(DeathSpawn {
+            class: 40,
+            position: self.physical_position(unit),
+            tile: self.tile_coords(unit),
+            owner: self.spawn_owner(unit),
+        })
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 9);

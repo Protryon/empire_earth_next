@@ -142,13 +142,17 @@ impl RestHost for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn town_continent(&mut self, town: u64) -> u16 {
-        self.observe(TownContinent, town, 0, 0);
-        self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1)
-    }
-    fn closest_tile(&mut self, town: u64, (x, y): (i32, i32)) -> (i32, i32) {
-        self.calls.push((TownClosest, town, x as i64, y as i64));
-        self.closest.iter().find(|(id, _)| *id == town).unwrap().1
+    fn nearest_town(&mut self, player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
+        closest_in_order((x, y), &self.towns(player), |town| {
+            if let Some(expected) = continent {
+                self.observe(TownContinent, town, 0, 0);
+                if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
+                    return None;
+                }
+            }
+            self.calls.push((TownClosest, town, x as i64, y as i64));
+            Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
+        })
     }
     fn goal_queues(&mut self, unit: u64) -> u32 {
         self.observe(GoalQueues, unit, 0, 0);
@@ -785,4 +789,26 @@ fn finish_load_preserves_each_handle_and_version_before_advancing() {
             (NextUnit, 17, 0, 0)
         ]
     );
+}
+
+#[test]
+fn nearest_town_reads_one_players_live_slots_in_reverse() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    let mut slots = Vec::new();
+    for (x, continent) in [(2, 5), (4, 7)] {
+        let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+        let record = world.towns_mut().get_mut(town).unwrap();
+        record.area.tiles.set.insert(ee_base::sparse::EePoint { x, y: 1 });
+        record.town.mContinent = continent;
+        slots.push(town);
+    }
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
+    let handle = world.register_unplaced_player(owner);
+    let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, handle);
+    assert_eq!(nearest(None), slots[1]);
+    assert_eq!(nearest(Some(5)), slots[0]);
+    assert_eq!(nearest(Some(8)), 0);
 }

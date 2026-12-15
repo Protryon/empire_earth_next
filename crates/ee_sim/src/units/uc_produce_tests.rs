@@ -128,12 +128,12 @@ impl Production for Mock {
     fn is_aircraft(&mut self, _: u64) -> bool {
         self.aircraft
     }
-    fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32) {
+    fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
         assert_eq!((unit, traffic), (1, 2));
-        (4, 8)
+        TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 }
     }
-    fn free_weight(&mut self, unit: u64, traffic: i32) -> i32 {
-        assert_eq!((unit, traffic), (1, 2));
+    fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
+        assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
         self.free_checks += 1;
         3
     }
@@ -357,4 +357,25 @@ fn garrison_notifies_the_cloned_goal_and_the_active_load() {
     assert_eq!(h.garrison, [(81, 9), (42, 9)]);
     assert_eq!(h.handed, [(9, 81)]);
     assert!(h.starts.is_empty());
+}
+
+#[test]
+fn producer_uses_the_requested_controller_and_preserves_its_generation() {
+    use crate::units::atc;
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(owner, Box::new(crate::world::Player::new()));
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mPlayer = Some(owner);
+    let (_, producer) = world.units_mut().insert(u, true);
+    let control = world.atcs_mut().insert(atc::EeUnitsAtc { max_cargo: 8, used_cargo: 3, ..Default::default() });
+    world.player_mut(owner).unwrap().objects.mAirTraffic[1] = Some(control);
+    assert_eq!(TrafficLoad::read(&world, producer, 0).control, None);
+    assert_eq!(TrafficLoad::read(&world, producer, i32::MAX).control, None);
+    let load = TrafficLoad::read(&world, producer, 2);
+    assert_eq!((load.control, load.used, load.capacity), (Some(control), 3, 8));
+    world.atcs_mut().remove(control);
+    world.atcs_mut().insert(atc::EeUnitsAtc { max_cargo: 77, ..Default::default() });
+    let stale = TrafficLoad::read(&world, producer, 2);
+    assert_eq!((stale.control, stale.used, stale.capacity), (Some(control), 0, 0));
 }

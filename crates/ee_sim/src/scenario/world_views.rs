@@ -43,15 +43,39 @@ pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::unit::Unit
     read_world(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
 }
 
-/// Reads plain fields of the complex unit of `handle` (passing `(&World, complex_handle, &Unit)`) under a single read lock.
+/// A staged player can have a different unit for a saved ID than the global
+/// command registry. Resolve its bucket and the complex part in the same arena.
 #[cfg(not(test))]
-pub(crate) fn read_complex<R>(
-    handle: u64,
+pub(super) enum ScenarioUnit {
+    Handle(u64),
+    PlayerBucket(u32),
+}
+
+#[cfg(not(test))]
+impl From<u64> for ScenarioUnit {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+#[cfg(not(test))]
+impl ScenarioUnit {
+    pub(super) fn complex_in(self, world: &crate::World) -> Option<(u64, crate::ids::UnitId)> {
+        let handle = match self {
+            Self::Handle(handle) => handle,
+            Self::PlayerBucket(id) => crate::units::uu_cases::world_unit_in(world, id),
+        };
+        complex_of_id_in(world, unit_id_in(world, handle)?)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn read_complex<R>(
+    source: impl Into<ScenarioUnit>,
     f: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
     read_world(|w| {
-        let id = unit_id_in(w, handle)?;
-        let (c, cid) = complex_of_id_in(w, id)?;
+        let (c, cid) = source.into().complex_in(w)?;
         w.units().get(cid).map(|u| f(w, c, u))
     })
 }
@@ -82,11 +106,11 @@ pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&
     });
 }
 
-/// Mutates plain fields of the complex unit of `handle` under a single [`crate::World`] write lock.
+/// Mutates plain fields of a complex unit under a single [`crate::World`] write lock.
 #[cfg(not(test))]
-pub(crate) fn mutate_complex(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+pub(super) fn mutate_complex(source: impl Into<ScenarioUnit>, f: impl FnOnce(&mut crate::world::unit::Unit)) {
     write_world(|w| {
-        if let Some((_, cid)) = unit_id_in(w, handle).and_then(|id| complex_of_id_in(w, id)) {
+        if let Some((_, cid)) = source.into().complex_in(w) {
             if let Some(u) = w.units_mut().get_mut(cid) {
                 f(u);
             }
@@ -112,15 +136,9 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
-pub(super) fn unit_transform(handle: u64) -> Option<ee_base::math::types::GeTransformation> {
-    with_read(|t| {
-        Some(ee_base::math::types::GeTransformation { m: UnitView::of(t, handle)?.complex_unit()?.transform() })
-    })
-}
-
-#[cfg(not(test))]
-pub(super) fn cruise_altitude(handle: u64) -> Option<f32> {
-    with_read(|t| Some(UnitView::of(t, handle)?.class()?.unit_class().fields.mCruiseAltitude))
+pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
+    let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
+    Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
 }
 
 pub(super) fn graphic_kind(handle: usize) -> GraphicKind {
@@ -134,15 +152,16 @@ pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_b
 }
 
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
-pub(super) fn flare_tile(handle: u64) -> Option<(i32, i32)> {
-    with_read(|t| {
-        let unit = UnitView::of(t, handle)?;
-        let complex = unit.complex_unit()?;
-        let target = if complex.container_id().is_some() { complex.container()? } else { unit };
-        target.tile()?;
-        let (x, y) = target.tile_xy();
-        Some((x as i32, y as i32))
-    })
+pub(super) fn flare_tile(world: &crate::World, handle: u64) -> Option<(i32, i32)> {
+    let unit = UnitView::from_world_handle(world, handle)?;
+    let complex = unit.complex_unit_in(world)?;
+    let target = match complex.container_id() {
+        Some(id) => UnitView::from_world_id(world, id)?,
+        None => unit,
+    };
+    target.tile_in(world)?;
+    let (x, y) = target.tile_xy();
+    Some((x as i32, y as i32))
 }
 
 #[cfg(not(test))]
@@ -401,11 +420,10 @@ pub(super) fn unit_range(world: &crate::World, handle: u64) -> f32 {
 
 /// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
 /// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
-/// host's. `unit` is `gWorld.GetUnit(id)`'s handle, `object` the scenario object `GetScenarioObject(i)`'s record.
+/// host's. The object resolver returns the scenario object `GetScenarioObject(i)`'s record.
 pub(super) fn read_from(
     view: Option<WorldView<'_>>,
     op: ScenarioRead,
-    unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
     use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
@@ -493,11 +511,10 @@ pub(super) fn read_from(
         ScenarioRead::UnitClassType(a)
         | ScenarioRead::UnitPlayer(a)
         | ScenarioRead::UnitCommand(a)
-        | ScenarioRead::UnitTileSize(a) => {
-            // Unit lookup may call the host and borrow World itself.
-            let handle = unit(a as u32 as i64);
-            Some(read_world(|world| of_unit(world, handle)).unwrap_or(0))
-        }
+        | ScenarioRead::UnitTileSize(a) => Some(read_world(|world| {
+            let handle = crate::units::uu_cases::world_unit_in_view(world, w, a as u32);
+            of_unit(world, handle).unwrap_or(0)
+        })),
         _ => None,
     }
 }

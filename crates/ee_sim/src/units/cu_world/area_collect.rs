@@ -53,14 +53,20 @@ impl Collection {
             match scope {
                 Scope::AllPlayers => {
                     // No region, alive, or self-healing filter for the global pass.
-                    let players = rec::with_world_unit(self.source, |w, _| {
+                    let players = rec::with_world_unit(self.source, |w, _, _| {
                         crate::world::WorldView::from_world(w).map_or(0, |v| v.num_players())
                     })
                     .expect("live source");
+                    use crate::units::{player::PlayerQuery, player_units::Roster};
+                    struct FirstUnit;
+                    impl PlayerQuery for FirstUnit {
+                        type Output = u64;
+                        fn read(self, world: &crate::World, player: u64) -> u64 {
+                            crate::units::player_units::next_unit_in(world, player, 0).unwrap_or(0)
+                        }
+                    }
                     for i in 1..players {
-                        let player = crate::tech::tree_objects::world_player(i as i64);
-                        let mut unit =
-                            rec::with_player(player as u64, |p| p.first_unit().map_or(0, |u| u.handle())).unwrap_or(0);
+                        let mut unit = FirstUnit.query(Roster::Slot(i as usize));
                         while unit != 0 {
                             let target = rec::complex_handle(unit);
                             if target != 0 {

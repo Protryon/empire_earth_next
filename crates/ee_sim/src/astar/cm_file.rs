@@ -52,23 +52,17 @@ impl EeAStarCmRecord {
     }
 }
 
-/// `EELoadContinentRegions`: the save's block, kept for the start of the game.
-///
-/// # Safety
-/// `file` is the save's C++ `FSFile*`, open for reading.
-pub fn ee_astar_cm_load_regions(file: *mut c_void) -> i32 {
-    let (result, bytes) = load(&mut CppFile(file));
-    crate::world::game_hooks::with_world_mut(|w| w.cm_loaded_regions = bytes);
-    result
+/// Install a block read by [`load`] into this save's destination world.
+/// A failed or empty read must discard any block staged by a previous load.
+pub fn stage_regions(world: &mut crate::World, bytes: Vec<u8>) {
+    world.cm_loaded_regions = bytes;
 }
 
 /// Hand a pending save block to the startup sequence once. The caller keeps
 /// the owned bytes while players and the map are prepared, without a world borrow.
-pub fn take_regions() -> Option<Vec<u8>> {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let block = std::mem::take(&mut w.cm_loaded_regions);
-        (!block.is_empty()).then_some(block)
-    })
+pub fn take_regions(world: &mut crate::World) -> Option<Vec<u8>> {
+    let block = std::mem::take(&mut world.cm_loaded_regions);
+    (!block.is_empty()).then_some(block)
 }
 
 #[cfg(test)]
@@ -110,10 +104,12 @@ mod tests {
 
     #[test]
     fn pending_regions_are_consumed_once() {
-        assert!(take_regions().is_none());
-        crate::world::game_hooks::with_world_mut(|w| w.cm_loaded_regions = vec![1, 2, 3]);
-        assert_eq!(take_regions(), Some(vec![1, 2, 3]));
-        assert!(take_regions().is_none());
+        let mut loaded = crate::World::new();
+        let mut other = crate::World::new();
+        stage_regions(&mut loaded, vec![1, 2, 3]);
+        assert!(take_regions(&mut other).is_none());
+        assert_eq!(take_regions(&mut loaded), Some(vec![1, 2, 3]));
+        assert!(take_regions(&mut loaded).is_none());
     }
 
     #[test]
@@ -132,7 +128,12 @@ mod tests {
     #[test]
     fn a_short_block_keeps_nothing() {
         let mut m = Mem { data: vec![9, 0, 0, 0, 1, 2, 3], at: 0 };
-        assert_eq!(load(&mut m), (ERROR_BEYOND_END, Vec::new()));
+        let mut world = crate::World::new();
+        stage_regions(&mut world, vec![8, 9]);
+        let (result, bytes) = load(&mut m);
+        assert_eq!(result, ERROR_BEYOND_END);
+        stage_regions(&mut world, bytes);
+        assert!(take_regions(&mut world).is_none());
         let mut none = Mem { data: vec![1, 0], at: 0 };
         assert_eq!(load(&mut none).0, ERROR_BEYOND_END);
     }

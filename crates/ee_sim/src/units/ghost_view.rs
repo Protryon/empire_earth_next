@@ -101,13 +101,10 @@ mod live {
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
             crate::units::ghost_more::construct(class, player, no_media)
         }
-        fn add(&mut self, g: u64) {
-            if let Some(id) = ghost_id(g) {
-                ghosts::push(id);
-            }
-        }
         fn class(&self, index: i64) -> Class {
-            Class::resolve(host_fwd::class_at(index as usize))
+            crate::units::uu_host::class_for_slot(index as usize)
+                .map(|c| Class::from_fields(c.obj, &c.fields))
+                .unwrap_or_default()
         }
         fn gate_class(&self, handle: u64) -> Class {
             Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
@@ -132,7 +129,7 @@ mod live {
         fn placement(&self, g: u64) -> Placement {
             Placement::get(g).unwrap_or_default()
         }
-        fn edit(&mut self, g: u64, edit: impl FnOnce(&mut GhostObj)) {
+        fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
             obj_fields::with_ghost_mut(g, edit);
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {

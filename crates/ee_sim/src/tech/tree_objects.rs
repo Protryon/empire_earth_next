@@ -11,6 +11,7 @@
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store::{self, TechNodeData};
+use crate::units::{player::PlayerQuery, player_units::Roster};
 
 /// A new node (`epoch`: an epoch, with its lists): the constructors' values, no data, tree or button.
 pub fn node_new(epoch: bool) -> TechNodeId {
@@ -134,35 +135,48 @@ pub fn player_tree(player: usize) -> usize {
     .unwrap_or(0)
 }
 
-/// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).
-pub fn world_player(i: i64) -> usize {
-    let t = crate::scenario::world_views::token();
-    let w = crate::world::WorldView::global(&t);
-    usize::try_from(i).ok().and_then(|i| w?.player(i)).map_or(0, |p| p.handle() as usize)
+/// An explicitly assigned player can be staged outside the installed roster.
+struct TreeOwner(TechTreeId);
+
+impl PlayerQuery for TreeOwner {
+    type Output = u64;
+    fn read(self, world: &crate::World, _: u64) -> u64 {
+        let tree = world.tech().tree_fields(self.0);
+        let handle = tree.mPlayer.raw() as u64;
+        if handle != 0 {
+            handle
+        } else {
+            Roster::Slot(tree.mPlayerIndex as usize).resolve(world)
+        }
+    }
 }
 
-/// An explicitly assigned player can be staged outside the installed roster.
 pub fn tree_player(tree: usize) -> usize {
-    let (player, index) = with_tree(tree, |tree| (tree.mPlayer.raw(), tree.mPlayerIndex));
-    if player != 0 {
-        player as usize
-    } else {
-        world_player(i64::from(index))
+    TreeOwner(TechTreeId::from_raw(tree as u64).expect("live tech tree")).query(0) as usize
+}
+
+struct BuildTime(TechNodeId);
+impl PlayerQuery for BuildTime {
+    type Output = (i32, Option<bool>);
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        let s = world.tech();
+        let time = s.node_data(self.0).expect("a loaded tech node's data").fields.mBuildTime;
+        let n = s.node(self.0).expect("a live tech node");
+        let human = n.is_epoch().then(|| {
+            let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
+            world
+                .player_by_handle(owner)
+                .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+        });
+        (time, human)
     }
 }
 
 /// Epochs use the owner’s research speed. Ordinary nodes use their recorded time.
 pub fn build_time(node: TechNodeId) -> i32 {
-    let (time, epoch_tree) = store::with(|s| {
-        let time = s.node_data(node).expect("a loaded tech node's data").fields.mBuildTime;
-        let n = s.node(node).expect("a live tech node");
-        (time, n.is_epoch().then(|| tree_raw(n.fields.mTree)))
-    });
-    let Some(tree) = epoch_tree else { return time };
-    let human = i32::from(
-        crate::units::player_kind::kind_of(tree_player(tree) as u64)
-            == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
-    );
+    let (time, human) = BuildTime(node).query(0);
+    let Some(human) = human else { return time };
+    let human = i32::from(human);
     let result = crate::tech::tree::epoch_build_time(human, time);
     crate::tech::nodes_capture::ee_tech_capture_node_walk(6, None, None, None, human, time, result);
     result
@@ -277,6 +291,31 @@ pub fn tree_bodies() -> Option<&'static TreeBodies> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_epoch_reads_its_explicit_owner_before_the_roster_is_installed() {
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        use crate::units::player_objects::HumanPlayerHandle;
+        let mut w = crate::World::new();
+        let mut human = Box::new(crate::world::Player::new());
+        human.kind.mKind = EeUnitsPlayerKindTag::Human;
+        let h = w.register_unplaced_player(human);
+        let t = w.tech_mut().new_tree();
+        let tree = w.tech_mut().tree_mut(t).unwrap();
+        tree.mPlayer = HumanPlayerHandle::from_raw(h as usize);
+        tree.mPlayerIndex = -1;
+        let epoch = w.tech_mut().new_node(true);
+        let data = w.tech_mut().new_data();
+        w.tech_mut().data_mut(data).unwrap().fields.mBuildTime = 321;
+        let fields = w.tech_mut().fields_mut(epoch);
+        fields.mTree = Some(t);
+        fields.mData = Some(data);
+        assert_eq!(TreeOwner(t).read(&w, 0), h);
+        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(true)));
+        w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
+        assert_eq!(TreeOwner(t).read(&w, 0), 0);
+        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(false)));
+    }
 
     #[test]
     fn a_tree_finds_its_epochs_and_nodes() {

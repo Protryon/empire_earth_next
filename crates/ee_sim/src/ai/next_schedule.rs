@@ -4,6 +4,8 @@
 //! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`.
 
 use super::*;
+use crate::cp::player_game::ScheduledPlayer;
+use crate::units::player_native::PlayerMutation;
 use crate::units::world_save::SavedSchedule;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
@@ -45,6 +47,54 @@ fn computer(p: &PlayerView<'_>) -> u64 {
     p.computer_player_handle()
 }
 
+enum Work {
+    Restore(MicroDeadline),
+    Run(CpHandle, LuaHost),
+    Strategy(u64, Option<ScheduledPlayer>),
+}
+
+/// Advance as many seats as possible without entering the host. Lua callbacks
+/// can replace the VM, its units or another seat, so never scan ahead of one.
+struct NextSeat<'a> {
+    time: u32,
+    scan: &'a mut crate::ai::units_bind::MicroScan,
+    pending: Option<MicroDeadline>,
+}
+
+impl PlayerMutation for NextSeat<'_> {
+    type Output = Option<Work>;
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        let live = |w: &mut crate::World, cp: CpHandle| {
+            let player = w.player_by_handle_mut(cp.0).expect("registered player");
+            LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects)
+        };
+        if let Some(cp) = self.pending.and_then(|deadline| deadline.apply(w)) {
+            if let Some(lua) = live(w, cp).apply(|s| s.lua.take()) {
+                return Some(Work::Run(cp, lua));
+            }
+        }
+        while let Some(deadline) = self.scan.next(w, self.time as i32) {
+            let state = live(w, deadline.player);
+            match state.apply(|s| micro_vm(s, deadline.due)) {
+                MicroVm::Wait => continue,
+                MicroVm::Restore => return Some(Work::Restore(deadline)),
+                MicroVm::Ready => {
+                    if let Some(cp) = deadline.apply(w) {
+                        let lua = live(w, cp).apply(|s| s.lua.take()).expect("ready micro VM");
+                        return Some(Work::Run(cp, lua));
+                    }
+                }
+            }
+        }
+        let s = &w.ai_schedule;
+        if self.time < s.cursor.next_time || s.players.is_empty() {
+            return None;
+        }
+        let player = s.players.get(s.cursor.next_player as usize).copied().unwrap_or(0);
+        Some(Work::Strategy(player, ScheduledPlayer::active_in(w, player)))
+    }
+}
+
 /// One game-log tick. Unit checksums must precede the physics counter sample.
 pub struct Tick {
     time: u32,
@@ -78,51 +128,18 @@ impl Tick {
     /// Advance micro scripts, then prepare this interval's player, if due.
     pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
         let Self { time, session } = self;
-        enum Work {
-            Prepare(MicroDeadline),
-            Run(CpHandle),
-            Strategy(u64, bool),
-        }
         let mut scan = crate::ai::units_bind::MicroScan::new();
-        let mut pending: Option<MicroDeadline> = None;
-        let (player, active) = loop {
-            let work = crate::ai::ai_world_mut(|w| {
-                if let Some(player) = pending.take().and_then(|deadline| deadline.apply(w)) {
-                    return Some(Work::Run(player));
-                }
-                if let Some(deadline) = scan.next(w, time as i32) {
-                    return Some(Work::Prepare(deadline));
-                }
-                let s = &w.ai_schedule;
-                if time < s.cursor.next_time || s.players.is_empty() {
-                    return None;
-                }
-                let player = s.players.get(s.cursor.next_player as usize).copied().unwrap_or(0);
-                let active = player != 0
-                    && w.player_by_handle(player)
-                        .and_then(|p| p.computer())
-                        .expect("registered computer player")
-                        .fields
-                        .mActive;
-                Some(Work::Strategy(player, active))
-            })?;
-
-            match work {
-                Work::Prepare(deadline) => {
-                    let cp = deadline.player;
-                    let ready = match with_next_mut(cp, |s| micro_vm(s, deadline.due)) {
-                        MicroVm::Wait => false,
-                        MicroVm::Restore => ee_ai_next_prepare(&session, cp, scripts),
-                        MicroVm::Ready => true,
-                    };
-                    pending = ready.then_some(deadline);
-                }
-                Work::Run(cp) => pending = micro_script(&session, time, cp),
-                Work::Strategy(player, active) => break (player, active),
+        let mut pending = None;
+        let (player, seat) = loop {
+            let work = NextSeat { time, scan: &mut scan, pending }.apply()?;
+            pending = match work {
+                Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
+                Work::Run(cp, lua) => micro_script(&session, time, cp, lua),
+                Work::Strategy(player, seat) => break (player, seat),
             }
         };
-        let profile = (active && trace_on(&session)).then(std::time::Instant::now);
-        let update = active.then(|| crate::cp::player_game::Update::prepare(player, scripts));
+        let profile = (seat.is_some() && trace_on(&session)).then(std::time::Instant::now);
+        let update = seat.map(|seat| crate::cp::player_game::Update::prepare(seat, scripts));
         Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
     }
 }

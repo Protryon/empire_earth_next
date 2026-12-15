@@ -36,16 +36,10 @@ impl PortraitHost for HudPortrait {
             }
             EE_SCREENS_PT_OP_CONTAINS => return self.top as i64,
             EE_SCREENS_PT_OP_BUILDING => return ui15a_direct::portrait_unit_building(self.unit) as i64,
-            EE_SCREENS_PT_OP_ALIVE => {
-                return (uit_direct::portrait_unit_alive(self.unit) && uit_direct::mg_unit_complex(self.unit) != 0)
-                    as i64
-            }
+            EE_SCREENS_PT_OP_ALIVE => return uit_direct::portrait_unit_alive(self.unit) as i64,
             EE_SCREENS_PT_OP_SCALE => {
-                if !uit_direct::pt_node_makes_unit(a as usize) {
-                    return -1;
-                }
-                let upgrade = ui14a_direct::portrait_upgrade(self.unit, a as usize);
-                return if upgrade == 0 { -1 } else { uit_direct::pt_upgrade_build_scale(upgrade).to_bits() as i64 };
+                return uit_direct::portrait_build_scale(self.unit, a as usize)
+                    .map_or(-1, |scale| scale.to_bits() as i64);
             }
             EE_SCREENS_PT_OP_HELP_RESEARCH | EE_SCREENS_PT_OP_HELP_IMPROVEMENT => {
                 str_direct::pt_strings_clear();
@@ -114,7 +108,7 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
 }
 
 pub(crate) fn cancel_hud(id: u32, top: bool) {
-    let unit = crate::rts::units::ee_rts_unit_resolve(id) as usize;
+    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
     if unit == 0 {
         return;
     }

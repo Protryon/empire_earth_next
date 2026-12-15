@@ -36,8 +36,6 @@ use crate::screens::game_actions::{EE_SCREENS_GA_PAUSE, EE_SCREENS_GA_PLAYER_EVE
 use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::with_objects;
-use crate::screens::main_group::EE_SCREENS_MGR_DO_SELECTED_UNIT;
-use crate::screens::main_group_ffi::ee_screens_main_group_member;
 use crate::screens::scratch::{Object, WideSlot as S};
 use crate::screens::str_direct;
 
@@ -414,17 +412,18 @@ pub(crate) fn world_move_player_to_editor() {
     crate::gamecpp::world::ee_gamecpp_world_move_to_slot(0xfe, slot, 1, ptr::<c_void>(addr as usize));
 }
 
-/// `ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)`.
+/// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit() -> usize {
-    let mg = super::main_form_fields::main_group_key(super::ui_objects::main_game_form() as usize);
-    ee_screens_main_group_member(mg, EE_SCREENS_MGR_DO_SELECTED_UNIT, 0, 0) as usize
+    let group = super::main_form_fields::main_group_key(super::ui_objects::main_game_form() as usize);
+    super::main_group::selected_unit(&mut super::main_group_ffi::Panel { group, token: &super::hud_views::token() })
+        as usize
 }
 
-/// `ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, formation)`.
-pub(crate) fn selected_group_set_formation(formation: usize) {
-    let g = crate::gamecpp::message::selected_group(es_direct::current_player() as _) as usize;
-    // SAFETY: live selected group and formation
-    ee_sim::units::group_host::ee_units_group_set_formation(g as *mut _, ptr::<c_void>(formation as usize));
+/// The group selected after posting takes the menu's initial reference.
+pub(crate) fn selected_group_take_formation(formation: usize) {
+    let group = crate::gamecpp::message::selected_group(es_direct::current_player() as _);
+    let source = ee_sim::formations::units::FormationSource::Menu(formation as u64);
+    ee_sim::units::group_obj::set_formation(group as u64, source);
 }
 
 // ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
@@ -780,7 +779,7 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
 
 pub(crate) fn sh_editor_selected(index: u32) -> usize {
     let id = super::editor_form_ffi::selected_unit_id(index);
-    ee_sim::units::ffi::ee_units_resolve(id) as usize
+    ee_sim::units::ffi::UnitLookup::Live.resolve(id)
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {

@@ -390,8 +390,8 @@ impl EeAStarModifier {
 
 // ---- the route planners (the graph searches: graph_search.rs)
 
-/// Read both sub-sectors and their parents together. Storm hill queries and influence reads
-/// run after the area records have been released.
+/// Read both sub-sectors and their parents together. Storm hill queries
+/// still run after the area records have been released.
 struct SectorStep {
     other: bool,
     straight: bool,
@@ -416,6 +416,33 @@ impl SectorStep {
             straight,
             kind: dest.map_or(0, |s| s.kind),
             location: dest.map(|s| s.location).unwrap_or_default(),
+        }
+    }
+
+    /// Enemy influence applies a fixed penalty to a step, regardless
+    /// of the number of hostile units in the surrounding nine regions.
+    fn avoidance_cost(
+        &self,
+        view: &WorldView<'_>,
+        table: &crate::cp::influence::EeCpInfluence,
+        size: i32,
+        player: u32,
+    ) -> i32 {
+        let cost = self.cost();
+        if size == 0 {
+            return cost;
+        }
+        let (rx, ry) = (self.location.x / size, self.location.y / size);
+        let rect = crate::cp::influence::EeCpRect {
+            left: rx.wrapping_sub(1),
+            top: ry.wrapping_sub(1),
+            right: rx.wrapping_add(1),
+            bottom: ry.wrapping_add(1),
+        };
+        if crate::cp::ffi::influence_enemies(table, view, player, rect, true, true) > 0 {
+            cost + 350
+        } else {
+            cost
         }
     }
 
@@ -490,14 +517,14 @@ impl Kind {
     pub(crate) fn graph_cost(&self, from: u64, to: u64) -> i32 {
         let step = || world_view::read_world(|world| SectorStep::read(world.areas(), from, to));
         match *self {
-            Kind::EnemyAvoidance(i) => {
-                let route = step();
-                let mut cost = route.cost();
-                if enemy_near(i.player, route.location.x, route.location.y) > 0 {
-                    cost += 350;
-                }
-                cost
-            }
+            Kind::EnemyAvoidance(i) => world_view::read_world(|world| {
+                // The influence table and diplomacy records are plain layout
+                // reads. Evaluate them against the step's own sector snapshot.
+                let route = SectorStep::read(world.areas(), from, to);
+                let Some(view) = WorldView::from_world(world) else { return route.cost() };
+                let Some((table, size)) = view.influence_table() else { return route.cost() };
+                route.avoidance_cost(&view, table, size, i.player)
+            }),
             Kind::WallPlanner(_) => step().cost(),
             Kind::StormRain | Kind::StormSnow => {
                 let snow = *self == Kind::StormSnow;
@@ -531,25 +558,6 @@ impl Kind {
         out.modifier_enemy = i.enemy;
         Some(kind)
     }
-}
-
-/// The enemy influence of the 3x3 regions around tile (x, y) for `player` (`SumEnemyValue`).
-fn enemy_near(player: u32, x: i32, y: i32) -> i32 {
-    with_read(|tk| {
-        let Some(w) = WorldView::global(tk) else { return 0 };
-        let Some((t, size)) = w.influence_table() else { return 0 };
-        if size == 0 {
-            return 0;
-        }
-        let (rx, ry) = (x / size, y / size);
-        let rect = crate::cp::influence::EeCpRect {
-            left: rx.wrapping_sub(1),
-            top: ry.wrapping_sub(1),
-            right: rx.wrapping_add(1),
-            bottom: ry.wrapping_add(1),
-        };
-        crate::cp::ffi::influence_enemies(t, &w, player, rect, true, true)
-    })
 }
 
 /// A saved route planner back, none for a kind that cannot be made.
