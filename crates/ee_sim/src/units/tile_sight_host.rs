@@ -108,16 +108,6 @@ pub fn player_sight(player: u64, tile: u64, at: [i32; 2], shared: bool, add: boo
     with_game(|g| player_change(g, player, tile, at, shared, add));
 }
 
-pub fn player_sight_at(player: u64, at: [i32; 2], shared: bool, add: bool) {
-    with_game(|g| {
-        if g.world.is_none() {
-            return;
-        }
-        let tile = g.tile(at[0].into(), at[1].into());
-        player_change(g, player, tile, at, shared, add);
-    });
-}
-
 /// A circle change and its capture share one set of arguments.
 pub(super) fn circle(g: &mut Game<'_>, sight: Sight, player: u64, [x0, y0, x1, y1, radius]: [f32; 5]) {
     Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(|| match sight {

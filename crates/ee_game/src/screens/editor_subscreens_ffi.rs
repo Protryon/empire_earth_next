@@ -10,6 +10,10 @@ macro_rules! host {
         struct $name;
 
         impl SeplHost for $name {
+            fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
+                ee_sim::units::uc_rest::scenario_unit_types()
+            }
+
             fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
                 super::editor_trigx_ffi::scenario_names(kind)
             }

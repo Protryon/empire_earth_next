@@ -396,7 +396,7 @@ pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::Un
 }
 
 /// Lookup in the registered class table, either from an object link or a table slot.
-pub(crate) enum ClassRef {
+pub enum ClassRef {
     Handle(u64),
     Slot(crate::ids::ClassId),
 }
@@ -408,7 +408,12 @@ impl From<u64> for ClassRef {
 }
 
 impl ClassRef {
-    pub(crate) fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
+    /// A table slot supplied by a file or UI index, without wrapping large values.
+    pub fn at(index: usize) -> Option<Self> {
+        Some(Self::Slot(crate::ids::ClassId::new(u16::try_from(index).ok()?)))
+    }
+
+    pub fn resolve(self, w: &crate::World) -> Option<&crate::world::UnitClass> {
         match self {
             Self::Handle(handle) => w.unit_classes().by_handle(handle),
             Self::Slot(id) => w.class(id),
@@ -418,7 +423,7 @@ impl ClassRef {
 
 /// Reads one registered class without retaining the world while using the result.
 #[inline]
-pub(crate) fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
+pub fn with_class_ref<R>(key: impl Into<ClassRef>, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
     crate::world::game_hooks::with_world(|w| key.into().resolve(w).map(f))
 }
 

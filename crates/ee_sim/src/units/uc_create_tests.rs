@@ -292,3 +292,37 @@ fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
     w.with_unit_store_ctx(|s, _| assert_eq!(s.unlisted_objects(), [unit]));
 }
+
+#[test]
+fn remains_resolve_the_original_class_size_and_live_players_kind() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    use crate::world::{player::Player, Unit, UnitClass};
+    let mut w = crate::World::new();
+    let source = ClassId::new(4);
+    let target = ClassId::new(5);
+    let mut class = UnitClass::new();
+    class.links.mRemainsClass = Some(target);
+    class.fields.mTileSize = 3;
+    let handle = w.unit_classes_mut().insert(source, class);
+    let id = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    w.set_player(id, player);
+    let mut u = Box::new(Unit::new(true));
+    u.rts.mPlayer = Some(id);
+    u.rts.mTileX = -1;
+    u.rts.mTileY = 5;
+    u.physical_model.location.m[0][3] = 3.75;
+    let (_, unit) = w.units_mut().insert(u, true);
+    assert!(DeathSite::resolve(&w, handle, unit).unwrap().remains().is_none());
+    let other = w.unit_classes_mut().insert(target, UnitClass::new());
+    let site = DeathSite::resolve(&w, handle, unit).unwrap().remains().unwrap();
+    assert_eq!((site.class, site.tile, site.size), (other, [-1, 5], 3));
+    assert_eq!(site.transform.m[0][3], 3.75);
+    assert!(site.human);
+    let missing = DeathSite::resolve(&w, handle, 0).unwrap().remains().unwrap();
+    assert!(!missing.human);
+    assert_eq!(missing.tile, [0; 2]);
+    assert_eq!(missing.transform.m, GeTransformation::IDENTITY.m);
+}

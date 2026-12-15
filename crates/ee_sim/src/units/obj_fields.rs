@@ -46,14 +46,6 @@ pub struct EeUnitsDopFields {
     pub mIsComplex: bool,
 }
 
-impl EeUnitsGhostFields {
-    /// Transitional handle of `mUnitClass` (0 when none).
-    pub fn class_handle(&self) -> u64 {
-        let Some(cid) = self.mUnitClass else { return 0 };
-        crate::world::game_hooks::with_world(|w| w.class(cid).map_or(0, crate::world::unit_class::UnitClass::as_handle))
-    }
-}
-
 /// Resolve the doppelganger and its dense tile index against the same map.
 fn doppelganger_tile_in(w: &crate::World, id: DoppelgangerId) -> Option<u64> {
     let index = w.doppelganger(id)?.base.mTile?;
@@ -199,10 +191,40 @@ pub(crate) fn new_ghost(kind: usize, player: u64) -> u64 {
     })
 }
 
-/// Shared checked access to a live [`GhostObj`] by handle.
-pub fn with_ghost<R>(handle: u64, f: impl FnOnce(&GhostObj) -> R) -> Option<R> {
-    let id = ghost_id(handle)?;
-    crate::world::game_hooks::with_world(|w| w.ghost(id).map(f))
+/// A drawing slot follows placement order. A saved handle must still name
+/// the same arena generation, even if its old slot has been reused.
+pub enum GhostKey {
+    Index(usize),
+    Handle(u64),
+}
+
+/// Copy the display fields and class facts together before game callbacks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GhostSnapshot {
+    pub fields: EeUnitsGhostFields,
+    pub transformation: ee_base::math::types::GeTransformation,
+    pub class: super::ghost_body::Class,
+}
+
+impl GhostKey {
+    pub(super) fn read(&self, world: &crate::World) -> Option<GhostSnapshot> {
+        let id = match *self {
+            Self::Index(index) => crate::app::ghosts::at_in(world, index)?,
+            Self::Handle(handle) => ghost_id(handle)?,
+        };
+        let ghost = world.ghost(id)?;
+        let class = ghost.fields.mUnitClass.and_then(|id| world.class(id));
+        Some(GhostSnapshot {
+            fields: ghost.fields,
+            transformation: ghost.transformation,
+            class: class
+                .map_or_else(Default::default, |c| super::ghost_body::Class::from_fields(c.as_handle(), &c.fields)),
+        })
+    }
+
+    pub fn snapshot(self) -> Option<GhostSnapshot> {
+        crate::world::game_hooks::with_world(|world| self.read(world))
+    }
 }
 
 /// Mutable checked access to a live [`GhostObj`] by handle.

@@ -101,10 +101,11 @@ pub enum Query {
     Hostile(u64),
     Friend(u64),
     HasComputer,
-    HasHuman,
+    InSpace,
     ComplexDisabled,
     ComplexProtected,
     IsHuman,
+    Selected,
     TownCount,
     TownAt(usize),
     SamePlayer(u64),
@@ -317,6 +318,20 @@ impl Query {
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
                     .map_or(0, |cls| cls.as_handle() as i64)
             }
+            Self::InSpace => {
+                let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
+                let (x, y) = source().map_or((0, 0), |u| {
+                    let m = &u.physical_model.location.m;
+                    (tile(m[0][3]), tile(m[1][3]))
+                });
+                // The published map may differ from the active map during load.
+                return i64::from(
+                    crate::world::WorldView::from_world(world)
+                        .and_then(|w| w.map())
+                        .and_then(|map| map.tile(x, y))
+                        .is_some_and(|t| t.terrain_type() == 12),
+                );
+            }
             Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
@@ -378,6 +393,7 @@ impl Query {
             | Self::Class(_)
             | Self::SelectedClass(..)
             | Self::LookupClass(_)
+            | Self::InSpace
             | Self::AtcCargoRoom(..) => unreachable!(),
 
             Self::Stance(other) => stance(owner(), other_owner(other)),
@@ -396,8 +412,11 @@ impl Query {
                 complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
             ),
             Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
-            Self::HasHuman => i64::from(registered().is_some_and(|p| !p.objects.mHumanPlayer.is_null())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
+            Self::Selected => {
+                let selected = owner().and_then(|p| world.groups().get_raw(p.objects.mSelectedGroup.raw() as u64));
+                i64::from(selected.is_some_and(|group| group.units.contains(&units.handle_of_opt(x.unit.mComplexUnit))))
+            }
             Self::TownCount => lists().map_or(0, |l| {
                 use crate::units::player_lists::PlayerList;
                 i64::from(l[PlayerList::Towns].len() as u32)
@@ -523,6 +542,9 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    /// Mark the new coordinates and decide whether the hidden-unit update
+    /// must run before resolving the map tile.
+    MoveCoordinates((i64, i64)),
     ReleaseExiting(u64),
     /// Remove the slot, credit its weight and return whether a reference
     /// besides the transport remains before notifying the selected player.
@@ -624,6 +646,19 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::MoveCoordinates(to) => {
+                const AIR: u8 = 1;
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                crate::units::eu_body::set_moved_coordinates(unit, to);
+                let class = unit.unit.mUnitClass;
+                return to.0 != crate::units::eu_body::OFF_MAP
+                    && class.and_then(|id| world.class(id)).is_some_and(|c| {
+                        let k = &c.fields;
+                        k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.
+                    });
+            }
             Self::ReleaseExiting(plane) => {
                 let units = world.units_mut();
                 let Some(airport) = units.get(id) else {
@@ -1183,6 +1218,7 @@ mod recording {
         PeerLink(Link),
         PreviousNext,
         InitializeClass,
+        MoveCoordinates,
         ReleaseExiting,
         HeroesInProduction,
         Stop,
@@ -1415,6 +1451,7 @@ mod recording {
                 Self::RestoreBehavior => (Trace::RestoreBehavior, 0, 0, 0),
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
+                Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
@@ -1562,6 +1599,48 @@ mod tests {
     }
 
     #[test]
+    fn hidden_check_sees_new_coordinates_without_replacing_the_old_tile() {
+        let mut w = World::new();
+        let class = crate::ids::ClassId::new(1);
+        let mut item = crate::world::UnitClass::new();
+        item.fields.mIsObstacle = true;
+        item.fields.mIsProjectile = false;
+        item.fields.mDomains = 0;
+        item.fields.mMaxVelocity = 0.;
+        w.unit_classes_mut().insert(class, item);
+        let mut u = Box::new(Unit::new(true));
+        u.unit.mUnitClass = Some(class);
+        let old = crate::ids::TilePos::new(4, 5);
+        u.rts.mTile = Some(old);
+        let (id, handle) = w.units_mut().insert(u, true);
+        assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, handle));
+        let u = w.units().get(id).unwrap();
+        assert_eq!((u.rts.mTileX, u.rts.mTileY, u.rts.mTile), (9, 8, Some(old)));
+        assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, handle));
+    }
+
+    #[test]
+    fn selection_follows_the_complex_member_and_the_live_group_generation() {
+        let mut w = World::new();
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut p = Box::new(Player::new());
+        let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let group = w.groups_mut().alloc(Default::default());
+        w.groups_mut().get_mut(group).unwrap().units.push(member);
+        p.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group.to_raw() as usize);
+        w.set_player(pid, p);
+        let mut source = Box::new(Unit::new(true));
+        source.rts.mPlayer = Some(pid);
+        source.unit.mComplexUnit = Some(cid);
+        let (_, handle) = w.units_mut().insert(source, true);
+        assert_eq!(Query::Selected.get(&w, handle), 1);
+        w.groups_mut().remove(group);
+        let replacement = w.groups_mut().alloc(Default::default());
+        w.groups_mut().get_mut(replacement).unwrap().units.push(member);
+        assert_eq!(Query::Selected.get(&w, handle), 0);
+    }
+
+    #[test]
     fn holding_sorts_by_live_growth_including_self_and_missing_links() {
         let mut w = World::new();
         let (id, holder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -1651,7 +1730,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert_eq!(Query::HasHuman.get(&world, a), 0);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);
