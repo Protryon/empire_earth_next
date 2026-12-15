@@ -797,10 +797,9 @@ fn an_upgrade_splits_into_its_category_and_level() {
 
 #[test]
 fn passengers_transfer_last_first_with_the_receiving_player() {
-    let mut host = Mock::default().place(NEW_UNIT, |p| p.player = PLAYER);
-    host.cargo = vec![47, 75];
+    let mut host = Mock { cargo: vec![47, 75], ..Default::default() };
     let mut transfers = Vec::new();
-    move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));
+    move_passengers(&mut host, PLAYER, UNIT, |_, passenger, player| transfers.push((passenger, player)));
     assert_eq!(transfers, [(75, PLAYER), (47, PLAYER)]);
 }
 
