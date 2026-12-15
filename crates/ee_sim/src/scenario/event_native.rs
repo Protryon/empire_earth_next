@@ -14,12 +14,6 @@ pub fn set_events_enabled(enabled: bool) {
     with_table(|table| table.set_events_enabled(enabled));
 }
 
-impl From<&crate::world::UnitClass> for EventClass {
-    fn from(class: &crate::world::UnitClass) -> Self {
-        Self { handle: class.as_handle(), unit_type: class.fields.mUnitType }
-    }
-}
-
 /// Resolve the player's slot or a previously captured handle while reading
 /// its live record. Never retain the world borrow through an event effect.
 enum UpgradeSource {
@@ -111,9 +105,9 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     fn tree_media(&mut self, player: u64, media: i32) {
         to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
     }
-    fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool {
-        crate::world::game_hooks::tech_host().is_some()
-            && crate::tech::nodes::LatestEffect { id, unit_type: target.unit_type as i32, kind }.query(target.player)
+    fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)> {
+        crate::world::game_hooks::tech_host()?;
+        MediaTarget { effect, id }.query(player)
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);

@@ -136,8 +136,13 @@ impl EventEffects for Fake {
         0
     }
     fn tree_media(&mut self, _player: u64, _media: i32) {}
-    fn latest(&mut self, _target: ClassTarget, _id: i32, _kind: i32) -> bool {
-        false
+    fn media_target(
+        &mut self,
+        _player: u64,
+        _effect: &EeScenarioEvEffect,
+        _id: i32,
+    ) -> Option<(EventClass, StatsHandle)> {
+        None
     }
     fn make_area_effects(&mut self, _unit: u64) {}
     fn sight(&mut self, unit: u64, on: bool) {
@@ -624,4 +629,31 @@ fn event_suppression_is_local_to_the_world() {
     assert!(!second.event_table.suppressed);
     first.event_table.set_events_enabled(true);
     assert!(!first.event_table.suppressed);
+}
+
+#[test]
+fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
+    use crate::units::player::PlayerQuery;
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(0);
+    let mut class = UnitClass::new();
+    class.fields.mUnitType = 2;
+    let class_handle = world.unit_classes_mut().insert(id, class);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.objects.upgrades = vec![0, 0, upgrade];
+    world.set_player(slot, player);
+    let handle = world.player_handle(slot);
+    let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
+    let target = || MediaTarget { effect: &effect, id: 1000 };
+    assert!(target().read(&world, handle).is_none());
+    let tree = world.tech_mut().new_tree();
+    world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    let (event_class, stats) = target().read(&world, handle).unwrap();
+    assert_eq!(event_class.handle, class_handle);
+    assert_eq!(Some(stats), StatsHandle::from_u64(upgrade));
+    world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
+    assert!(target().read(&world, handle).is_none());
 }
