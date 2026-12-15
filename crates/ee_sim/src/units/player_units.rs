@@ -558,7 +558,7 @@ pub fn kill_unit(player: impl Into<Roster>, unit: u64, force: bool) {
     crate::units::player_native::PlayerEdit::Kill { player: player.into(), unit, force }.apply();
 }
 
-pub(super) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
+pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
     use crate::units::player_lists::PlayerList;
     let player = player.into().resolve(world);
     let pl = world.player_by_handle(player)?;

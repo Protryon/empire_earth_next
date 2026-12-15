@@ -159,9 +159,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         crate::ai::next_game::trace::ee_ai_out_of_synch_checksum()
     }
     fn placed_after(&mut self, previous: Option<u64>) -> u64 {
-        if previous.is_none() && !crate::world::game_hooks::is_installed() {
-            return 0;
-        }
+        // Only effect_world walks placements, after resolving the live manager.
         super::world_views::capture_placed_after(previous)
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
