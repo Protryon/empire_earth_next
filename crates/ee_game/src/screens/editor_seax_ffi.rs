@@ -123,13 +123,8 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             try_with_unit(p, |u| unit_member(op, u)).flatten().unwrap_or(0)
         }
         EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(op, p as u64),
-        EE_SCREENS_SEAX_SET_FACING | EE_SCREENS_SEAX_UNIT_SET_TILE_X | EE_SCREENS_SEAX_UNIT_SET_TILE_Y => {
-            let value = match op {
-                EE_SCREENS_SEAX_UNIT_SET_TILE_X => crate::gamecpp::editor_actions_host::kept_long(0),
-                EE_SCREENS_SEAX_UNIT_SET_TILE_Y => crate::gamecpp::editor_actions_host::kept_long(1),
-                _ => i0,
-            };
-            with_unit_mut(p, |u| set_unit_member(op, u, value));
+        EE_SCREENS_SEAX_SET_FACING => {
+            with_unit_mut(p, |u| set_facing(u, i0));
             0
         }
         _ => return None,
@@ -140,6 +135,12 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
 pub(crate) struct Seax;
 
 impl SeaxHost for Seax {
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
+        let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+        let map = crate::gamecpp::records::g_rts().mMap as u64;
+        ee_sim::units::player_units::place_editor_camera(unit as u64, map, point);
+    }
+
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         #[cfg(not(test))]
         {

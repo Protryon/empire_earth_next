@@ -249,10 +249,6 @@ pub(crate) fn native(
             change.apply(crate::gamecpp::records::complex_of(p) as u64);
             0
         }
-        EE_SCREENS_SEAX_UNIT_UPDATE_TILE => {
-            ee_sim::units::player_units::update_unit_tile(p as u64, map() as u64);
-            0
-        }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {
             ee_sim::units::cu_body::game::set_built_with_input(
                 crate::gamecpp::records::complex_of(p) as u64,

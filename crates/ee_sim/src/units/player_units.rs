@@ -439,9 +439,35 @@ impl PendingPlacements {
     }
 }
 
-/// The editor updates individual units independently of the pending list.
-pub fn update_unit_tile(unit: u64, map: u64) {
-    crate::world::game_hooks::with_world_mut(|w| update_tile_in(w, unit, map));
+/// Terrain projection, tile coordinates, and the tile link belong to the
+/// same map. The camera object never needs the editor's scratch registers.
+struct CameraPlacement {
+    unit: u64,
+    map: u64,
+    point: ee_base::math::types::Ge3DPoint,
+}
+
+impl CameraPlacement {
+    fn place(self, w: &mut crate::World) {
+        let (x, y) = w.map_by_handle(self.map).expect("editor map").terrain.closest_tile_to_point(self.point);
+        let fields = &mut w.units_mut().get_by_handle_mut(self.unit).expect("editor camera").rts;
+        fields.mTileX = x;
+        fields.mTileY = y;
+        update_tile_in(w, self.unit, self.map);
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for CameraPlacement {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        self.place(w);
+    }
+}
+
+#[cfg(not(test))]
+pub fn place_editor_camera(unit: u64, map: u64, point: ee_base::math::types::Ge3DPoint) {
+    CameraPlacement { unit, map, point }.apply();
 }
 
 fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {
