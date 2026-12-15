@@ -125,19 +125,28 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
 }
 
 /// The C++ statements.
-pub(crate) struct Seax<'a>(pub Option<&'a crate::gamecpp::ghost_preview::PlacementOwner>);
+pub(crate) struct Seax<'a>(pub Option<&'a crate::sim_world::WorldCell>);
 
 impl SeaxHost for Seax<'_> {
     fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
-        ee_sim::units::player_units::pending_unit(player as u64, index).map(|unit| unit as usize)
+        self.0
+            .expect("loading editor units")
+            .inspect(std::panic::Location::caller(), |world| {
+                ee_sim::units::player_units::pending_unit(world, player as u64, index)
+            })
+            .map(|unit| unit as usize)
     }
     fn queue_pending(&mut self, player: usize, index: usize) {
-        ee_sim::units::player_units::EditorPending { player: player as u64, index }.queue();
+        self.0.expect("placing editor units").update(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_units::EditorPending { player: player as u64, index }.queue_in(world)
+        });
     }
     fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
         let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
         let map = crate::gamecpp::records::g_rts().mMap as u64;
-        ee_sim::units::player_units::place_editor_camera(unit as u64, map, point);
+        self.0.expect("placing editor camera").update(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_units::place_editor_camera(world, unit as u64, map, point)
+        });
     }
 
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
@@ -168,13 +177,19 @@ impl SeaxHost for Seax<'_> {
         use ee_sim::app::ghosts;
         use std::panic::Location;
         match op {
+            #[cfg(not(test))]
+            EE_SCREENS_SEAX_WORLD_RESET => {
+                let owner = self.0.expect("queued editor reset");
+                crate::gamecpp::world::ee_gamecpp_world_reset(owner, crate::gamecpp::records::g_world() as *mut c_void);
+                return 0;
+            }
             EE_SCREENS_SEAX_GHOST_COUNT => {
-                return self.0.map_or(0, |p| p.world.inspect(Location::caller(), ghosts::count_in) as u32 as isize)
+                return self.0.map_or(0, |p| p.inspect(Location::caller(), ghosts::count_in) as u32 as isize)
             }
             EE_SCREENS_SEAX_GHOST => {
                 return self
                     .0
-                    .and_then(|p| p.world.inspect(Location::caller(), |w| ghosts::at_in(w, a.i[0] as usize)))
+                    .and_then(|p| p.inspect(Location::caller(), |w| ghosts::at_in(w, a.i[0] as usize)))
                     .map_or(0, |id| id.to_raw() as isize)
             }
             EE_SCREENS_SEAX_GHOST_TYPE
@@ -185,7 +200,7 @@ impl SeaxHost for Seax<'_> {
             | EE_SCREENS_SEAX_GHOST_CAN_PLACE
             | EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
                 let Some(ghost) = self.0.and_then(|p| {
-                    p.world.inspect(Location::caller(), |w| {
+                    p.inspect(Location::caller(), |w| {
                         ee_sim::units::obj_fields::GhostKey::Handle(a.p as u64).snapshot_in(w)
                     })
                 }) else {

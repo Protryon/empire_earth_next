@@ -395,8 +395,8 @@ fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
     player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
 }
 
-pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
-    crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
+pub fn pending_unit(world: &crate::World, player: u64, index: usize) -> Option<u64> {
+    UnitQuery::Pending { player, index }.resolve(world)
 }
 
 /// Loading a unit's media may have replaced or removed it. Queue the
@@ -407,23 +407,10 @@ pub struct EditorPending {
 }
 
 impl EditorPending {
-    fn queue_in(self, w: &mut crate::World) {
-        if let Some(unit) = w.player_by_handle(self.player).and_then(|p| pending_at(p, self.index)) {
+    pub fn queue_in(self, w: &mut crate::World) {
+        if let Some(unit) = pending_unit(w, self.player, self.index) {
             super::placement::Change::Queue(0).apply_in(w, unit);
         }
-    }
-
-    #[cfg(not(test))]
-    pub fn queue(self) {
-        self.apply();
-    }
-}
-
-#[cfg(not(test))]
-impl PlayerMutation for EditorPending {
-    type Output = ();
-    fn apply_in(self, w: &mut crate::World) {
-        self.queue_in(w);
     }
 }
 
@@ -507,16 +494,8 @@ impl CameraPlacement {
 }
 
 #[cfg(not(test))]
-impl PlayerMutation for CameraPlacement {
-    type Output = ();
-    fn apply_in(self, w: &mut crate::World) {
-        self.place(w);
-    }
-}
-
-#[cfg(not(test))]
-pub fn place_editor_camera(unit: u64, map: u64, point: ee_base::math::types::Ge3DPoint) {
-    CameraPlacement { unit, map, point }.apply();
+pub fn place_editor_camera(world: &mut crate::World, unit: u64, map: u64, point: ee_base::math::types::Ge3DPoint) {
+    CameraPlacement { unit, map, point }.place(world);
 }
 
 fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {

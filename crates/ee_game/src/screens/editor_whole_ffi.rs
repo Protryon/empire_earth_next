@@ -18,6 +18,12 @@ use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGat
 #[derive(Default)]
 struct Host<'a>(Option<crate::gamecpp::ghost_preview::PlacementOwner>, Option<&'a crate::sim_world::WorldCell>);
 
+impl Host<'_> {
+    fn world(&self) -> Option<&crate::sim_world::WorldCell> {
+        self.0.as_ref().map(|placement| placement.world).or(self.1)
+    }
+}
+
 impl SepHost for Host<'_> {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         let Some(preview) = &self.0 else { return R::default() };
@@ -26,7 +32,7 @@ impl SepHost for Host<'_> {
     }
 
     fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
-        editor_seax::parts(&mut Seax(self.0.as_ref()), id, out)
+        editor_seax::parts(&mut Seax(self.world()), id, out)
     }
     fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
         if op == super::editor_place::EE_SCREENS_SEP_GHOST_COUNT {
@@ -54,7 +60,7 @@ impl SepHost for Host<'_> {
             }
             return 0;
         }
-        if let Some(r) = editor_seax::sep(&mut Seax(self.0.as_ref()), op, t, i, f) {
+        if let Some(r) = editor_seax::sep(&mut Seax(self.world()), op, t, i, f) {
             return r;
         }
         crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEP + op, p, 0, Some(t), i, f) as i32
@@ -66,7 +72,7 @@ impl SewHost for Host<'_> {
         super::editor_selt_ffi::run_localization(job);
     }
     fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
-        editor_seax::random_map(&mut Seax(self.0.as_ref()), players, local, style, epoch, size)
+        editor_seax::random_map(&mut Seax(self.world()), players, local, style, epoch, size)
     }
     fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
         use super::editor_whole::{EE_SCREENS_SEW_OP_CONTINENTS_BUILD, EE_SCREENS_SEW_OP_CONTINENTS_CLEAR};
@@ -80,7 +86,7 @@ impl SewHost for Host<'_> {
             }
             return 0;
         }
-        if let Some(r) = editor_seax::sew(&mut Seax(self.0.as_ref()), op, p, i, f) {
+        if let Some(r) = editor_seax::sew(&mut Seax(self.world()), op, p, i, f) {
             return r;
         }
         crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEW + op, p, 0, None, i, f) as i32
@@ -89,7 +95,7 @@ impl SewHost for Host<'_> {
         crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);
     }
     fn elevation(&mut self) -> Option<SewElevation> {
-        editor_seax::elevation(&mut Seax(self.0.as_ref()), crate::screens::editor_map_ffi::elevation_input())
+        editor_seax::elevation(&mut Seax(self.world()), crate::screens::editor_map_ffi::elevation_input())
     }
 }
 

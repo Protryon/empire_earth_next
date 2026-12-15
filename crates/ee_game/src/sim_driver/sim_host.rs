@@ -598,7 +598,11 @@ impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
 /// step, the flight time's count down, the water and ground impact tests (the first true ends it). Only the flight
 /// steps' and impact tests' records are written, and no other thread's while it runs; the game is over and nothing
 /// simulates after it.
-fn missile_sweep(token: &ee_sim::world::WorldRead, recording: &cap::Recording) {
+fn missile_sweep(
+    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    token: &ee_sim::world::WorldRead,
+    recording: &cap::Recording,
+) {
     capture_only_list(recording, &[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
     recording.exclusive(true);
     let mut roster = MissileRoster::default();
@@ -658,7 +662,7 @@ fn missile_sweep(token: &ee_sim::world::WorldRead, recording: &cap::Recording) {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
-                ee_sim::units::placement::flush();
+                ee_sim::units::placement::flush_in(ee_sim::app::active::Lists::Session(arena));
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
@@ -768,7 +772,12 @@ pub(super) fn close_scenario_dialog() {
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-pub(super) fn end_sweep(arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn end_sweep(
+    arena: &dyn ee_sim::world::game_hooks::GameWorld,
+    arg: i32,
+    token: &ee_sim::world::WorldRead,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let recording = &shared.recording;
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
@@ -805,7 +814,7 @@ pub(super) fn end_sweep(arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(token, recording);
+        missile_sweep(arena, token, recording);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();
