@@ -365,12 +365,6 @@ fn on_water<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
 
 // ---- CanBuildAt
 
-/// `EECPBMCannotStandOn`: off the map or the class cannot stand on the terrain.
-fn cannot_stand_on<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) -> bool {
-    let terrain = if h.has_map() { h.tile_terrain(t) } else { None };
-    !matches!(terrain, Some(terrain) if h.class_terrain(class, terrain))
-}
-
 /// `CanBuildAt`: free ground on the right (or a reachable) continent, no enemies; strictly also no choke point, hill,
 /// bush, runway end, town centre, gate near and walkable ground around it but for one run (at least 3 tiles for the
 /// site classes, which need a side or corner tile on the continent).
@@ -496,37 +490,27 @@ fn border_open<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, size: i32)
     } else {
         CP_TYPE_CITIZEN
     };
-    let mut j = 0;
-    while cannot_stand_on(h, tiles[0], stand) && j < tiles.len() {
-        tiles.rotate_left(1);
-        j += 1;
-    }
-    j = 0;
-    while !cannot_stand_on(h, tiles[0], stand) && j < tiles.len() {
-        tiles.rotate_left(1);
-        j += 1;
-    }
-    let mut count = 0;
-    let at = 0;
-    while at < tiles.len() {
-        if !cannot_stand_on(h, tiles[at], stand) {
-            break;
+    h.border_open(stand, &tiles, is_site_class(class))
+}
+
+/// Count blocked runs around a closed ring. A run spanning the first
+/// corner is still one run, and an entirely blocked ring also counts.
+pub(super) fn border_passes(tiles: &[Tile], site: bool, mut walkable: impl FnMut(Tile) -> bool) -> bool {
+    let Some((&first, rest)) = tiles.split_first() else { return !site };
+    let first_open = walkable(first);
+    let mut previous_open = first_open;
+    let mut blocked = usize::from(!first_open);
+    let mut runs = 0;
+    for &tile in rest {
+        let open = walkable(tile);
+        if !open {
+            blocked += 1;
+            runs += usize::from(previous_open);
         }
-        tiles.remove(at);
-        if is_site_class(class) {
-            count += 1;
-        }
+        previous_open = open;
     }
-    let mut result = true;
-    if is_site_class(class) {
-        result = count >= 3;
-    }
-    let mut k = 0;
-    while k < tiles.len() && result {
-        result = !cannot_stand_on(h, tiles[k], stand);
-        k += 1;
-    }
-    result
+    runs += usize::from(previous_open && !first_open);
+    runs <= 1 && (!site || blocked >= 3)
 }
 
 /// `IsNearAirportEnd`: a square of `size` at the tile lies within the distance of the far end of an airport's runway.
@@ -1144,9 +1128,8 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
                     let ring = h.square_ring_tiles(center, ring_r);
                     let mut k = 0;
                     while k < ring.len() && !result {
-                        let terrain = h.map_tile_terrain(ring[k]);
                         result = class_exists
-                            && matches!(terrain, Some(terrain) if h.class_terrain(class, terrain))
+                            && h.can_stand(class, ring[k])
                             && h.block_takes(class, ring[k][0], ring[k][1], size, size);
                         if result {
                             *out = ring[k];

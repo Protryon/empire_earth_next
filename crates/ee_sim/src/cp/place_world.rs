@@ -156,19 +156,43 @@ mod game {
 
     use super::*;
 
-    /// The tile grid and the units whose footprints occupy it belong to
-    /// the same World. A missing map contributes no houses or terrain.
-    pub(crate) fn with_map<R>(read: impl FnOnce(&crate::World, &crate::world::Map) -> R) -> Option<R> {
-        crate::cp::cp_world(|w| w.map().map(|map| read(w, map)))
+    /// Read terrain and class permissions together. During setup the class
+    /// table already exists even if there is no installed tile grid yet.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Terrain<'w> {
+        world: &'w crate::World,
+        pub classes: &'w crate::world::UnitClassTable,
+        pub map: Option<&'w crate::world::Map>,
     }
 
-    pub(crate) fn classes<R>(read: impl FnOnce(&crate::world::UnitClassTable) -> R) -> R {
-        crate::cp::cp_world(|w| read(w.unit_classes()))
-    }
+    impl<'w> Terrain<'w> {
+        pub fn read<R>(read: impl FnOnce(Terrain<'_>) -> R) -> R {
+            crate::cp::cp_world(|w| read(Terrain { world: w, classes: w.unit_classes(), map: w.map() }))
+        }
 
-    pub(crate) fn class<R: Default>(index: i32, read: impl FnOnce(&crate::world::UnitClass) -> R) -> R {
-        let Ok(index) = u16::try_from(index) else { return R::default() };
-        classes(|table| table.get(crate::ids::ClassId::new(index)).map(read).unwrap_or_default())
+        pub fn class(&self, index: i32) -> Option<&'w crate::world::UnitClass> {
+            self.classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))
+        }
+
+        pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
+            let terrain = tile_in(self.map?, tile)?.terrain_type();
+            (terrain >= 0).then_some(terrain)
+        }
+
+        pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
+            let class = self.class(index);
+            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
+        }
+
+        pub fn houses(
+            &self,
+            bounds: crate::units::uu_reads::TileRect,
+            player: u64,
+            include_built: bool,
+            units: &mut Vec<u64>,
+        ) {
+            houses_in_rect(self.world, bounds, player, include_built, units)
+        }
     }
 
     /// Read the ordered list while the unit is live. Recounting can call
