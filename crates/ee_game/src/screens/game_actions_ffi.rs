@@ -40,7 +40,7 @@ impl GaCpp for Cpp {
 /// writes of the units', classes', groups', players', tiles' and world's plain members, the group calls and Rust's
 /// globals): None for the others, which the C++ cases run. `p` is the case's object (a unit: an `EEUnit*` or, with
 /// i1 set, an `EEComplexUnit*`, the same address; a tile; a class), the current player's selection the groups'.
-fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64> {
+fn record_case(key: u32, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have};
     use crate::gamecpp::message::{group, group_contains, group_len, group_unit, unit_id};
@@ -85,7 +85,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     let class = || unit().and_then(|u| u.class());
     let current = || world.current_player();
     let selection = || current().map_or(0, |pl| pl.selected_group_handle() as usize);
-    let active = |pl: usize| crate::gamecpp::pobj(pl).mActiveGroup.raw();
     let comms = crate::gamecpp::net::global;
     let comms_ptr = || get!(gCommunications) as usize;
     let (op, field) = (key >> 8, (key & 0xff) as i64);
@@ -114,13 +113,8 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             f[0] = unit()?.tile()?.height();
             0
         }
-        // the physical model's location x, y (GetPhysicalModel().GetLocation().GetX(), GetY()), its position
-        _ if key == EE_SCREENS_GAH_U_LOC_X => {
-            f[0] = complex()?.location()[0];
-            0
-        }
-        _ if key == EE_SCREENS_GAH_U_LOC_Y => {
-            f[0] = complex()?.location()[1];
+        (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_LOCATION) => {
+            f[..2].copy_from_slice(&complex()?.location()[..2]);
             0
         }
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_POSITION) => {
@@ -195,10 +189,10 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIRST_ID) => unit_id(group_unit(selection(), 0)) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_COUNT) => {
-            group_len(active(current()?.handle() as usize)) as i64
+            group_len(current()?.active_group_handle() as usize) as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_UNIT) => {
-            group_unit(active(current()?.handle() as usize), i[1] as i32) as i64
+            group_unit(current()?.active_group_handle() as usize, i[1] as i32) as i64
         }
         // the current player
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_PTR) => current().map_or(0, |pl| pl.handle() as i64),
@@ -223,40 +217,33 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         // the map: its presence, tile (i1, i2) (0 off the map), the tile p's height
         (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_EXISTS) => world.map().is_some() as i64,
-        _ if key == EE_SCREENS_GAH_M_TILE_PTR => {
-            world.map()?.tile(i[1] as u32 as i64, i[2] as u32 as i64).map_or(0, |t| t.handle() as i64)
+        (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_TILE) => {
+            let Some(tile) = world.map()?.tile(i[1] as u32 as i64, i[2] as u32 as i64) else { return Some(0) };
+            f[0] = tile.height();
+            1
         }
-        _ if key == EE_SCREENS_GAH_M_TILE_HEIGHT => {
-            // SAFETY: the case's object is a live tile
-            f[0] = { TileView::of(&token, p as u64) }?.height();
-            0
-        }
-        // the world's and its players' members (only a LAN game reaches most)
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_NUM_PLAYERS) => world.num_players() as u32 as i64,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LOADING_SAVED) => world.loading_saved_game() as i64,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_USER_PAUSED) => world.user_paused() as i64,
-        _ if key == EE_SCREENS_GAH_N_PLAYER_SLOT => world.player(i[1] as usize)?.slot() as i64,
-        _ if key == EE_SCREENS_GAH_N_PLAYER_FIREWALL => {
-            let behind: bool = world.player(i[1] as usize)?.player().fields.mBehindFirewall;
-            behind as i64
-        }
-        _ if key == EE_SCREENS_GAH_N_PLAYER_CURRENT => {
-            let of = |pl: Option<ee_sim::world::view::PlayerView<'_>>| pl.map_or(0, |pl| pl.handle());
-            (of(current()) == of(world.player(i[1] as usize))) as i64
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_PLAYER) => {
+            let player = world.player(i[1] as usize);
+            let me = current().map(|p| p.handle());
+            i[..4].copy_from_slice(&migration_fields(player, me));
+            0
         }
         _ if key == EE_SCREENS_GAH_N_ACTIVE_CLEAR => {
             ee_sim::units::group_obj::clear(
                 &mut ee_sim::units::group_host::GameGroups,
-                crate::gamecpp::message::group(active(world.player(i[1] as usize)?.handle() as usize)),
+                crate::gamecpp::message::group(world.player(i[1] as usize)?.active_group_handle() as usize),
             );
             0
         }
         _ if key == EE_SCREENS_GAH_N_COPY_SELECTION => {
-            let pl = current()?.handle() as usize;
+            let pl = current()?;
             group_obj::copy_selection(
                 &mut GameGroups,
-                group(crate::gamecpp::message::selected_group(pl)),
-                group(active(pl)),
+                group(pl.selected_group_handle() as usize),
+                group(pl.active_group_handle() as usize),
             );
             0
         }
@@ -423,6 +410,25 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GAH_E_SET_MUSIC => crate::gamecpp::persist_save::set_volume(true, f[0]),
         _ => return None,
     })
+}
+
+fn migration_fields(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> [i64; 4] {
+    let local = i64::from(player.map(|p| p.handle()) == current);
+    let Some(player) = player else { return [0, 0, 0, local] };
+    let p = player.player();
+    [i64::from(p.rts.mSlot), i64::from(p.fields.mBehindFirewall), i64::from(!p.objects.mHumanPlayer.is_null()), local]
+}
+
+#[test]
+fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
+    use ee_sim::world::{player::Player, PlayerView};
+    assert_eq!(migration_fields(None, None), [0, 0, 0, 1]);
+    assert_eq!(migration_fields(None, Some(4)), [0, 0, 0, 0]);
+    let mut p = Player::default();
+    p.rts.mSlot = 0xfe;
+    p.fields.mBehindFirewall = true;
+    let view = PlayerView::from_player(&p);
+    assert_eq!(migration_fields(Some(view), Some(view.handle())), [0xfe, 1, 0, 1]);
 }
 
 /// The current player's technologies (the tree is Rust's: tech_tree objects.rs): `gUnitClassTable[the node i1's
@@ -615,8 +621,7 @@ pub(crate) fn ee_screens_ga_upgrade_begin(
 fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::calamity_objects as cal;
     use crate::gamecpp::globals::get;
-    use crate::gamecpp::pobj;
-    use crate::gamecpp::records::{g_player, g_rts, g_world, rts, world_current_player};
+    use crate::gamecpp::records::{g_rts, g_world, rts, world_current_player};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
 
@@ -671,7 +676,6 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
             0
         }
-        EE_SCREENS_GAH_N_PLAYER_HUMAN => (!pobj(g_player(i[1] as usize)).mHumanPlayer.is_null()) as i64,
         EE_SCREENS_GAH_N_RESET_FAST => {
             sys::ee_gamecpp_client_reset_fast(get!(gCommunications) as usize);
             0

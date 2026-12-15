@@ -170,7 +170,7 @@ mod live {
     use crate::ids::ScenarioElementId;
     use crate::scenario::{
         cinematic,
-        entry::{self, with_current_round, ScenarioGame},
+        entry::{self, ScenarioGame},
         host::EeScenarioHost,
         lists::ScenarioElementKind,
         manager_compose,
@@ -178,9 +178,9 @@ mod live {
     };
     use crate::world::unit_arrays::VecMember;
 
-    fn speaker<G: ScenarioGame>(index: u32) -> Option<(u32, u32)> {
+    fn speaker<G: ScenarioGame>(scene: world_views::ScenarioContext<'_>, index: u32) -> Option<(u32, u32)> {
         let object = entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
-        entry::ee_scenario_en_object_evaluate::<G>(entry::elem_ptr(object), false);
+        entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
         let id = store::with_object(object, |o| o.mUnits.as_slice().first().copied()).expect("live object")?;
         let unit = entry::unit_by_id(i64::from(id));
         if unit == 0 {
@@ -198,7 +198,7 @@ mod live {
 
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, tile: (i32, i32)) {
-            let handle = world_views::player_handle(player.into()).unwrap_or(0);
+            let handle = self.scene.player(player as usize).unwrap_or(0);
             crate::units::player_events::player_add(handle, tile, 3, handle, -1, true);
         }
 
@@ -233,7 +233,7 @@ mod live {
         }
 
         fn expand_message(&mut self) {
-            entry::expand_message::<G>(self.ctx.run_mut().expect("effect run"));
+            entry::expand_message::<G>(self.scene, self.ctx.run_mut().expect("effect run"));
         }
 
         fn dialogue(&mut self, cinematic: bool) {
@@ -244,14 +244,14 @@ mod live {
                 &fields,
                 &run.text.bytes_vec(),
                 cinematic,
-                speaker::<G>,
+                |id| speaker::<G>(self.scene, id),
                 || {
                     let file = file_name(Some(effect));
                     let mut path = G::sound_path();
                     path.extend_from_slice(&file);
                     path
                 },
-                entry::current_manager,
+                || self.scene.manager(),
             );
         }
 
@@ -275,7 +275,7 @@ mod live {
         }
 
         fn in_cinematic(&mut self) -> bool {
-            world_views::in_cinematic()
+            self.scene.cinematic()
         }
 
         fn dialog_idle(&mut self) -> bool {
@@ -287,17 +287,19 @@ mod live {
         }
 
         fn start_cinematic(&mut self) {
-            with_current_round::<G>(|host| cinematic::start_cinematic(host));
+            cinematic::start_cinematic(&mut self.scene.round::<G>());
         }
 
         fn end_cinematic(&mut self) {
-            with_current_round::<G>(|host| cinematic::end_cinematic(host));
+            cinematic::end_cinematic(&mut self.scene.round::<G>());
         }
 
         fn timed_not_run(&mut self) {
-            with_current_round::<G>(|host| {
-                manager_compose::set_timed_has_run(host, entry::opt_elem_id(self.ctx.host().effect), false)
-            });
+            manager_compose::set_timed_has_run(
+                &mut self.scene.round::<G>(),
+                entry::opt_elem_id(self.ctx.host().effect),
+                false,
+            )
         }
 
         fn camera_reset(&mut self) {

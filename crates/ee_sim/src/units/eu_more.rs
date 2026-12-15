@@ -10,8 +10,10 @@ use ee_base::math::um::lrintf;
 pub(super) mod record;
 use record::UnitEdit;
 
-pub(super) trait Lifecycle {
+pub(super) trait UnitRecords {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
+}
+pub(super) trait Lifecycle: UnitRecords {
     fn rts_reset(&mut self, unit: u64);
     fn reset_complex(&mut self, unit: u64);
     fn initialize(&mut self, unit: u64, linked: bool);
@@ -25,6 +27,73 @@ pub(super) trait Lifecycle {
     fn invalidate(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn reference(&mut self, unit: u64);
+}
+
+/// RTSUnit::Reset preserves dynamic kind and store membership.
+fn reset_rts(u: &mut crate::world::Unit) {
+    let f = &mut u.rts;
+    f.mUnitID = u32::MAX;
+    f.mTileNode = None;
+    f.mTile = None;
+    f.mTileX = -10000;
+    f.mTileY = -10000;
+    f.mNext = None;
+    f.mPrevious = None;
+    f.mPlayer = None;
+    f.mIsQueuedForDelete = false;
+    f.mIsEditorSelected = false;
+    f.mIsValid = false;
+    f.mIsNodeFreed = false;
+    u.tile_node = None;
+}
+
+fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
+    let id = rec::unit_id_in(w, unit).expect("live unit");
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    reset_rts(u);
+    if linked {
+        u.tile_node = Some(Default::default());
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    }
+    u.rts.mIsValid = true;
+}
+
+/// Invalidation removes the live ID. Final release clears its deferred entry.
+/// A failed check can reenter and replace the unit. Only retry on the same generation.
+fn release_node(
+    w: &mut crate::World,
+    unit: u64,
+    verified: Option<crate::ids::UnitId>,
+) -> Result<(), crate::ids::UnitId> {
+    let id = if let Some(id) = verified {
+        if w.units().handle_of(id) != Some(unit) {
+            return Ok(());
+        }
+        id
+    } else {
+        rec::unit_id_in(w, unit).expect("live unit")
+    };
+    let record = w.units().get(id).expect("live unit");
+    if verified.is_none() && record.rts.mIsValid {
+        return Err(id);
+    }
+    let key = record.rts.mUnitID;
+    if key != u32::MAX {
+        w.unit_ids.unregister(key, unit as usize);
+    }
+    w.with_unit_store_ctx(|s, _| s.remove_stored_unit(unit));
+    let u = w.units_mut().get_mut(id).expect("live unit");
+    u.tile_node = None;
+    u.rts.mTileNode = None;
+    u.rts.mIsNodeFreed = true;
+    Ok(())
+}
+
+pub(super) fn rts_free_node(h: &mut impl UnitRecords, unit: u64) {
+    if let Err(id) = h.records(|w| release_node(w, unit, None)) {
+        ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+        h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
+    }
 }
 
 fn reset_in(w: &mut crate::World, unit: u64) {
@@ -48,30 +117,34 @@ fn prepare_complex(record: &mut crate::world::unit::Unit) {
     crate::world::unit_arrays::clear(&mut record.complex);
 }
 
-fn construct(h: &mut impl Lifecycle, id: crate::ids::UnitId, complex: bool) {
-    let unit = h.records(|w| {
-        let record = w.units_mut().get_mut(id).expect("new unit");
-        if complex {
-            prepare_complex(record);
-        }
-        let unit = record.as_handle();
-        UnitEdit::ObjectKind(if complex { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT }).apply_in(w, unit);
-        if complex {
-            UnitEdit::ClearDisabledReason.apply_in(w, unit)
-        }
-        unit
-    });
+/// Publish the base object before the first reset. A complex unit becomes
+/// visible as such only after that callback and the base record reset.
+fn construct(
+    h: &mut impl Lifecycle,
+    mut record: Box<crate::world::Unit>,
+    complex: bool,
+    pooled: bool,
+) -> (crate::ids::UnitId, u64) {
+    record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    let (id, unit) = h.records(|w| w.units_mut().insert(record, pooled));
     h.rts_reset(unit);
     h.records(|w| {
         reset_in(w, unit);
-        if !complex {
-            zero_holders(w, unit);
+        zero_holders(w, unit);
+        if complex {
+            let record = w.units_mut().get_mut(id).expect("new unit");
+            prepare_complex(record);
+            record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            record.complex.mDisabledReason = 0;
         }
     });
     if complex {
+        h.rts_reset(unit);
+        h.records(|w| reset_in(w, unit));
         h.reset_complex(unit);
         h.records(|w| zero_holders(w, unit));
     }
+    (id, unit)
 }
 
 /// Final store removal and unlinking must operate on the same generation.
@@ -91,6 +164,10 @@ fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
         return;
     };
     h.free_node(unit);
+    finish_destruction(h, id);
+}
+
+fn finish_destruction(h: &mut impl UnitRecords, id: crate::ids::UnitId) {
     let detached = h.records(|w| {
         let Some(record) = w.units_mut().get_mut(id) else { return Ok(None) };
         record.rts.mObjectKind.mValue = 0;
@@ -223,36 +300,20 @@ pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
     if complex {
         prepare_complex(&mut unit);
     }
-    let (id, handle) = rec::with_units_mut(|arena| arena.insert(unit, pooled));
     #[cfg(not(test))]
-    {
-        construct(&mut game::Game, id, false);
-        if complex {
-            construct(&mut game::Game, id, true);
-        }
-    }
+    return construct(&mut Game, unit, complex, pooled).1;
     #[cfg(test)]
-    let _ = id;
-    handle
+    rec::with_units_mut(|arena| arena.insert(unit, pooled).1)
 }
 
 /// Keep the original generation visible through the last FreeNode callback.
+/// Headless tests skip the game callback but use the same validity check,
+/// store cleanup and arena retirement.
 pub(super) fn retire_unit(id: crate::ids::UnitId) {
     #[cfg(not(test))]
-    destroy(&mut game::Game, id);
+    destroy(&mut Game, id);
     #[cfg(test)]
-    {
-        let valid = rec::with_units_mut(|units| {
-            units.get_mut(id).is_some_and(|u| {
-                u.rts.mObjectKind.mValue = 0;
-                u.rts.mIsValid
-            })
-        });
-        if valid {
-            ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-        }
-        drop(rec::with_units_mut(|units| unlink_unit(units, id)));
-    }
+    finish_destruction(&mut Game, id);
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
@@ -267,24 +328,28 @@ pub(super) fn unlink_unit(
     units.remove(id)
 }
 
+pub(crate) struct Game;
+impl UnitRecords for Game {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        crate::world::game_hooks::with_world_mut(change)
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view as fwd, host_fwd};
 
-    pub(crate) struct Game;
+    pub(crate) use super::Game;
     impl Lifecycle for Game {
-        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-            crate::world::game_hooks::with_world_mut(change)
-        }
         fn rts_reset(&mut self, unit: u64) {
-            crate::world::game_hooks::rts_reset(unit);
+            self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
         }
         fn reset_complex(&mut self, unit: u64) {
             crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
         }
         fn initialize(&mut self, unit: u64, linked: bool) {
-            crate::world::game_hooks::rts_initialize(unit, i64::from(linked));
+            self.records(|w| initialize_rts(w, unit, linked));
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
             crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)
@@ -314,7 +379,7 @@ pub mod game {
             fwd::unit_dereference(unit)
         }
         fn reference(&mut self, unit: u64) {
-            fwd::unit_reference(unit)
+            fwd::unit_reference(unit);
         }
     }
     impl Forest for Game {

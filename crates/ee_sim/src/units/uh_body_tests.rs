@@ -13,14 +13,12 @@ enum Trace {
     ClearReload,
     ClosestTile,
     Complex,
-    ComplexOfUnit,
     CreateAt,
     CreateBuilding,
     CurrentPlayerId,
     DeleteGoal,
     FindFreeFarm,
     FullPower,
-    GatherResource,
     GoalClone,
     GoalKind,
     GoalPatrolGroup,
@@ -29,7 +27,6 @@ enum Trace {
     HasTileNode,
     IsEpoch,
     IsTransport,
-    LoadGatherGoal,
     LoadGoal,
     LoadUnitTile,
     LoadValid,
@@ -44,7 +41,6 @@ enum Trace {
     NodeMakesUnit,
     ObjectId,
     OrderRepair,
-    PatrolGoal,
     PlaySound,
     PlayerId,
     SetGoal,
@@ -57,7 +53,6 @@ enum Trace {
     TileHeight,
     TownPatrolPoint,
     UnitBlocks,
-    UnitTypeOf,
     UpgradeCreationSound,
     X,
     Y,
@@ -478,12 +473,6 @@ impl UnitProperties for Mock {
     fn player_id(&mut self, player: u64) -> u32 {
         self.record(Trace::PlayerId, player, 0, 0, 0) as u32
     }
-    fn unit_type_of(&mut self, unit: u64) -> u32 {
-        self.record(Trace::UnitTypeOf, 0, unit, 0, 0) as u32
-    }
-    fn complex_of_unit(&mut self, unit: u64) -> u64 {
-        self.record(Trace::ComplexOfUnit, 0, unit, 0, 0) as u64
-    }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
         self.record(Trace::Complex, unit as u64, 0, 0, 0) as u64
     }
@@ -576,12 +565,6 @@ impl UnitOrders for Mock {
     fn add_patrol_group(&mut self, player: u64, group: u64) {
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
-    fn patrol_goal(&mut self, id: u32) -> u64 {
-        self.record(Trace::PatrolGoal, id as u64, 0, 0, 0) as u64
-    }
-    fn load_gather_goal(&mut self, id: u32) -> u64 {
-        self.record(Trace::LoadGatherGoal, id as u64, 0, 0, 0) as u64
-    }
     fn load_goal(&mut self, id: u32) -> u64 {
         self.record(Trace::LoadGoal, id as u64, 0, 0, 0) as u64
     }
@@ -613,9 +596,6 @@ impl UnitOrders for Mock {
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
     }
-    fn gather_resource(&mut self, goal: u64) -> u64 {
-        self.record(Trace::GatherResource, 0, goal, 0, 0) as u64
-    }
     fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
         self.record(Trace::UnitBlocks, first as u64, other, 0, 0) != 0
     }
@@ -644,4 +624,29 @@ fn load_goal_reads_the_tile_before_checking_validity() {
     let mut h = Mock { load_tile: [-7, 14], ..Mock::default() }.answer(Trace::LoadValid, 0, 12, 0, 1);
     assert_eq!(load_goal_fields(&mut h, 12), (true, -7, 14));
     assert_eq!(h.ops(), [Trace::LoadUnitTile, Trace::LoadValid]);
+}
+
+#[test]
+fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut farm = Box::new(Unit::new(true));
+    farm.rts.mUnitID = 27;
+    let (id, _) = world.units_mut().insert(farm, false);
+    let mut part = Box::new(Unit::new(false));
+    part.rts.mUnitID = 7;
+    part.unit.mComplexUnit = Some(id);
+    let class = crate::ids::ClassId::new(12);
+    part.unit.mUnitClass = Some(class);
+    let (_, handle) = world.units_mut().insert(part, false);
+    assert_eq!(farm_id(&world, handle), NONE);
+    world.unit_classes_mut().insert(class, UnitClass::new());
+    assert_eq!(farm_id(&world, handle), NONE);
+    let mut fields = UnitClass::new();
+    fields.fields.mUnitType = UNIT_TYPE_FARM;
+    world.unit_classes_mut().insert(class, fields);
+    assert_eq!(farm_id(&world, handle), 27);
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(Unit::new(true)), false);
+    assert_eq!(farm_id(&world, handle), NONE);
 }

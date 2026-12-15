@@ -281,6 +281,12 @@ fn hud_reads_over_the_views() {
         assert!(world.player(1).is_some_and(selected));
         assert!(!world.player(2).is_some_and(selected));
         assert!(!world.player(17).is_some_and(selected));
+        use super::super::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
+        for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
+            let mut snapshot = EeScreensGameView::default();
+            fill_game_view(EE_SCREENS_VIEW_PLAYER, slot, &mut snapshot);
+            assert_eq!((snapshot.present, snapshot.airport_selected), (present, airport));
+        }
     }
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee

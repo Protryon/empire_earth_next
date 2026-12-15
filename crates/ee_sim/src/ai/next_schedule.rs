@@ -55,23 +55,24 @@ impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
     pub fn begin(time: u32, log: bool) -> Option<(Self, Option<trace::TraceSample>)> {
-        let (count, session, has_players) = crate::ai::ai_world(|w| {
-            let count = w.ai_schedule.players.len();
-            let has_players = count > 0 || w.players().any(|(_, player)| player.computer().is_some());
-            (count, w.ai_session.clone(), has_players)
-        });
-        if log {
-            crate::ai::personality::set_trace_on(&session);
-        }
-        if !has_players {
-            return None;
-        }
-        let hash = if crate::ai::personality::trace_hash_on(&session) && count > 0 {
-            trace::unit_hash(&session, time)
-        } else {
-            None
-        };
-        Some((Self { time, session }, hash))
+        crate::ai::ai_world(|w| {
+            let scheduled = !w.ai_schedule.players.is_empty();
+            let session = &w.ai_session;
+            if log {
+                crate::ai::personality::set_trace_on(session);
+            }
+            if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
+                return None;
+            }
+            // Sample the unit chain and tick here. Physics reads its counters
+            // after the borrow ends, before the separate AI checksum.
+            let hash = if scheduled && crate::ai::personality::trace_hash_on(session) {
+                trace::unit_hash(w, time)
+            } else {
+                None
+            };
+            Some((Self { time, session: session.clone() }, hash))
+        })
     }
 
     /// Advance micro scripts, then prepare this interval's player, if due.

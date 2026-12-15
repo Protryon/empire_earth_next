@@ -26,7 +26,10 @@ fn creation_and_sound_match_each_category() {
         SoundKind::Moving,
         SoundKind::Air,
     ];
+    let mut class = crate::world::UnitClass::new();
     for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        class.fields.mCategory = category as _;
+        assert_eq!(creation_for_class(&class), (class.as_handle(), creation(kinds)));
         assert_eq!(
             creation(kinds),
             creation_rows[[

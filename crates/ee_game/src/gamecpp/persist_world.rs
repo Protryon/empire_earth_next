@@ -154,14 +154,14 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
     f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
     f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
     f.mC36 = 0;
-    super::teams::helper_from_world(helper);
+    let ids = super::teams::helper_from_world(helper);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
     f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
     f.mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
     f.mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
-    f.mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
-    f.mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
+    f.mTownIDCounter = ids.town;
+    f.mHerdIDCounter = ids.herd;
     f.mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
 }
 

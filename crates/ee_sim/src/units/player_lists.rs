@@ -15,6 +15,8 @@
 
 #![allow(non_snake_case)]
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
 use crate::units::save_prim::SaveIo;
@@ -420,27 +422,13 @@ fn flush(changes: Vec<RefChange>) {
     }
 }
 
-/// Resolve the player and its area tables in the same world borrow. No
-/// player-owned list or town reference escapes the callback.
-fn with_player_data<R>(p: u64, f: impl FnOnce(&crate::world::Player, &crate::World) -> R) -> Option<R> {
-    if p == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| Some(f(w.player_by_handle(p)?, w)))
-}
-
 /// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
 pub fn with_player_lists<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerLists) -> R) -> Option<R> {
-    with_player_data(p, |pl, _| pl.lists.as_deref().map(f)).flatten()
+    super::player::with_player(p, |pl| pl.lists.as_deref().map(f)).flatten()
 }
 
 /// GetHerdsOfType appends matches starting at the end of the player's list.
-pub fn herds_of_type(player: u64, unit_type: i32) -> Vec<usize> {
-    let Some(animal) = ee_data::db_tables::find_animal_id(unit_type) else { return Vec::new() };
-    with_player_data(player, |pl, world| matching_herds(world, pl, animal as u32)).unwrap_or_default()
-}
-
-pub(super) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
+pub(crate) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
     let Some(lists) = player.lists.as_deref() else { return Vec::new() };
     let areas = world.areas();
     lists[PlayerList::Herds]
@@ -458,8 +446,8 @@ struct TownSlots<'a> {
     world: &'a crate::World,
 }
 
-impl TownSlots<'_> {
-    fn get(&self, index: usize) -> Option<&crate::cp::town::EeCpTownObj> {
+impl<'a> TownSlots<'a> {
+    fn get(&self, index: usize) -> Option<&'a crate::cp::town::EeCpTownObj> {
         self.world.towns().get(*self.handles.get(index)?)
     }
 
@@ -476,37 +464,105 @@ impl TownSlots<'_> {
     }
 }
 
-fn with_town_slots<R>(player: u64, f: impl FnOnce(TownSlots<'_>) -> R) -> Option<R> {
-    with_player_data(player, |pl, world| {
-        let handles = &pl.lists.as_deref()?[PlayerList::Towns];
-        Some(f(TownSlots { handles, world }))
-    })
-    .flatten()
+use super::player::PlayerQuery;
+
+fn town_slots(world: &crate::World, owner: u64) -> Option<TownSlots<'_>> {
+    let pl = world.player_by_handle(owner)?;
+    Some(TownSlots { handles: &pl.lists.as_deref()?[PlayerList::Towns], world })
 }
 
-/// Read a town's area only while the player, list entry and town are all live.
-pub fn with_player_town<R>(
-    p: u64,
+/// Read a town only while the exact player's list entry and town are live.
+pub(crate) fn town_area_in(
+    world: &crate::World,
+    player: u64,
     index: usize,
-    f: impl FnOnce(&crate::astar::area::EeAStarAreaRecord) -> R,
-) -> Option<R> {
-    with_town_slots(p, |towns| Some(f(&towns.get(index)?.area.area))).flatten()
+) -> Option<&crate::astar::area::EeAStarAreaRecord> {
+    Some(&town_slots(world, player)?.get(index)?.area.area)
 }
 
-/// Capture the player's live towns and hulls in list order while both tables are borrowed.
-pub fn player_town_snapshots(p: u64) -> Vec<(crate::cp::town::EeTownFields, Vec<crate::astar::hull::EeHullPoint>)> {
-    with_town_slots(p, |towns| towns.live().map(|town| (town.town, town.area.area.hull_points().to_vec())).collect())
-        .unwrap_or_default()
+pub struct TownSnapshot {
+    pub id: i32,
+    pub units: i32,
+    pub patrol: Option<u32>,
+    pub hull: Vec<crate::astar::hull::EeHullPoint>,
 }
 
-/// Resolve the entire patrol search before releasing the player's world borrow.
+#[derive(Default)]
+pub struct PatrolSnapshot {
+    pub id: u32,
+    pub town: bool,
+    pub is_loop: bool,
+    pub points: Vec<(u32, i32, i32)>,
+}
+
+#[derive(Default)]
+pub struct AreaSnapshot {
+    pub towns: Vec<TownSnapshot>,
+    pub patrols: Vec<PatrolSnapshot>,
+}
+
+struct Areas;
+impl PlayerQuery for Areas {
+    type Output = AreaSnapshot;
+    fn read(self, world: &crate::World, owner: u64) -> AreaSnapshot {
+        let Some(lists) = world.player_by_handle(owner).and_then(|pl| pl.lists.as_deref()) else {
+            return AreaSnapshot::default();
+        };
+        let slots = TownSlots { world, handles: &lists[PlayerList::Towns] };
+        let groups = world.patrol_groups();
+        let towns = slots
+            .live()
+            .map(|town| TownSnapshot {
+                id: town.town.mTownID,
+                units: town.town.mNumUnits,
+                patrol: town.town.mPatrolGroup.map(|id| groups.get(id).map_or(0, |group| group.id())),
+                hull: town.area.area.hull_points().to_vec(),
+            })
+            .collect();
+        let patrols = lists[PlayerList::Patrols]
+            .iter()
+            .copied()
+            .filter(|&handle| handle != 0)
+            .map(|handle| {
+                let Some(group) = groups.get_raw(handle) else { return PatrolSnapshot::default() };
+                let points = group
+                    .points()
+                    .iter()
+                    .copied()
+                    .filter(|&p| p != 0)
+                    .map(|point| {
+                        let rts = &world.units().get_by_handle(point).expect("live patrol point").rts;
+                        (rts.mUnitID, rts.mTileX, rts.mTileY)
+                    })
+                    .collect();
+                PatrolSnapshot { id: group.id(), town: group.is_town_patrol(), is_loop: group.is_loop(), points }
+            })
+            .collect();
+        AreaSnapshot { towns, patrols }
+    }
+}
+
+/// Capture towns, patrols and point units in list order from one generation.
+pub fn player_area_snapshot(player: u64) -> AreaSnapshot {
+    Areas.query(player)
+}
+
+struct FirstPatrol;
+impl PlayerQuery for FirstPatrol {
+    type Output = Option<crate::ids::PatrolGroupId>;
+    fn read(self, world: &crate::World, owner: u64) -> Self::Output {
+        town_slots(world, owner)?.first_patrol()
+    }
+}
+
 pub(super) fn first_town_patrol(player: u64) -> Option<crate::ids::PatrolGroupId> {
-    with_town_slots(player, |towns| towns.first_patrol()).flatten()
+    FirstPatrol.query(player)
 }
 
 /// Take a copy of the group handle before any operation that can re-enter the world.
 pub fn active_group(p: u64) -> super::player_objects::SelectedGroupHandle {
-    with_player_data(p, |pl, _| pl.objects.mActiveGroup).unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
+    super::player::with_player(p, |pl| pl.objects.mActiveGroup)
+        .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most

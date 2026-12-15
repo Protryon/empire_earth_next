@@ -25,6 +25,8 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
+use crate::units::player_native::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
 use crate::units::player::{trunc_long, EeUnitsPlayerFields, Player, PlayerHost};
@@ -277,12 +279,23 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
-pub(super) enum UnitQuery {
+pub(crate) enum UnitQuery {
     Unit(u64),
-    Next { player: u64, previous: u64 },
-    Pending { player: u64, index: usize },
+    #[cfg(not(test))]
+    ComplexById(u32),
+    Next {
+        player: u64,
+        previous: u64,
+    },
+    Pending {
+        player: u64,
+        index: usize,
+    },
     Previous(u64),
-    ById { player: u64, id: u32 },
+    ById {
+        player: u64,
+        id: u32,
+    },
 }
 
 impl UnitQuery {
@@ -290,6 +303,11 @@ impl UnitQuery {
         let units = world.units();
         match *self {
             Self::Unit(handle) => Some(handle),
+            #[cfg(not(test))]
+            Self::ComplexById(id) => {
+                let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;
+                Some(units.get(unit.unit.mComplexUnit?)?.as_handle())
+            }
             Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
@@ -307,6 +325,23 @@ impl UnitQuery {
         crate::world::game_hooks::with_world(|world| self.resolve(world).map(|handle| project(world, handle)))
     }
 
+    /// Resolve the owner, current viewer and live group under the same read.
+    /// Queue panel notifications only after the group borrow is gone.
+    #[cfg(not(test))]
+    pub(crate) fn locally_selected(self) -> bool {
+        self.read(|world, unit| {
+            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+            let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
+            if world.player_handle(owner) != local {
+                return None;
+            }
+            let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
+            Some(world.groups().get_raw(group as u64)?.units.contains(&unit))
+        })
+        .flatten()
+        .unwrap_or(false)
+    }
+
     pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {
         self.read(unit_record).flatten()
     }
@@ -314,6 +349,12 @@ impl UnitQuery {
 
 fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
+}
+
+/// Look up the player's unit in an existing simulation snapshot.
+pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&crate::world::unit::Unit> {
+    let handle = UnitQuery::ById { player, id }.resolve(world)?;
+    world.units().get_by_handle(handle)
 }
 
 /// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
@@ -335,6 +376,61 @@ fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
 
 pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
     crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
+}
+
+/// Each placement can append to the player's list. Keep only its owner
+/// and position between callbacks, never the list or a world borrow.
+pub struct PendingPlacements {
+    player: u64,
+    index: usize,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PendingPlacement {
+    pub unit: u64,
+    pub linked: bool,
+}
+
+impl PendingPlacements {
+    pub fn new(player: u64) -> Self {
+        Self { player, index: 0 }
+    }
+
+    /// Update the tile against the map supplied by the loaded state, which
+    /// need not be the active map. The area effects run after this returns.
+    pub fn next_on(&mut self, map: u64) -> Option<PendingPlacement> {
+        crate::world::game_hooks::with_world_mut(|w| self.next_in(w, map))
+    }
+
+    fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
+        use crate::units::player_lists::PlayerList;
+        let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+        let unit = *lists[PlayerList::Pending].get(self.index)?;
+        let placement = update_tile_in(w, unit, map);
+        self.index += 1;
+        Some(placement)
+    }
+}
+
+/// The editor updates individual units independently of the pending list.
+pub fn update_unit_tile(unit: u64, map: u64) {
+    crate::world::game_hooks::with_world_mut(|w| update_tile_in(w, unit, map));
+}
+
+fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {
+    const OFF_MAP: i32 = -10000;
+    let u = w.units().get_by_handle(unit).expect("live unit");
+    let (x, y) = (u.rts.mTileX, u.rts.mTileY);
+    let off_map = x == OFF_MAP || y == OFF_MAP;
+    let found =
+        !off_map && w.map_by_handle(map).and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).is_some();
+    let fields = &mut w.units_mut().get_by_handle_mut(unit).expect("live unit").rts;
+    fields.mTile = found.then(|| crate::ids::TilePos::new(x as u16, y as u16));
+    if !off_map && !found {
+        fields.mTileX = OFF_MAP;
+        fields.mTileY = OFF_MAP;
+    }
+    PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 }
 }
 
 /// A repair can replace the next link. Fetch it only when that unit's repair is complete.

@@ -215,7 +215,7 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 /// the team lacks the wonders).
 pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
-    let entries = teams_ffi::standing(team, needed).map(|t| t.wonders).unwrap_or_default();
+    let entries = teams_ffi::standings(Some(team), needed).pop().map(|t| t.wonders).unwrap_or_default();
     let (winner, value) = countdown(entries, needed);
     *out = value;
     winner as *mut c_void
@@ -239,12 +239,16 @@ fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
 }
 
 /// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
-pub(crate) fn wonder_standing(team: usize) -> Option<(i64, Vec<u64>)> {
+pub(crate) fn wonder_standings() -> Vec<(i64, Vec<u64>)> {
     let fields = crate::gamecpp::records::g_fields();
     let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
-    let snapshot = teams_ffi::standing(team, needed)?;
-    let (player, remaining) = countdown(snapshot.wonders, needed);
-    Some((i64::from(player != 0 && remaining == 0), snapshot.players.into_iter().map(u64::from).collect()))
+    teams_ffi::standings(None, needed)
+        .into_iter()
+        .filter_map(|snapshot| {
+            let (player, remaining) = countdown(snapshot.wonders, needed);
+            (player != 0 && remaining == 0).then(|| (1, snapshot.players.into_iter().map(u64::from).collect()))
+        })
+        .collect()
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.

@@ -130,11 +130,10 @@ pub(crate) fn cursor_selection() -> Option<super::hud_direct::EeScreensCursorRea
     let t = token();
     let player = current(&t)?;
     let selected = player.selected_group()?;
-    Some(super::hud_direct::EeScreensCursorRead::new(
-        player.handle() as *mut _,
-        player.selected_group_handle() as *mut _,
-        selected.first_unit_handle() as *mut _,
-    ))
+    let player = player.handle() as *mut _;
+    let group = selected.handle() as *mut _;
+    let first = selected.first_unit_handle() as *mut _;
+    Some(super::hud_direct::EeScreensCursorRead { token: t, player, group, first, target: core::ptr::null_mut() })
 }
 
 pub(crate) fn local_player_id() -> i32 {
@@ -165,15 +164,8 @@ fn group(t: &WorldRead) -> Option<GroupView<'_>> {
     current(t)?.selected_group()
 }
 
-/// The unit `handle` (resolved via `Units` arena when registered, falling back to `UnitView::of` for synthetic tests).
 fn unit(t: &WorldRead, handle: i64) -> Option<UnitView<'_>> {
-    if let Some(u) = ee_sim::world::UnitView::of(t, handle as u64) {
-        return Some(u);
-    }
-    // SAFETY: synthetic non-arena unit handles in tests
-    {
-        UnitView::of(t, handle as u64)
-    }
+    UnitView::of(t, handle as u64)
 }
 
 /// The unit's `mPlayer == gWorld.GetCurrentPlayer()`.
@@ -421,7 +413,8 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
     let mut out = Vec::new();
     complexes.clear();
     let Some(player) = current(&t) else { return out };
-    let group = player.selected_group();
+    let selected =
+        ee_sim::units::group_obj::units(crate::gamecpp::message::group(player.selected_group_handle() as usize));
     let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
     for u in player.units() {
         let mut r = EeScreensHotKeyUnit { unit_id: u.id(), ..Default::default() };
@@ -440,16 +433,19 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
         {
             // the unit selection's fields
             r.complex_id = c.id();
-            r.unit_type = unit_type(&u) as i32;
-            r.category = category(&u) as u32;
+            if let Some(class) = u.class() {
+                r.unit_type = class.unit_type() as i32;
+                r.category = class.category() as u32;
+            }
             r.command = c.command_type();
             r.max_velocity = u.stats().map_or(0, |s| s.upgrade().fields.mMaxVelocity.to_bits());
         }
-        if group.is_some_and(|g| g.contains(c.handle())) {
+        if selected.contains(&c.handle()) {
             r.flags |= EE_SCREENS_HK_F_SELECTED;
         }
         // the aircraft's fields (of the complex unit)
-        r.c_category = category(&c) as u32;
+        let cc = c.class();
+        r.c_category = cc.map_or(0, |k| k.category() as u32);
         r.c_hit_points = c.hit_points() as i32;
         if c.commandable() {
             r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
@@ -470,7 +466,6 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
             r.flags |= EE_SCREENS_HK_F_C_GOAL;
             r.c_goal_kind = kind as u32;
         }
-        let cc = c.class();
         r.c_family = cc.map_or(0, |k| k.family() as u32);
         r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
         r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
@@ -517,8 +512,37 @@ pub(crate) fn unit_owner<R>(
     })
 }
 
+/// The game view and the HUD use the same published roster. Read each world record
+/// once for the world group and resolve just the requested slot for the player group.
+pub(super) fn fill_game_view(group: u32, arg: u32, v: &mut super::game_view::EeScreensGameView) {
+    use super::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
+    let t = token();
+    let Some(w) = world(&t) else { return };
+    if group == EE_SCREENS_VIEW_WORLD {
+        v.ghosts = ee_sim::app::ghosts::count() as u32;
+        #[cfg(not(test))]
+        let (rts, fields) = (w.rts().get(), w.fields().get());
+        #[cfg(test)]
+        let (rts, fields) = (&w.rts, &w.fields);
+        v.current = fields.mCurrentPlayer;
+        v.has_player = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| !p.is_null());
+        v.game_speed = rts.mGameSpeed;
+        v.cinematic = fields.mInCinematic;
+        v.user_paused = fields.mUserPaused;
+        v.players = rts.mNumPlayers;
+        v.teams_locked = fields.mTeamsLocked;
+        v.cheats = fields.mCheatsEnabled;
+    } else if let Some(p) = if arg == EE_SCREENS_VIEW_CURRENT { w.current_player() } else { w.player(arg as usize) } {
+        v.present = true;
+        v.observer = p.observer();
+        v.chat_type = p.player().saved.mChatType;
+        v.colour = p.color();
+        v.airport_selected = airport_selected(&t, p);
+    }
+}
+
 /// Inspect the selection of the player already resolved by the game view.
-pub(crate) fn airport_selected(t: &WorldRead, player: PlayerView<'_>) -> bool {
+fn airport_selected(t: &WorldRead, player: PlayerView<'_>) -> bool {
     let Some(g) = player.selected_group() else { return false };
     (0..g.len()).any(|i| unit(t, g.unit_handle(i) as i64).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT))
 }
@@ -790,8 +814,9 @@ pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScre
     v.class_transport = cf!(mTransportCapacity);
     v.class_flight_time = cf!(mFlightTime);
     v.class_garrison = cf!(mGarrisonCapacity);
+    let world = world(&t);
     if fill && (v.class_transport > 0 || v.class_garrison > 0) {
-        let me = current(&t);
+        let me = world.and_then(|w| w.current_player());
         let owner = u.player();
         v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
             || match (owner, me) {
@@ -818,7 +843,7 @@ pub(crate) fn status_box_view(handle: i64, two_bars: bool, fill: bool) -> EeScre
     v.resource_type = u.resource_type() as u32;
     v.resource_amount = u.resource_amount() as i32;
     v.carry_amount = sf!(mCarryAmount);
-    v.using_carbon = world(&t).is_some_and(|w| w.using_carbon());
+    v.using_carbon = world.is_some_and(|w| w.using_carbon());
     v
 }
 

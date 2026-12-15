@@ -59,13 +59,12 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
     })
 }
 
-pub(super) fn sim_hash() -> [u32; 3] {
-    crate::ai::ai_world(|w| {
-        let (count, units) = crate::units::us_check::chain_hash(w);
-        let tick =
-            crate::world::WorldView::from_world(w).and_then(|w| w.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
-        [tick, count, units]
-    })
+pub(super) fn sim_hash(world: &crate::World) -> [u32; 3] {
+    let (count, units) = crate::units::us_check::chain_hash(world);
+    let tick = crate::world::WorldView::from_world(world)
+        .and_then(|view| view.physics())
+        .map_or(0, |r| r.get().mCurrentTick as u32);
+    [tick, count, units]
 }
 
 pub(super) fn forests_len() -> usize {

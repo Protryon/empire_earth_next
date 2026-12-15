@@ -166,11 +166,10 @@ trait StepSource {
     fn unit_id(&self) -> u32;
     fn final_words(&self) -> [u32; 2];
     fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64;
-    fn action_type(&self, action: u64) -> u32;
     fn start_action(&mut self, action: u32);
     fn action_changed(&mut self);
     fn drop_finished_goals(&mut self);
-    fn update_camouflage(&mut self, action_type: u32);
+    fn update_camouflage(&mut self, action: u64);
     fn set_command(&mut self, action: u64);
     fn set_next_trigger_time(&mut self, time: u32);
 }
@@ -198,10 +197,9 @@ pub trait AIHost {
     /// the trigger's view and its conditions (copied)
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead;
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64;
-    fn action_type(&mut self, action: u64) -> u32;
     fn start_action(&mut self, action: u32);
     fn drop_finished_goals(&mut self);
-    fn set_command(&mut self, action: u64, action_type: u32);
+    fn set_command(&mut self, action: u64);
     fn set_next_trigger_time(&mut self, value: u32);
 }
 
@@ -354,8 +352,7 @@ fn ai_step_with_state(
         if result == 1 {
             // the C++ dereferences the action (a script's trigger always links its actions)
             let action = next.unwrap_or(0);
-            let kind = host.action_type(action);
-            host.set_command(action, kind);
+            host.set_command(action);
         }
     }
     if final_state.unwrap_or_else(|| host.state()).command as u32 == EEUnitActionID::kActionIdle as u32 {
@@ -419,9 +416,6 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         }
         event
     }
-    fn action_type(&mut self, action: u64) -> u32 {
-        self.ops.action_type(action)
-    }
     fn start_action(&mut self, action: u32) {
         self.ops.start_action(action);
         self.ops.action_changed();
@@ -429,8 +423,8 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
     fn drop_finished_goals(&mut self) {
         self.ops.drop_finished_goals();
     }
-    fn set_command(&mut self, action: u64, action_type: u32) {
-        self.ops.update_camouflage(action_type);
+    fn set_command(&mut self, action: u64) {
+        self.ops.update_camouflage(action);
         self.ops.set_command(action);
         self.ops.action_changed();
     }
@@ -500,9 +494,6 @@ pub mod game {
             .flatten()
             .unwrap_or_default()
         }
-        fn action_type(&self, action: u64) -> u32 {
-            crate::units::script::action_kind(action).unwrap_or(0)
-        }
         fn start_action(&mut self, action: u32) {
             uai_fwd_view::start_action(self.0, i64::from(action));
         }
@@ -512,11 +503,11 @@ pub mod game {
         fn drop_finished_goals(&mut self) {
             crate::units::goals::ee_units_unit_drop_finished_goals(self.0, false);
         }
-        fn update_camouflage(&mut self, action_type: u32) {
+        fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(
                 &mut crate::units::cu_body::game::Game::default(),
                 self.0,
-                i64::from(action_type as i32),
+                crate::units::cu_misc::CamouflageCommand::Script(action),
             );
         }
         fn set_command(&mut self, action: u64) {
@@ -623,9 +614,6 @@ mod tests {
             self.log.push(format!("cond {trigger}"));
             self.answers.iter().find(|(t, _)| *t == trigger).map(|(_, a)| *a).unwrap_or(0)
         }
-        fn action_type(&mut self, action: u64) -> u32 {
-            self.types.iter().find(|(a, _)| *a == action).map(|(_, t)| *t).unwrap()
-        }
         fn start_action(&mut self, action: u32) {
             self.log.push(format!("start {action}"));
             self.state.command = i64::from(action);
@@ -634,7 +622,8 @@ mod tests {
             self.log.push("drop".into());
             self.state.goal_kind = self.goal_after_drop;
         }
-        fn set_command(&mut self, action: u64, action_type: u32) {
+        fn set_command(&mut self, action: u64) {
+            let action_type = self.types.iter().find(|(a, _)| *a == action).map(|(_, t)| *t).unwrap();
             self.log.push(format!("command {action:#x} {action_type}"));
             self.command = action;
             self.state.command = i64::from(action_type);
@@ -840,7 +829,7 @@ mod ops_tests {
         Start(u32),
         Changed,
         Drop,
-        Camouflage(u32),
+        Camouflage(u64),
         Command(u64),
         Next(u32),
     }
@@ -879,9 +868,6 @@ mod ops_tests {
             self.log.push(Event::Condition(trigger, class));
             self.answer
         }
-        fn action_type(&self, _: u64) -> u32 {
-            0
-        }
         fn start_action(&mut self, a: u32) {
             self.log.push(Event::Start(a))
         }
@@ -891,7 +877,7 @@ mod ops_tests {
         fn drop_finished_goals(&mut self) {
             self.log.push(Event::Drop)
         }
-        fn update_camouflage(&mut self, a: u32) {
+        fn update_camouflage(&mut self, a: u64) {
             self.log.push(Event::Camouflage(a))
         }
         fn set_command(&mut self, a: u64) {
@@ -942,8 +928,8 @@ mod ops_tests {
     #[test]
     fn a_command_is_set_after_the_camouflage_and_announced() {
         let mut r = Rec::default();
-        host(&mut r).set_command(0x77, 2001);
-        assert_eq!(r.log, [Event::Camouflage(2001), Event::Command(0x77), Event::Changed]);
+        host(&mut r).set_command(0x77);
+        assert_eq!(r.log, [Event::Camouflage(0x77), Event::Command(0x77), Event::Changed]);
         r.log.clear();
         host(&mut r).start_action(5000);
         assert_eq!(r.log, [Event::Start(5000), Event::Changed]);

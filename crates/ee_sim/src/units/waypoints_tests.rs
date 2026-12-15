@@ -203,9 +203,10 @@ fn waypoint_flags_follow_the_live_goal_and_the_original_move_generation() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mGoalState = Some(current);
     let (_, handle) = world.units_mut().insert(unit, false);
-    assert_eq!(waypoint_flags(&world, handle, Some(original.to_raw())), (true, true));
+    assert_eq!(waypoint_flags(&world, handle, WaypointSource::Group(Some(original.to_raw()))), (true, true));
     world.goals_mut().remove(original);
-    assert_eq!(waypoint_flags(&world, handle, Some(original.to_raw())), (true, false));
+    assert_eq!(waypoint_flags(&world, handle, WaypointSource::Group(Some(original.to_raw()))), (true, false));
+    assert_eq!(waypoint_flags(&world, handle, WaypointSource::Individual { forced: true }), (true, true));
     world.goals_mut().remove(current);
-    assert_eq!(waypoint_flags(&world, handle, None), (false, false));
+    assert_eq!(waypoint_flags(&world, handle, WaypointSource::Group(None)), (false, false));
 }

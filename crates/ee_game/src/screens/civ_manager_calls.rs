@@ -31,7 +31,7 @@ impl Records for WorldRecords {
     }
 
     fn upgrade(&mut self, handle: usize, write: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields)) {
-        ee_sim::world::unit_class_upgrade::with_upgrade_mut(handle as u64, |u| write(&mut u.fields));
+        ee_sim::world::unit_class_upgrade::with_upgrade_mut(handle as u64, |u, _| write(&mut u.fields));
     }
 
     fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {
@@ -49,15 +49,6 @@ impl<'a, C: Cpp + ?Sized> Host<'a, C> {
     }
 }
 impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
-    fn set_exists(&mut self, set: i64) -> bool {
-        self.c.civh_set_exists(set)
-    }
-    fn class_count(&mut self) -> i64 {
-        self.c.civh_class_count()
-    }
-    fn set_contains(&mut self, set: i64, unit: i64) -> bool {
-        self.c.civh_set_contains(set, unit)
-    }
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
         if !self.c.civh_class_listed(unit) {
             return None;

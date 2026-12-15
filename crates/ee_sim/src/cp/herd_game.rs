@@ -10,8 +10,8 @@ use crate::astar::objects::AreaEdit;
 use crate::units::player_save::SaveCtx;
 
 fn edit_herd<R>(edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> (u64, R) {
-    edit.run(|herd, fields, transition| {
-        let mut game = Game { herd, transition };
+    edit.run(|herd, fields, runtime| {
+        let mut game = Game { herd, runtime };
         (herd, body(&mut Herd::new(&mut game, fields)))
     })
 }
@@ -66,7 +66,7 @@ pub fn unit_herd_act(unit: u64, attack_back: bool) {
 
 /// `AddUnit`.
 pub(crate) fn add_unit(herd: u64, unit: u64) -> bool {
-    with_herd(herd, |h| h.add_unit(unit))
+    edit_herd(AreaEdit::TimedUpdate(herd), |h| h.add_unit(unit)).1
 }
 
 /// `RemoveUnit`.
@@ -86,7 +86,7 @@ pub(crate) fn can_take(herd: u64, unit: u64, check_range: bool) -> bool {
 
 /// `Update`.
 pub(crate) fn update(herd: u64, time: u32) {
-    with_herd(herd, |h| h.update(time))
+    edit_herd(AreaEdit::TimedUpdate(herd), |h| h.update(time));
 }
 
 /// `Create` (the area's override) over `tiles`.

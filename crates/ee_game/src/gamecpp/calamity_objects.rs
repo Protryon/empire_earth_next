@@ -970,14 +970,9 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
 /// `EEContagionFunctor::CanInfect(unit)` (every kind's `CanInfectType`, the ICF-shared 0xb6c4d): the unit's class's
 /// type is in the functor's unit set.
 pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
-    use ee_sim::world::view::UnitView;
-    // SAFETY: a live functor, whose record is its first base
     let set =
         super::records::at_head_mut::<ee_sim::tech::contagion_functor::EeContagionFunctorFields>(functor, 0).mUnitSet;
-    // SAFETY: a live unit, read on the simulation thread
-    let t = crate::gamecpp::records::world_read();
-    let kind = { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i32);
-    ee_sim::app::unit_sets::ee_unit_sets_contains(set as usize, kind as u32)
+    super::records::unit_in_set(unit, set as usize)
 }
 
 // ---- the contagion functors

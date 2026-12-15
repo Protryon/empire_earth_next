@@ -298,10 +298,11 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
     { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.player().fields.mJITManufacturing)
 }
 
-pub(crate) fn world_options_set_load_type(load_type: i32) {
-    if WorldView::global(&token()).is_some() {
-        crate::gamecpp::global_objects::with_world_options(|options| options.fields_mut().mLoadType = load_type as u32);
-    }
+pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
+    let published = WorldView::global(&token()).is_some();
+    crate::gamecpp::global_objects::with_world_options(|options| {
+        options.select_default_scenario(published, name.bytes())
+    });
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
 pub(crate) fn um_clear_multiplayer() {
@@ -314,7 +315,7 @@ pub(crate) fn ui_mute_in_background() -> bool {
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
 
 pub(crate) use crate::gamecpp::db_media::button_fields;
-use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
+use ee_sim::units::obj_fields::GhostKey;
 
 pub(crate) fn mg_object_position(object: usize) -> i64 {
     button_fields(object).map_or(0, |r| r.mPosition as i64)
@@ -341,29 +342,17 @@ pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
     with_complex(target, false, |c| c.complex_fields().mIsDisabled)
 }
 
-/// `gWorld.GetGhostUnit(ghost)`'s record read by `f` (`default` past the end: the C++ would have crashed).
-fn with_ghost<R>(ghost: u32, default: R, f: impl FnOnce(&GhostF) -> R) -> R {
-    let Some(g) = ee_sim::app::ghosts::at(ghost as usize).and_then(|g| crate::gamecpp::records::ghost(g.to_raw()))
-    else {
-        return default;
-    };
-    f(&g.fields)
-}
 pub(crate) fn ghost_can_place(ghost: u32) -> bool {
-    with_ghost(ghost, false, |g| g.mCanPlace)
+    GhostKey::Index(ghost as usize).snapshot().is_some_and(|g| g.fields.mCanPlace)
 }
 pub(crate) fn ghost_tile_x(ghost: u32) -> i64 {
-    with_ghost(ghost, 0, |g| g.mTileX as i64)
+    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileX))
 }
 pub(crate) fn ghost_tile_y(ghost: u32) -> i64 {
-    with_ghost(ghost, 0, |g| g.mTileY as i64)
+    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileY))
 }
 pub(crate) fn ghost_type(ghost: u32) -> u32 {
-    let cid = with_ghost(ghost, None, |g| g.mUnitClass);
-    let class = crate::gamecpp::records::class_handle(cid);
-    let t = token();
-    // SAFETY: the ghost's class, a live unit class or NULL
-    { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)
+    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| g.class.kind as u32)
 }
 
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the

@@ -335,6 +335,11 @@ pub trait SeplHost {
         String::new()
     }
 
+    /// Sorted technologies on first show, titles for the retained IDs thereafter.
+    fn technologies(&mut self, _kept: &[i32]) -> Vec<(i32, Vec<u8>)> {
+        Vec::new()
+    }
+
     /// Selectable unit classes in the order shown by the AI effect editor.
     fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
         Vec::new()

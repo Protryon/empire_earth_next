@@ -4,7 +4,7 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::units::group_obj::{self as go, G};
+use crate::units::group_obj::{self as go, GroupRecords, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
 use crate::world::group::GroupKind;
@@ -36,7 +36,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn set_active(&mut self, player: u64, group: u64);
     fn set_selected(&mut self, player: u64, group: u64);
     fn set_hot_key(&mut self, player: u64, group: u64, slot: usize);
-    fn set_executing_local(&mut self, local: bool);
+    fn begin_selection_message(&mut self, player: u64) -> (u64, u64);
+    fn end_selection_message(&mut self, player: u64, group: u64) -> u64;
     fn selected_viewed(&mut self, player: u64) -> u64;
     fn set_selected_viewed(&mut self, player: u64, unit: u64);
     fn next_complex(&mut self, player: u64, previous: u64) -> u64;
@@ -96,12 +97,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn waterless(&mut self, player: u64) -> bool;
     fn excludes_space_docks(&mut self, player: u64) -> bool;
     fn has_camouflage(&mut self, player: u64) -> bool;
-    fn camouflage_set(&mut self, player: u64) -> u64;
-    fn camouflage_target(&mut self, player: u64, set: u64, unit: u64, on: bool) -> Option<u64>;
-    fn set_camouflage_timer(&mut self, unit: u64, timer: u32);
-    fn cloakable_off(&mut self, unit: u64);
-    fn cloaked_off(&mut self, unit: u64);
-    fn clear_u32c(&mut self, unit: u64);
+    fn apply_camouflage(&mut self, player: u64, on: bool);
     fn unit_tile(&mut self, unit: u64) -> (i32, i32);
     fn class_stats(&mut self, player: u64, class: i64) -> u64;
     fn terrain_mask(&mut self, stats: u64) -> u32;
@@ -171,23 +167,37 @@ pub fn set_selected_viewed_unit<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64)
     }
 }
 
+/// The server temporarily makes the network selection active. Keep the
+/// viewed unit alive while the caller releases the guard and runs the message.
+fn begin_selection(world: &mut crate::World, player: u64) -> (u64, u64) {
+    let (unit, active) = world
+        .player_by_handle(player)
+        .map(|pl| (pl.objects.mViewedUnit.raw() as u64, pl.objects.mActiveGroup.raw() as u64))
+        .unwrap_or_default();
+    if let Some(id) = world.units().id_of_handle(unit) {
+        world.units_mut().add_holder(id);
+    }
+    if let Some(pl) = world.player_by_handle_mut(player) {
+        pl.objects.mActiveGroup = pl.objects.mSelectedGroup;
+    }
+    world.executing_local_selection = true;
+    (unit, active)
+}
+
+fn end_selection(world: &mut crate::World, player: u64, group: u64) -> u64 {
+    world.executing_local_selection = false;
+    let Some(pl) = world.player_by_handle_mut(player) else { return 0 };
+    pl.objects.mSelectedGroup = pl.objects.mActiveGroup;
+    pl.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+    pl.objects.mViewedUnit.raw() as u64
+}
+
 /// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
 /// the local selection flag up); the viewed unit is kept across it.
 pub fn execute_selection_message<H: PlayerBodyHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
-    let unit = h.viewed_unit(p);
-    let group = h.player_selection(p).active;
-    if unit != 0 {
-        h.retain_view(unit);
-    }
-    let selected = h.player_selection(p).selected;
-    h.set_active(p, selected);
-    h.set_executing_local(true);
+    let (unit, group) = h.begin_selection_message(p);
     execute(h);
-    h.set_executing_local(false);
-    let active = h.player_selection(p).active;
-    h.set_selected(p, active);
-    h.set_active(p, group);
-    let viewed = h.viewed_unit(p);
+    let viewed = h.end_selection_message(p, group);
     set_selected_viewed_unit(h, p, viewed);
     sel::update_selection(h, p, unit, false);
     if unit != 0 {
@@ -514,9 +524,15 @@ impl PlayerRepair {
             let mut j = 0;
             while j < h.list_len(p, list) {
                 let id = h.list_at(p, list, j);
-                let unit = h.world_unit(id as i32 as i64);
-                if unit != 0 && h.unit(unit).has_tile_node {
-                    let complex = h.unit(unit).complex;
+                let placed = h.inspect(|_, records| {
+                    let unit = records.member_by_id(id as u32);
+                    if unit == 0 {
+                        return None;
+                    }
+                    let value = records.snapshot(unit);
+                    value.has_tile_node.then_some(value.complex)
+                });
+                if let Some(complex) = placed {
                     h.list_op(p, container, ListOp::Add(complex));
                 }
                 j += 1;
@@ -591,15 +607,16 @@ const TYPE_CITIZEN: i64 = 0x20;
 #[cfg(not(test))]
 const ACTION_IDLE: i64 = 5000;
 /// `kWorldCamouflageTiming`
-const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
+pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
 /// `PulseSight(by id, sight, id)`: the unit of the id (or every placed unit of type `id`) shows `sight` around it
 /// for a moment (its sight raised by the difference to its line of sight, on, then back to 0, on).
 pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: i32) {
     let mut units = Vec::new();
     if by_id {
-        if h.world_unit(id as i64) != 0 {
-            units.push(h.world_unit(id as i64));
+        let unit = h.inspect(|_, records| records.member_by_id(id as u32));
+        if unit != 0 {
+            units.push(unit);
         }
     } else {
         each_unit(h, p, |h, u| {
@@ -644,33 +661,12 @@ pub fn apply_map_restrictions<H: PlayerBodyHost>(h: &mut H, p: u64) -> impl Iter
     }))
 }
 
-/// The camouflage power's unit set (0 without the power or its set).
-fn camouflage_set<H: PlayerBodyHost>(h: &mut H, p: u64) -> u64 {
-    if !h.has_camouflage(p) {
-        return 0;
-    }
-    h.camouflage_set(p)
-}
-
 /// `EnableCamouflagePower()` (`on`) / `DisableCamouflagePower()`: with the power, each complex unit of its set gets
 /// the cloak timer when idle (on), or is uncloaked and made uncloakable with its timers cleared (off).
 pub fn camouflage<H: PlayerBodyHost>(h: &mut H, p: u64, on: bool) {
-    let set = camouflage_set(h, p);
-    if set == 0 {
-        return;
+    if h.has_camouflage(p) {
+        h.apply_camouflage(p, on);
     }
-    each_unit(h, p, |h, u| {
-        let Some(c) = h.camouflage_target(p, set, u, on) else { return };
-        if on {
-            let timing = h.world_long(WORLD_CAMOUFLAGE_TIMING);
-            h.set_camouflage_timer(c, timing as u32);
-        } else {
-            h.cloakable_off(c);
-            h.cloaked_off(c);
-            h.set_camouflage_timer(c, 0);
-            h.clear_u32c(c);
-        }
-    });
 }
 
 fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
@@ -844,6 +840,7 @@ pub fn construct<H: PlayerBodyHost>(h: &mut H, p: u64, named: bool, id: u32) {
 pub mod game {
     use super::*;
     use crate::tech::tree_objects as to;
+    use crate::units::player_native::PlayerMutation;
     use crate::units::{group_host::GameGroups, group_obj::GroupHost};
     use crate::units::{
         player::{self, with_player, with_player_mut, PlayerQuery},
@@ -938,6 +935,37 @@ pub mod game {
             Some(complex)
         }
     }
+    struct Camouflage {
+        player: u64,
+        on: bool,
+    }
+
+    impl PlayerMutation for Camouflage {
+        type Output = ();
+        fn apply_in(self, world: &mut crate::World) {
+            let set = CamouflageUnits.read(world, self.player);
+            if set == 0 {
+                return;
+            }
+            // Only flags and timers change. Neither the owner list nor the
+            // part links can be changed by a callback during this walk.
+            let mut unit = 0;
+            while let Some(next) = player_units::next_unit_in(world, self.player, unit) {
+                if next == 0 {
+                    break;
+                }
+                unit = next;
+                let member = CamouflageMember { unit, set, on: self.on };
+                if let Some(target) = member.read(world, self.player) {
+                    let timer = self
+                        .on
+                        .then(|| ee_data::tables::ee_data_world_entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
+                    player_rest::camouflage_timer(world.units_mut(), target, timer);
+                }
+            }
+        }
+    }
+
     struct OldSaveOffMap(u64);
     impl PlayerQuery for OldSaveOffMap {
         type Output = Option<player_lists::OffMapOp>;
@@ -951,6 +979,29 @@ pub mod game {
             Some(player_lists::OffMapOp::Add { unit: self.0, x, y: u.rts.mTileY as i32, time })
         }
     }
+    /// The fast client path already has its network group active.
+    pub fn mark_local_selection(local: bool) {
+        native::PlayerEdit::LocalSelection(local).apply();
+    }
+
+    struct BeginSelection(u64);
+    impl PlayerMutation for BeginSelection {
+        type Output = (u64, u64);
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            begin_selection(world, self.0)
+        }
+    }
+    struct EndSelection {
+        player: u64,
+        group: u64,
+    }
+    impl PlayerMutation for EndSelection {
+        type Output = u64;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            end_selection(world, self.player, self.group)
+        }
+    }
+
     impl PlayerBodyHost for GameGroups {
         fn delete_town(&mut self, town: u64) {
             crate::cp::town_game::delete_town(town);
@@ -976,8 +1027,11 @@ pub mod game {
         fn set_hot_key(&mut self, player: u64, group: u64, slot: usize) {
             with_player_mut(player, |p| p.objects.mGroups[slot] = po::GroupHandle::from_raw(group as usize));
         }
-        fn set_executing_local(&mut self, local: bool) {
-            rec::with_world_fields_mut(|w| w.mExecutingLocalSelection = local);
+        fn begin_selection_message(&mut self, player: u64) -> (u64, u64) {
+            BeginSelection(player).apply()
+        }
+        fn end_selection_message(&mut self, player: u64, group: u64) -> u64 {
+            EndSelection { player, group }.apply()
         }
         fn selected_viewed(&mut self, player: u64) -> u64 {
             with_player(player, |p| p.objects.mSelectedViewedUnit.raw() as u64).unwrap_or_default()
@@ -1199,23 +1253,8 @@ pub mod game {
                 crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32,
             )
         }
-        fn camouflage_set(&mut self, player: u64) -> u64 {
-            CamouflageUnits.query(player)
-        }
-        fn camouflage_target(&mut self, player: u64, set: u64, unit: u64, on: bool) -> Option<u64> {
-            CamouflageMember { unit, set, on }.query(player)
-        }
-        fn set_camouflage_timer(&mut self, unit: u64, timer: u32) {
-            native::edit_unit(unit, |u| u.complex.mCamouflageTimer = timer);
-        }
-        fn cloakable_off(&mut self, unit: u64) {
-            player_rest::game::CloakChange::Cloakable(false).apply(unit);
-        }
-        fn cloaked_off(&mut self, unit: u64) {
-            player_rest::game::CloakChange::Cloaked(false).apply(unit);
-        }
-        fn clear_u32c(&mut self, unit: u64) {
-            native::edit_unit(unit, |u| u.complex.mU32C = 0);
+        fn apply_camouflage(&mut self, player: u64, on: bool) {
+            Camouflage { player, on }.apply();
         }
         fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
             rec::with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
@@ -1351,5 +1390,36 @@ pub mod game {
     /// `UnitsSwapped(swaps)`.
     pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
         units_swapped(&mut GameGroups, player, swaps)
+    }
+}
+
+#[cfg(test)]
+mod selection_transaction_tests {
+    use super::*;
+    use crate::units::player_objects::{RtsUnitHandle, SelectedGroupHandle};
+    #[test]
+    fn a_network_selection_holds_the_original_view_and_keeps_the_updated_network_group() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mActiveGroup = SelectedGroupHandle::from_raw(7);
+        player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(11);
+        player.objects.mViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+        let p = world.register_unplaced_player(player);
+        let before = world.units().holders(id).unwrap();
+        let (saved, group) = begin_selection(&mut world, p);
+        assert_eq!((saved, group), (unit, 7));
+        assert_eq!(world.units().holders(id), Some(before + 1));
+        assert!(world.executing_local_selection);
+        let live = &mut world.player_by_handle_mut(p).unwrap().objects;
+        assert_eq!(live.mActiveGroup.raw(), 11);
+        live.mActiveGroup = SelectedGroupHandle::from_raw(12);
+        live.mViewedUnit = RtsUnitHandle::from_raw(0);
+        assert_eq!(end_selection(&mut world, p, group), 0);
+        assert!(!world.executing_local_selection);
+        let live = &world.player_by_handle(p).unwrap().objects;
+        assert_eq!(live.mSelectedGroup.raw(), 12);
+        assert_eq!(live.mActiveGroup.raw(), 7);
+        assert_eq!(world.units().holders(id), Some(before + 1));
     }
 }

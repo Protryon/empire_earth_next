@@ -161,7 +161,7 @@ pub struct EeGfxEffectAsk {
 /// The C++ world the effects call into, registered once (`EEEffectHost.cpp`).
 pub struct EeGfxEffectWorld {
     /// `EEUnit::Reference` / `Dereference`
-    pub unit_reference: fn(unit: u64),
+    pub unit_reference: fn(unit: u64) -> Option<UnitId>,
     pub unit_release: fn(unit: u64),
     /// `gWorld.GetUnit(id)` (an `EEUnit*`; 0: none)
     pub unit_by_id: fn(id: u32) -> u64,
@@ -295,10 +295,6 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-fn resolve_unit_id(unit: u64) -> Option<UnitId> {
-    crate::gfx::effect_reads::resolve_unit_id(unit)
-}
-
 /// Opens a read of `unit` via `&World` (preferring `id`, falling back to `handle` lookup in the `Units` arena).
 fn with_unit<R>(id: Option<UnitId>, unit: u64, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
     ee_sim::world::game_hooks::with_world(|world| {
@@ -379,10 +375,7 @@ pub fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: u64, kind: 
     let w = world();
     rec(e).init();
     head(e).unit = unit;
-    head(e).unit_id = resolve_unit_id(unit);
-    if unit != 0 {
-        (w.unit_reference)(unit);
-    }
+    head(e).unit_id = if unit == 0 { None } else { (w.unit_reference)(unit) };
     head(e).graphic_effect = graphic_effect;
     if graphic_effect != 0 {
         (w.graphic_effect_reference)(graphic_effect);
@@ -826,8 +819,7 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
     if h.unit == old && !keeps {
         (w.unit_release)(h.unit);
         h.unit = new;
-        h.unit_id = resolve_unit_id(new);
-        (w.unit_reference)(h.unit);
+        h.unit_id = (w.unit_reference)(h.unit);
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -839,10 +831,10 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
         if moves && old == *end {
             (w.unit_release)(*end);
             *end = new;
+            let held = (w.unit_reference)(new);
             if i == 2 {
-                h.target_id = resolve_unit_id(new);
+                h.target_id = held;
             }
-            (w.unit_reference)(new);
         }
     }
 }
@@ -1010,12 +1002,12 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
     } else {
         let u = (w.unit_by_id)(id);
         head(e).unit = u;
-        head(e).unit_id = resolve_unit_id(u);
-        if u == 0 {
+        head(e).unit_id = if u == 0 {
             res = REMOVE;
+            None
         } else {
-            (w.unit_reference)(u);
-        }
+            (w.unit_reference)(u)
+        };
     }
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
     if head(e).is_2d {
@@ -1029,12 +1021,12 @@ pub fn ee_gfx_effect_repair(e: EffectPtr) -> i32 {
         let h = head(e);
         if res == 0 && h.target != NO_TARGET_SAVED {
             h.target = (w.unit_by_id)(h.target as u32);
-            h.target_id = resolve_unit_id(h.target);
-            if h.target == 0 {
+            h.target_id = if h.target == 0 {
                 res = REMOVE;
+                None
             } else {
-                (w.unit_reference)(h.target);
-            }
+                (w.unit_reference)(h.target)
+            };
         } else {
             h.target = 0;
             h.target_id = None;

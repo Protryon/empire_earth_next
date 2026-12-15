@@ -128,10 +128,7 @@ impl MsgHost for Network {
         crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64
     }
     fn in_set(&mut self, unit: u64, set: i64) -> bool {
-        ee_sim::app::unit_sets::ee_unit_sets_contains(
-            set as usize,
-            ucf(crate::gamecpp::records::unit_class(unit as P)).mUnitType as u32,
-        )
+        super::records::unit_in_set(unit as P, set as usize)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -178,7 +175,7 @@ impl MsgHost for Network {
         super::msg_direct::fast_selection_lock(lock);
     }
     fn mark_local_selection(&mut self, local: bool) {
-        crate::gamecpp::records::world(world()).mExecutingLocalSelection = local;
+        ee_sim::units::player_body::game::mark_local_selection(local);
     }
     fn selection_id(&mut self) -> u8 {
         with_selection_ids(|current, _| current)

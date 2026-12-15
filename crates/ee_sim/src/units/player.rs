@@ -41,6 +41,7 @@ pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
 #[cfg(test)]
 use crate::units::player_save::EeUnitsPlayerSaved;
+#[cfg(test)]
 use crate::units::player_stats::EeUnitsPlayerStats;
 use crate::units::save_prim::SaveIo;
 
@@ -1089,29 +1090,69 @@ pub fn ee_units_player_set_host(host: &'static dyn PlayerServices) {
     let _ = PLAYER_HOST.set(host);
 }
 
-/// Runs `f` on a live `World`-owned `Player` handle (placed or unplaced).
-#[track_caller]
-pub fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(f))
+/// A registered handle addresses the allocation, including an unplaced
+/// player. A slot lookup requires an installed player. During
+/// reload a registered player can still be waiting for its slot.
+#[derive(Clone, Copy)]
+pub enum PlayerLookup {
+    Handle(u64),
+    SlotOf(u64),
 }
 
-/// Runs `f` mutably on a live `World`-owned `Player` handle (placed or unplaced).
-#[track_caller]
-pub fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
+impl From<u64> for PlayerLookup {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
     }
-    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f))
 }
 
-/// `EEPlayerRefs(player)`: the player, the registered host and its statistics' series (None before a player was made).
+impl PlayerLookup {
+    fn missing(self) -> bool {
+        matches!(self, Self::Handle(0) | Self::SlotOf(0))
+    }
+
+    fn get(self, world: &crate::World) -> Option<&crate::world::Player> {
+        match self {
+            Self::Handle(h) => world.player_by_handle(h),
+            Self::SlotOf(h) => world.player(world.player_id_of_addr(h as usize)?),
+        }
+    }
+
+    fn get_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Player> {
+        match self {
+            Self::Handle(h) => world.player_by_handle_mut(h),
+            Self::SlotOf(h) => world.player_mut(world.player_id_of_addr(h as usize)?),
+        }
+    }
+}
+
+/// Project a live player without holding the arena over callbacks.
+#[track_caller]
+pub fn with_player<R>(player: impl Into<PlayerLookup>, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
+        return None;
+    }
+    crate::world::game_hooks::with_world(|world| key.get(world).map(f))
+}
+
+/// Update a live player through the same allocation or slot selection as `with_player`.
+#[track_caller]
+pub fn with_player_mut<R>(
+    player: impl Into<PlayerLookup>,
+    f: impl FnOnce(&mut crate::world::Player) -> R,
+) -> Option<R> {
+    let key = player.into();
+    if key.missing() {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
+}
+
+/// The player and its registered host. Resolve the live statistics only when
+/// requested, so constructing a host context never retains a world pointer to them.
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
     let host = PLAYER_HOST.get().copied()?;
-    let stats = with_player(player, |pl| pl.statistics.mStats.as_ptr().cast_const()).unwrap_or(std::ptr::null());
-    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host, stats })
+    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host })
 }
 
 /// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
@@ -1120,12 +1161,11 @@ pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
     refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
 }
 
-/// What a call needs: the player (the host's context), the host and the statistics.
+/// The player handle and the registered game services.
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
     pub host: &'static dyn PlayerServices,
-    pub stats: *const EeUnitsPlayerStats,
 }
 
 /// A query copies its result from a borrowed simulation world. A result

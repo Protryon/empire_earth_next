@@ -1,10 +1,10 @@
 //! Copy only owned placement data before invoking game services.
 use super::ghost_body::*;
-use super::obj_fields::ghost_id;
+use super::obj_fields::{GhostKey, GhostView};
 use crate::World;
 
 impl Class {
-    fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
+    pub(super) fn from_fields(handle: u64, f: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
         Self {
             handle,
             kind: f.mUnitType as i32 as i64,
@@ -23,14 +23,17 @@ impl Class {
 
 impl Placement {
     pub(crate) fn read(w: &World, g: u64) -> Option<Self> {
-        let o = w.ghost(ghost_id(g)?)?;
+        GhostKey::Handle(g).read(w).map(Self::from_view)
+    }
+
+    fn from_view(view: GhostView<'_>) -> Self {
+        let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let cls = f.mUnitClass.and_then(|id| w.class(id));
         let player = f.mPlayer.raw() as u64;
         let owner = w.player_by_handle(player);
-        let upgrade = cls.and_then(|c| owner?.objects.upgrades.get(c.fields.mUnitType as usize).copied());
-        Some(Self {
-            class: cls.map_or_else(Class::default, |c| Class::from_fields(c.as_handle(), &c.fields)),
+        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
+        Self {
+            class: class.unwrap_or_default(),
             tile: [f.mTileX, f.mTileY],
             transformation: o.transformation,
             player,
@@ -40,12 +43,12 @@ impl Placement {
             no_media: f.mNoMedia,
             upgrade,
             model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
-        })
+        }
     }
 
     #[cfg(not(test))]
     pub(crate) fn get(g: u64) -> Option<Self> {
-        crate::world::game_hooks::with_world(|w| Self::read(w, g))
+        GhostKey::Handle(g).resolve(Self::from_view)
     }
 }
 
@@ -56,7 +59,7 @@ mod live {
     use crate::app::ghosts;
     use crate::units::{
         host_fwd,
-        obj_fields::{self, GhostObj},
+        obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
     impl<C: PlacementQueries> Preview<C> {
@@ -204,8 +207,8 @@ mod live {
         fn land_building(&self, class: Class) -> bool {
             crate::units::cls_dispatch::class_is_land_building(class.handle)
         }
-        fn move_farm(&mut self, g: u64, direction: i32) {
-            crate::units::ghost_more::move_to_farm_slot(g, direction);
+        fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
+            crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
             let p = self.placement(g);
@@ -330,8 +333,19 @@ mod tests {
         assert_eq!(p.class.handle, class);
         assert_eq!(p.class.size, 4);
         assert_eq!(p.class.overlap, 17);
+        crate::app::ghosts::push_in(&mut world, id);
+        let view = GhostKey::Index(0).read(&world).unwrap();
+        assert_eq!(Placement::from_view(view).class.handle, class);
+        let snapshot = GhostKey::Index(0).read(&world).unwrap().snapshot();
+        assert_eq!(snapshot.class.size, 4);
+        assert_eq!(snapshot.class.handle, class);
+        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().snapshot().class.handle, class);
+        assert!(GhostKey::Index(1).read(&world).is_none());
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());
+        assert!(GhostKey::Index(0).read(&world).is_none());
+        assert!(GhostKey::Handle(g).read(&world).is_none());
+        assert_eq!(snapshot.class.size, 4);
         assert!(Placement::read(&world, g).is_none());
         assert_eq!(Placement::read(&world, next.to_raw()).unwrap().tile, [0, 0]);
     }

@@ -6,7 +6,6 @@ use crate::units::town_save::{SavedTown, TownHost};
 pub trait TownSplitHost {
     fn player(&self, index: u32) -> u64;
     fn counter(&self) -> i32;
-    fn set_counter(&mut self, counter: i32);
     fn players(&self) -> u32;
     fn area(&self, town: u64) -> Vec<u8>;
     fn debug(&mut self, text: &str);
@@ -67,9 +66,6 @@ impl<H: TownSplitHost> FilePrims for TownSplit<H> {
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn counter(&self) -> i32 {
         self.h.counter()
-    }
-    fn set_counter(&mut self, counter: i32) {
-        self.h.set_counter(counter)
     }
     fn players(&self) -> u32 {
         self.h.players()
@@ -172,9 +168,6 @@ pub mod game {
         fn counter(&self) -> i32 {
             self.counter
         }
-        fn set_counter(&mut self, counter: i32) {
-            crate::units::rec::with_world_fields_mut(|w| w.mTownIDCounter = counter);
-        }
         fn players(&self) -> u32 {
             self.count
         }
@@ -220,18 +213,24 @@ pub mod game {
         }
     }
 
-    /// Snapshot the save header and player slots together before any file or town callbacks.
-    pub fn writer(file: usize) -> TownSplit<GameTowns> {
-        let mut game = GameTowns { file, ..Default::default() };
-        crate::units::rec::with_read(|token| {
-            if let Some(world) = crate::world::WorldView::global(token) {
-                game.counter = world.fields().get().mTownIDCounter;
-                let roster = world.rts();
+    struct SaveRoster(usize);
+    impl crate::units::player::PlayerQuery for SaveRoster {
+        type Output = GameTowns;
+        fn read(self, world: &crate::World, _: u64) -> GameTowns {
+            let mut game = GameTowns { file: self.0, counter: world.area_ids.town, ..Default::default() };
+            if let Some(view) = crate::world::WorldView::from_world(world) {
+                let roster = view.rts();
                 game.count = roster.get().mNumPlayers;
                 game.owners = roster.get().mPlayers.map(|player| player as u64);
             }
-        });
-        TownSplit::new(game)
+            game
+        }
+    }
+
+    /// Snapshot the save header and player slots together before any file or town callbacks.
+    pub fn writer(file: usize) -> TownSplit<GameTowns> {
+        use crate::units::player::PlayerQuery;
+        TownSplit::new(SaveRoster(file).query(0))
     }
 
     /// The towns' host of a load (`file`), or of player `player`'s repair.

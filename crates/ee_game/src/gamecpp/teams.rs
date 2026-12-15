@@ -77,9 +77,10 @@ pub fn helper_new(h: P) {
 }
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
-pub fn helper_from_world(h: P) {
-    let world = teams::all();
+pub fn helper_from_world(h: P) -> ee_sim::units::player_areas::AreaIds {
+    let (world, ids) = teams::save_snapshot();
     helper(h, |t| *t = world);
+    ids
 }
 
 /// Restore's `ioState.mTeams = mTeams`.
@@ -153,12 +154,12 @@ pub fn ee_screenscpp_team_wonder_countdown(team: u32, value: &mut u32) -> usize 
 
 /// `gWorld.GetNumTeams()`.
 pub fn ee_screenscpp_mf_num_teams() -> i64 {
-    teams::count() as i64
+    teams::summary().count as i64
 }
 
 /// `gWorld.mTeams.size() > 0`.
 pub fn ee_screenscpp_mf_has_teams() -> bool {
-    teams::count() > 0
+    teams::summary().count > 0
 }
 
 #[cfg(test)]

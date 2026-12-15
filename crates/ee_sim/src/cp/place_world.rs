@@ -9,16 +9,6 @@
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
 
-/// `EEComplexUnit::DistanceSquaredToUnit` (0x...: EECPResourceCenter.cpp's): from this unit's location to the other's
-/// (its complex unit's location, else its tile), `dx * dx + dy * dy` in f32 as the original.
-pub fn distance_squared_to(from: [f32; 3], to: Result<[f32; 3], (i32, i32)>) -> f32 {
-    let (dy, dx) = match to {
-        Ok(p) => (from[1] - p[1], from[0] - p[0]),
-        Err((x, y)) => (from[1] - y as f32, from[0] - x as f32),
-    };
-    dx * dx + dy * dy
-}
-
 /// The original's `std::sort` of (key, index) pairs by the key (MSVC's, the same order of ties);
 /// the indices in their sorted order.
 pub fn sort_order(keys: &[i64]) -> Vec<u32> {
@@ -166,19 +156,43 @@ mod game {
 
     use super::*;
 
-    /// The tile grid and the units whose footprints occupy it belong to
-    /// the same World. A missing map contributes no houses or terrain.
-    pub(crate) fn with_map<R>(read: impl FnOnce(&crate::World, &crate::world::Map) -> R) -> Option<R> {
-        crate::cp::cp_world(|w| w.map().map(|map| read(w, map)))
+    /// Read terrain and class permissions together. During setup the class
+    /// table already exists even if there is no installed tile grid yet.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Terrain<'w> {
+        world: &'w crate::World,
+        pub classes: &'w crate::world::UnitClassTable,
+        pub map: Option<&'w crate::world::Map>,
     }
 
-    pub(crate) fn classes<R>(read: impl FnOnce(&crate::world::UnitClassTable) -> R) -> R {
-        crate::cp::cp_world(|w| read(w.unit_classes()))
-    }
+    impl<'w> Terrain<'w> {
+        pub fn read<R>(read: impl FnOnce(Terrain<'_>) -> R) -> R {
+            crate::cp::cp_world(|w| read(Terrain { world: w, classes: w.unit_classes(), map: w.map() }))
+        }
 
-    pub(crate) fn class<R: Default>(index: i32, read: impl FnOnce(&crate::world::UnitClass) -> R) -> R {
-        let Ok(index) = u16::try_from(index) else { return R::default() };
-        classes(|table| table.get(crate::ids::ClassId::new(index)).map(read).unwrap_or_default())
+        pub fn class(&self, index: i32) -> Option<&'w crate::world::UnitClass> {
+            self.classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))
+        }
+
+        pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
+            let terrain = tile_in(self.map?, tile)?.terrain_type();
+            (terrain >= 0).then_some(terrain)
+        }
+
+        pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
+            let class = self.class(index);
+            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
+        }
+
+        pub fn houses(
+            &self,
+            bounds: crate::units::uu_reads::TileRect,
+            player: u64,
+            include_built: bool,
+            units: &mut Vec<u64>,
+        ) {
+            houses_in_rect(self.world, bounds, player, include_built, units)
+        }
     }
 
     /// Read the ordered list while the unit is live. Recounting can call
@@ -199,32 +213,6 @@ mod game {
                 .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
         })
         .flatten()
-    }
-
-    /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
-    pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        let (from, to) = crate::cp::cp_world(|w| {
-            let units = w.units();
-            let from = crate::cp::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or([0.0; 3], |u| {
-                let m = u.physical_model.location.m;
-                [m[0][3], m[1][3], m[2][3]]
-            });
-            let to = crate::cp::unit_id_in(w, other).and_then(|id| units.get(id)).map_or(Err((0, 0)), |o| {
-                if let Some(c) = o.unit.mComplexUnit.and_then(|cid| units.get(cid)) {
-                    let m = c.physical_model.location.m;
-                    Ok([m[0][3], m[1][3], m[2][3]])
-                } else {
-                    Err((o.rts.mTileX, o.rts.mTileY))
-                }
-            });
-            (from, to)
-        });
-        distance_squared_to(from, to)
-    }
-
-    /// `EEComplexUnit::DistanceSquaredToUnit`.
-    pub fn ee_cp_distance_squared_to_unit(unit: u64, other: u64) -> f32 {
-        distance_squared_to_unit(unit, other)
     }
 }
 
@@ -400,8 +388,26 @@ mod tests {
 
     #[test]
     fn the_distance_is_squared_in_the_ground_plane() {
-        assert_eq!(distance_squared_to([1.0, 2.0, 9.0], Ok([4.0, 6.0, 0.0])), 25.0);
-        assert_eq!(distance_squared_to([1.5, 2.0, 0.0], Err((1, 3))), 1.25);
+        use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
+        use crate::world::Unit;
+        let mut world = crate::World::new();
+        let mut origin = Unit::new(true);
+        origin.physical_model.location.m[0][3] = 1.0;
+        origin.physical_model.location.m[1][3] = 2.0;
+        origin.physical_model.location.m[2][3] = 9.0;
+        let from = physical_xy(Some(&origin));
+        let mut complex = Box::new(Unit::new(true));
+        complex.physical_model.location.m[0][3] = 4.0;
+        complex.physical_model.location.m[1][3] = 6.0;
+        let (id, _) = world.units_mut().insert(complex, false);
+        let mut target = Unit::new(false);
+        target.rts.mTileX = 1;
+        target.rts.mTileY = 3;
+        assert_eq!(distance_squared_y_first([1.5, 2.0], target_xy(&world, Some(&target))), 1.25);
+        target.unit.mComplexUnit = Some(id);
+        assert_eq!(distance_squared_y_first(from, target_xy(&world, Some(&target))), 25.0);
+        assert_eq!(distance_squared_y_first(from, target_xy(&world, None)), 5.0);
+        assert_eq!(physical_xy(None), [0.0, 0.0]);
     }
 
     #[test]

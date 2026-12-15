@@ -1028,11 +1028,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         is_space_map()
     }
     fn add_event(&mut self, unit: u64, event: i32) {
-        let (player, tx, ty) = with_world_unit(unit, |w, u| {
-            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.rts.mTileX, u.rts.mTileY)
-        })
-        .unwrap_or_default();
-        add_event(player, tx, ty, NO_SOURCE, 2, event);
+        crate::units::player_events::UnitAlert::Text(event).post(unit);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue(unit, index);
@@ -1051,13 +1047,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackGround)
-    }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        invoke(goal_cast(state(unit), K::kGoalBuildRepair), crate::units::rust_goal::GoalAction::BuildFields, (0, 0))
-            as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        crate::units::goal_calls::calamity_type(goal_cast(state(unit), K::kGoalCastCalamity))
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         goal_cast(state(unit), K::kGoalGather)

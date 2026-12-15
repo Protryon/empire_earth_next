@@ -213,7 +213,8 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         assert_eq!(view.list(PlayerList::Towns), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
-    let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);
+    let center_x =
+        |index| crate::world::game_hooks::with_world(|w| town_area_in(w, player, index).map(|area| area.hull_center.x));
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);
@@ -232,18 +233,43 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
     });
     assert_eq!(first_town_patrol(player), None);
-    let snapshot = player_town_snapshots(player);
+    let snapshot = player_area_snapshot(player).towns;
     assert_eq!(snapshot.len(), 1);
-    assert_eq!(snapshot[0].0.mTownID, 16);
+    assert_eq!(snapshot[0].id, 16);
     with_world_mut(|world| {
         world.towns_mut().remove_town(town).unwrap();
     });
     assert_eq!(center_x(1), None);
-    assert!(player_town_snapshots(player).is_empty());
-    assert_eq!(snapshot[0].1, [vertex]);
+    assert!(player_area_snapshot(player).towns.is_empty());
+    assert_eq!(snapshot[0].hull, [vertex]);
     with_world_mut(|world| {
         world.take_player_by_addr(player as usize).unwrap();
     });
     assert_eq!(center_x(1), None);
     assert_eq!(active_group(player).raw(), 0);
+}
+
+#[test]
+fn area_snapshot_keeps_patrol_point_order_and_null_or_stale_groups() {
+    let mut world = crate::World::new();
+    let mut point = Box::new(crate::world::unit::Unit::new(false));
+    point.rts.mUnitID = 0xfe00_0005;
+    point.rts.mTileX = -4;
+    point.rts.mTileY = 19;
+    let (_, point) = world.units_mut().insert(point, false);
+    let patrol = world
+        .patrol_groups_mut()
+        .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, 0, point]));
+    let mut owner = Box::new(crate::world::Player::new());
+    let mut lists = EeUnitsPlayerLists::default();
+    lists[PlayerList::Patrols].extend([0, patrol.to_raw()]);
+    owner.lists = Some(Box::new(lists));
+    let player = world.register_unplaced_player(owner);
+    let snap = Areas.read(&world, player);
+    world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
+    assert_eq!(snap.patrols.len(), 1);
+    assert_eq!(snap.patrols[0].points, [(0xfe00_0005, -4, 19); 2]);
+    let stale = Areas.read(&world, player);
+    assert_eq!(stale.patrols.len(), 1);
+    assert!(stale.patrols[0].points.is_empty());
 }

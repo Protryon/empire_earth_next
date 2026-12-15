@@ -169,7 +169,7 @@ pub mod game {
 
     pub(crate) struct Game {
         pub(crate) herd: u64,
-        pub(crate) transition: (bool, bool),
+        pub(crate) runtime: objects::AreaRuntime,
     }
 
     fn bounds(area: u64) -> EeHerdRect {
@@ -252,11 +252,7 @@ pub mod game {
             crate::units::uc_view::physics_generate()
         }
         fn game_time(&mut self) -> i32 {
-            crate::cp::cp_world_read(|t| {
-                crate::world::WorldView::global(t)
-                    .and_then(|w| w.physics().map(|record| record.get().mGameTime))
-                    .map_or(-1, |g| g as i32)
-            })
+            self.runtime.time.unwrap_or(-1)
         }
         fn continent_of(&mut self, u: u64) -> u16 {
             let Some(r) = crate::astar::world_view::cm() else { return 0 };
@@ -388,7 +384,7 @@ pub mod game {
             MapSize { width, height, side }
         }
         fn birth(&mut self, parent: u64, animal: u64) {
-            birth(parent, animal)
+            birth(parent, animal, self.runtime.time.unwrap_or(0) as u32)
         }
         fn player_herds(&mut self, player: u64) -> Vec<u64> {
             Owner::Installed(player)
@@ -415,7 +411,7 @@ pub mod game {
             [x, y]
         }
         fn flags(&mut self) -> (bool, bool) {
-            self.transition
+            self.runtime.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64) -> bool {
             let goal = crate::units::goal_calls::attack(true, u, target, false);
@@ -524,7 +520,7 @@ pub mod game {
 
     /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
     /// grow time and search timer, held by the parent.
-    fn birth(parent: u64, animal: u64) {
+    fn birth(parent: u64, animal: u64, now: u32) {
         let Some(fields) = ee_data::db_tables::animals().fields(animal) else { return };
         let Some((class, x, y, player)) = with_unit(parent, |w, u| {
             (
@@ -549,7 +545,6 @@ pub mod game {
             young,
             fields.mNewbornGrowth,
         );
-        let now = crate::units::goals::game_time_now();
         let search = crate::units::rec::with_class(class, |c| c.unit_class().fields.mTargetSearchInterval).unwrap_or(0);
         UnitKey::Handle(young).edit(|u| {
             u.complex.mGrowTime = now.wrapping_add(4000) as u32;

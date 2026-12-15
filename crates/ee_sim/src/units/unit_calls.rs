@@ -72,7 +72,7 @@ pub mod game {
         if complex(unit) {
             cu_life::free_node(&mut Complex::default(), unit)
         } else {
-            crate::world::game_hooks::rts_free_node(unit)
+            crate::units::eu_more::rts_free_node(&mut crate::units::eu_more::Game, unit)
         }
     }
     pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
@@ -159,15 +159,5 @@ pub mod shims {
     /// `unit->Dereference()`
     pub fn dereference(unit: usize) {
         ref_op(unit, false)
-    }
-
-    /// `EEUnitStoreLinked(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_linked`)
-    pub fn store_linked(unit: usize) {
-        crate::units::us_fill::game::ee_units_store_linked(unit as u64)
-    }
-
-    /// `EEUnitStoreRemove(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_remove`)
-    pub fn store_remove(unit: usize) {
-        crate::units::us_fill::game::ee_units_store_remove_object(unit as u64)
     }
 }

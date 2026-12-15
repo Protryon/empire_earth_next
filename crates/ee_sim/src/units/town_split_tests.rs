@@ -49,7 +49,6 @@ impl TownSplitHost for &mut World {
     fn counter(&self) -> i32 {
         0
     }
-    fn set_counter(&mut self, _: i32) {}
     fn area(&self, _: u64) -> Vec<u8> {
         Vec::new()
     }

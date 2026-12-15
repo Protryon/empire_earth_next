@@ -99,9 +99,9 @@ pub trait PlayerHost: PlaceHost {
     fn center_set_active(&mut self, center: u64, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
-    /// class `i` for a favourite of `kind` in `epoch`: `gUnitClassTable[i] != NULL && mIsEnabled` and the favourite
-    /// screener's `Screen`; Some((mAIKind, mUnitType)) when it passes
-    fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)>;
+    /// Enabled classes passing the favourite screener, in class-table order.
+    /// Each pair is (mAIKind, mUnitType).
+    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)>;
     /// `mFavoriteTypeHistory.push_back(make_pair(type, epoch))`
     fn history_push(&mut self, unit_type: u32, epoch: i32);
     /// `EEIsEpochID(id)`
@@ -384,10 +384,7 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
 pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
     let epoch = h.epoch();
     let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-    for i in 0..h.class_count() {
-        let Some((ai_kind, unit_type)) = h.favorite_candidate(i, kind, epoch) else {
-            continue;
-        };
+    for (ai_kind, unit_type) in h.favorite_candidates(kind, epoch) {
         if let Some(list) = lines.get_mut(&ai_kind) {
             list.push(unit_type);
         } else if ai_kind != CP_AI_KIND_NONE {

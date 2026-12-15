@@ -274,8 +274,9 @@ mod tests {
 
     #[test]
     fn player_tick_uses_only_the_borrowed_world() {
-        use crate::app::player_capture::{capture_player_state_in, statistics_digest};
+        use crate::app::player_capture::statistics_digest;
         use crate::ids::PlayerId;
+        use crate::units::{player::PlayerQuery, player_tick::ViewedUnits};
         use crate::world::player::Player;
 
         let id = PlayerId::new(2).unwrap();
@@ -291,9 +292,11 @@ mod tests {
         let handle = world.player_handle(id);
         let bytes = recorded(move |owner| {
             world.recording = owner.clone();
-            capture_player_state_in(&world, handle, 19);
+            assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
+            // A recheck after unview must not record the player a second time.
+            assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
             world.clear();
-            capture_player_state_in(&world, handle, 20);
+            assert_eq!(ViewedUnits::Begin(20).read(&world, handle), (false, false));
         });
         assert_eq!(bytes.len(), 88);
         assert_eq!(&bytes[..4], b"PLST");

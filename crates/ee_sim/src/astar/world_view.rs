@@ -404,10 +404,6 @@ fn can_move_on_terrain(world: &crate::World, w: &UnitView<'_>, terrain: i32) -> 
 }
 
 /// `EEAIHasResourceUnit`: the wood kind of the first wood unit on a tile not in deep water, 0 if none.
-pub(crate) fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
-    read_world(|world| tile_resource_kind_in(world, tl))
-}
-
 pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> i32 {
     let Some(tl) = tl else { return 0 };
     if tl.terrain_type() == TERRAIN_DEEP_WATER {
