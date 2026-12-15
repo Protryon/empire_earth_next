@@ -889,3 +889,29 @@ fn pending_tile_uses_the_supplied_map_and_preserves_off_map_coordinates() {
     assert_eq!(pending.next_in(&mut w, staged), Some(PendingPlacement { unit, linked: true }));
     assert_eq!(w.units().get(id).unwrap().rts.mTileX, -10000);
 }
+
+#[test]
+fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callback() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::world::Unit;
+    let mut w = crate::World::new();
+    let (_, a) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (id, b) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(5);
+    let mut owner = Box::new(crate::world::Player::new());
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Pending].extend([a, b]);
+    owner.lists = Some(lists);
+    let player = w.register_unplaced_player(owner);
+    let mut pending = PendingPlacements::new(player);
+    assert_eq!(pending.queue_in(&mut w, 0, true), Some(b));
+    assert_eq!(w.active_lists.placements, [(a, 0)]);
+    let (_, c) = w.units_mut().insert(Box::new(Unit::new(false)), false);
+    w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending].push(c);
+    super::super::placement::Change::Queue(0).apply_in(&mut w, b);
+    assert_eq!(pending.queue_in(&mut w, 0, true), None);
+    assert_eq!(w.active_lists.placements, [(a, 0), (b, 0), (c, 0)]);
+    let mut loaded = PendingPlacements::new(player);
+    assert_eq!(loaded.queue_in(&mut w, 0, false), None);
+    assert_eq!(&w.active_lists.placements[3..], &[(a, 0), (b, 0), (c, 0)]);
+}
