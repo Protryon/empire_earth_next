@@ -85,8 +85,6 @@ pub struct RmapUnitReads {
     pub class: usize,
     pub resource_type: i32,
     pub resource_amount: i64,
-    /// the complex unit's `mIsPaidFor`
-    pub paid_for: bool,
 }
 
 /// The unit `unit`'s members.
@@ -100,7 +98,6 @@ pub fn unit(unit: usize) -> RmapUnitReads {
                 class: u.class().map_or(0, |k| k.handle() as usize),
                 resource_type: u.resource_type() as i32,
                 resource_amount: u.resource_amount(),
-                paid_for: complex.is_some_and(|c| c.complex().get().mIsPaidFor),
             }
         })
     })
@@ -128,7 +125,7 @@ mod tests {
         let soldier = unit(f.soldier_addr);
         assert_eq!((soldier.complex, soldier.class, soldier.player), (f.soldier_addr, k, f.player_addr));
         let tree = unit(f.tree_addr);
-        assert_eq!((tree.complex, tree.resource_type, tree.resource_amount, tree.paid_for), (0, 2, 300, false));
+        assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
         assert_eq!((class_count(), class(0)), (1, k));
     }
 }

@@ -394,28 +394,24 @@ fn camouflage_set(missing: usize) -> u64 {
 /// Camouflage can outlast a cloak aura. Visibility is sampled before
 /// restoring the class default, but the tile is resolved after the chain.
 fn restore_cloak(unit: u64) {
-    use crate::units::unit_geom::with_unit;
-    if has_power(unit, POWER_CAMOUFLAGE) {
-        let set = camouflage_set(usize::MAX);
-        if set != 0 {
-            let (ty, active) = with_unit(unit, |u| {
-                let cx = u.complex_fields();
-                let active = crate::tech::area_effect::camouflage_active(
-                    u.command_type() == 5000,
-                    cx.mCamouflageTimer,
-                    cx.mU32C > 0,
-                );
-                (u.class().map_or(0, |c| c.unit_type() as u32), active)
-            })
-            .unwrap_or_default();
-            if active && crate::app::unit_sets::contains_handle(set, ty) {
-                return;
-            }
-        }
+    if has_power(unit, POWER_CAMOUFLAGE)
+        && crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+            let Some(power) = world.civ_tables.power(POWER_CAMOUFLAGE) else { return false };
+            let index = power.mUnitSet as u32 as usize;
+            let cx = &unit.complex;
+            crate::tech::area_effect::camouflage_active(
+                crate::units::script::command_kind(world, cx.mCommand) == 5000,
+                cx.mCamouflageTimer,
+                cx.mU32C > 0,
+            ) && crate::app::unit_sets::contains_in(world, index, class.map_or(0, |c| c.fields.mUnitType))
+        })
+        .unwrap_or(false)
+    {
+        return;
     }
     let current = crate::units::cu_view::current_player().unwrap_or(0);
     let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
-    let cloakable = with_unit(unit, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable)).unwrap_or(false);
+    let cloakable = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsCloakable).unwrap_or(false);
     crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
     if visible {
         move_unit(unit, Movement::Show);

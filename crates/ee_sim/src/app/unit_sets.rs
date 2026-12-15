@@ -221,14 +221,9 @@ pub fn replace_records(records: &[DbUnitSet]) {
     });
 }
 
-/// [`ee_unit_sets_count`] operating directly on `w`.
+/// Number of slots in the supplied world, including unused records.
 pub fn count_in(w: &crate::World) -> usize {
     w.unit_sets.sets.len()
-}
-
-/// The set count (`GetSize`).
-pub fn ee_unit_sets_count() -> usize {
-    crate::world::game_hooks::with_world(count_in)
 }
 
 /// [`set_handle`] operating directly on `w`.
@@ -250,14 +245,9 @@ fn handle_index(handle: u64) -> Option<usize> {
     (handle as usize).checked_sub(1)
 }
 
-/// [`contains_handle`] operating directly on `w`.
+/// Check a set handle in the supplied world. The null handle contains no units.
 pub fn contains_handle_in(w: &crate::World, handle: u64, unit_type: u32) -> bool {
     handle_index(handle).is_some_and(|index| contains_in(w, index, unit_type))
-}
-
-/// `EEUnitSet::Contains(type)` of a set [`set_handle`] (false for none).
-pub fn contains_handle(handle: u64, unit_type: u32) -> bool {
-    handle_index(handle).is_some_and(|index| ee_unit_sets_contains(index, unit_type))
 }
 
 /// The next member of a live set in this world, or zero at the end.
@@ -380,11 +370,13 @@ mod tests {
     #[test]
     fn the_table_loads_links_and_walks() {
         replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
-        assert_eq!(ee_unit_sets_count(), 3);
+        assert_eq!(crate::world::game_hooks::with_world(count_in), 3);
         assert_eq!((set_handle(1), set_handle(7)), (0, 0));
         let s = set_handle(0);
         assert_eq!(s, 1, "an id, not an address");
-        assert!(contains_handle(s, 12) && !contains_handle(s, 13) && !contains_handle(0, 12));
+        crate::world::game_hooks::with_world(|w| {
+            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, 0, 12))
+        });
         let snapshot: Vec<_> = unit_types(0).collect();
         assert_eq!(snapshot, [12, 14]);
         assert_eq!(unit_types(1).next(), None);
@@ -409,6 +401,6 @@ mod tests {
         assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
         replace_records(&[]);
-        assert_eq!(ee_unit_sets_count(), 0);
+        assert_eq!(crate::world::game_hooks::with_world(count_in), 0);
     }
 }

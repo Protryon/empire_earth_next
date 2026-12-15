@@ -544,7 +544,7 @@ impl CivTables {
 
     /// `MakePowerUpgrade`
     pub fn power_upgrade(&self, index: u32) -> EeTechCivUpgrade {
-        (index & LEVEL_MASK).wrapping_add(self.powers_category << LEVEL_BITS)
+        make_upgrade(self.powers_category, index)
     }
 
     /// `GetCivilizationsOfType`
@@ -711,7 +711,8 @@ pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCi
 /// The fields shared by upgrade simulation and pricing. Keep these values
 /// together when a host call must run after releasing the tables.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct UpgradeInfo {
+pub(crate) struct UpgradeInfo {
+    pub name_id: i32,
     pub unit_set: i32,
     pub step: i32,
     pub level: EeTechCivLevel,
@@ -720,15 +721,21 @@ pub(super) struct UpgradeInfo {
 impl CivTables {
     pub(super) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
         let row = self.category(category)?;
-        Some(UpgradeInfo { unit_set: row.mUnitSet, step: row.mCost, level: self.category_level(category, index)? })
+        Some(UpgradeInfo {
+            name_id: row.mNameID,
+            unit_set: row.mUnitSet,
+            step: row.mCost,
+            level: self.category_level(category, index)?,
+        })
     }
 }
 
-pub(super) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
+pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
     with_tables(|t| t.upgrade_info(category, index))
 }
 
 /// `GetCategoryLevel`: false for an unknown category.
+#[cfg(test)]
 pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
     let Some(UpgradeInfo { level, .. }) = upgrade_info(category, index) else {
         return false;
@@ -736,11 +743,6 @@ pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bo
     *value = level.mValue;
     *bonus = level.mBonus;
     true
-}
-
-/// `MakePowerUpgrade`
-pub fn ee_tech_civ_power_upgrade(index: u32) -> EeTechCivUpgrade {
-    with_tables(|t| t.power_upgrade(index))
 }
 
 /// `LevelNameID`
@@ -795,11 +797,6 @@ pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
 #[cfg(test)]
 pub fn ee_tech_civ_era_count() -> u32 {
     with_tables(|t| t.eras.len() as u32)
-}
-
-/// The number of power records (`mPowers.size()`).
-pub fn ee_tech_civ_power_count() -> u32 {
-    with_tables(|t| t.powers.len() as u32)
 }
 
 /// `GetPowerRecord`: a copy of the record of a power id (the original indexed without a check; None past the
