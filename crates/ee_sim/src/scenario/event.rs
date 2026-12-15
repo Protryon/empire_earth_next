@@ -462,11 +462,11 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `EEEvent::Trigger`.
-    fn trigger(&mut self, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn trigger(&mut self, event: i32, id: i32, actor: EventActor, first: (usize, Option<EventStep>)) -> i32 {
         let mut result = 0;
-        let player_index = if player != 0 { self.h.player_id(player) as i32 } else { index };
+        let EventActor { player_index, player, unit } = actor;
         // Fix the loop bound once but resolve subsequent slots after each callback.
-        let (count, mut step) = self.h.event_step(event, 0);
+        let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
                 step = self.h.event_step(event, i).1;
@@ -1103,7 +1103,9 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 
 /// `EEEvent::Trigger` over a host.
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
-    Ev { h }.trigger(event, index, id, player, unit)
+    let player_index = if player != 0 { h.player_id(player) as i32 } else { index };
+    let first = h.event_step(event, 0);
+    Ev { h }.trigger(event, id, EventActor { player_index, player, unit }, first)
 }
 
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
@@ -1216,6 +1218,27 @@ impl EvTable {
     }
 }
 
+/// A tree without a player uses its saved index. A bound player uses its
+/// own gameplay ID, even while staged outside the active roster.
+struct EventActor {
+    player_index: i32,
+    player: u64,
+    unit: u64,
+}
+
+impl EventActor {
+    fn from_tree(world: &crate::World, tree: crate::ids::TechTreeId, unit: Option<crate::ids::UnitId>) -> Self {
+        let tree = world.tech().tree_fields(tree);
+        let player = tree.mPlayer.raw() as u64;
+        let player_index = if player == 0 {
+            tree.mPlayerIndex
+        } else {
+            world.player_by_handle(player).map_or(0, |p| p.raw_id() as i32)
+        };
+        Self { player_index, player, unit: world.units().handle_of_opt(unit) }
+    }
+}
+
 /// The source of an event ID. Resolve research nodes and the referenced event
 /// in the same world so neither the node nor the table can change mid-query.
 enum EventSource {
@@ -1229,6 +1252,14 @@ enum EventSource {
 
 impl EventSource {
     fn sample(self, index: Option<usize>) -> (usize, Option<EventStep>) {
+        self.sample_with(index, |_, slot| slot)
+    }
+
+    fn sample_with<R>(
+        self,
+        index: Option<usize>,
+        read: impl FnOnce(&crate::World, (usize, Option<EventStep>)) -> R,
+    ) -> R {
         crate::world::game_hooks::with_world(|world| {
             let (event, fallback) = match self {
                 #[cfg(not(test))]
@@ -1238,7 +1269,7 @@ impl EventSource {
                     (data.fields.mResearchedEvent, missing_key)
                 }
             };
-            world.event_table.event_step(event, index, fallback)
+            read(world, world.event_table.event_step(event, index, fallback))
         })
     }
 }
@@ -1330,19 +1361,20 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
 /// effect's result.
 #[cfg(not(test))]
 pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBindings>(
+    tree: crate::ids::TechTreeId,
     event: i32,
-    index: i32,
     id: i32,
-    player: u64,
-    unit: u64,
+    unit: Option<crate::ids::UnitId>,
 ) -> i32 {
+    let (actor, first) = EventSource::Trigger(event)
+        .sample_with(Some(0), |world, first| (EventActor::from_tree(world, tree, unit), first));
     let token = super::world_views::token();
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext::new(&token),
         game: std::marker::PhantomData,
         unit_steps: Default::default(),
     };
-    trigger(&mut host, event, index, id, player, unit)
+    Ev { h: &mut host }.trigger(event, id, actor, first)
 }
 
 /// Install both databases after reading them without holding a world borrow.

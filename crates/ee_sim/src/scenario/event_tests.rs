@@ -375,6 +375,26 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn tree_events_resolve_staged_players_and_reject_stale_units() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 5;
+    let actor = EventActor::from_tree(&world, tree, None);
+    assert_eq!((actor.player_index, actor.player, actor.unit), (5, 0, 0));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    let player = world.register_unplaced_player(player);
+    world.tech_mut().tree_fields_mut(tree).mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    let actor = EventActor::from_tree(&world, tree, Some(id));
+    assert_eq!((actor.player_index, actor.player, actor.unit), (2, player, handle));
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    assert_eq!(EventActor::from_tree(&world, tree, Some(id)).unit, 0);
+}
+
+#[test]
 fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
