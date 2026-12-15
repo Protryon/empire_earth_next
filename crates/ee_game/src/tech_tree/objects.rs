@@ -145,11 +145,6 @@ pub(crate) fn save_version() -> (u32, u32) {
 
 // ---- the world's reads the tree's bodies make (were EETechTree.cpp's host cases), through the world views
 
-/// `EEUnitClassCount()`.
-pub(crate) fn class_count() -> i64 {
-    ee_sim::world::unit_class::class_table_len() as i64
-}
-
 /// `gUnitClassTable[i]` (0: none).
 pub(crate) fn class_at(i: i64) -> P {
     usize::try_from(i).map_or(0, crate::gamecpp::records::uc_at)

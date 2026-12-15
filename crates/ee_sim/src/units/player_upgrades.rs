@@ -61,6 +61,31 @@ impl PlayerQuery for SlotAt {
 
 use super::player::{Class, Improvement, PlayerQuery};
 
+/// ResearchAll skips empty class slots, but still drops queued improvements
+/// for classes without a player upgrade. Resolve both from the same world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResearchClass {
+    pub index: usize,
+    pub class: u64,
+    pub upgrade: u64,
+}
+
+struct NextResearch(usize);
+impl PlayerQuery for NextResearch {
+    type Output = Option<ResearchClass>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let table = world.unit_classes();
+        let (index, class) = (self.0..table.len()).find_map(|i| Some((i, table.handle_at(i)?)))?;
+        let upgrade = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().unwrap_or(0);
+        Some(ResearchClass { index, class, upgrade })
+    }
+}
+
+pub fn next_research_class(player: u64, start: usize) -> Option<ResearchClass> {
+    NextResearch(start).query(player)
+}
+
 /// Resume a player's upgrade walk after a health change. Player slots and
 /// the class table can change while the game applies the previous factor.
 #[derive(Debug, Clone, Copy)]

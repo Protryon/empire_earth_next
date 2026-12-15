@@ -106,13 +106,12 @@ fn kill(pl: P, all: bool) {
 
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
 fn research_all(pl: P) {
-    let classes = crate::tech_tree::objects::class_count() as i32;
-    for i in 0..classes {
-        let class = crate::tech_tree::objects::class_at(i as i64);
-        if class == 0 {
-            continue;
-        }
-        let upgrade = ee_sim::units::player_upgrades::at(pl as u64, i as usize) as P;
+    let mut next = 0;
+    while let Some(slot) = ee_sim::units::player_upgrades::next_research_class(pl as u64, next) {
+        next = slot.index + 1;
+        let i = slot.index as i32;
+        let class = slot.class as P;
+        let upgrade = slot.upgrade as P;
         if upgrade != 0 {
             for j in 0..0x10i64 {
                 let Some(refs) = super::msg_direct::player_refs(pl) else { continue };
