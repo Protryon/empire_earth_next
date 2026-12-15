@@ -1,6 +1,6 @@
 //! Complex doppelganger media and the pre-0.201 foundation fix.
 
-use crate::units::dop_records::{ModelView, RecordEdit};
+use crate::units::dop_records::{ModelView, RecordEdit, RecordUpdate};
 use crate::units::obj_fields::{with_doppelganger_mut, EeUnitsComplexDopFields};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 

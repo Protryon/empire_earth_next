@@ -114,7 +114,7 @@ pub(crate) fn restore_loaded_contacts(
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::{observe, Appearance, ModelView, RecordEdit};
+    use crate::units::dop_records::{Appearance, ModelView, Observation, RecordEdit, RecordUpdate};
     use crate::units::obj_fields::with_doppelganger;
     use crate::units::{dm_body::game::Game, dm_dop, rec};
     use ee_base::fs::{CppFile, FsFile, FsWrite};
@@ -204,7 +204,7 @@ pub(crate) mod game {
             let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
             Appearance::Simple { scale, position }
         };
-        let graphic = crate::world::game_hooks::with_world_mut(|w| observe(w, dop, unit, model, appearance));
+        let graphic = Observation { unit, model, appearance }.commit(dop);
         if let Some(graphic) = graphic {
             crate::units::upgrade_media::object_media(graphic.raw(), true);
         }

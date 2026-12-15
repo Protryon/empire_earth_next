@@ -154,40 +154,45 @@ pub(super) enum Appearance {
 
 /// Resolve the observed unit and the destination generation again after the model
 /// lookup. Only a surviving image acquires a reference to the returned graphic.
-pub(super) fn observe(
-    world: &mut World,
-    target: u64,
-    unit: u64,
-    model: GraphicObjectHandle,
-    appearance: Appearance,
-) -> Option<GraphicObjectHandle> {
-    let id = doppelganger_id(target)?;
-    let mut view = world.doppelganger(id)?.complex;
-    view.mModel = model;
-    match appearance {
-        Appearance::Complex(source) => {
-            let u = rec::unit_in(world, source);
-            view.mFrame = u.map_or(0, |u| u.physical_model.frame);
-            view.mAnimation = u.map_or(0, |u| u.complex.mAnimation);
-            if u.is_some_and(|u| u.complex.mIsBuilt) {
-                view.mPackedHitPoints |= i32::MIN;
+pub(super) struct Observation {
+    pub unit: u64,
+    pub model: GraphicObjectHandle,
+    pub appearance: Appearance,
+}
+
+impl RecordUpdate for Observation {
+    type Output = Option<GraphicObjectHandle>;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+        let Self { unit, model, appearance } = self;
+        let id = doppelganger_id(target)?;
+        let mut view = world.doppelganger(id)?.complex;
+        view.mModel = model;
+        match appearance {
+            Appearance::Complex(source) => {
+                let u = rec::unit_in(world, source);
+                view.mFrame = u.map_or(0, |u| u.physical_model.frame);
+                view.mAnimation = u.map_or(0, |u| u.complex.mAnimation);
+                if u.is_some_and(|u| u.complex.mIsBuilt) {
+                    view.mPackedHitPoints |= i32::MIN;
+                }
+                view.mTransformation = u.map(|u| u.physical_model.location).unwrap_or_default();
+                view.mScale = u.map_or(0., |u| u.physical_model.scale);
+                view.mIsFoundation = u.is_some_and(|u| {
+                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+                });
             }
-            view.mTransformation = u.map(|u| u.physical_model.location).unwrap_or_default();
-            view.mScale = u.map_or(0., |u| u.physical_model.scale);
-            view.mIsFoundation = u.is_some_and(|u| {
-                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
-            });
-        }
-        Appearance::Simple { scale, position } => {
-            crate::units::dop_file::place_simple(&mut view, scale);
-            for (row, v) in view.mTransformation.m.iter_mut().zip(position) {
-                row[3] = v;
+            Appearance::Simple { scale, position } => {
+                crate::units::dop_file::place_simple(&mut view, scale);
+                for (row, v) in view.mTransformation.m.iter_mut().zip(position) {
+                    row[3] = v;
+                }
             }
         }
+        (view.mTileX, view.mTileY) =
+            rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+        world.doppelganger_mut(id)?.complex = view;
+        Some(view.mModel)
     }
-    (view.mTileX, view.mTileY) = rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-    world.doppelganger_mut(id)?.complex = view;
-    Some(view.mModel)
 }
 
 /// A legacy foundation's media must be unloaded after releasing the arena.
@@ -237,14 +242,19 @@ pub(super) enum RecordEdit {
     ClassDeletability,
 }
 
-impl RecordEdit {
-    /// Shared commit point for live loads and repairs. Resolve links and change
-    /// the target under one borrow, after all technology and goal callbacks.
-    pub(super) fn commit(self, target: u64) -> Option<FoundationMedia> {
+/// A repair phase owns its inputs and returns only data independent of the
+/// borrowed arena. Media and goal calls belong between phases.
+pub(super) trait RecordUpdate: Sized {
+    type Output;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output;
+    fn commit(self, target: u64) -> Self::Output {
         crate::world::game_hooks::with_world_mut(|world| self.apply(world, target))
     }
+}
 
-    pub(super) fn apply(self, world: &mut World, target: u64) -> Option<FoundationMedia> {
+impl RecordUpdate for RecordEdit {
+    type Output = Option<FoundationMedia>;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output {
         match self {
             Self::Unit(edit) => {
                 if let Some(u) = rec::unit_mut_in(world, target) {
@@ -489,7 +499,10 @@ mod tests {
         rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = Some(cid);
         RecordEdit::PackAmount(source).apply(&mut w, h);
         let model = GraphicObjectHandle::from_raw(37);
-        assert_eq!(observe(&mut w, h, source, model, Appearance::Complex(source)), Some(model));
+        assert_eq!(
+            Observation { unit: source, model, appearance: Appearance::Complex(source) }.apply(&mut w, h),
+            Some(model)
+        );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
         assert_eq!(d.mModel.raw(), 37);
@@ -499,7 +512,7 @@ mod tests {
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
         (rts.mTileX, rts.mTileY) = (-10000, 8);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
-        assert_eq!(observe(&mut w, h, source, model, simple), Some(model));
+        assert_eq!(Observation { unit: source, model, appearance: simple }.apply(&mut w, h), Some(model));
         RecordEdit::Model(ModelView::Copy(h)).apply(&mut w, h);
         let other = w.register_doppelganger(Default::default());
         RecordEdit::Model(ModelView::Copy(h)).apply(&mut w, other.to_raw());
@@ -515,7 +528,7 @@ mod tests {
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1.0, 2.0, 3.0]);
         w.remove_doppelganger(id).unwrap();
         let replacement = w.register_doppelganger(Default::default());
-        assert_eq!(observe(&mut w, h, source, model, Appearance::Complex(source)), None);
+        assert_eq!(Observation { unit: source, model, appearance: Appearance::Complex(source) }.apply(&mut w, h), None);
         assert!(w.doppelganger(replacement).unwrap().complex.mModel.is_null());
     }
 
