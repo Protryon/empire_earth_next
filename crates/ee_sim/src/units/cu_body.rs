@@ -35,7 +35,8 @@ pub trait UnitProperties {
     fn held_clear_holder(&mut self, unit: u64, index: i64);
     fn held_dereference(&mut self, unit: u64, index: i64);
     fn build_target_dereference(&mut self, unit: u64, index: i64);
-    fn citizen_front_dereference(&mut self, unit: u64);
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
+    fn citizen_front_dereference(&mut self, unit: u64, target: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
     fn first_queue_len(&mut self, unit: u64) -> usize;
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;

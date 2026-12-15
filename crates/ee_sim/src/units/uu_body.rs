@@ -1316,8 +1316,7 @@ pub mod game {
             };
             let mut host = cu_body::game::Game::default();
             cu_small::clear_all_goal_queues(&mut host, unit);
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
-            cu_world::clear_build_targets(&mut host, unit);
+            cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
             Change::Field(Field::ProductionTime(0)).commit(unit);
         }
