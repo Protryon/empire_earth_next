@@ -781,9 +781,6 @@ impl CondHost for ClsGame {
     fn start_next_build(&mut self, unit: u64) -> bool {
         uai_cond::start_next_build(self, unit)
     }
-    fn attack_goal_info(&mut self, unit: u64) -> Option<cond::AttackGoal> {
-        uai_cond::attack_goal_info(self, unit)
-    }
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
         uai_cond::member(self, unit, class, member)
     }

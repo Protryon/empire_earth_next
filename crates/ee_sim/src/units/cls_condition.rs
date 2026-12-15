@@ -89,6 +89,7 @@ pub enum Focus {
     Unit,
     Terrain,
     Orders,
+    Attack,
     Contact,
     Target(u64),
 }
@@ -104,6 +105,7 @@ pub struct TriggerState {
     pub distance_squared: f32,
     pub tile: (i32, f32),
     pub crusader: bool,
+    pub attack: Option<AttackGoal>,
     pub mine_depleted: bool,
     pub location_queued: bool,
     pub fighter_goal: bool,
@@ -118,6 +120,29 @@ fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
     world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+}
+
+/// Resolve both the goal and its target against the same unit generation.
+fn attack_goal(world: &crate::World, unit: u64, id: crate::ids::GoalId) -> Option<AttackGoal> {
+    use crate::units::{cu_records::Query, rec};
+    let goal = world.goals().get(id)?;
+    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+        return None;
+    }
+    let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+        return Some(AttackGoal::default());
+    };
+    let target = attack.target;
+    let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
+    Some(AttackGoal {
+        valid: target != 0
+            && (!on_map
+                || Query::ComplexDisabled.get(world, target) == 0
+                || Query::ComplexProtected.get(world, target) != 0),
+        friendly: target != 0
+            && (Query::SamePlayer(target).get(world, unit) != 0 || Query::Stance(target).get(world, unit) == 0),
+        conversion: attack.convert != 0,
+    })
 }
 
 impl TriggerState {
@@ -160,6 +185,9 @@ impl TriggerState {
             Focus::Contact => {
                 state.line_of_sight = crate::units::unit_geom::line_of_sight(&view);
                 state.initial_contact = view.contact_location();
+            }
+            Focus::Attack => {
+                state.attack = view.complex_fields().mGoalState.and_then(|id| attack_goal(world, unit, id));
                 state.crusader = view.class_in(world).is_some_and(|class| matches!(class.unit_type(), 0x2e6..=0x2e9));
             }
             Focus::Target(target) => {
@@ -229,7 +257,6 @@ pub trait CondHost {
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn has_build_target(&mut self, unit: u64) -> bool;
     fn start_next_build(&mut self, unit: u64) -> bool;
-    fn attack_goal_info(&mut self, unit: u64) -> Option<AttackGoal>;
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool;
     fn launch(&mut self, unit: u64, clearance: bool) -> bool;
     /// the landing kinds' answer (cls_air.rs; None: the common one)
@@ -657,31 +684,16 @@ fn priest<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
         TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
             h.trigger_state(u, Focus::Unit).last_attacker != 0 && rec(h, u).cx().mPower >= h.conversion_cost(u)
         }
-        TRIGGER_CONVERT_GOAL_STILL_VALID => {
-            if goal(h, u, true).is_none() {
-                return 0;
-            }
-            h.attack_goal_info(u).is_some_and(|g| g.valid)
+        TRIGGER_CONVERT_GOAL_STILL_VALID => h.trigger_state(u, Focus::Attack).attack.is_some_and(|g| g.valid),
+        TRIGGER_GOAL_IS_NOT_CONVERSION => {
+            let state = h.trigger_state(u, Focus::Attack);
+            state.attack.is_none_or(|g| state.crusader && !g.conversion)
         }
-        TRIGGER_GOAL_IS_NOT_CONVERSION => match goal(h, u, true) {
-            None => true,
-            Some(g) if g.kind != GOAL_ATTACK_UNIT => true,
-            Some(_) => {
-                h.trigger_state(u, Focus::Contact).crusader && !h.attack_goal_info(u).is_some_and(|g| g.conversion)
-            }
-        },
         TRIGGER_GOAL_IS_CONVERSION => {
-            if goal(h, u, true).is_none() {
-                return 0;
-            }
-            h.attack_goal_info(u).is_some_and(|g| !h.trigger_state(u, Focus::Contact).crusader || g.conversion)
+            let state = h.trigger_state(u, Focus::Attack);
+            state.attack.is_some_and(|g| !state.crusader || g.conversion)
         }
-        TRIGGER_ENEMY_UNIT_CONVERTED => {
-            if goal(h, u, true).is_none() {
-                return 0;
-            }
-            h.attack_goal_info(u).is_some_and(|g| g.friendly)
-        }
+        TRIGGER_ENEMY_UNIT_CONVERTED => h.trigger_state(u, Focus::Attack).attack.is_some_and(|g| g.friendly),
         _ => return base_of(h, x),
     };
     i32::from(flag)

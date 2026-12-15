@@ -229,6 +229,14 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 
 #[test]
 fn order_repair_puts_the_target_first() {
+    let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
+    order_repair(&mut h, 1, 9);
+    assert!(h.log.contains(&(Trace::ReferenceOther, 79, 0, 0)));
+    let ops = h.ops();
+    assert!(
+        ops.iter().position(|&step| step == Trace::ReferenceOther).unwrap()
+            < ops.iter().position(|&step| step == Trace::DropFinishedGoals).unwrap()
+    );
     let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
