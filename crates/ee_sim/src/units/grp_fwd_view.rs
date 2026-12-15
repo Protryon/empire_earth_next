@@ -104,9 +104,14 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(goal)
     }
-    fn town_patrol_group(&mut self, town: u64) -> u64 {
-        crate::astar::objects::with_town_fields(town, |f| f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-            .unwrap_or(0) as u64
+    fn patrol_origin(&mut self, town: u64, unit: u32) -> Option<(u64, [i32; 2])> {
+        crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
+            let group = world.towns().get(town)?.town.mPatrolGroup?.to_raw();
+            let handle = if unit == crate::units::host::EE_UNIT_ID_NONE { 0 } else { handle };
+            let tile =
+                world.units().get_by_handle(handle as u64).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+            Some((group, tile))
+        })
     }
     fn add_patrol_group(&mut self, player: u64, group: u64) {
         crate::units::player_lists::player_op(

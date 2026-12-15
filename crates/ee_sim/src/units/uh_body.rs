@@ -22,7 +22,6 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 pub trait UnitProperties {
     fn map_tile(&mut self, x: i64, y: i64) -> u64;
     fn tile_height(&mut self, tile: u64) -> f32;
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2];
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
@@ -60,7 +59,7 @@ pub trait UnitOrders {
     fn node_makes_unit(&mut self, node: u64) -> bool;
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn town_patrol_group(&mut self, town: u64) -> u64;
+    fn patrol_origin(&mut self, town: u64, unit: u32) -> Option<(u64, [i32; 2])>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn patrol_goal(&mut self, id: u32) -> u64;
     fn load_gather_goal(&mut self, id: u32) -> u64;
@@ -161,11 +160,10 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
 
 /// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
 pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 || h.town_patrol_group(site) == 0 {
+    if site == 0 {
         return None;
     }
-    let group = h.town_patrol_group(site);
-    let [x, y] = h.tile_coordinates(unit);
+    let (group, [x, y]) = h.patrol_origin(site, unit)?;
     let nearest = h.pg_nearest(group, x, y);
     Some(if nearest != 0 { h.object_id(nearest) } else { NONE })
 }

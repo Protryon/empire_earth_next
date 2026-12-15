@@ -185,8 +185,12 @@ fn the_town_patrol_point_is_the_routes_nearest() {
         .answer(Trace::TileY, 5, 0, 0, 4)
         .answer(Trace::ObjectId, 0, 304, 0, 77);
     assert_eq!(town_patrol_point(&mut h, 5, 40), Some(77));
+    assert_eq!(h.asked(Trace::TownPatrolGroup).len(), 1);
     let mut h = Mock::default();
     assert_eq!(town_patrol_point(&mut h, 5, 0), None);
+    assert!(h.log.is_empty());
+    assert_eq!(town_patrol_point(&mut h, 5, 40), None);
+    assert_eq!(h.ops(), [Trace::TownPatrolGroup]);
 }
 
 #[test]
@@ -479,9 +483,6 @@ impl UnitProperties for Mock {
         self.record(Trace::TileHeight, 0, tile, 0, 0);
         self.floats.get(&Trace::TileHeight).copied().unwrap_or_default()
     }
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
-        [self.record(Trace::TileX, unit.into(), 0, 0, 0) as i32, self.record(Trace::TileY, unit.into(), 0, 0, 0) as i32]
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
     }
@@ -582,8 +583,18 @@ impl UnitOrders for Mock {
     fn load_valid(&mut self, goal: u64) -> bool {
         self.record(Trace::LoadValid, 0, goal, 0, 0) != 0
     }
-    fn town_patrol_group(&mut self, town: u64) -> u64 {
-        self.record(Trace::TownPatrolGroup, 0, town, 0, 0) as u64
+    fn patrol_origin(&mut self, town: u64, unit: u32) -> Option<(u64, [i32; 2])> {
+        let group = self.record(Trace::TownPatrolGroup, 0, town, 0, 0) as u64;
+        if group == 0 {
+            return None;
+        }
+        Some((
+            group,
+            [
+                self.record(Trace::TileX, unit.into(), 0, 0, 0) as i32,
+                self.record(Trace::TileY, unit.into(), 0, 0, 0) as i32,
+            ],
+        ))
     }
     fn add_patrol_group(&mut self, player: u64, group: u64) {
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);

@@ -278,10 +278,21 @@ mod live {
             if town == 0 {
                 return;
             }
-            let Some(patrol) = crate::astar::objects::with_town_fields(town, |t| t.mPatrolGroup).flatten() else {
+            // Scenario actions use the saved unit's complex part, even if its
+            // RTS id is shadowed in the command registry during a reload.
+            let Some((patrol, tile)) = world_views::read_saved_unit(id as i32, |world, handle| {
+                let patrol = world.towns().get(town)?.town.mPatrolGroup?;
+                let tile = world
+                    .units()
+                    .get_by_handle(handle)
+                    .and_then(|unit| unit.unit.mComplexUnit)
+                    .and_then(|cid| world.units().get(cid))
+                    .map(|u| (u.rts.mTileX, u.rts.mTileY))
+                    .unwrap_or_default();
+                Some((patrol, tile))
+            }) else {
                 return;
             };
-            let tile = read_complex(world_unit(id), |_, _, u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
             let target = crate::units::patrol_group::ee_units_pg_nearest(patrol.to_raw(), tile);
             if target == 0 {
                 return;
