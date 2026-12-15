@@ -1225,10 +1225,8 @@ impl Update {
                 crate::units::tile_sight_host::explore_unseen(player);
             }
             trace_start(&cp, scripts.catalog);
-            let mut regroup_islands = false;
-            scripts.owner.write(std::panic::Location::caller(), &mut |world| {
-                regroup_islands = PlayerTimers::StartIslandExpansion(player).apply_in(world);
-            });
+            let regroup_islands =
+                scripts.owner.update(|world| PlayerTimers::StartIslandExpansion(player).apply_in(world));
             if regroup_islands {
                 regroup(&cp);
             }
@@ -1250,12 +1248,19 @@ impl Update {
             if let Some(CivilizationChoice { scope, file }) = choice {
                 if let Some(name) = file {
                     // As before, remember the selection even if the file couldn't be loaded.
-                    cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));
+                    scripts.owner.update(|w| {
+                        w.player_by_handle_mut(player)
+                            .expect("registered player")
+                            .names
+                            .mCivilizationFile
+                            .assign_bytes(name)
+                    });
                 }
                 scope.i(ops::civ_hash(&civ_name(&cp)) as i32 as i64);
             }
             let extra = cp.cheat_on(ops::CHEAT_EXTRA);
-            cp.with_player_mut(|p| {
+            scripts.owner.update(|w| {
+                let p = w.player_by_handle_mut(player).expect("registered player");
                 let bonus =
                     if extra { p.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
                 let caps = &mut p.saved.mResourceCaps;
@@ -1264,26 +1269,43 @@ impl Update {
                 p.computer_mut().expect("computer player").fields.mIsStarted = true;
             });
         }
-        let can_update = super::Owner::Player(player)
-            .read(|w, owner| !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some())
-            .unwrap_or(false);
+        let can_update = scripts.owner.inspect(|w| {
+            w.player_by_handle(player).is_some_and(|owner| {
+                !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some()
+            })
+        });
         if can_update {
             let outer = trace_manager(&cp, "next");
             next_update(&cp, time, scripts);
             trace_manager(&cp, outer);
         }
         // the list read again at every step: the host's kill reaches the player
-        let kills = cp.ctx.read_fields(|f| f.lists().kill.len());
+        let kills = scripts.owner.inspect(|world| kill_list(world, player).len());
+        let resolve = |i: usize| {
+            scripts.owner.inspect(|world| {
+                let id = kill_list(world, player)[i];
+                crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64
+            })
+        };
         for i in (0..kills).rev() {
-            let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
+            let unit = resolve(i);
             crate::units::unit_calls::game::kill(unit, true, false, false);
-            let unit = resolve(cp.ctx.read_fields(|f| f.lists().kill[i]));
+            let unit = resolve(i);
             crate::units::unit_calls::shims::dereference(unit as usize);
         }
         if profiled {
             // A debug handler may observe the schedule. Keep its old cursor
             // until the caller has restored the trace and emitted the line.
-            cp.ctx.edit_fields(|f| f.lists_mut().kill.clear());
+            scripts.owner.update(|w| {
+                w.player_by_handle_mut(player)
+                    .expect("registered player")
+                    .computer_mut()
+                    .expect("computer player")
+                    .fields
+                    .lists_mut()
+                    .kill
+                    .clear()
+            });
         } else {
             scripts.owner.write(std::panic::Location::caller(), &mut |world| {
                 crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
@@ -1293,13 +1315,8 @@ impl Update {
     }
 }
 
-/// `RTSResolveUnitID`: 0 for none (0xffffffff) or a freed unit.
-fn resolve(id: u32) -> u64 {
-    if id == 0xffff_ffff {
-        0
-    } else {
-        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
-    }
+fn kill_list(world: &crate::World, player: u64) -> &[u32] {
+    &world.player_by_handle(player).expect("registered player").computer().expect("computer player").fields.lists().kill
 }
 
 /// `Clear`: the player's, the centres deleted, not started, the placement reset, no danger zones.

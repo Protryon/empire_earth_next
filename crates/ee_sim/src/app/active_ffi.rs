@@ -21,6 +21,14 @@ pub fn active_list_in(world: &crate::World, list: StepList) -> Vec<u32> {
     list.ids(&world.active_lists, &world.update_order).to_vec()
 }
 
+/// The state dump uses each live record's ID and zero for missing list entries.
+pub fn active_record_ids_in(world: &crate::World, list: StepList) -> Vec<u32> {
+    list.ids(&world.active_lists, &world.update_order)
+        .iter()
+        .map(|&id| crate::units::ffi::resolve_unit_in(world, id).map_or(0, |unit| unit.rts.mUnitID))
+        .collect()
+}
+
 /// Preserve every list slot, including missing and invalidated handles.
 pub fn active_handles_in(world: &crate::World, list: StepList) -> Vec<u64> {
     list.ids(&world.active_lists, &world.update_order)

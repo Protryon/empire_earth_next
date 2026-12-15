@@ -425,7 +425,7 @@ pub mod game {
         }
 
         fn by_id(&self, id: u32) -> u64 {
-            self.owner.inspect(|world| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+            self.owner.inspect(|world| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64)
         }
 
         fn view_of<R>(&self, id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
@@ -539,7 +539,7 @@ pub mod game {
             crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, self.by_id(unit))
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             if object == 0 {
                 return None;
             }
@@ -761,7 +761,7 @@ pub mod game {
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             crate::units::goals::set_goal(
                 object,
                 goal.as_ptr() as usize as u64,
@@ -826,7 +826,7 @@ pub mod game {
             target: u32,
         ) {
             let node = uh::ResearchQueries::tech_node(&mut UhGame(self.owner), player.0 as u64, i64::from(technology));
-            let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
+            let target = self.by_id(target);
             crate::units::ag::split_calamity_casters(
                 &mut AgGame(self.markers),
                 group.0 as u64,
@@ -865,7 +865,7 @@ pub mod game {
             crate::combat::cg_query::ee_units_cgq_is_seen_by(self.by_id(unit), player.0 as u64, true)
         }
         fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             if object == 0 {
                 return false;
             }
@@ -926,7 +926,7 @@ pub mod game {
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
             crate::units::goals::change_timer(
-                crate::units::goal_spec::resolve(unit),
+                self.by_id(unit),
                 queue as usize,
                 crate::units::goals::TimerUpdate::Restart { delay: ms as i32 },
             );
@@ -968,11 +968,11 @@ pub mod game {
             self.view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType)).unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
+            crate::units::goals::clear_queue(self.by_id(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             use crate::units::host_fwd::p;
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             let atc = crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.inspect_target(|target| {
                 let idx = target
                     .unit()?
@@ -988,7 +988,7 @@ pub mod game {
         }
         fn unit_refresh_goals(&mut self, unit: u32) {
             // RefreshGoals, then RefreshActiveGoal (goals.rs)
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             crate::units::goals::refresh_both(object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
@@ -1024,7 +1024,7 @@ pub mod game {
             goal_from_u64(crate::units::goal_spec::clone(goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            let object = crate::units::goal_spec::resolve(unit);
+            let object = self.by_id(unit);
             crate::units::goals::set_goal(object, goal.0 as usize as u64, false, 0, &mut crate::units::goals::Goals);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {

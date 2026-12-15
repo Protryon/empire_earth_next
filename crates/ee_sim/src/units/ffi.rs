@@ -112,12 +112,17 @@ pub enum UnitLookup {
 }
 
 impl UnitLookup {
+    /// Use this world's registry, including its temporary reload mappings.
+    pub fn resolve_in(self, world: &crate::World, id: u32) -> usize {
+        world.unit_ids.resolve(id, self)
+    }
+
     /// Zero is the missing handle, including the unassigned ID.
     pub fn resolve(self, id: u32) -> usize {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return 0;
         }
-        crate::world::game_hooks::with_world(|world| world.unit_ids.resolve(id, self))
+        crate::world::game_hooks::with_world(|world| self.resolve_in(world, id))
     }
 }
 
@@ -298,7 +303,9 @@ mod tests {
         a.unit_ids.register(1, 123);
         b.unit_ids.register(1, 456);
         assert!(a.unit_ids.unregister(1, 123));
-        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 123);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, 1), 123);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, 1), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, 1), 456);
         a.clear();
         assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 0);
         assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), 456);

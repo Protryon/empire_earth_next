@@ -119,15 +119,6 @@ pub fn plan(
     })
 }
 
-/// A unit's object by id (`RTSResolveUnitID`: none for the null id).
-#[cfg(not(test))]
-pub(crate) fn resolve(id: u32) -> u64 {
-    if id == EE_UNIT_ID_NONE {
-        return 0;
-    }
-    crate::units::ffi::UnitLookup::Live.resolve(id) as u64
-}
-
 /// Resolve the complete plan under the caller's borrow. Looking the unit up
 /// through the host here would re-enter the world for each goal argument.
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
