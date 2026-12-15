@@ -88,21 +88,7 @@ pub(crate) fn template_construct<C: Cpp + ?Sized>(c: &mut C, t: usize) {
 
 /// `Init(data)` 0x27c489: the numbers from the record, the graphic effects (referenced) and the media by index.
 pub(crate) fn template_init<C: Cpp + ?Sized>(c: &mut C, t: usize, d: &EeAreaEffectData) -> bool {
-    area_records().templates.update(t, |record| ae::template_init(&mut record.fields, d));
-    if d.mGraphicEffect > 0 {
-        let effect = c.ae_graphic_effect_get(d.mGraphicEffect);
-        c.aet_set_effect(t, effect);
-        if effect != 0 {
-            c.ae_graphic_effect_reference(effect);
-        }
-    }
-    if d.mGraphicEffect18 > 0 {
-        let effect = c.ae_graphic_effect_get(d.mGraphicEffect18);
-        c.aet_set_effect18(t, effect);
-        if effect != 0 {
-            c.ae_graphic_effect_reference(effect);
-        }
-    }
+    area_records().init_template_effects(ee_sim::ids::AreaTemplateHandle::from_raw(t).expect("live area template"), d);
     let media = if d.mMedia > 0 { c.ae_media_get(d.mMedia) } else { 0 };
     c.aet_set_media(t, media);
     true
@@ -241,13 +227,11 @@ mod tests {
         };
         d.mRadius = 3.0;
         let mut fake = Fake::default();
-        fake.answer("ae_graphic_effect_get", &[0]);
         fake.answer("ae_media_get", &[70]);
         assert!(template_init(&mut fake, t, &d));
         assert_eq!(tfields(t).mRadius, 3.0);
-        assert!(fake.calls().ends_with(&format!(
-            "ae_graphic_effect_get(5)\naet_set_effect18({t}, 0)\nae_media_get(7)\naet_set_media({t}, 70)"
-        )));
+        assert!(area_records().templates.read(t, |row| row.links.mGraphicEffect18.is_none()));
+        assert!(fake.calls().ends_with(&format!("ae_media_get(7)\naet_set_media({t}, 70)")));
     }
 
     #[test]

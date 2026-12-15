@@ -214,7 +214,6 @@ mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::apply_player_civilization;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
-    pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
@@ -408,16 +407,10 @@ pub(crate) fn ga(
             #[cfg(not(test))]
             {
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-                let geff = sys::ee_gfx_geffect_get(i[0] as u32);
                 let mut handle = i[1] as u32;
-                crate::gamecpp::fx_world::ee_gamecpp_fw_unit_to_point(
-                    crate::gamecpp::fx_world::current(),
-                    p as *mut c_void,
-                    &pt,
-                    geff,
-                    &mut handle,
-                    0,
-                );
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::ffi_manager::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
+                });
                 i[1] = i64::from(handle);
             }
             0

@@ -38,6 +38,7 @@ impl Default for SharedWorld {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
         let areas = Arc::new(AreaRecords::default());
+        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
@@ -51,7 +52,7 @@ impl Default for SharedWorld {
             log: Default::default(),
             models: Default::default(),
             collision: Default::default(),
-            environment: Default::default(),
+            environment,
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),

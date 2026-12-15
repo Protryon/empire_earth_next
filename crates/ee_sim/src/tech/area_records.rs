@@ -273,6 +273,37 @@ fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(
 }
 
 impl AreaRecords {
+    /// Populate both effect links before the game resolves the optional sound.
+    /// Only positive database indices replace an existing slot.
+    pub fn init_template_effects(&self, id: AreaTemplateHandle, data: &ae::EeAreaEffectData) {
+        self.templates.update(id.raw(), |t| ae::template_init(&mut t.fields, data));
+        for (secondary, index) in [(false, data.mGraphicEffect), (true, data.mGraphicEffect18)] {
+            if index <= 0 {
+                continue;
+            }
+            let effect = AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32));
+            self.templates.update(id.raw(), |t| {
+                if secondary {
+                    t.links.mGraphicEffect18 = effect;
+                } else {
+                    t.links.mGraphicEffect = effect;
+                }
+            });
+            if let Some(effect) = effect {
+                self.graphic_effects.retain(effect.raw());
+            }
+        }
+    }
+
+    /// Capture the links against the effect table that owns this template,
+    /// without keeping either lock while the caller writes output.
+    pub fn capture_template(&self, id: AreaTemplateHandle) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
+        let (fields, links) = self.templates.read(id.raw(), |t| (t.fields, t.links));
+        let indices = [links.mGraphicEffect, links.mGraphicEffect18]
+            .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e.raw()) as i32));
+        (fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.mMedia))
+    }
+
     /// Snapshot the active list without holding the manager lock across unit
     /// reads or continent queries. Preserve the first match in manager order.
     pub fn find(
@@ -821,6 +852,9 @@ mod tests {
         let sound = AreaMediaHandle::from_raw(8).unwrap();
         let links = EeAreaEffectTemplateLinks { mGraphicEffect: None, mGraphicEffect18: Some(g), mMedia: Some(sound) };
         records.templates.update(template.raw(), |r| r.links = links);
+        let (_, indices, media) = records.capture_template(template);
+        // The empty table uses count (0) for an unknown non-null handle.
+        assert_eq!((indices, media), ([-1, 0], 8));
         let events = RefCell::new(Vec::new());
         let record = |op| events.borrow_mut().push(Some(op));
         // The output may mutate the template without changing this traversal.
@@ -944,14 +978,19 @@ mod tests {
         a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
         let owned = std::sync::Arc::downgrade(&a.shared());
+        let catalog = std::sync::Arc::downgrade(&a.shared().graphic_effects);
         a.update(|world| {
             assert!(std::sync::Arc::ptr_eq(&areas.graphics, &world.shared.graphics));
             assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.graphic_effects));
             assert!(std::sync::Arc::ptr_eq(&areas.sounds, &world.shared.sounds));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.environment.graphic_effects));
         });
         drop(a);
         assert!(owned.upgrade().is_none());
         assert!(!std::sync::Arc::ptr_eq(&areas.graphics, &b.areas().graphics));
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphic_effects, &b.shared().environment.graphic_effects));
+        drop(areas);
+        assert!(catalog.upgrade().is_none());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Default)]
 pub struct Environment {
+    pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub calamities: Arc<Calamities>,
     storms: RwLock<Storms>,
 }
@@ -43,6 +44,10 @@ impl StormArea {
 }
 
 impl Environment {
+    pub(super) fn with_effects(graphic_effects: Arc<super::graphic_effects::GraphicEffects>) -> Self {
+        Self { graphic_effects, ..Default::default() }
+    }
+
     pub fn install_manager(&self, manager: usize) {
         self.storms.write().unwrap().current = manager;
     }

@@ -473,22 +473,6 @@ pub(crate) fn set_player_color(pl: P, color_index: usize) {
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }
 
-/// Loads graphic effect table entry `index` (`EEGraphicEffect::Load`).
-pub(crate) fn gfx_effect_load(index: u32, on_demand: bool) {
-    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-    if eff != 0 {
-        crate::preload_media::effect_load(eff, on_demand);
-    }
-}
-
-/// Unloads graphic effect table entry `index` (`EEGraphicEffect::Unload`).
-pub(crate) fn gfx_effect_unload(index: u32) {
-    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-    if eff != 0 {
-        crate::preload_media::effect_unload(eff);
-    }
-}
-
 /// Writes `bytes` to a C `FILE*` stream (`fwrite`).
 pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     if file != 0 && !bytes.is_empty() {
