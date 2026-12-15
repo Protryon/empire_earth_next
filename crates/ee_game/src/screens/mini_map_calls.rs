@@ -64,16 +64,8 @@ pub(crate) fn hud_target(
 }
 
 /// Recompute the bounds and transformation when a map is installed.
-pub(crate) fn update_map(c: &mut impl Cpp, installed: bool) {
-    if !installed {
-        return;
-    }
-    let mut u = EeScreensMiniMapUpdate {
-        width: c.mm_map_width(),
-        height: c.mm_map_height(),
-        size: c.mm_map_size(),
-        ..Default::default()
-    };
+pub(crate) fn update_map(c: &mut impl Cpp, dimensions: Option<EeScreensMiniMapUpdate>) {
+    let Some(mut u) = dimensions else { return };
     for (k, (row, column)) in MM_ENTRIES.into_iter().enumerate() {
         u.map_to_pixel[k] = c.mm_update_map_to_pixel(row, column);
     }
@@ -87,7 +79,7 @@ pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     pub fn ee_screens_mm_update() {
-        super::update_map(&mut Ffi, crate::rts::minimap::installed())
+        super::update_map(&mut Ffi, crate::rts::minimap::installed().then(crate::screens::uit_direct::map_dimensions))
     }
 }
 

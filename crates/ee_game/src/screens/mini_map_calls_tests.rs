@@ -6,12 +6,13 @@ use crate::screens::game_cpp::Fake;
 #[test]
 fn the_update() {
     let mut f = Fake::default();
-    update_map(&mut f, false);
+    update_map(&mut f, None);
     assert!(f.log.is_empty());
-    update_map(&mut f, true);
+    f.answer("mm_update_map_to_pixel", &[1, 0, 0, 0, 1, 0]);
+    update_map(&mut f, Some(EeScreensMiniMapUpdate { width: 32, height: 48, size: 80, ..Default::default() }));
     let calls = f.calls();
-    assert!(calls.starts_with("mm_map_width()\nmm_map_height()\nmm_map_size()\nmm_update_map_to_pixel(0, 0)"));
-    assert!(calls.contains("mm_set_bounds("));
+    assert!(calls.starts_with("mm_update_map_to_pixel(0, 0)"));
+    assert!(calls.contains("mm_set_bounds(0.5, 48.5, 79.5, 31.5)"), "{calls}");
     assert!(calls.ends_with("mm_set_transformation()"));
 }
 
