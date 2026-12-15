@@ -8,6 +8,7 @@ use core::ffi::c_void;
 use crate::screens::uit_globals::sound_manager;
 use ee_sim::world::game_hooks::area_records;
 
+use super::hud_views::dispatch;
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -15,7 +16,7 @@ use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
-use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead};
 
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
@@ -48,15 +49,12 @@ fn token() -> WorldRead {
 
 /// `gWorld.mPlayers[index]` (0: an empty slot or no world).
 fn player_handle(index: i64) -> usize {
-    crate::gamecpp::records::PlayerRoster::capture().at(index)
-}
-
-fn current_player(t: &WorldRead) -> Option<PlayerView<'_>> {
-    PlayerView::of(t, current_player_handle() as u64)
+    let Ok(index) = usize::try_from(index) else { return 0 };
+    dispatch(|screen| screen.live.and_then(|w| w.player(index)).map_or(0, |p| p.handle() as usize))
 }
 
 fn current_player_handle() -> usize {
-    crate::gamecpp::map::local_player()
+    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize))
 }
 
 /// The unit `handle`'s view handed to `f` (`default` for 0).
@@ -71,8 +69,7 @@ fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -
 /// The save reader normalizes each flag to a Rust bool. Copy the requested value
 /// before the player view expires, using the original fallback for an empty slot.
 fn read_current_saved<R: Default>(read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
-    let t = token();
-    current_player(&t).map(|p| read(&p.player().saved)).unwrap_or_default()
+    dispatch(|screen| screen.live.and_then(|w| w.current_player()).map(|p| read(&p.player().saved)).unwrap_or_default())
 }
 
 /// `gWorld.GetCurrentPlayer()`.
@@ -82,12 +79,12 @@ pub(crate) fn cbh_current_player() -> usize {
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
 pub(crate) fn cbh_player_id() -> u8 {
-    crate::gamecpp::records::PlayerRoster::capture().current_index as u8
+    super::hud_views::current_player_index() as u8
 }
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn cbh_num_players() -> u32 {
-    crate::gamecpp::records::PlayerRoster::capture().count
+    dispatch(|screen| screen.live.map_or(0, |w| w.num_players() as u32))
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen`.
@@ -152,7 +149,13 @@ pub(crate) fn aec_cloaked(unit: usize) -> bool {
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
 pub(crate) fn civh_first_unit(player: i32) -> usize {
-    aec_first_unit(player_handle(player as i64))
+    dispatch(|screen| {
+        screen
+            .live
+            .and_then(|w| w.player(player as usize))
+            .and_then(|p| p.first_unit())
+            .map_or(0, |u| u.handle() as usize)
+    })
 }
 
 /// Recompute the player's area effects after changing its civilization.
@@ -191,7 +194,7 @@ pub(crate) fn aeh_player(index: i32) -> usize {
 
 /// `gWorld.mInCinematic`.
 pub(crate) fn aeh_in_cinematic() -> bool {
-    crate::gamecpp::records::PlayerRoster::capture().cinematic
+    dispatch(|screen| screen.in_cinematic())
 }
 
 /// `player->mEnemies[other->mPlayerID] != 0`.
@@ -345,12 +348,10 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 fn read_options<R>(
     read: impl FnOnce(ee_sim::world::view::Record<'_, ee_sim::app::options_fields::EeAppOptionsFields>) -> R,
 ) -> Option<R> {
-    let t = token();
-    let options = WorldView::global(&t)?.game_options();
-    if options.ptr().is_null() {
-        return None;
-    }
-    Some(read(options))
+    dispatch(|screen| {
+        let options = screen.live?.game_options();
+        (!options.ptr().is_null()).then(|| read(options))
+    })
 }
 
 /// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.

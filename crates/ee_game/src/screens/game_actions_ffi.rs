@@ -405,25 +405,6 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
     })
 }
 
-fn migration_fields(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> [i64; 4] {
-    let local = i64::from(player.map(|p| p.handle()) == current);
-    let Some(player) = player else { return [0, 0, 0, local] };
-    let p = player.player();
-    [i64::from(p.rts.mSlot), i64::from(p.fields.mBehindFirewall), i64::from(!p.objects.mHumanPlayer.is_null()), local]
-}
-
-#[test]
-fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
-    use ee_sim::world::{player::Player, PlayerView};
-    assert_eq!(migration_fields(None, None), [0, 0, 0, 1]);
-    assert_eq!(migration_fields(None, Some(4)), [0, 0, 0, 0]);
-    let mut p = Player::default();
-    p.rts.mSlot = 0xfe;
-    p.fields.mBehindFirewall = true;
-    let view = PlayerView::from_player(&p);
-    assert_eq!(migration_fields(Some(view), Some(view.handle())), [0xfe, 1, 0, 1]);
-}
-
 /// The current player's technologies (the tree is Rust's: tech_tree objects.rs): `gUnitClassTable[the node i1's
 /// mData->mUnitClass]`, the node i1's `Contains(i2)`. None for the other keys.
 fn tech(world: &ee_sim::world::WorldView<'_>, key: u32, i: &[i64; 8]) -> Option<i64> {
