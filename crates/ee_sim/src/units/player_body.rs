@@ -1338,10 +1338,7 @@ pub mod game {
             native::PlayerEdit::ResetControls { player }.apply();
         }
         fn atc_delete(&mut self, player: u64, index: usize) {
-            if let Some(id) = with_player(player, |p| p.objects.mAirTraffic[index]).flatten() {
-                crate::units::atc::delete(id);
-            }
-            with_player_mut(player, |pl| pl.objects.mAirTraffic[index] = None);
+            crate::units::atc::delete(player, index);
         }
         fn atc_repair(&mut self, player: u64, index: usize) -> i32 {
             with_player(player, |p| p.objects.mAirTraffic[index])
