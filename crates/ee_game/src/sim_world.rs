@@ -275,6 +275,7 @@ pub fn is_locked_on_current_thread() -> bool {
 /// Thread-bound access to the published game records. The token and all views
 /// borrowed from it expire before the corresponding lock can be released.
 pub(crate) struct WorldScope {
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     token: ee_sim::world::WorldRead,
     _guard: Option<AccessMode>,
 }
@@ -331,7 +332,13 @@ impl WorldScope {
     }
 
     fn new(guard: Option<AccessMode>) -> Self {
-        Self { token: ee_sim::world::WorldRead::begin(), _guard: guard }
+        Self { token: ee_sim::world::WorldRead::begin(), shared: shared(), _guard: guard }
+    }
+
+    /// Keep the active media library alive without borrowing the unit
+    /// arena across a renderer or game callback.
+    pub(crate) fn effects(&self) -> ee_render::gfx::effect_reads::EffectScope<'_> {
+        ee_render::gfx::effect_reads::EffectScope { world: &self.token, session: &self.shared }
     }
 
     pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {
