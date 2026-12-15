@@ -421,9 +421,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn scenario_game(&mut self, _unit: u64) -> bool {
         scenario_game() != 0
     }
-    fn random(&mut self, _unit: u64) -> f32 {
-        crate::units::uc_view::physics_generate()
-    }
     fn transport_class(&mut self, unit: u64) -> u64 {
         transport_class(unit)
     }
