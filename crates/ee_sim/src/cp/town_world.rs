@@ -56,10 +56,8 @@ pub(crate) mod game {
     use super::super::town::{EeTownFields, EeTownUnit, Point};
     use super::*;
     use crate::cp::read_unit;
-    use crate::units::patrol_group::{
-        ee_units_pg_new, game_dereference, game_set_points, reference_matching, set_town_patrol,
-    };
-    use crate::units::player_lists::{player_op, ListOp, PlayerList};
+    use crate::units::patrol_group::{game_dereference_matching, game_set_points, reference, TownPatrol};
+    use crate::units::player_native::PlayerMutation;
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
     fn area_tile(unit: u64, complex: bool) -> (i32, i32) {
@@ -101,12 +99,7 @@ pub(crate) mod game {
         })
     }
     pub(crate) fn new_patrol(f: &mut EeTownFields) {
-        let g = ee_units_pg_new();
-        f.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(g);
-        set_town_patrol(g, true);
-        let player = f.mPlayer.raw() as u64;
-        // mPlayer->AddPatrolGroup(mPatrolGroup)
-        player_op(player, PlayerList::Patrols, ListOp::Add(g));
+        f.mPatrolGroup = Some(TownPatrol(f.mPlayer.raw() as u64).apply());
     }
     pub(crate) fn set_patrol(f: &EeTownFields, points: &[Point]) {
         let player = f.mPlayer.raw() as u64;

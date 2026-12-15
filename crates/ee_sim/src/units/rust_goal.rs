@@ -557,6 +557,7 @@ impl BodySnapshot {
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Path(crate::units::location::PathEdit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -573,6 +574,7 @@ impl GoalUpdate {
     fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> BodySnapshot {
         use crate::world::GoalKind;
         match self {
+            Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -1013,9 +1015,6 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new()
-    }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
     }

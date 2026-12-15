@@ -338,8 +338,8 @@ impl UuHost for Mock {
     fn is_human(&mut self, _player: u64) -> bool {
         false
     }
-    fn unit_set_contains(&mut self, _unit_type: u32, _set: i32) -> bool {
-        false
+    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        (self.unit(obj), false)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         (0..self.units.len())
@@ -823,6 +823,19 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     linked.complex.mPreviousPart = Some(id);
 
     let utility = unit_record(&world, obj);
+    let mut placed = UnitClass::new();
+    placed.fields.mOverlapUnitSet = 2;
+    world.unit_classes_mut().insert(ClassId::new(4), placed);
+    assert!(!inspect_unit(&world, obj, Some(Overlap::Class(4))).1);
+    for _ in 0..2 {
+        crate::app::unit_sets::load_record_in(&mut world, &[0; 184]);
+    }
+    let mut row = [0; 184];
+    row[0x68] = 2;
+    crate::app::unit_sets::load_record_in(&mut world, &row);
+    assert!(inspect_unit(&world, obj, Some(Overlap::Class(4))).1);
+    assert!(inspect_unit(&world, obj, Some(Overlap::Set(2))).1);
+    assert!(!inspect_unit(&world, obj, Some(Overlap::Set(-1))).1);
     let bookkeeping = unit_info(&world, obj);
     assert_eq!(utility.player_id, 2);
     assert_eq!(utility.complex, cx);

@@ -127,16 +127,12 @@ pub fn ee_units_location_goal_of(goal: u64) -> EeUnitsLocationGoal {
 }
 
 pub fn set_group_movement(goal: u64, group_movement: bool) {
-    crate::units::location::PathEdit::Movement(group_movement).apply(goal);
-}
-
-pub fn set_group_path_state(goal: u64, group_path_state: u8) {
-    crate::units::location::PathEdit::GroupState(group_path_state).apply(goal);
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Movement(group_movement)).apply(goal);
 }
 
 /// `SetLocation(point)`: the record's location.
 pub fn ee_units_location_goal_set_point(goal: u64, x: f32, y: f32, z: f32) {
-    crate::units::location::PathEdit::Point([x, y, z]).apply(goal);
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point([x, y, z])).apply(goal);
 }
 
 /// The location goal's point by value (`EEUGRust::GetLocation`).
@@ -199,7 +195,8 @@ pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
 pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
     if goal != 0 {
-        crate::units::location::PathEdit::MovementPoint([x, y, z]).apply(goal);
+        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint([x, y, z]))
+            .apply(goal);
     }
 }
 
@@ -337,7 +334,7 @@ mod tests {
             EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
         );
         set_group_movement(g, true);
-        set_group_path_state(g, 7);
+        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7)).apply(g);
         ee_units_location_goal_set_point(g, 4.0, 5.0, 6.0);
         let r = ee_units_location_goal_of(g);
         assert_eq!(r.location, [4.0, 5.0, 6.0]);
