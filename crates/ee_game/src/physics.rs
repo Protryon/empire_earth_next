@@ -1058,19 +1058,16 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
             unit = hp(O::UnitNext, unit, &[]);
         }
     }
-    for i in 0..num_players() {
-        let player = player_at(i);
-        if flags & 0x200 != 0 {
-            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| groups.checksum())
-                .expect("live player in synchronization checksum");
+    if flags & (0x200 | 0x40) != 0 {
+        for i in 0..num_players() {
+            let player = player_at(i);
+            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
+                let selection = if flags & 0x200 != 0 { groups.checksum() } else { 0 };
+                let traffic = if flags & 0x40 != 0 { groups.air_traffic_checksum() } else { 0 };
+                selection.wrapping_add(traffic)
+            })
+            .expect("live player in synchronization checksum");
             sum = sum.wrapping_add(contribution);
-        }
-        if flags & 0x40 == 0 {
-            continue;
-        }
-        for k in 0..4 {
-            let atc = objects(player).mAirTraffic[k].map_or(0, ee_sim::units::atc::ee_units_atc_checksum);
-            add(&mut sum, atc as i64);
         }
     }
     let r = p;

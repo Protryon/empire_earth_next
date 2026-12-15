@@ -395,7 +395,8 @@ fn the_checksum_and_the_dump_read_every_entry() {
     queue_request(p, &mut w, u(2), u(11), 0);
     p.with(|a| a.used_cargo = 3);
     let ids = 0x1001 + 0x1002 + 0x1003 + 0x100a + 1 + 0x100b;
-    assert_eq!(checksum(p, &mut w), 24 + 3 + ids);
+    let queues = p.with(|atc| atc.clone());
+    assert_eq!(queues.checksum_with(|unit| unit.raw() as u32 + 0x1000), 24 + 3 + ids);
     let mut lines = Vec::new();
     dump(p, &mut w, |line| lines.push(line));
     assert_eq!(lines.len(), 7);

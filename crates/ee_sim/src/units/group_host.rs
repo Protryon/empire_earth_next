@@ -115,6 +115,21 @@ impl go::GroupRecords for crate::World {
         self.player_by_handle(player).map_or(&[], |p| p.objects.upgrades.as_slice())
     }
 
+    fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
+        self.player_by_handle(player)
+            .map(|pl| go::PlayerGroupSlots {
+                active: pl.objects.mActiveGroup.raw() as u64,
+                selected: pl.objects.mSelectedGroup.raw() as u64,
+                hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
+            })
+            .unwrap_or_default()
+    }
+    fn player_groups(&self, player: u64, list: go::GroupList) -> &[u64] {
+        self.player_by_handle(player)
+            .and_then(|p| p.group_lists.as_ref())
+            .expect("live player for group lists")
+            .get(list)
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         let p = WorldView::from_world(self)?.current_player()?;
         Some((p.handle(), p.selected_group_handle()))
@@ -232,14 +247,6 @@ impl GroupHost for GameGroups {
             ui.saved_group(i64::from(index));
         }
     }
-    fn player_group_slots(&mut self, player: u64) -> go::PlayerGroupSlots {
-        crate::units::player::with_player(player, |pl| go::PlayerGroupSlots {
-            active: pl.objects.mActiveGroup.raw() as u64,
-            selected: pl.objects.mSelectedGroup.raw() as u64,
-            hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
-        })
-        .unwrap_or_default()
-    }
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
         let Ok(index) = usize::try_from(index) else { return 0 };
         crate::units::player::with_player(player, |pl| {
@@ -249,9 +256,6 @@ impl GroupHost for GameGroups {
     }
     fn player_id(&mut self, player: u64) -> u32 {
         with_player(player, |p| p.id()).unwrap_or(0)
-    }
-    fn player_groups(&mut self, player: u64, list: go::GroupList) -> Vec<u64> {
-        with_lists(player, |l| l.get(list).to_vec())
     }
     fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
         with_lists(player, |l| l.get_mut(list).clear())
