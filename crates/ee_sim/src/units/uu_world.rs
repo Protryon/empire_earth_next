@@ -401,15 +401,13 @@ pub fn within_reach<H: UuWorld + ?Sized>(h: &mut H, unit: u64, target: u64, at: 
 
 /// `EEIsFootprintVisibleTo` (0x24793c): whether the player sees a tile of the unit's footprint (its own tile for a
 /// one-tile unit); false without a map.
-pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: u64, player: u64) -> bool {
-    let map = h.map();
+pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, player: u64) -> bool {
     if map == 0 {
         return false;
     }
-    let u = h.unit(unit);
-    if UuView(u).class().tile_size() > 1 {
+    if unit.class().tile_size() > 1 {
         let mut tiles = Vec::new();
-        footprint_tiles(h, unit, &mut tiles);
+        crate::units::uu::footprint_from(h, unit, &mut tiles);
         let mut result = false;
         for t in tiles {
             if result {
@@ -420,7 +418,7 @@ pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: u64, player: u64) 
         }
         result
     } else {
-        u.tile != 0 && h.tile_visible_to(u.tile, player)
+        unit.0.tile != 0 && h.tile_visible_to(unit.0.tile, player)
     }
 }
 
@@ -461,8 +459,7 @@ pub fn unit_angle<H: UuHost + ?Sized>(h: &mut H, from: u64, to: u64) -> f32 {
 /// `EEGetEscapePoint` (0x246254): where a computer player's unit flees its attackers: the middle of the widest gap
 /// between them (sorted by angle, MSVC's sort), pushed out to its reach; else (one attacker, or the gap's point off
 /// the map) a step of half its sight away from the first attacker. `out` is left alone without attackers.
-pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 2]) -> bool {
-    let complex = h.unit(unit).complex;
+pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, complex: u64, out: &mut [f32; 2]) -> bool {
     let reach = lrintf(h.line_of_sight(complex));
     let mut attackers: Vec<(u64, f32)> = enemies_around(h, unit).into_iter().map(|a| (a, 0.0)).collect();
     if attackers.is_empty() {
@@ -530,8 +527,7 @@ pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 2
 
 /// `EEAddToFootprintTiles` (0x24caef, `add`) / `EERemoveFromFootprintTiles` (0x24d946): the unit in (or out of) the
 /// unit list of every tile of its footprint, its own tile first.
-pub fn footprint_link<H: UuWorld + ?Sized>(h: &mut H, unit: u64, add: bool) {
-    let u = view(h, unit);
+pub fn footprint_link<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add: bool) {
     let size = u.class().tile_size();
     let (x, y) = (u.tile_x(), u.tile_y());
     let map = h.map();
@@ -581,8 +577,7 @@ pub fn clear_under_building<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, size
 /// `EEAddBuildingRegion` (0x24c8bc, `add`) / `EERemoveBuildingRegion` (0x24d779): the fortress in (or out of) the
 /// unit regions under its footprint; once entered outside a load, the ambient units under it and its linked pieces
 /// are cleared (not for a naval or space building with air traffic).
-pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, add: bool) {
-    let u = view(h, unit);
+pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add: bool) {
     let class = u.class();
     if !u.on_map() {
         return;

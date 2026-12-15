@@ -21,15 +21,6 @@ fn with_unit<R: Default>(unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
     crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(f).unwrap_or_default())
 }
 
-/// A unit's tile and its class's size (`GetTileX()`, `GetTileY()`, `mUnitClass->mTileSize`).
-fn foot_of(unit: u64) -> (i64, i64, i64) {
-    with_unit(unit, |u| {
-        let (x, y) = u.tile_xy();
-        let size = u.class().map_or(0, |c| i64::from(c.unit_class().fields.mTileSize));
-        (x, y, size)
-    })
-}
-
 /// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
 pub(crate) fn square_ring(
     recording: Option<&crate::app::capture::Recording>,
@@ -805,39 +796,48 @@ pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
 
 /// `EEIsFootprintVisibleTo` (62).
 pub fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
-    let n = Note::begin(62);
-    n.u(unit).pl(player);
-    let r = uu_world::footprint_visible(&mut Game, unit, player);
+    use uu::PlacementReader;
+    let (map, record, session) = super::uu_cases::read_records(|reader| {
+        (reader.map_handle(), reader.record(unit), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(62, Some(session));
+    n.i(recorded_id(&record)).pl(player);
+    let r = uu_world::footprint_visible(&mut Game, record, map, player);
     n.b(r);
     u8::from(r)
 }
 
 /// `EEGetEscapePoint` (18) (`io` left alone without attackers).
 pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
-    let n = Note::begin(18);
-    n.u(unit);
-    let r = uu_world::escape_point(&mut Game, unit, io);
+    let (record, session) = recorded_actor(unit);
+    let n = Note::for_session(18, Some(session));
+    n.i(recorded_id(&record));
+    let r = uu_world::escape_point(&mut Game, unit, record.0.complex, io);
     n.b(r).f(io[0]).f(io[1]);
     r
 }
 
-pub fn footprint_link(unit: u64, add: bool) {
-    let n = Note::begin(if add { 66 } else { 67 });
-    n.u(unit);
-    let foot = (n.on()).then(|| foot_of(unit));
-    uu_world::footprint_link(&mut Game, unit, add);
-    if let Some((x, y, size)) = foot {
-        n.foot(x, y, size);
+fn note_footprint(note: &Note, record: &uu::UuView) {
+    if let Some(class) = record.0.class_fields.as_ref() {
+        note.foot(record.tile_x().into(), record.tile_y().into(), class.mTileSize.into());
     }
 }
 
+pub fn footprint_link(unit: u64, add: bool) {
+    let (record, session) = recorded_actor(unit);
+    let n = Note::for_session(if add { 66 } else { 67 }, Some(session));
+    n.i(recorded_id(&record));
+    uu_world::footprint_link(&mut Game, unit, record, add);
+    note_footprint(&n, &record);
+}
+
 pub fn building_region(unit: u64, add: bool) {
-    let n = Note::begin(if add { 69 } else { 70 });
-    n.u(unit);
-    let foot = (add && n.on()).then(|| foot_of(unit));
-    uu_world::building_region(&mut Game, unit, add);
-    if let Some((x, y, size)) = foot {
-        n.foot(x, y, size);
+    let (record, session) = recorded_actor(unit);
+    let n = Note::for_session(if add { 69 } else { 70 }, Some(session));
+    n.i(recorded_id(&record));
+    uu_world::building_region(&mut Game, unit, record, add);
+    if add {
+        note_footprint(&n, &record);
     }
 }
 
