@@ -456,8 +456,12 @@ pub(crate) fn main_form(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
 
 /// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `mFirstUnit` list) as the hot keys see
 /// them, the aircraft's (`aircraft`) with the squared distances from `target` (the map point under the view's
-/// centre, z 0); `complexes` gets each unit's complex unit handle (the C++'s `sHotKeyUnits`, for `HK_CENTER`).
-pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Vec<u64>) -> Vec<EeScreensHotKeyUnit> {
+/// centre, z 0); `complexes` retains matching arena IDs, including empty slots, for centring.
+pub(crate) fn hot_key_units(
+    aircraft: bool,
+    target: [f32; 2],
+    complexes: &mut Vec<Option<ee_sim::ids::UnitId>>,
+) -> Vec<EeScreensHotKeyUnit> {
     use crate::gamecpp::records::{read_unit, UnitKey};
     complexes.clear();
     WorldScope::with_current(|t| {
@@ -474,7 +478,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
             for u in chain {
                 let mut r = EeScreensHotKeyUnit { unit_id: u.rts.mUnitID, ..Default::default() };
                 let complex = u.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id));
-                complexes.push(complex.map_or(0, |c| c.handle()));
+                complexes.push(complex.and(u.unit.mComplexUnit));
                 let Some(c) = complex else {
                     out.push(r);
                     continue;
