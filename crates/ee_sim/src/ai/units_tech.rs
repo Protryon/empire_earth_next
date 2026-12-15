@@ -2,7 +2,6 @@
 //! known at the binding, so look them up by typed key, without another player lookup.
 use crate::cp::Selection;
 use crate::ids::TechNodeId;
-use crate::tech::tree_objects as to;
 
 /// The listed price comes from the node's default table. The actual
 /// price may use a producer-specific table and emits capture records.
@@ -44,8 +43,4 @@ impl Price {
 
 pub(super) fn player_node(player: &crate::world::PlayerView<'_>, tech: i32) -> Option<TechNodeId> {
     crate::tech::store::tree_get(player.player().objects.mTechnologies?, tech)
-}
-
-pub(in crate::ai) fn available(node: TechNodeId) -> bool {
-    to::is_available(node)
 }

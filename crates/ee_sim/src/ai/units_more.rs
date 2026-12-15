@@ -16,7 +16,7 @@ use std::ffi::{c_int, CStr};
 
 use super::*;
 use crate::cp::placement::PlacementMode;
-use crate::world::{NodeView, TechTreeView};
+use crate::world::TechTreeView;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Additional Lua command records
@@ -173,10 +173,6 @@ fn tree<'t>(g: &Game<'t>) -> Option<TechTreeView<'t>> {
     g.me.tech_tree()
 }
 
-fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
-    n.data()
-}
-
 /// The name of a tech into a buffer (the binding pushes it before the buffer goes)
 fn tech_name<'a>(l: LuaCtx<'_>, id: i32, buf: &'a mut [u8; 1024]) -> &'a CStr {
     let name = crate::ai::names_db::tech_name(&crate::ai::lua_host::session(l), i64::from(id));
@@ -199,9 +195,9 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 }
 
 /// `EECPUnitsPushCost`: the node's cost as the player pays it (for the class), then its listed cost scaled
-fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, n: &NodeView<'_>, unit_type: i32) {
+fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, node: crate::ids::TechNodeId, unit_type: i32) {
     l.create_table(0, 5);
-    let price = tech_ops::Price::for_player(g.me_ptr, n.node_id(), unit_type);
+    let price = tech_ops::Price::for_player(g.me_ptr, node, unit_type);
     let costs = price.paid();
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         l.push_integer(costs[i] as i64);
@@ -283,13 +279,13 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         while let Some((c, class)) = cursor.next_matching(|world, u| {
             let c = u.complex_unit_in(world)?;
             let class = c.class_in(world)?;
-            (c.hit_points() > 0 && host_ops::land_building(&class)).then_some((c, class))
-        }) {
-            let Some(node) = tree.node(class.technology()) else { continue };
-            let kind: i32 = node_data(&node).map_or(0, |d| d.mKind);
-            if kind != 4 {
-                continue;
+            if c.hit_points() <= 0 || !host_ops::land_building(&class) {
+                return None;
             }
+            let store = world.tech();
+            let node = store.tree_get(tree.tree_id(), class.technology() as i32)?;
+            (store.node_data(node)?.fields.mKind == 4).then_some((c, class))
+        }) {
             charge(l, s, COST_ID);
             l.create_table(0, 7);
             set_int(l, c"id", c.id() as i32);
@@ -320,9 +316,10 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_nil();
         return 1;
     };
-    let Some((f, category, building, transport)) = s.read(|world, _| {
+    let Some((f, category, building, transport, node)) = s.read(|world, _| {
         let c = class_at(world, unit_type)?;
-        Some((c.unit_class().fields, category_class(&c, false), is_building(&c), is_transport(&c)))
+        let node = tree(&g).and_then(|tr| world.tech().tree_get(tr.tree_id(), c.technology() as i32));
+        Some((c.unit_class().fields, category_class(&c, false), is_building(&c), is_transport(&c), node))
     }) else {
         l.push_nil();
         return 1;
@@ -334,9 +331,8 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_int(l, c"tech", f.mTechnology);
     {
         // the cost as the player pays it (0 for a class the player's tree has no node for)
-        let node = tree(&g).and_then(|tr| tr.node(i64::from(f.mTechnology)));
         l.create_table(0, 0);
-        let price = node.as_ref().map(|n| tech_ops::Price::for_player(g.me_ptr, n.node_id(), TYPE_TOWN_CENTER_L));
+        let price = node.map(|id| tech_ops::Price::for_player(g.me_ptr, id, TYPE_TOWN_CENTER_L));
         let costs = price.as_ref().map_or([0; 5], tech_ops::Price::paid);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
             l.push_integer(costs[i] as i64);
@@ -410,7 +406,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.create_table(0, 0);
         return 1;
     };
-    let mut epoch = tr.current_epoch() as i32;
+    let mut epoch = s.read(|world, _| world.tech().tree_fields(tr.tree_id()).mCurrentEpoch);
     let mut only: i32 = -1;
     opt_int(l, 1, c"epoch", &mut epoch);
     opt_int(l, 1, c"id", &mut only);
@@ -427,12 +423,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if only >= 0 {
         ids.push(only);
     } else {
-        let last = tr.epochs() - 1;
-        let mut i = (epoch as i64).min(last);
-        while i >= 0 {
-            tr.epoch_node_ids(i, &mut ids);
-            i -= 1;
-        }
+        s.read(|world, _| ids.extend(world.tech().node_keys_through(tr.tree_id(), epoch)));
     }
     let n_ids = s.with_mut(|st| {
         st.ids = ids;
@@ -446,41 +437,61 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // Classify the node's research event from the same database as its
         // fields. Neither table is reloaded during the query. Release the
         // borrow before constructing the Lua record or checking production.
-        let Some((node, d, citizen_upgrade, class, producers, first)) = s.read(|world, st| {
-            let store = world.tech();
-            let id = store.tree_get(tr.tree_id(), st.ids[k])?;
-            let data = store.node_data(id)?;
-            let fields = data.fields;
-            let citizen_upgrade = world_ops::citizen_upgrade(world, fields.mResearchedEvent as i32);
-            let class = fields.mUnitClass as i32;
-            let class = if fields.mMakesUnit && class_at(world, class).is_some() { class } else { -1 };
-            let producers = data.unit_classes().len();
-            let first = if producers > 0 { data.unit_class(0) as i32 } else { TYPE_CITIZEN };
-            Some((NodeView::of_id(g.t, id), fields, citizen_upgrade, class, producers, first))
-        }) else {
+        let Some((node, d, citizen_upgrade, class, producers, first, status, available, obsolete)) =
+            s.read(|world, st| {
+                let store = world.tech();
+                let id = store.tree_get(tr.tree_id(), st.ids[k])?;
+                let data = store.node_data(id)?;
+                let fields = data.fields;
+                let citizen_upgrade = world_ops::citizen_upgrade(world, fields.mResearchedEvent as i32);
+                let class = fields.mUnitClass as i32;
+                let class = if fields.mMakesUnit && class_at(world, class).is_some() { class } else { -1 };
+                let producers = data.unit_classes().len();
+                let first = if producers > 0 { data.unit_class(0) as i32 } else { TYPE_CITIZEN };
+                Some((
+                    id,
+                    fields,
+                    citizen_upgrade,
+                    class,
+                    producers,
+                    first,
+                    *store.fields(id),
+                    store.is_available(id),
+                    store.is_obsolete(id),
+                ))
+            })
+        else {
             continue;
         };
         l.create_table(0, 18);
         let did: i32 = d.mID;
         set_int(l, c"id", did);
         set_str(l, c"name", tech_name(l, did, &mut buf));
-        set_int(l, c"epoch", node.epoch() as i32);
+        set_int(l, c"epoch", status.mEpoch);
         set_int(l, c"kind", d.mKind);
         if class >= 0 {
             set_type_str(l, s, c"makes", class);
         }
         set_bool(l, c"counts_toward_epoch", d.mCountsTowardEpoch);
-        set_bool(l, c"researched", node.researched());
-        set_bool(l, c"available", tech_ops::available(node.node_id()));
-        set_bool(l, c"obsolete", crate::tech::tree_objects::is_obsolete(node.node_id()));
-        set_int(l, c"obsolete_epoch", node.obsolete_epoch() as i32);
+        set_bool(l, c"researched", status.mIsResearched);
+        set_bool(l, c"available", available);
+        set_bool(l, c"obsolete", obsolete);
+        set_int(l, c"obsolete_epoch", status.mObsoleteEpoch);
         l.create_table(producers as c_int, 0);
         let mut plain = false;
         let mut np: i64 = 0;
         for i in 0..producers {
-            let Some((producer, tech)) = s.read(|world, _| {
-                let producer = world.tech().node_data(node.node_id())?.unit_class(i) as i32;
-                Some((producer, class_at(world, producer)?.technology()))
+            let Some((producer, ordinary)) = s.read(|world, _| {
+                let store = world.tech();
+                let producer = store.node_data(node)?.unit_class(i) as i32;
+                let tech = class_at(world, producer)?.technology();
+                let ordinary = store
+                    .tree_get(tr.tree_id(), tech as i32)
+                    .and_then(|id| store.node_data(id))
+                    .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.mID, store.epoch_count()))
+                    && producer != TYPE_CITIZEN
+                    && producer != TYPE_CITIZEN_2;
+                Some((producer, ordinary))
             }) else {
                 continue;
             };
@@ -488,19 +499,11 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             l.push_cstr(pname.as_cstr());
             np += 1;
             l.raw_seti(-2, np);
-            if let Some(other) = tr.node(tech) {
-                if other.data().is_some()
-                    && !crate::tech::tech_ids::is_epoch_id(other.id() as i32)
-                    && producer != TYPE_CITIZEN
-                    && producer != TYPE_CITIZEN_2
-                {
-                    plain = true;
-                }
-            }
+            plain |= ordinary;
         }
         l.set_field(-2, c"producers");
         set_bool(l, c"plain_producer", plain);
-        push_cost(l, &g, &node, if class >= 0 { class } else { TYPE_CITIZEN });
+        push_cost(l, &g, node, if class >= 0 { class } else { TYPE_CITIZEN });
         let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, None);
         set_bool(l, c"producible", produce(false));
         set_bool(l, c"affordable", produce(true));
@@ -528,22 +531,28 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             let epoch = store.tree(tr.tree_id())?.epoch(index)?;
             let id = store.node_data(epoch)?.fields.mID;
             let node = store.tree_get(tr.tree_id(), id)?;
-            Some((NodeView::of_id(g.t, epoch), NodeView::of_id(g.t, node)))
+            Some((
+                *store.fields(epoch),
+                node,
+                store.node_data(node).map_or(-1, |d| d.fields.mID),
+                store.is_available(node),
+                store.fields(node).mIsResearched,
+            ))
         })
     });
-    let (Some(g), Some((e, node))) = (g.as_ref(), found) else {
+    let (Some(g), Some((e, node, id, available, researched))) = (g.as_ref(), found) else {
         l.push_nil();
         return 1;
     };
     let mut buf = [0u8; 1024];
     l.create_table(0, 8);
-    set_int(l, c"id", node.id() as i32);
-    set_str(l, c"name", tech_name(l, node.id() as i32, &mut buf));
-    set_int(l, c"required_sol", e.required_sol() as i32);
-    set_int(l, c"current_sol", e.current_sol() as i32);
-    push_cost(l, g, &node, TYPE_TOWN_CENTER_L);
-    set_bool(l, c"available", tech_ops::available(node.node_id()));
-    set_bool(l, c"researched", node.researched());
+    set_int(l, c"id", id);
+    set_str(l, c"name", tech_name(l, id, &mut buf));
+    set_int(l, c"required_sol", e.mRequiredSOL);
+    set_int(l, c"current_sol", e.mCurrentSOL);
+    push_cost(l, g, node, TYPE_TOWN_CENTER_L);
+    set_bool(l, c"available", available);
+    set_bool(l, c"researched", researched);
     1
 }
 
@@ -1014,14 +1023,19 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
                 c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0
             })
-            .map(|c| c.technology())
+            .map(|c| {
+                let id = c.technology();
+                (id, tree(&g).and_then(|tr| world.tech().tree_get(tr.tree_id(), id as i32)).is_some())
+            })
     });
-    let Some(tech) = tech.filter(|_| is_int(l, 2) && is_int(l, 3)) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some((tech, known)) = tech.filter(|_| is_int(l, 2) && is_int(l, 3)) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     let Some(map) = g.world.map().filter(|m| m.tile(x as i64, y as i64).is_some()) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
-    if tree(&g).and_then(|tr| tr.node(tech)).is_none() {
+    if !known {
         s.with_mut(|st| st.ids2.clear());
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);

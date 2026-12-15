@@ -1206,24 +1206,26 @@ pub mod game {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
         fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>) {
-            crate::units::rec::with_player(p, |v| {
-                let Some(tree) = v.tech_tree() else {
-                    return Default::default();
-                };
-                let epochs = tree.with_fields(|f| (f.mStartEpoch, f.mEndEpoch));
-                let mut ids = Vec::new();
-                for e in 0..tree.epochs() {
-                    tree.epoch_node_ids(e, &mut ids);
+            use crate::units::player::PlayerQuery;
+            struct LoadedMedia;
+            impl PlayerQuery for LoadedMedia {
+                type Output = ((i32, i32), Vec<i32>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else {
+                        return Default::default();
+                    };
+                    let store = world.tech();
+                    let fields = store.tree_fields(tree);
+                    let media = store
+                        .node_keys(tree, None)
+                        .filter_map(|id| store.tree_get(tree, id))
+                        .filter(|&n| store.fields(n).mIsUnitMediaLoaded)
+                        .filter_map(|n| store.node_data(n).map(|d| d.fields.mUnitClass))
+                        .collect();
+                    ((fields.mStartEpoch, fields.mEndEpoch), media)
                 }
-                let media = ids
-                    .iter()
-                    .filter_map(|&id| tree.node(id as i64))
-                    .filter(|n| n.fields().mIsUnitMediaLoaded)
-                    .filter_map(|n| n.data().map(|d| d.mUnitClass))
-                    .collect();
-                (epochs, media)
-            })
-            .unwrap_or_default()
+            }
+            LoadedMedia.query(p)
         }
         fn reset_tech_tree(&mut self, p: u64) {
             crate::units::player_body::reset_tech_tree(&mut crate::units::group_host::GameGroups, p);

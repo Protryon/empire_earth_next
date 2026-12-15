@@ -134,6 +134,19 @@ impl TechStore {
             .flat_map(|lists| lists.nodes.keys().copied())
     }
 
+    /// Lua lists technologies from the requested epoch back to the first.
+    /// Reverse only the epochs, preserving each epoch's ascending node keys.
+    pub fn node_keys_through(&self, tree: TechTreeId, last: i32) -> impl Iterator<Item = i32> + '_ {
+        let count = usize::try_from(last).map_or(0, |i| i + 1);
+        self.tree_fields(tree)
+            .epochs()
+            .iter()
+            .take(count)
+            .rev()
+            .filter_map(|id| self.lists(*id))
+            .flat_map(|lists| lists.nodes.keys().copied())
+    }
+
     /// Resolve a technology using this store's epoch catalogue.
     pub fn tree_get(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
         self.tree_get_in_epoch(tree, id, self.epochs.epoch_of(id))
@@ -309,12 +322,6 @@ pub fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
     with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect()))
 }
 
-/// The epoch's node ids, in their map's order (none for a node).
-#[track_caller]
-pub fn epoch_node_ids(epoch: TechNodeId) -> Vec<i32> {
-    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.keys().copied().collect()))
-}
-
 /// A node with these members and data in the world's store (the tests' fixtures).
 #[cfg(test)]
 pub(crate) fn test_node(fields: EeTechNodeFields, data: Option<EeTechNodeDataFields>, epoch: bool) -> TechNodeId {
@@ -354,6 +361,25 @@ mod tests {
         assert_eq!(effect(1, Some(0)), None);
         assert_eq!(effect(2, None), None);
         assert_eq!(effect(2, Some(0)), Some(42));
+    }
+
+    #[test]
+    fn tech_lists_reverse_epochs_only_and_retain_repeated_keys() {
+        let mut store = TechStore::default();
+        let tree = store.new_tree();
+        for keys in [[20, 10], [40, 20]] {
+            let epoch = store.new_node(true);
+            store.tree_fields_mut(tree).epochs_mut().push(epoch);
+            for key in keys {
+                let node = store.new_node(false);
+                store.lists_mut(epoch).unwrap().nodes.insert(key, node);
+            }
+        }
+        let through = |last| store.node_keys_through(tree, last).collect::<Vec<_>>();
+        assert!(through(-1).is_empty());
+        assert_eq!(through(0), [10, 20]);
+        assert_eq!(through(i32::MAX), [20, 40, 10, 20]);
+        assert_eq!(store.node_keys(tree, None).collect::<Vec<_>>(), [10, 20, 20, 40]);
     }
 
     #[test]

@@ -55,26 +55,34 @@ fn tree_and_nodes() {
         for id in 1000..=1002 {
             crate::tech::store::with_mut(|s| s.register_node_epoch(id, 1));
         }
-        assert!(tv.epoch(-1).is_none());
         assert_eq!(tv.current_epoch(), 1);
-        assert_eq!(tv.epochs(), 2);
-        assert!(tv.epoch(2).is_none());
-        assert_eq!(tv.epoch(1).unwrap().id(), 1);
-        let mut ids = Vec::new();
-        tv.epoch_node_ids(0, &mut ids);
-        assert!(ids.is_empty());
-        tv.epoch_node_ids(1, &mut ids);
-        assert_eq!(ids, vec![1000, 1001, 1002]);
+        store::with(|s, _| {
+            let tree = s.tree_fields(tv.tree_id());
+            assert!(tree.epoch(-1).is_none());
+            assert_eq!(tree.epochs().len(), 2);
+            assert!(tree.epoch(2).is_none());
+            let e = tree.epoch(1).unwrap();
+            let data = s.node_data(e).unwrap();
+            assert_eq!(data.fields.mID, 1);
+            assert_eq!((s.fields(e).mRequiredSOL, s.fields(e).mCurrentSOL, data.unit_classes().len()), (7, 3, 0));
+            assert!(s.node_keys(tv.tree_id(), Some(0)).next().is_none());
+            assert_eq!(s.node_keys(tv.tree_id(), Some(1)).collect::<Vec<_>>(), [1000, 1001, 1002]);
+        });
         let n = tv.node(1000).unwrap();
-        assert_eq!((n.id(), n.epoch(), n.obsolete_epoch(), n.researched()), (1000, 1, 14, false));
-        assert_eq!((n.unit_classes_len(), n.unit_class(0), n.unit_class(1), n.unit_class(2)), (2, 0x20, 0x41, 0x20));
-        assert!(n.contains_class(0x41) && !n.contains_class(0x99));
+        let fields = n.fields();
+        assert_eq!((n.id(), fields.mEpoch, fields.mObsoleteEpoch, n.researched()), (1000, 1, 14, false));
+        store::with(|s, _| {
+            let d = s.node_data(n.node_id()).unwrap();
+            assert_eq!(
+                (d.unit_classes().len(), d.unit_class(0), d.unit_class(1), d.unit_class(2)),
+                (2, 0x20, 0x41, 0x20)
+            );
+            assert!(d.contains_class(0x41) && !d.contains_class(0x99));
+        });
         assert_eq!(n.data().unwrap().mCosts[2], 150);
         assert_eq!(NodeView::of(t, n.handle()).map(|v| v.node_id()), Some(a));
         assert!(tv.node(1001).unwrap().researched());
         assert!(tv.node(5000).is_none());
-        let e = tv.epoch(1).unwrap();
-        assert_eq!((e.required_sol(), e.current_sol(), e.unit_classes_len()), (7, 3, 0));
         n.update(|f| f.mIsResearched = true);
         assert!(tv.node(1000).unwrap().researched());
     });
@@ -89,7 +97,12 @@ fn no_tree_no_data() {
         let bare = store::test_node(EeTechNodeFields::default(), None, false);
         let n = NodeView::of_id(t, bare);
         assert!(n.data().is_none());
-        assert_eq!((n.id(), n.unit_classes_len(), n.unit_class(0)), (-1, 0, 0));
+        assert_eq!(n.id(), -1);
+        store::with(|s, _| {
+            let d = s.node_data(n.node_id());
+            assert_eq!(d.map_or(0, |data| data.unit_classes().len()), 0);
+            assert_eq!(d.map_or(0, |data| data.unit_class(0)), 0);
+        });
         assert!(NodeView::of(t, 0).is_none());
     });
 }
