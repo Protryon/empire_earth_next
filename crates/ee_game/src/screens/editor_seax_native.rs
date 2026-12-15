@@ -88,7 +88,6 @@ pub(crate) fn native(
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
     let map = || g_rts().mMap as *mut c_void;
-    let n = core::ptr::null_mut();
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
@@ -325,7 +324,7 @@ pub(crate) fn native(
         }
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {
-            crate::gamecpp::map::ee_gamecpp_map_sight_pass(map(), 2, n);
+            crate::gamecpp::map::prepare_save();
             0
         }
         SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,

@@ -67,12 +67,6 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-/// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
-
 /// One uninterrupted change to computer-player records. Return any pending
 /// releases or random inputs before the game can re-enter the simulation.
 pub(crate) trait Change: Sized {
@@ -212,13 +206,13 @@ fn read_unit<R>(
 
 /// Shared-read helper for a live player handle inside `cp`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_player_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::PlayerView<'t>> {
+pub(crate) fn cp_player_view<'t>(t: &'t crate::world::RecordRead, handle: u64) -> Option<crate::world::PlayerView<'t>> {
     crate::units::rec::player_view(t, handle)
 }
 
 /// Shared-read helper for a live unit-class handle inside `cp`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_class_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::ClassView<'t>> {
+pub(crate) fn cp_class_view<'t>(t: &'t crate::world::RecordRead, handle: u64) -> Option<crate::world::ClassView<'t>> {
     crate::units::rec::class_view(t, handle)
 }
 

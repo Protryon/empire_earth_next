@@ -134,6 +134,19 @@ pub struct EeGfxEffectManager {
     goals: *mut EeGfxGoalMarkers,
 }
 
+impl EeGfxEffectManager {
+    /// Save the area effects belonging to this manager's world.
+    pub fn areas(&self) -> Arc<ee_sim::tech::area_records::AreaRecords> {
+        Arc::clone(&self.session.areas)
+    }
+
+    /// The effects manager survives editor resets and owns the session
+    /// from which the replacement weather manager is created.
+    pub fn environment(&self) -> Arc<ee_sim::world::environment::Environment> {
+        Arc::clone(&self.session.environment)
+    }
+}
+
 struct Store(*mut EeGfxEffectManager);
 
 impl StoreAccess for Store {
@@ -687,6 +700,25 @@ fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     let hash = fnv(FNV_START, &bytes);
     let words = [crate::gfx::effect_state::random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
     commit(EFST, &words, &[]);
+}
+
+/// A game action's target marker, resolved against the same manager that will draw it.
+pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32, handle: &mut u32) {
+    let m = current();
+    if m.is_null() {
+        return;
+    }
+    let resources = session(m);
+    let token = EffectScope { world, session: &resources };
+    let args = EeGfxEffectArgs {
+        entry: EeGfxEffectEntry::UnitToPoint,
+        graphic_effect: resources.graphic_effects.get(index) as u64,
+        unit,
+        at,
+        transformation: GeTransformation { m: [[0.; 4]; 4] },
+        ..Default::default()
+    };
+    create(token, m, &args, handle);
 }
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.

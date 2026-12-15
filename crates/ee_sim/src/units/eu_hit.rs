@@ -195,8 +195,11 @@ pub mod game {
             take_hit(&mut LiveUnit(previous), hit)
         }
         fn adjust_damage(&mut self, damage: i32) -> i32 {
-            let value = crate::world::game_hooks::area_records()
-                .apply_modifiers(rec::complex_handle(self.0), crate::tech::area_records::Modifier::Damage(damage));
+            let (complex, areas) = rec::with_world_unit(rec::UnitKey::ComplexOf(self.0), |world, _, u| {
+                (u.as_handle(), world.shared.areas.clone())
+            })
+            .expect("live unit");
+            let value = areas.apply_modifiers(complex, crate::tech::area_records::Modifier::Damage(damage));
             let (positive, negative) = rec::with_unit(rec::UnitKey::ComplexOf(self.0), |u| {
                 (u.complex.mPositiveMorale, u.complex.mNegativeMorale)
             })
@@ -240,7 +243,8 @@ pub mod game {
             .unwrap_or(false)
         }
         fn calculate(&mut self, hit_points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut {
-            let max_hit_points = rec::with_unit_stats(self.0, |s| s.mMaxHitPoints).unwrap_or_default();
+            use crate::units::cu_records::{Query, RecordQuery};
+            let max_hit_points = Query::MaxHitPoints.live(self.0) as i32;
             crate::combat::captured::ee_combat_hit_points_captured(&crate::combat::EeCombatHitPointsIn {
                 hit_points,
                 damage,

@@ -473,22 +473,6 @@ pub(crate) fn set_player_color(pl: P, color_index: usize) {
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }
 
-/// Loads graphic effect table entry `index` (`EEGraphicEffect::Load`).
-pub(crate) fn gfx_effect_load(index: u32, on_demand: bool) {
-    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-    if eff != 0 {
-        crate::preload_media::effect_load(eff, on_demand);
-    }
-}
-
-/// Unloads graphic effect table entry `index` (`EEGraphicEffect::Unload`).
-pub(crate) fn gfx_effect_unload(index: u32) {
-    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
-    if eff != 0 {
-        crate::preload_media::effect_unload(eff);
-    }
-}
-
 /// Writes `bytes` to a C `FILE*` stream (`fwrite`).
 pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     if file != 0 && !bytes.is_empty() {
@@ -519,8 +503,14 @@ pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
 }
 
 /// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
-pub(crate) fn calamity_io_call(calamity: P, file: P, loading: bool) -> i32 {
+pub(crate) fn calamity_io_call(
+    db: &ee_sim::tech::calamity_record::Calamities,
+    calamity: P,
+    file: P,
+    loading: bool,
+) -> i32 {
     calamity_io::ee_gamecpp_calamity_io(
+        db,
         core::ptr::with_exposed_provenance_mut(calamity),
         core::ptr::with_exposed_provenance_mut(file),
         loading,
@@ -799,13 +789,7 @@ pub(crate) fn world_set_map(w: P, map: P) {
     rts.mMap = core::ptr::with_exposed_provenance_mut(map);
 }
 
-/// Deletes an `EEEnvironmentManager` handle.
-pub(crate) fn delete_environment(p: P) {
-    if p != 0 {
-        weather::ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(p));
-        drop(take_boxed::<ee_sim::records::EeEnvironmentFields>(p));
-    }
-}
+pub(crate) use weather::delete_manager as delete_environment;
 
 /// Allocates a new `EEScenarioManager` handle.
 pub(crate) fn new_scenario_manager() -> P {
@@ -1182,10 +1166,12 @@ pub(crate) fn mouse_delete() {
 }
 
 /// Creates `gUIManager`.
-pub(crate) fn new_ui_manager() {
+pub(crate) fn new_ui_manager(session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+    #[cfg(test)]
+    drop(session);
     #[cfg(not(test))]
     {
-        let mgr = crate::screens::ui_make::ui_manager_new();
+        let mgr = crate::screens::ui_make::ui_manager_new(session);
         globals::set!(gUIManager, mgr);
     }
 }

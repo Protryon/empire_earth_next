@@ -14,7 +14,7 @@ pub(super) struct Game;
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
 fn position(unit: u64) -> [f32; 3] {
-    crate::units::uu_host::read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let Some(u) = crate::units::rec::unit_view(t, unit) else { return [0.0; 3] };
         if u.is_complex() {
             return u.location();
@@ -91,10 +91,10 @@ impl ActiveGroups for Game {
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups, group as go::G, goal, queued);
     }
-    fn enqueue_and_plan(&mut self, group: u64) {
+    fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender) {
         let player = go::player_of(group);
         crate::units::group_host::with_lists(player, |groups| groups.pending.push(group));
-        crate::units::ag_host::ee_units_ag_plan(group);
+        crate::units::ag_host::ee_units_ag_plan(markers, group);
     }
     fn tell(&mut self, group: u64, unit: u64) {
         let at = position(unit);

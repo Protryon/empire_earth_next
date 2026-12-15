@@ -15,13 +15,28 @@ use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::Seax;
 use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
-struct Host;
+#[derive(Default)]
+struct Host(Option<Arc<ee_base::ts::safe::OwnedSection>>);
 
 impl SepHost for Host {
     fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
         editor_seax::parts(&mut Seax, id, out)
     }
     fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
+        if op == super::editor_place::EE_SCREENS_SEP_GHOST_FOR {
+            let Some(section) = &self.0 else { return 0 };
+            let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32);
+            if let Some((player, kind)) = crate::gamecpp::records::owner_and_type(unit) {
+                ee_sim::units::ghost_make::create(
+                    &mut crate::gamecpp::ghost_preview::footprint(section),
+                    i64::from(kind),
+                    player as u64,
+                    f[0],
+                    true,
+                );
+            }
+            return 0;
+        }
         if let Some(r) = editor_seax::sep(&mut Seax, op, t, i, f) {
             return r;
         }
@@ -61,66 +76,69 @@ pub fn ee_screens_sew_new(
     c: i32,
     d: i32,
 ) -> Option<SewActionRef> {
-    SewAction::new(&mut Host, owner, kind, object, a, b, c, d).map(SewActionRef::from_action)
+    SewAction::new(&mut Host::default(), owner, kind, object, a, b, c, d).map(SewActionRef::from_action)
 }
 
 /// After the `EESEARust` holds it: the kinds made posted post.
 pub fn ee_screens_sew_begin(action: &SewActionRef) {
-    action.with(|a| a.begin(&mut Host));
+    action.with(|a| a.begin(&mut Host::default()));
 }
 
 /// `Virtual4`.
 pub fn ee_screens_sew_run(action: &SewActionRef) {
-    action.with(|a| a.run(&mut Host));
+    action.with(|a| a.run(&mut Host(action.placement())));
 }
 
 /// The `EESEARust`'s destructor.
 pub fn ee_screens_sew_free(action: &SewActionRef) {
     if let Some(action) = action.take() {
-        action.free(&mut Host);
+        action.free(&mut Host::default());
     }
 }
 
 /// The rotation's yaw kept and the action posted (`EESEARotateUnits::Rotate`).
 pub fn ee_screens_sew_rotate(action: &SewActionRef, yaw: f32) {
-    action.with(|a| a.rotate(&mut Host, yaw));
+    action.with(|a| a.rotate(&mut Host::default(), yaw));
 }
 
 /// The trigger area's dragged corner (`EESEAPaintArea::SetCorner`).
 pub fn ee_screens_sew_area_corner(action: &SewActionRef, x: i32, y: i32) {
-    action.with(|a| a.area_corner(&mut Host, x, y));
+    action.with(|a| a.area_corner(&mut Host::default(), x, y));
 }
 
 /// `EESEAPlaceWall::Place`: a wall line queued and the action posted.
 pub fn ee_screens_sew_wall(action: &SewActionRef, x0: f32, y0: f32, x1: f32, y1: f32, player: i32, technology: i32) {
     let wall = SewWall { start: (x0, y0), end: (x1, y1), player, technology };
-    action.with(|a| a.place_wall(&mut Host, wall));
+    action.with(|a| a.place_wall(&mut Host::default(), wall));
 }
 
 /// `EESEAPlaceGate::Place`: a gate queued and the action posted when every ghost can be placed; 1 when it was.
 pub fn ee_screens_sew_gate(action: &SewActionRef, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8 {
     let gate = SewGate { x, y, player, technology, direction };
-    action.with(|a| u8::from(a.place_gate(&mut Host, gate))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_gate(&mut Host::default(), gate))).unwrap_or(0)
 }
 
 /// `EESEAPlaceUnit::Place(player)`: 1 when any unit was queued (the action posted).
 pub fn ee_screens_sew_place_unit(action: &SewActionRef, player: i32) -> u8 {
-    action.with(|a| u8::from(a.place_unit(&mut Host, player))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_unit(&mut Host::default(), player))).unwrap_or(0)
 }
 
 /// `EESEAMoveUnit::PickUp(id)`.
-pub fn ee_screens_sew_pick_up(action: &SewActionRef, id: u32) {
-    action.with(|a| a.pick_up(&mut Host, id));
+pub fn ee_screens_sew_pick_up(action: &SewActionRef, id: u32, session: &ee_sim::world::game_hooks::SharedWorld) {
+    action.with(|a| {
+        action.retain_placement(&session.ghost_units);
+        a.pick_up(&mut Host::default(), id);
+    });
 }
 
 /// `EESEAMoveUnit::PutDown`.
 pub fn ee_screens_sew_put_down(action: &SewActionRef) {
-    action.with(|a| a.put_down(&mut Host));
+    action.with(|a| a.put_down(&mut Host::default()));
 }
 
 /// `EESEAMoveUnit::Cancel`.
 pub fn ee_screens_sew_cancel(action: &SewActionRef) {
-    action.with(|a| a.cancel(&mut Host));
+    action.with(|a| a.cancel(&mut Host::default()));
 }
 
 /// The move's `mIsMoving`: 1 while a unit is picked up.
@@ -148,12 +166,12 @@ pub fn ee_screens_sew_place_push(
 
 pub(crate) fn quick_file(owner: usize, save: bool) {
     let event = if save { SeeKind::QuickSave { owner } } else { SeeKind::QuickLoad { owner } };
-    event.process(&mut Host, 0);
+    event.process(&mut Host::default(), 0);
 }
 
 pub(crate) fn post_viewport(mut rect: [f32; 4], show: bool) {
     SeeHost::op(
-        &mut Host,
+        &mut Host::default(),
         crate::screens::editor_events::EE_SCREENS_SEE_OP_POST_VIEWPORT,
         [0; 3],
         &mut [i32::from(show), 0, 0, 0],
@@ -185,7 +203,7 @@ pub fn see_from_ui_event(handle: usize) -> Option<SeeEventRef> {
 
 /// The event of `kind` (`EE_SCREENS_SEE_*`; `object` the quick save/load action); `None` for an unknown kind.
 pub fn ee_screens_see_new(kind: u32, object: *mut c_void) -> Option<SeeEventRef> {
-    SeeKind::new(&mut Host, kind, object as usize).map(|e| Arc::new(Mutex::new(Some(e))))
+    SeeKind::new(&mut Host::default(), kind, object as usize).map(|e| Arc::new(Mutex::new(Some(e))))
 }
 
 /// `ProcessEvent`: the event’s control `entity`.
@@ -196,7 +214,7 @@ pub fn ee_screens_see_process(event: &SeeEventRef, entity: usize) -> i32 {
     if e == SeeKind::SaveTriggersOnly {
         return crate::screens::editor_form_ffi::save_triggers();
     }
-    e.process(&mut Host, entity)
+    e.process(&mut Host::default(), entity)
 }
 
 /// The viewport change's rectangle (four floats: left, top, right, bottom) and whether the UI is hidden.
@@ -211,6 +229,6 @@ pub fn ee_screens_see_free(event: &SeeEventRef) {
     // Freeing the action can reenter the editor. Unlock before the callback.
     let removed = event.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(e) = removed {
-        e.free(&mut Host);
+        e.free(&mut Host::default());
     }
 }

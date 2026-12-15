@@ -21,7 +21,11 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             .and_then(|id| store::with_trigger(id, |t| t.mFields))
             .unwrap_or_default()
     };
-    let calamity = || crate::gamecpp::calamity_objects::calamity_class_fields(p[0] as u64);
+    let calamity = || {
+        super::ui_objects::ui().and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, p[0] as u64)
+        })
+    };
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT => {
             ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).is_some_and(|c| c.mIsNot) as i32
@@ -228,12 +232,12 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
             let k =
                 if op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR { TriggerList::Effects } else { TriggerList::Conditions };
-            store::with_mut(|s| s.set_trigger_operator(eid(), k, i[0] as u32 as usize, i[1]));
+            store::edit_trigger(eid(), |mut entries| entries.set_operator(k, i[0] as u32 as usize, i[1]));
             0
         }
         EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
             let k = if op == EE_SCREENS_SETRX_DELETE_EFFECT { TriggerList::Effects } else { TriggerList::Conditions };
-            store::with_mut(|s| s.delete_trigger_entry(eid(), k, i[0] as u32 as usize));
+            store::edit_trigger(eid(), |mut entries| entries.delete(k, i[0] as u32 as usize));
             0
         }
         EE_SCREENS_SETRX_CONDITION_IS_OBJECT => store::current_lists(|lists| {
@@ -264,11 +268,15 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         EE_SCREENS_SETRX_SET_CONDITION => {
-            store::with_mut(|s| s.set_trigger_condition(eid(), i[0] as u32 as usize, i[1] != 0, i[2] as u32));
+            store::edit_trigger(eid(), |mut entries| {
+                entries.set_condition(i[0] as u32 as usize, i[1] != 0, i[2] as u32)
+            });
             0
         }
         EE_SCREENS_SETRX_SET_EFFECT => {
-            store::with_mut(|s| s.set_trigger_effect(eid(), i[0] as u32 as usize, i[1] as u32, i[2] as u32));
+            store::edit_trigger(eid(), |mut entries| {
+                entries.set_effect(i[0] as u32 as usize, i[1] as u32, i[2] as u32)
+            });
             0
         }
         // ee_screenscpp_searx: the area
@@ -388,9 +396,9 @@ pub(crate) fn setr(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     trgx::setr(&mut live(), op, p, i)
 }
 
-/// The trigger tab's host.
-pub(crate) fn sets(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    trgx::sets(&mut live(), op, p, i, f)
+/// Switch between the full editor and trigger panel view.
+pub(crate) fn sets_view(editor: usize, enter: bool, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    trgx::sets_view(&mut live(), editor, enter, camera)
 }
 
 /// The area screen's host.

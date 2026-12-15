@@ -95,18 +95,6 @@ fn unit_release(u: u64) {
 fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
-fn graphic_effect_reference(e: u64) {
-    crate::sim_world::shared().graphic_effects.retain(e as P);
-}
-fn graphic_effect_release(e: u64) {
-    crate::sim_world::shared().graphic_effects.release(e as P);
-}
-fn graphic_effect_load(e: u64, on_demand: bool) {
-    crate::preload_media::effect_load(e as P, on_demand);
-}
-fn graphic_effect_unload(e: u64) {
-    crate::preload_media::effect_unload(e as P);
-}
 fn graphic_effect_media(table: &ee_sim::world::graphic_effects::GraphicEffects, e: u64) -> u64 {
     crate::preload_media::effect_media_of(table, e as P) as u64
 }
@@ -193,7 +181,6 @@ fn tick() -> EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
-        free_camera: crate::sim_world::shared().camera.free(),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
@@ -230,11 +217,6 @@ fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 /// The unit handle of an answer's effect.
 fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
     super::records::ref_of(ask.effect).unit
-}
-
-/// The complex unit of an answer's effect's unit.
-fn ask_complex(ask: &EeGfxEffectAsk) -> P {
-    super::records::complex_of(ask_effect_unit(ask) as P)
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
@@ -280,9 +262,6 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
-fn area_effect(ask: &EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool {
-    super::gfxops_direct::area_effect(ask_complex(ask), kind, player, x, y)
-}
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     let unit = ask_effect_unit(ask);
     super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
@@ -299,10 +278,6 @@ fn world() -> EeGfxEffectWorld {
         unit_reference,
         unit_release,
         unit_by_id,
-        graphic_effect_reference,
-        graphic_effect_release,
-        graphic_effect_load,
-        graphic_effect_unload,
         graphic_effect_media,
         media_load,
         media_unload,
@@ -350,7 +325,6 @@ fn world() -> EeGfxEffectWorld {
             animation_sound: ee_gamecpp_fx_part_sound,
             effect_visibility,
             tile_blocked,
-            area_effect,
             area_effects,
             set_area_effects: ee_gamecpp_fx_set_area_effects,
             icons_selected: ee_gamecpp_fx_icons_selected,

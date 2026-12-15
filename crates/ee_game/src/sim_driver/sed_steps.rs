@@ -335,8 +335,8 @@ fn ghost_set(g: usize, f: impl FnOnce(&mut ee_sim::units::obj_fields::EeUnitsGho
 /// The ghosts put on the tile (X, Y) as EEPreviewPlacement puts them under the mouse over the map: each on the tile
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
-fn put_ghosts(tx: i32, ty: i32) {
-    let guard = crate::sim_world::shared().ghost_units.lock();
+fn put_ghosts(session: &ee_sim::world::game_hooks::SharedWorld, tx: i32, ty: i32) {
+    let guard = session.ghost_units.lock();
     h(O::GhostsChanged, 0, &[]);
     let n = h(O::GhostCount, 0, &[]) as u32;
     for i in 0..n {
@@ -361,7 +361,7 @@ fn put_ghosts(tx: i32, ty: i32) {
             }
         }
         hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
-        h(O::GhostFillSquare, ghost, &[]);
+        gc::ghost_preview::fill_ghost_square(session, ghost as u64);
         hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
         let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
         if h(O::MapGetTile, 0, &[gx, gy]) == 0 {
@@ -372,9 +372,9 @@ fn put_ghosts(tx: i32, ty: i32) {
 }
 
 /// The ghosts' tiles and whether each can be placed (the step's output).
-fn ghost_text() -> String {
+fn ghost_text(session: &ee_sim::world::game_hooks::SharedWorld) -> String {
     let mut s = "  ghosts".to_string();
-    let guard = crate::sim_world::shared().ghost_units.lock();
+    let guard = session.ghost_units.lock();
     for i in 0..h(O::GhostCount, 0, &[]) {
         let ghost = h(O::GhostAt, 0, &[i]) as usize;
         s += &format!(
@@ -390,8 +390,8 @@ fn ghost_text() -> String {
 }
 
 /// The ghosts cleared (the move's and the placement's end).
-fn clear_ghosts() {
-    let guard = crate::sim_world::shared().ghost_units.lock();
+fn clear_ghosts(session: &ee_sim::world::game_hooks::SharedWorld) {
+    let guard = session.ghost_units.lock();
     #[cfg(not(test))]
     crate::gamecpp::world::clear_ghosts();
     drop(guard);
@@ -455,7 +455,7 @@ pub fn step(w: &[String]) -> Step {
     let Some(c) = w.first().map(String::as_str) else { return Step::Unknown };
     // Reject unknown commands before waiting on the UI. The closure only borrows
     // these words, so rebuild it on the UI thread from its owned copy.
-    with_command(w, |_| {
+    with_command(w, None, |_| {
         // Drain load text actions before queuing a form read. Synchronizing from
         // inside the step would leave those actions behind the read.
         if matches!(c, "form" | "players" | "unittab" | "formstate") {
@@ -465,19 +465,26 @@ pub fn step(w: &[String]) -> Step {
     })
 }
 
-pub(super) fn execute(w: &[String]) -> Step {
-    with_command(w, |mut code| {
+pub(super) fn execute(w: &[String], session: &ee_sim::world::game_hooks::SharedWorld) -> Step {
+    with_command(w, Some(session), |mut code| {
         let mut out = Vec::new();
         code(&mut out);
         Step::Done(out)
     })
 }
 
-fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
+fn with_command(
+    w: &[String],
+    session: Option<&ee_sim::world::game_hooks::SharedWorld>,
+    run: impl FnOnce(Code<'_>) -> Step,
+) -> Step {
     let l = |i: usize| if i < w.len() { c_atol(&w[i]) } else { 0 };
     let f = |i: usize| if i < w.len() { atof(&w[i]) as f32 } else { 0.0 };
     let c = w[0].as_str();
     let w1 = w.get(1).map_or("", |s| s.as_str());
+    // Command probing constructs a closure but never executes it. Only the
+    // thread that actually runs the command supplies a placement session.
+    let owner = || session.expect("editor commands execute on their UI session");
     let code: Code = match c {
         "tab" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -601,7 +608,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32);
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, owner());
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -609,7 +616,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
             if a == 0 {
                 return;
             }
-            let guard = crate::sim_world::shared().ghost_units.lock();
+            let guard = owner().ghost_units.lock();
             for k in 0..h(O::GhostCount, 0, &[]) {
                 let ghost = h(O::GhostAt, 0, &[k]) as usize;
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));
@@ -666,13 +673,23 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
         }),
         "ghost" => Box::new(|out: &mut Vec<String>| {
             // ghost PLAYER TYPE X Y YAW
-            hf(O::GhostCreate, 0, &[l(2) as i64, l(1) as i64], &[l(3) as f32 + 0.5, l(4) as f32 + 0.5, f(5)]);
-            put_ghosts(l(3), l(4));
-            out.push(ghost_text());
+            let slot = l(1);
+            if (0..17).contains(&slot) {
+                let player = gc::records::g_player(slot as usize);
+                ee_sim::units::ghost_make::create(
+                    &mut gc::ghost_preview::footprint(&owner().ghost_units),
+                    i64::from(l(2) as i32),
+                    player as u64,
+                    f(5),
+                    false,
+                );
+            }
+            put_ghosts(owner(), l(3), l(4));
+            out.push(ghost_text(owner()));
         }),
         "ghostat" => Box::new(|out: &mut Vec<String>| {
-            put_ghosts(l(1), l(2));
-            out.push(ghost_text());
+            put_ghosts(owner(), l(1), l(2));
+            out.push(ghost_text(owner()));
         }),
         "placeghost" | "drop" => Box::new(|out: &mut Vec<String>| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
@@ -692,7 +709,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
                 placed = x::ee_screens_sew_place_unit(x::sea_action(a), l(1) as i32) != 0;
             }
             x::ee_screens_seun_set_under_mouse(screen, -1);
-            clear_ghosts();
+            clear_ghosts(owner());
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_: &mut Vec<String>| {
@@ -701,7 +718,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
                 // SAFETY: the action's Rust record
                 x::ee_screens_sew_cancel(x::sea_action(a));
             }
-            clear_ghosts();
+            clear_ghosts(owner());
         }),
         // check ID 0|1: SetChecked, which fires the box's checked or unchecked event. The hide-UI box (0x12) shows
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls

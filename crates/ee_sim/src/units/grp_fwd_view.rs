@@ -152,10 +152,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
             crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
         }
     }
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32) {
-        let target = if target == u32::MAX { 0 } else { resolve(target) };
-        crate::units::ag_host::ee_units_ag_split_calamity_casters(group, spell.0, spell.1, target);
-    }
     fn is_epoch(&mut self, tech: i64) -> bool {
         tech >= 0 && tech < i64::from(crate::tech::tech_ids::ee_tech_epoch_count())
     }

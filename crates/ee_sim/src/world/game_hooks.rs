@@ -13,6 +13,11 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    /// The physics stream also supplies pathing, unit and scenario draws.
+    pub random: Arc<ee_base::random::RandomStream>,
+    /// Diagnostic identity while UpdateUnits is stepping a unit.
+    pub stepping_unit: std::sync::atomic::AtomicU32,
+    pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
@@ -25,8 +30,8 @@ pub struct SharedWorld {
     pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
-    pub camera: super::camera_targets::CameraTargets,
-    pub minimap: crate::app::minimap_state::MiniMap,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
@@ -38,7 +43,11 @@ impl Default for SharedWorld {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
         let areas = Arc::new(AreaRecords::default());
+        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
         Self {
+            random: Default::default(),
+            stepping_unit: Default::default(),
+            clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
@@ -51,7 +60,7 @@ impl Default for SharedWorld {
             log: Default::default(),
             models: Default::default(),
             collision: Default::default(),
-            environment: Default::default(),
+            environment,
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),
@@ -59,12 +68,11 @@ impl Default for SharedWorld {
     }
 }
 
-/// The game binds its owning cell once. Reads of shared resources and
-/// recording streams must remain available during an arena borrow.
+/// The game binds its owning cell once. Capture writes must remain
+/// available during an arena borrow.
 pub trait GameWorld: Sync {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
-    fn shared(&self) -> Arc<SharedWorld>;
     fn recording(&self) -> Arc<Recording>;
 }
 
@@ -115,18 +123,9 @@ pub struct GameHooks {
     pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(WorldFixup),
-    /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
-    /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
-    pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
-    pub records: super::view::WorldRecords,
-    /// Game operations used by tech walks.
-    pub tech_host: &'static dyn crate::tech::nodes::TechGame,
-    /// `gPhysics` pointer (0 before physics exists).
-    pub physics_ptr: fn() -> u64,
-    /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
-    pub physics_saved: fn() -> *const crate::units::physics_save::EeUnitsPhysicsSaved,
+    pub records: super::view::PublishedWorld,
     /// `gPhysics->mRandom.Generate()`.
     pub physics_generate: fn() -> f32,
     /// `gEffectDetail` preference value.
@@ -141,30 +140,11 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// Retrieve only the independent records of this simulation.
-#[track_caller]
-pub fn shared() -> Arc<SharedWorld> {
-    if let Some(game) = hooks() {
-        return game.world.shared();
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(WorldAccess::shared)
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
-    }
-}
-
-pub fn environment() -> Option<Arc<super::environment::Environment>> {
-    #[cfg(not(any(test, feature = "test-world")))]
-    hooks()?;
-    Some(Arc::clone(&shared().environment))
-}
-
-pub fn area_records() -> Arc<AreaRecords> {
-    Arc::clone(&shared().areas)
+/// Only the test fixture has an implicit resource owner. Live clients pass
+/// their own session or borrow the specific resource from their World.
+#[cfg(any(test, feature = "test-world"))]
+pub fn test_shared() -> Arc<SharedWorld> {
+    TEST_WORLD.with(WorldAccess::shared)
 }
 
 /// Legacy producers that do not yet receive a recording explicitly use the
@@ -332,16 +312,23 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
     }
 }
 
+/// The session resources needed by the two phases of game startup.
+#[derive(Default)]
+pub struct GameSession {
+    pub ai: Arc<crate::ai::Session>,
+    pub shared: Arc<SharedWorld>,
+}
+
 /// Registers the game's bodies once. Hand the world-owned AI session to the
 /// startup code while the world is available. The caller must not hold a
 /// world borrow during database compilation or network initialization.
-pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
+pub fn register(hooks: GameHooks) -> GameSession {
     let mut session = None;
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
         hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = Some(hooks.records);
-            session = Some(Arc::clone(&world.ai_session));
+            world.published_rts = Some(hooks.records.clone());
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
             enabled = world.recording.active();
         });
         assert!(session.is_some(), "world_write hook must invoke callback once");
@@ -349,7 +336,7 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     });
     if session.is_none() {
         registered.world.read(Location::caller(), &mut |world| {
-            session = Some(Arc::clone(&world.ai_session));
+            session = Some(GameSession { ai: Arc::clone(&world.ai_session), shared: world.shared.clone() });
         });
     }
     session.expect("world_read hook must invoke callback once")
@@ -372,21 +359,6 @@ pub fn world_units_first() -> u64 {
 /// Whether the link is the sentinel preceding the first unit.
 pub fn is_world_units_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
-}
-
-/// Game operations used by tech walks (`None` if unregistered).
-pub fn tech_host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
-    hooks().map(|h| h.tech_host)
-}
-
-/// `gPhysics` pointer (0 if unregistered or before physics exists).
-pub fn physics_ptr() -> u64 {
-    hooks().map_or(0, |h| (h.physics_ptr)())
-}
-
-/// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null if unregistered or before physics exists.
-pub fn physics_saved() -> *const crate::units::physics_save::EeUnitsPhysicsSaved {
-    hooks().map_or(std::ptr::null(), |h| (h.physics_saved)())
 }
 
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
@@ -414,13 +386,6 @@ pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
 /// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
 pub fn after_load_world(f: AfterLoadWorldFn) {
     WorldFixup::Apply(f).queue();
-}
-
-/// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
-pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
-    if let Some(h) = hooks() {
-        (h.msg_group_command)(group, target, player_id, command, queue);
-    }
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`

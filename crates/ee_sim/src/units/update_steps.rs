@@ -17,12 +17,13 @@ use crate::units::notes;
 
 use crate::units::ucp_people::game as people;
 
-pub(super) struct LiveUpdate {
+pub(super) struct LiveUpdate<'a> {
+    pub calamities: &'a crate::tech::calamity_record::Calamities,
     pub queries: UnitQueries,
     pub conversion_due: bool,
 }
 
-impl UpdateSteps for LiveUpdate {
+impl UpdateSteps for LiveUpdate<'_> {
     fn animal_on_map(&self) -> bool {
         self.queries.inspect(|_, _, _, _| Some(())).is_some()
             && crate::cp::herd_world::game::ee_cp_is_animal_on_map(self.queries.unit)
@@ -91,7 +92,7 @@ impl UpdateSteps for LiveUpdate {
         self.queries.inspect(|_, u, _, _| Some(crate::units::unit_geom::position(&u)[2])).unwrap_or_default()
     }
     fn calamity_camouflage(&self) -> bool {
-        crate::world::game_hooks::environment().is_some_and(|env| env.calamities.is_active(0x17))
+        self.calamities.is_active(0x17)
     }
     fn class_unarmed(&self) -> bool {
         self.queries.inspect(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
@@ -181,7 +182,7 @@ impl UpdateSteps for LiveUpdate {
 
     fn saved_groups_reset(&mut self) {
         notes::update(56, 0, 0);
-        let player = crate::units::rec::unit_player_handle(self.queries.unit);
+        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
         crate::units::player_stats::series(player, 7).raise(1);
     }
 

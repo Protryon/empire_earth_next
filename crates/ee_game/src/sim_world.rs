@@ -102,7 +102,7 @@ pub struct WorldCell {
     #[cfg(not(test))]
     world: WorldStore,
     #[cfg(not(test))]
-    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    pub(super) shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
     #[cfg(not(test))]
@@ -156,7 +156,7 @@ pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
     }
     #[cfg(test)]
     {
-        ee_sim::world::game_hooks::shared()
+        ee_sim::world::game_hooks::test_shared()
     }
 }
 
@@ -419,9 +419,6 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     }
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut World)) {
         self.update(caller, f);
-    }
-    fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
-        std::sync::Arc::clone(&self.shared)
     }
     fn recording(&self) -> std::sync::Arc<ee_sim::app::capture::Recording> {
         self.world.lock().recording()

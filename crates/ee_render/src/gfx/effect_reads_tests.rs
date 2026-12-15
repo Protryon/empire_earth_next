@@ -93,7 +93,7 @@ impl Drop for World {
                 w.units_mut().remove(id);
             }
         });
-        drop(ee_sim::world::game_hooks::shared().graphics.replace(std::mem::take(&mut self.saved_table), |_| {}));
+        drop(ee_sim::world::game_hooks::test_shared().graphics.replace(std::mem::take(&mut self.saved_table), |_| {}));
         // SAFETY: the record of `ee_gfx_effect_record_new`
         unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(self.record) };
     }
@@ -153,10 +153,11 @@ fn world(kind: i32) -> World {
         |_| TestMedia,
     );
     let graphic = *table.indices().keys().next().unwrap();
-    let saved_table = ee_sim::world::game_hooks::shared().graphics.replace(table, |_| {});
+    let saved_table = ee_sim::world::game_hooks::test_shared().graphics.replace(table, |_| {});
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
     let effect_object = Box::new(FGobj { mModel: h(0x7400), ..Default::default() });
     let effect = TestEffect::new(
+        &ee_sim::world::game_hooks::test_shared().graphic_effects,
         EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
         addr(&*effect_object),
     );
@@ -197,7 +198,7 @@ fn world(kind: i32) -> World {
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
-        session: ee_sim::world::game_hooks::shared(),
+        session: ee_sim::world::game_hooks::test_shared(),
         token: ee_sim::world::WorldRead::begin(),
         unit_ids,
         unit_handles,

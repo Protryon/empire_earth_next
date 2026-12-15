@@ -151,7 +151,7 @@ impl Actions {
     /// `ProcessActions`: when actions wait, under the locks, each run in turn; one not undoable released; an undoable
     /// one clears the redo list and goes on the undo list (released instead when it is the undo list's last action
     /// already), the oldest released past 100.
-    pub fn process<H: ActionHost + ?Sized>(&self, h: &mut H) {
+    pub fn process<H: ActionHost + ?Sized>(&self, h: &mut H, session: &ee_sim::world::game_hooks::SharedWorld) {
         if len(&self.queue) == 0 {
             return;
         }
@@ -161,7 +161,7 @@ impl Actions {
             let action = match pending {
                 Pending::Action(action) => action,
                 Pending::Sim(action) => {
-                    action.run();
+                    action.run(session);
                     continue;
                 }
                 Pending::Lobby(action) => {

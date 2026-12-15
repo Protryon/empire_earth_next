@@ -144,9 +144,10 @@ pub trait RestHost {
     fn player_id(&mut self, p: u64) -> u32;
     /// unit `u`'s `mPlayer`
     fn unit_player(&mut self, u: u64) -> u64;
-    fn chat_result(&mut self, title: &[u8], line: &[u8]);
+    type Chat;
+    fn chat_result(&mut self, chat: Self::Chat, title: &[u8], line: &[u8]);
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
-    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>);
+    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat);
 }
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
@@ -413,9 +414,9 @@ pub fn announce_result<H: RestHost + ?Sized>(h: &mut H, p: u64, victory: bool) {
     };
     let (reason, title) = (resource(id), resource(IDS_MSG_GAME));
     let human = h.is_human(p);
-    let (player, civ) = h.names(p);
+    let (player, civ, chat) = h.names(p);
     let name = if human { player } else { [&civ[..], b" - (", &player[..], b")"].concat() };
-    h.chat_result(&title, &format_s(&reason, &name));
+    h.chat_result(chat, &title, &format_s(&reason, &name));
 }
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
@@ -851,6 +852,16 @@ pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32
 #[cfg(not(test))]
 pub mod game {
     use super::super::player_native::PlayerMutation;
+    struct PlayerTechChecksum;
+    impl crate::units::player::PlayerQuery for PlayerTechChecksum {
+        type Output = crate::tech::nodes::TreeChecksum;
+        fn read(self, world: &crate::World, player: u64) -> Self::Output {
+            crate::tech::nodes::active_tree(world, player)
+                .map(|tree| world.tech().tree_checksum(tree))
+                .unwrap_or_default()
+        }
+    }
+
     struct FinishGoal {
         player: u64,
         unit: u64,
@@ -876,7 +887,7 @@ pub mod game {
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
     use std::ffi::c_void;
 
-    use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
+    use crate::tech::nodes::ActiveTree;
     use crate::units::rec;
     fn tree_for(player: u64) -> Option<crate::ids::TechTreeId> {
         crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
@@ -902,7 +913,8 @@ pub mod game {
             });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
-            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
+            use crate::units::player::PlayerQuery;
+            PlayerTechChecksum.query(player).verified()
         }
         fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
             if let Some(id) = tree_for(player) {
@@ -1001,7 +1013,7 @@ pub mod game {
             crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn is_human(&mut self, player: u64) -> bool {
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
@@ -1056,13 +1068,15 @@ pub mod game {
             crate::units::player_units::share_bonus(true);
         }
         fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
-            if let Some(tree) = tree_for(player) {
-                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ResetEpochRange, start, end, None);
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = ActiveTree.query(player) {
+                tree.walk().reset_epoch_range(start, end);
             }
         }
         fn apply_saved_tech(&mut self, player: u64, research: bool) {
-            if let Some(tree) = tree_for(player) {
-                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = ActiveTree.query(player) {
+                tree.walk().apply_saved_state(true, research);
             }
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {
@@ -1195,15 +1209,26 @@ pub mod game {
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(p)
         }
-        fn chat_result(&mut self, title: &[u8], line: &[u8]) {
+        type Chat = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+        fn chat_result(&mut self, owner: Self::Chat, title: &[u8], line: &[u8]) {
             let message = crate::world::ui_posts::ChatMessage::announcement([1.0; 3], title, line);
-            crate::world::game_hooks::shared().ui.post_chat(message);
+            owner.ui.post_chat(message);
         }
-        fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-                (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec())
-            })
-            .unwrap_or_else(|| (Vec::new(), Vec::new()))
+        fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
+            use crate::units::player::PlayerQuery;
+            struct Announcement;
+            impl PlayerQuery for Announcement {
+                type Output = (Vec<u8>, Vec<u8>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let (name, civ) = world
+                        .player_id_of_addr(player as usize)
+                        .and_then(|id| world.player(id))
+                        .map(|pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
+                        .unwrap_or_default();
+                    (name, civ, world.shared.clone())
+                }
+            }
+            Announcement.query(p)
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);
@@ -1212,7 +1237,7 @@ pub mod game {
 
     /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
     pub fn ee_units_dead_unit_statistic(unit: u64) -> i32 {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
             let Some(c) = u.class() else { return 0 };
             let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);

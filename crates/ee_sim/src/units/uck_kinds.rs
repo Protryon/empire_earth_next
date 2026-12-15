@@ -123,14 +123,18 @@ fn update_for(k: u64) -> Update {
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
 struct ClassUpdate {
+    // Keep the correct registry across host callbacks. The active flag
+    // itself is sampled later at the building's camouflage step.
+    calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     target: crate::units::upd_entry::UpdateTarget,
     class: u64,
     update: Update,
 }
 
 impl ClassUpdate {
-    fn read(unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
+    fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
+            calamities: world.shared.environment.calamities.clone(),
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
             update: match update_for(class_kinds_of(class.fields.mCategory)) {
@@ -260,15 +264,15 @@ pub mod game {
 
     /// Snapshot after AI, then drop the world borrow before running class logic.
     pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
-            class.map(|class| ClassUpdate::read(u, class))
+        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |world, u, class| {
+            class.map(|class| ClassUpdate::read(world, u, class))
         })
         .flatten() else {
             return;
         };
         let class = update.class;
         let convert = match update.update {
-            Update::Sequence(kind) => update.target.update(class, kind),
+            Update::Sequence(kind) => update.target.update(class, kind, &update.calamities),
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
             Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),
@@ -283,42 +287,43 @@ pub mod game {
     }
 
     pub(crate) fn update_effects(class: u64, unit: u64) {
-        use crate::units::rec;
         use crate::units::uc_view::ClassEffect;
         // Release the arena before consulting detail settings or emitting anything.
-        let effect = rec::ClassUnit::inspect(class, unit, |ctx| {
-            let cls = &ctx.class.fields;
-            let effect = effect_for(class_kinds_of(cls.mCategory));
-            let links = &ctx.class.links;
-            match effect {
-                Effect::None => return None,
-                Effect::Projectile => return Some((effect, None)),
-                Effect::Trail => {
-                    let trail = links.mTrailEffect;
-                    if trail.is_null() {
-                        return None;
+        let effect = (crate::units::unit_queries::UnitQueries { class, unit })
+            .inspect_target(|target| {
+                let ctx = target.dispatch()?;
+                let cls = &ctx.class.fields;
+                let effect = effect_for(class_kinds_of(cls.mCategory));
+                let links = &ctx.class.links;
+                match effect {
+                    Effect::None => return None,
+                    Effect::Projectile => return Some((effect, None)),
+                    Effect::Trail => {
+                        let trail = links.mTrailEffect;
+                        if trail.is_null() {
+                            return None;
+                        }
+                        let u = ctx.unit?;
+                        return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                            .then(|| (effect, Some(ClassEffect::new(ctx.world, trail.raw() as u64))));
                     }
-                    let u = ctx.unit?;
-                    return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
-                        .then(|| (effect, Some(ClassEffect::new(ctx.world, trail.raw() as u64))));
+                    Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
+                    _ => {}
                 }
-                Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
-                _ => {}
-            }
-            let ripple = links.mRippleEffect;
-            if ripple.is_null() {
-                return None;
-            }
-            let u = ctx.unit?;
-            let hp = u.unit.mHitPoints;
-            let due = match effect {
-                Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
-                Effect::Land => hp > 0,
-                _ => hp != 0,
-            };
-            due.then(|| (effect, Some(ClassEffect::new(ctx.world, ripple.raw() as u64))))
-        })
-        .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
+                let ripple = links.mRippleEffect;
+                if ripple.is_null() {
+                    return None;
+                }
+                let u = ctx.unit?;
+                let hp = u.unit.mHitPoints;
+                let due = match effect {
+                    Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
+                    Effect::Land => hp > 0,
+                    _ => hp != 0,
+                };
+                due.then(|| (effect, Some(ClassEffect::new(ctx.world, ripple.raw() as u64))))
+            })
+            .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
         match effect {
             Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::default(), class, unit),
             Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),

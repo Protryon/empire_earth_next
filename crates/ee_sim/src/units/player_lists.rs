@@ -411,7 +411,10 @@ fn flush(changes: Vec<RefChange>) {
 }
 
 /// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
-pub fn with_player_lists<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerLists) -> R) -> Option<R> {
+pub fn with_player_lists<R>(
+    p: impl Into<super::player::PlayerLookup>,
+    f: impl FnOnce(&EeUnitsPlayerLists) -> R,
+) -> Option<R> {
     super::player::with_player(p, |pl| pl.lists.as_deref().map(f)).flatten()
 }
 
@@ -592,7 +595,10 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()
 }
 
 #[cfg(not(test))]
-pub(crate) fn with_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) -> R) -> R {
+pub(crate) fn with_lists_mut<R>(
+    p: impl Into<super::player::PlayerLookup>,
+    f: impl FnOnce(&mut EeUnitsPlayerLists) -> R,
+) -> R {
     super::player::with_player_mut(p, |pl| pl.lists.as_deref_mut().map(f)).flatten().expect("live player for mLists")
 }
 
@@ -616,9 +622,22 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
     flush(host);
 }
 
+/// Register a construction site only once, even if multiple builders start on it.
+/// Apply the holder change after releasing the player's list.
+#[cfg(not(test))]
+pub(super) fn register_site(unit: u64) {
+    let mut changes = Vec::new();
+    with_lists_mut(super::player_units::Roster::OwnerOf(unit), |lists| {
+        if !lists.has(PlayerList::Sites, unit) {
+            lists.add(&mut changes, PlayerList::Sites, unit);
+        }
+    });
+    flush(changes);
+}
+
 /// One [`ListOp`] on player `p`'s list `list` (the game's hosts').
 #[cfg(not(test))]
-pub fn player_op(p: u64, list: PlayerList, op: ListOp) -> u64 {
+pub fn player_op(p: impl Into<super::player::PlayerLookup>, list: PlayerList, op: ListOp) -> u64 {
     match op {
         ListOp::Len | ListOp::At(_) | ListOp::Has(_) => with_player_lists(p, |l| match op {
             ListOp::Len => l[list].len() as u64,

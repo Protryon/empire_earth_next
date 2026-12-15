@@ -12,7 +12,7 @@ use crate::units::rec::{unit_view, with_unit};
 use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
+use crate::world::{ClassView, GroupView, PlayerView, RecordRead, TileView};
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
@@ -26,12 +26,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 
 /// `f` of the world map's unit regions (None before there are any).
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
-}
-
-/// `f` of a read token (the utilities' callers hold the world).
-pub(crate) fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
+    crate::units::rec::with_read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
 }
 
 /// `f` on a live `TileView` (default when 0).
@@ -113,7 +108,7 @@ impl UuHost for Game {
     }
     fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
         class_read(class_obj, |c| {
-            read(|t| {
+            RecordRead::scope(|t| {
                 let stats = unit_view(t, unit).and_then(|u| u.stats());
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
@@ -125,7 +120,7 @@ impl UuHost for Game {
     }
     fn passable_flags(&mut self, class_obj: u64, unit: u64) -> i32 {
         class_read(class_obj, |c| {
-            read(|t| {
+            RecordRead::scope(|t| {
                 let stats = unit_view(t, unit).and_then(|u| u.stats());
                 crate::units::cls_answers::passable_flags(
                     &c.unit_class().fields,
@@ -137,7 +132,7 @@ impl UuHost for Game {
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
         // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
         // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
-        let class = read(|t| unit_view(t, target).and_then(|u| u.class()).map_or(0, |c| c.handle()));
+        let class = RecordRead::scope(|t| unit_view(t, target).and_then(|u| u.class()).map_or(0, |c| c.handle()));
         if virtual_call {
             return surrounding_tiles_of(class, target, 1);
         }
@@ -216,7 +211,7 @@ impl UuHost for Game {
         crate::units::player_units::Roster::Slot(index as usize).handles(false)
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
-        read(|t| {
+        RecordRead::scope(|t| {
             unit_view(t, complex).map_or(0, |u| if next { u.next_part_handle() } else { u.previous_part_handle() })
         })
     }
@@ -235,7 +230,7 @@ impl UuHost for Game {
         crate::units::uc_view::physics_generate() * (max - min) + min
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
-        GeTransformation { m: read(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
+        GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
     }
     fn set_animation(&mut self, complex: u64, animation: i32) {
         crate::units::cu_body::set_animation(
@@ -286,10 +281,10 @@ impl UuHost for Game {
         .expect("naval path requires a published region table")
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
-        read(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
+        RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
     }
     fn stats_range(&mut self, unit: u64) -> f32 {
-        read(|t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
+        RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(complex, x, y)
@@ -382,7 +377,7 @@ pub(super) struct Ops;
 impl UuWorld for Game {
     fn line_of_sight(&mut self, complex: u64) -> f32 {
         // `GetLineOfSight()`: the stats' sight and the unit's own
-        read(|t| {
+        RecordRead::scope(|t| {
             let u = unit_view(t, complex).expect("a live unit");
             let base: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
             base + u.sight()
@@ -491,7 +486,8 @@ impl UuWorld for Game {
         crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);
     }
     fn statistic(&mut self, container: u64, series: i32, amount: i32) {
-        crate::units::player_stats::series(crate::units::rec::unit_player_handle(container), series).raise(amount);
+        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series)
+            .raise(amount);
     }
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
         uu_world_ops::editor_transport_takes(&mut Ops, player, unit_type)

@@ -47,13 +47,9 @@ impl StatusHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        let covered = crate::units::u12a_small::has_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8);
-        covered.then(|| {
-            i64::from(
-                crate::world::game_hooks::area_records()
-                    .apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak),
-            )
-        })
+        let (_, records) =
+            crate::units::cu_world::matching_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8)?;
+        Some(i64::from(records.apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak)))
     }
     fn camouflage_timing(&mut self) -> f32 {
         crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
@@ -79,7 +75,7 @@ impl StatusHost for ClsGame {
             let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
             // A player can be staged during load. Resolve through the staged handle.
             let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
-            let no_vital = crate::units::goal_obj::with_world_read(|t| {
+            let no_vital = crate::world::RecordRead::scope(|t| {
                 crate::world::view::PlayerView::of(t, owner).expect("a unit's player").player().saved.mNumVitalBuildings
                     < 1
             });
@@ -136,10 +132,9 @@ impl StatusHost for ClsGame {
 }
 
 fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
-    let Some(physics) = world.physics() else {
+    let Some(p) = world.physics() else {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
-    let p = physics.get();
     Clock {
         tick_ms: i64::from(p.mTickTimeMs),
         tick_time: p.mTickTime,

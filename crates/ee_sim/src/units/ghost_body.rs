@@ -455,40 +455,16 @@ pub mod game {
         fn ground(&self) -> (bool, [f32; 3]);
         fn pick_unit(&self) -> u64;
         fn tile(&self, out: &mut [i32; 2]);
-        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
+        fn volcano_blocked(&self, areas: &crate::tech::area_records::AreaRecords, player: u32, tile: [i32; 2]) -> bool;
     }
 
-    /// Creation, animation and persistence have no placement cursor.
-    pub(crate) struct NoCursor;
-    impl PlacementQueries for NoCursor {
-        fn in_view(&self) -> bool {
-            false
-        }
-        fn ground(&self) -> (bool, [f32; 3]) {
-            (false, [0.; 3])
-        }
-        fn pick_unit(&self) -> u64 {
-            0
-        }
-        fn tile(&self, _: &mut [i32; 2]) {}
-        fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
-            false
-        }
-    }
-
-    pub(crate) type Game = Preview<NoCursor>;
-
-    pub struct Preview<C> {
+    pub struct Preview<'a, C> {
+        pub(crate) section: &'a std::sync::Arc<ee_base::ts::safe::OwnedSection>,
         pub(crate) queries: C,
     }
-    impl Default for Preview<NoCursor> {
-        fn default() -> Self {
-            Self::new(NoCursor)
-        }
-    }
-    impl<C> Preview<C> {
-        pub fn new(queries: C) -> Self {
-            Self { queries }
+    impl<'a, C> Preview<'a, C> {
+        pub fn new(queries: C, section: &'a std::sync::Arc<ee_base::ts::safe::OwnedSection>) -> Self {
+            Self { queries, section }
         }
     }
 }

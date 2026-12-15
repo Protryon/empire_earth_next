@@ -102,43 +102,29 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
+pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSession {
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
+    #[cfg(not(test))]
+    let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
         after_load: physics::after_load_sim,
         after_load_world: physics::after_load_world_rust,
-        msg_group_command: |group, target, player_id, command, queue| {
-            gamecpp::message::ee_gamecpp_msg_group_command(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
-                player_id,
-                command,
-                queue,
-            )
-        },
-        world: sim_world::cell(),
+        world: owner,
         records: {
             use gamecpp::global_objects::WorldM;
             let object = gamecpp::records::g_world();
-            ee_sim::world::view::WorldRecords {
-                object,
-                rts: object + core::mem::offset_of!(WorldM, rts),
-                fields: object + core::mem::offset_of!(WorldM, fields),
-                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
-                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
-            }
-        },
-        tech_host: &tech_tree::host::Game,
-        physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
-        physics_saved: || {
-            let p = gamecpp::globals::get!(gPhysics) as usize;
-            if p == 0 {
-                core::ptr::null()
-            } else {
-                core::ptr::with_exposed_provenance(p + core::mem::offset_of!(physics::EePhysicsObject, saved))
+            ee_sim::world::view::PublishedWorld {
+                clock: owner.shared.clock.clone(),
+                records: ee_sim::world::view::WorldRecords {
+                    object,
+                    rts: object + core::mem::offset_of!(WorldM, rts),
+                    fields: object + core::mem::offset_of!(WorldM, fields),
+                    game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                    lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+                },
             }
         },
         physics_generate: physics::random_generate,
@@ -146,7 +132,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
-        driver.prepare_recording();
+        driver.prepare_recording(&session.shared);
     }
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
@@ -157,11 +143,11 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // The database tree belongs to the active world's technology store.
     ee_sim::tech::store::with_mut(|store| {
         let tree = store.global_tree();
-        store.initialize_tree(tree);
+        store.initialize_tree(tree, Some(std::sync::Arc::new(tech_tree::host::Game)));
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]
-    ee_sim::ai::llm::register_transport(&session, std::sync::Arc::new(dispatch_llm_request));
+    ee_sim::ai::llm::register_transport(&session.ai, std::sync::Arc::new(dispatch_llm_request));
     #[cfg(test)]
     let session = Default::default();
     session

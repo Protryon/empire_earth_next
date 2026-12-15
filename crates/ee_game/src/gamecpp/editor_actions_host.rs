@@ -10,13 +10,6 @@ use ee_base::math::types::GeTransformation;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-}
-
 #[derive(Default)]
 struct SeaxScratch {
     longs: [i32; 4],
@@ -154,15 +147,6 @@ pub(crate) fn seax(
             }
             0
         }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_GHOST_FOR => {
-            #[cfg(not(test))]
-            {
-                let u = sep_unit(iv(0));
-                let Some((pl, ut)) = rec::owner_and_type(u) else { return 0 };
-                sys::ee_units_ghost_create(ut as i64, std::ptr::with_exposed_provenance_mut(pl), fv(0), 1);
-            }
-            0
-        }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let unit = ee_sim::units::uc_body::EditTarget::EditorUnit(iv(0) as u32);
             let val = *t.expect("placement transformation");
@@ -189,10 +173,14 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER => {
+            let effects = super::fx_world::current();
+            if effects.is_null() {
+                return 0;
+            }
+            let environment = rec::ref_of(effects).environment();
             let wf = rec::g_fields();
             let old = wf.mEnvironmentManager as P;
-            wf.mEnvironmentManager =
-                (crate::gamecpp::app_direct_ops::st_new_environment_manager() as *mut c_void).cast();
+            wf.mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
             super::weather::install_manager(wf.mEnvironmentManager as P);
             if old != 0 {
                 crate::gamecpp::delete_environment(old);

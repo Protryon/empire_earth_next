@@ -492,8 +492,8 @@ pub fn create_unit<H: UcHost + ?Sized>(
         t.m[2][3] = 0.0;
     } else if h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
-        let map = h.world_map();
-        ground = h.project_ground(map, ground);
+        // A zero terrain handle selects the current published map at projection.
+        ground = h.project_ground(0, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
@@ -832,7 +832,8 @@ pub(crate) mod game {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
         }
         fn regenerates(&mut self, unit: u64) -> bool {
-            rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|target| target.stats().is_some_and(|stats| stats.mRegeneration > 0))
         }
         fn regenerate_power(&mut self, class: u64, unit: u64) {
             crate::units::cls_status_host::ee_units_st_power(class, unit);

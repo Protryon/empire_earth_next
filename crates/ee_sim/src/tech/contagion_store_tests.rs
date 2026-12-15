@@ -38,7 +38,6 @@ struct World {
     file: Vec<u8>,
     at: usize,
     text: String,
-    active: Vec<u64>,
 }
 
 impl World {
@@ -92,9 +91,6 @@ impl ContagionWorld for World {
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         calamity as i32 * 1000
-    }
-    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
-        self.active.iter().position(|&c| c == calamity).map(|i| i as u32)
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         calamity + 100
@@ -224,13 +220,12 @@ fn the_dump_writes_the_helpers_their_units_and_calamities() {
 #[test]
 fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     let mut w = world();
-    w.active = vec![30, 40];
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 40, 1);
     m.helper_mut(1).unwrap().add_unit(&mut w, 2, false);
     m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
     m.create(&mut w, 50, 30, 0);
-    assert_eq!(m.save(&mut w, 0, true), 0);
+    assert_eq!(m.save(&mut w, 0, true, &[30, 40]), 0);
     let words: Vec<u32> = w.file.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     assert_eq!(words[..7], [2, 1, 2, 0x11, 0x22, 1, 0], "count, the calamity index, the unit ids, the id, ...");
 
@@ -256,7 +251,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
     let mut w = world();
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 40, 0);
-    assert_eq!(m.save(&mut w, 0, false), 9);
+    assert_eq!(m.save(&mut w, 0, false, &[]), 9);
 }
 
 #[test]

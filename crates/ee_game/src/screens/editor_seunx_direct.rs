@@ -16,7 +16,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
-    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
 }
 
 static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
@@ -63,7 +62,14 @@ pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
 
 /// The unit tab's statements answered here (p1 the object, p2 a second one); None for
 /// the C++ host's.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
+pub(crate) fn seunx(
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+    out: &mut usize,
+) -> Option<i32> {
     use super::editor_unit_ffi::UnitAction;
     use crate::screens::editor_more_direct::{unit_gate, unit_wall};
     use crate::screens::editor_seunx::*;
@@ -111,7 +117,12 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_PREVIEW_WALL => {
             let wall = unit_wall(p[1]).snapshot();
             let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
-            crate::screens::ui15a_direct::preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
+            crate::screens::ui15a_direct::preview_wall_rust(
+                session,
+                &tiles,
+                wall.technology as i32,
+                wall.player as i32,
+            );
         }
         EE_SCREENS_SEUNX_ACTION_LASSO => slot(UnitAction::Selection(EE_SCREENS_GA_EDITOR_LASSO).register()),
         EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_UNIT)),
@@ -124,13 +135,13 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
             slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
-            crate::sim_world::shared().ghost_units.enter();
+            session.ghost_units.enter();
         }
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
-            crate::sim_world::shared().ghost_units.leave();
+            session.ghost_units.leave();
         }
-        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
-        EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),
+        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(session, mouse()),
+        EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(session, mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
             let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, [i[0], i[1]]).filter(|d| *d >= 0) else {
                 return Some(0);
@@ -140,8 +151,13 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         }
         EE_SCREENS_SEUNX_CREATE_GATE => {
             let g = unit_gate(p[1]).snapshot();
-            let player = g_player(g.player as u32 as usize) as *mut c_void;
-            sys::ee_units_ghost_create_gate(0.0, g.unit_class as *mut c_void, player);
+            let player = g_player(g.player as u32 as usize);
+            ee_sim::units::ghost_make::create_gate(
+                &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
+                0.0,
+                g.unit_class as u64,
+                player as u64,
+            );
         }
         EE_SCREENS_SEUNX_SELECTED_COMPLEX => slot(crate::gamecpp::records::complex_of(selected_unit(i[0]) as usize)),
         EE_SCREENS_SEUNX_CARGO_UNITS => {

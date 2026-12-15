@@ -20,7 +20,12 @@ pub(super) fn near_area(at: Ge3DPoint, radius: f32) -> [i32; 4] {
 }
 
 /// The class saved by id, or read by id and looked up.
-pub fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io_class(
+    manager: &ee_sim::tech::calamity_record::Calamities,
+    calamity: *mut c_void,
+    file: *mut c_void,
+    loading: bool,
+) -> i32 {
     let (c, f) = (calamity as P, file as P);
     let links = crate::gamecpp::records::cal_links(c);
     if !loading {
@@ -30,7 +35,6 @@ pub fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, lo
     }
     let mut id: i32 = 0;
     let result = Pf(f).read_long(&mut id) as i32;
-    let manager = super::calamity_objects::calamity_manager() as *mut c_void;
     links.mClass = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as u32) as *mut _;
     result
 }

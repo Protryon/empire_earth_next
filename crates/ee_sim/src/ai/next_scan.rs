@@ -1,13 +1,13 @@
 //! Live unit-list traversal for the computer player.
 use crate::cp::Selection;
-use crate::world::{PlayerView, UnitView, WorldRead};
+use crate::world::{PlayerView, RecordRead, UnitView};
 
 /// Resolve the head together with the first scan. Once a callback can run,
 /// resume with the prefetched successor, never from a re-read list head.
 pub(super) enum Scan<'t> {
-    Head(&'t WorldRead, u64),
+    Head(&'t RecordRead, u64),
     Next(Option<UnitView<'t>>),
-    Tile(&'t WorldRead, &'t [u64]),
+    Tile(&'t RecordRead, &'t [u64]),
 }
 
 /// A borrowed walk can be paired with a second list for an uninterrupted
@@ -48,12 +48,12 @@ impl<'t> Iterator for Walk<'_, '_, 't> {
 }
 
 impl<'t> Scan<'t> {
-    pub(super) fn new(token: &'t WorldRead, player: &PlayerView<'_>) -> Self {
+    pub(super) fn new(token: &'t RecordRead, player: &PlayerView<'_>) -> Self {
         Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
     }
 
     /// Visit tile occupants in prepend order, skipping missing handles.
-    pub(super) fn on_tile(token: &'t WorldRead, tile: crate::world::TileView<'t>) -> Self {
+    pub(super) fn on_tile(token: &'t RecordRead, tile: crate::world::TileView<'t>) -> Self {
         Self::Tile(token, tile.as_tile().units())
     }
 
@@ -81,7 +81,7 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (cargo, last) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
-    crate::ai::ai_world_read(|token| {
+    RecordRead::scope(|token| {
         let mut cursor = Scan::Head(token, start);
         assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
         let units = world.units_mut();
@@ -100,7 +100,7 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     tile.add_unit_raw(f.tree_addr as u64);
     tile.add_unit_raw(0);
     tile.add_unit_raw(f.soldier_addr as u64);
-    crate::ai::ai_world_read(|token| {
+    RecordRead::scope(|token| {
         let mut scan = Scan::on_tile(token, crate::world::TileView::from_tile(&tile));
         assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.soldier_addr as u64));
         assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.tree_addr as u64));
@@ -111,7 +111,7 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
 #[test]
 fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let f = crate::world::view_tests::fixture();
-    crate::ai::ai_world_read(|token| {
+    RecordRead::scope(|token| {
         let player = PlayerView::of(token, f.player_addr as u64).unwrap();
         let mut first = Scan::new(token, &player);
         let mut second = Scan::new(token, &player);

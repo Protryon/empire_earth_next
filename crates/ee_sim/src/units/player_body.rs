@@ -47,7 +47,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn create_upgrade(&mut self, player: u64, index: usize);
     fn destroy_upgrade(&mut self, player: u64, index: usize);
     fn upgrades_clear(&mut self, player: u64);
-    fn create_tech_tree(&mut self, player: u64);
+    type TreeGame;
+    fn create_tech_tree(&mut self, player: u64, game: Self::TreeGame);
     fn tech_copy(&mut self, player: u64);
     fn tech_delete(&mut self, player: u64);
     fn tech_null(&mut self, player: u64);
@@ -363,7 +364,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// `Reset()`: new selections and hot-key groups, the running groups released, the record reset, the statistics
 /// cleared, an upgrade per unit class, the tech tree copied from the game's, the air traffic, the fields and the
 /// events reset, the player effects loaded.
-pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
+pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64, game: H::TreeGame) {
     h.reset_groups(p);
     go::release_running(h, p);
     go::clear_selections(h, p);
@@ -372,7 +373,7 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
     for c in 0..h.unit_class_count() {
         h.create_upgrade(p, c);
     }
-    h.create_tech_tree(p);
+    h.create_tech_tree(p, game);
     h.tech_copy(p);
     h.reset_controls(p);
     h.clear_events(p, true);
@@ -1047,10 +1048,15 @@ pub mod game {
 
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
-    pub fn construct(player: Box<crate::world::Player>, kind: NewKind, named: bool) -> u64 {
+    pub fn construct(
+        player: Box<crate::world::Player>,
+        kind: NewKind,
+        named: bool,
+        game: impl crate::tech::nodes::TechGame + 'static,
+    ) -> u64 {
         let p = RegisterPlayer(player).apply();
         let h = &mut GameGroups;
-        reset(h, p);
+        reset(h, p, std::sync::Arc::new(game));
         FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply();
         if kind == NewKind::Computer {
             crate::cp::player_game::ee_cp_pl_construct(p);
@@ -1074,11 +1080,11 @@ pub mod game {
         with_player(player, |p| p.objects.mTechnologies).flatten()
     }
 
-    pub(crate) struct CreateTechTree(pub u64);
+    pub(crate) struct CreateTechTree(pub u64, pub std::sync::Arc<dyn crate::tech::nodes::TechGame>);
     impl PlayerMutation for CreateTechTree {
         type Output = crate::ids::TechTreeId;
         fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            let id = world.tech_mut().create_player_tree();
+            let id = world.tech_mut().create_player_tree(Some(self.1));
             world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
             id
         }
@@ -1308,8 +1314,9 @@ pub mod game {
         fn upgrades_clear(&mut self, player: u64) {
             player_upgrades::clear(player);
         }
-        fn create_tech_tree(&mut self, player: u64) {
-            CreateTechTree(player).apply();
+        type TreeGame = std::sync::Arc<dyn crate::tech::nodes::TechGame>;
+        fn create_tech_tree(&mut self, player: u64, game: Self::TreeGame) {
+            CreateTechTree(player, game).apply();
         }
         fn tech_copy(&mut self, player: u64) {
             if let Some(id) = tech_tree(player) {
@@ -1436,7 +1443,8 @@ pub mod game {
             crate::units::ag_host::ee_units_ag_keep_mobile(group);
         }
         fn plan_patrol(&mut self, group: u64) {
-            crate::units::ag_host::ee_units_ag_plan(group);
+            // Restoring a patrol enqueues patrol goals, never local order markers.
+            crate::units::ag::plan(&mut crate::units::ag_host::AgGame(None), group);
         }
         fn kill_stranded(&mut self, unit: u64) {
             vc::game::kill(unit, false, false, false);
@@ -1453,7 +1461,8 @@ pub mod game {
             }
         }
         fn line_of_sight(&mut self, unit: u64) -> f32 {
-            rec::with_unit_upgrade(unit, |u| u.fields.mLineOfSight).unwrap_or_default()
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            FloatField::LineOfSight.live(unit)
         }
         fn complex_sight_off(&mut self, unit: u64) {
             vc::game::sight_here(rec::complex_handle(unit), false);
@@ -1468,7 +1477,7 @@ pub mod game {
             vc::game::sight_here(unit, true);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn waterless(&mut self, player: u64) -> bool {
             MapTraits.query(player).waterless

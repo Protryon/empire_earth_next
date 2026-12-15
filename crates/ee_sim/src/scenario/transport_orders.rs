@@ -270,7 +270,7 @@ mod live {
             let goal = location(tile.map(|v| v as f32), true);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = goal;
-            plan_group(state, kActionPrepareToMove as i32);
+            plan_group::<G>(state, kActionPrepareToMove as i32);
         }
         fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool) {
             aircraft_queues(

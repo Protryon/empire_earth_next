@@ -96,28 +96,35 @@ pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
     let mut picker = unit_picker();
     let index = picker.count;
     let free_camera = crate::sim_world::shared().camera.free();
-    let (admitted, id, model) = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
-        let class = &world.class(u.unit.mUnitClass?)?.fields;
-        let add = EeGfxPickAdd {
-            count: index as u32,
-            capacity: picker.entries.len() as u32,
-            pixel_size,
-            unit_type: class.mUnitType,
-            category: class.mCategory,
-            projectile: class.mIsProjectile,
-            free_camera,
-        };
-        let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
-            let pm = &cx.physical_model;
-            (pm.model, pm.built_volumes, pm.collision_model, pm.scale, pm.frame)
-        });
-        let admitted = admits(&add);
-        if admitted && index == 0 {
-            picker.models = world.collision().downgrade();
-        }
-        Some((admitted, u.rts.mUnitID, model))
-    })
-    .expect("live picker unit");
+    let (admitted, id, model, simple_graphic) =
+        super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
+            let class = &world.class(u.unit.mUnitClass?)?.fields;
+            let add = EeGfxPickAdd {
+                count: index as u32,
+                capacity: picker.entries.len() as u32,
+                pixel_size,
+                unit_type: class.mUnitType,
+                category: class.mCategory,
+                projectile: class.mIsProjectile,
+                free_camera,
+            };
+            let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
+                let pm = &cx.physical_model;
+                (pm.model, pm.built_volumes, pm.collision_model, pm.scale, pm.frame)
+            });
+            let admitted = admits(&add);
+            if admitted && index == 0 {
+                picker.models = world.collision().downgrade();
+            }
+            let simple_graphic = if admitted && model.is_none() {
+                let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
+                Some((graphic.model(), graphic.scale()))
+            } else {
+                None
+            };
+            Some((admitted, u.rts.mUnitID, model, simple_graphic))
+        })
+        .expect("live picker unit");
     if !admitted {
         return;
     }
@@ -132,13 +139,11 @@ pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
         entry.location = *loc;
     } else {
         entry.frame = 0;
-        let model =
-            ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize)
-                .model(0);
+        let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
+        let model = ee_render::gfx::effect_reads::Gobj(object as usize).model(0);
         entry.collision_model = set_entry_model(&mut entry.model, model);
         entry.volumes = None;
-        let scale =
-            ee_sim::units::rec::with_unit_stats(unit as u64, |s| s.mScale).expect("live unit stats for picker scale");
+        let scale = scale.expect("live unit stats for picker scale");
         entry.location = *loc;
         entry.scale = scale;
     }

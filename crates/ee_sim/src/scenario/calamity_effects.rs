@@ -68,9 +68,7 @@ mod live {
         unit_effects::complex_unit,
         world_views::{read_unit, read_world, ScenarioUnit},
     };
-    use crate::tech::{
-        calamity_cast_world, calamity_class::ClassKey, nodes::EeTechNodeOp, store as tech, tree_objects,
-    };
+    use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
     use crate::units::{goal_calls, rec};
     use crate::world::game_hooks::world_unit;
 
@@ -139,8 +137,7 @@ mod live {
             let Some(state) = self.ctx.run_state_mut() else { return };
             collect_nodes(state.lists(), node_ids(player), |id| {
                 let n = node(player, id);
-                tech::data_fields(n).expect("a loaded tech node").mCalamity == kind.0
-                    && tree_objects::walk_node(n, EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+                tech::data_fields(n).expect("a loaded tech node").mCalamity == kind.0 && tree_objects::is_available(n)
             });
         }
 

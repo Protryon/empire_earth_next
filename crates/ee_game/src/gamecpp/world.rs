@@ -305,7 +305,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mEffectManager = core::ptr::null_mut();
     wf(w).mUB80 = 0;
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    super::weather::install_manager(0);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
     for i in 0..10 {
@@ -347,7 +346,7 @@ pub fn clear_g_world() {
 fn world_clear(w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    ee_sim::units::ffi::ee_units_world_clearing(true);
+    let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         super::picker::lock_default(true);
@@ -368,7 +367,7 @@ fn world_clear(w: P) {
     }
     world_unload_media(w);
     {
-        let _guard = crate::sim_world::shared().ghost_units.lock();
+        let _guard = session.ghost_units.lock();
         clear_ghosts();
     }
     let env = wf(w).mEnvironmentManager as P;
@@ -376,7 +375,6 @@ fn world_clear(w: P) {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
-        super::weather::install_manager(0);
     }
     super::app_direct::path_manager_call(4);
     let effects = wf(w).mEffectManager as P;
@@ -384,12 +382,12 @@ fn world_clear(w: P) {
         super::app_direct::clear_effects(effects);
     }
     world_remove_all_units(w);
-    crate::gamecpp::sim_calls::ae_clear(true);
+    crate::gamecpp::sim_calls::ae_clear(&session.areas, true);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
-    if super::calamity_objects::calamity_manager() != 0 {
-        super::calamity_objects::calamity_destroy_all(super::calamity_objects::calamity_manager());
+    if session.environment.calamities.loaded() {
+        super::calamity_objects::calamity_destroy_all(&session.environment.calamities);
     }
     let n = num_players(w);
     for i in 1..n {
@@ -480,7 +478,11 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     ee_sim::units::player_save::player_save(old as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(new as u64, ee_sim::units::player_save::SaveFile { file, major, minor });
+    ee_sim::units::player_save::player_load(
+        new as u64,
+        ee_sim::units::player_save::SaveFile { file, major, minor },
+        crate::tech_tree::host::Game,
+    );
     ee_sim::units::player_roster::kill_all(old as u64);
     drop_queued();
     for i in 0..num_players(w) {
@@ -768,10 +770,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, environment) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone())
+        (regions, world.ai_session().clone(), world.shared.environment.clone())
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -905,10 +907,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
     }
     set_calamity_helper(w, sf(st).mCalamityHelper as P);
-    if let Some(list) = super::persist_parts::pch(wf(w).mCalamityHelper as P).calamities() {
+    let helper = super::persist_parts::pch(wf(w).mCalamityHelper as P);
+    helper.owner = Some(environment.clone());
+    if let Some(list) = helper.calamities() {
         let v = super::records::state_mut(st);
         let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
-        super::calamity_objects::calamity_restore(major, minor, list);
+        super::calamity_objects::calamity_restore(&environment.calamities, major, minor, list);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
@@ -941,9 +945,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
         }
     }
-    let physics = crate::gamecpp::records::g_physics_saved();
-    physics.mGameStarted = true;
-    physics.mAutoSaveClock = 0;
+    super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|physics| {
+        physics.mGameStarted = true;
+        physics.mAutoSaveClock = 0;
+    });
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);
@@ -1035,12 +1040,7 @@ fn world_create_players(w: P, st: P) {
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
-            crate::tech_tree::objects::tree_walk(
-                tree,
-                ee_sim::tech::nodes::EeTechTreeOp::ResetEpochRange,
-                start as i32,
-                end as i32,
-            );
+            crate::tech_tree::host::Game.tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
         while let Some(unit) = placements.queue_until_effect(sf(st).mMap as u64, !sf(st).mIsLoadedGame) {
@@ -1060,7 +1060,7 @@ fn world_create_players(w: P, st: P) {
             let _ = dock;
         }
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
-            super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
+            ee_sim::units::tile_sight_host::fog_seen(pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
@@ -1121,9 +1121,7 @@ fn world_load_media(w: P) {
     if media_loaded(w) {
         return;
     }
-    for e in LOAD_EFFECTS {
-        super::gfx_effect_load(e as u32, false);
-    }
+    crate::preload_media::effect_batch(LOAD_EFFECTS, true);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, true);
     }
@@ -1141,9 +1139,7 @@ fn world_unload_media(w: P) {
             unload_foundations(pl);
         }
     }
-    for e in UNLOAD_EFFECTS {
-        super::gfx_effect_unload(e as u32);
-    }
+    crate::preload_media::effect_batch(UNLOAD_EFFECTS, false);
     for s in BUTTON_SOUNDS {
         super::sound_object_load(s as i32, false);
     }
@@ -1252,16 +1248,20 @@ pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
 pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     super::app_direct::clear_effects(wf(w).mEffectManager as P);
-    if super::calamity_objects::calamity_manager() != 0 {
-        super::calamity_objects::calamity_destroy_all(super::calamity_objects::calamity_manager());
+    let owner = super::persist_parts::calamity_owner(wf(w).mCalamityHelper as P);
+    if let Some(env) = &owner {
+        if env.calamities.loaded() {
+            super::calamity_objects::calamity_destroy_all(&env.calamities);
+        }
     }
-    set_calamity_helper(w, super::persist_parts::new_calamities());
+    let helper = super::persist_parts::new_calamities();
+    super::persist_parts::pch(helper).owner = owner;
+    set_calamity_helper(w, helper);
     world_remove_all_units(w);
     super::app_direct_ops::w_delete_scenario(w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    super::weather::install_manager(0);
     rts::reset(w);
 }
 
@@ -1434,12 +1434,7 @@ fn dump_file_bytes(file: P, bytes: &[u8]) {
 }
 
 fn delete_environment(w: P) {
-    let env = wf(w).mEnvironmentManager;
-    if !env.is_null() {
-        super::weather::ee_gamecpp_env_delete_storms(env.cast());
-        // SAFETY: `mEnvironmentManager` was heap-allocated as `Box<EeEnvironmentFields>`
-        drop(super::take_boxed::<ee_sim::records::EeEnvironmentFields>(env as P));
-    }
+    super::delete_environment(wf(w).mEnvironmentManager as P);
 }
 
 fn ui_post_update_background() {

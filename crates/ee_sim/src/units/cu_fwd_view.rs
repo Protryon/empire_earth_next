@@ -132,11 +132,6 @@ pub(super) fn unit_type(unit: u64) -> i32 {
     owner_and_type(unit).1
 }
 
-/// `IsHuman()` (the player's kind tag; false for none)
-pub(crate) fn human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-}
-
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
     i64::from(
@@ -150,22 +145,6 @@ fn with_player_objects<R>(
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
     crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
-}
-
-/// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
-pub(crate) fn attack_frame_set(unit: u64) -> i32 {
-    crate::units::host_fwd::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-        let Some(class) = u.class() else { return 0 };
-        let Some(stats) = u.stats() else { return 0 };
-        let cx = u.complex_fields();
-        crate::units::cu_wheel::ee_units_cu_attack_frame_set(
-            cx.mIsSpecialAttack,
-            class.unit_type() as u32,
-            stats.upgrade().fields.mCanFireOverWalls,
-            cx.mIsFiringHigh,
-        )
-    })
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's
@@ -518,11 +497,11 @@ pub(super) struct LiveUnit(pub(super) u64);
 impl Relocation for LiveUnit {
     fn prepare(&mut self, origin: &MoveOrigin, (x, y): (i64, i64)) {
         use crate::app::minimap::live::{move_unit, Movement};
-        use crate::units::{cu_view, host_fwd, player_lists};
+        use crate::units::{cu_view, player_lists};
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = if host_fwd::physics() != 0 { crate::units::goals::game_time_now() } else { 0 };
+            let time = crate::units::goals::game_time_now();
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
@@ -629,7 +608,8 @@ impl LiveUnit {
         crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
-        crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
+        let local = super::cu_view::LocalOwnership.live(self.0);
+        local.viewer == Some(local.owner)
     }
 }
 
@@ -765,6 +745,6 @@ impl UnitLife for LiveUnit {
         crate::units::player_kind::unit_taken(owner(self.0), self.0, keep);
     }
     fn remove(&mut self) {
-        crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(self.0), self.0, false);
+        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.0), self.0, false);
     }
 }

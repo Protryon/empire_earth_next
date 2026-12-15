@@ -17,7 +17,6 @@ use super::P;
 use crate::tech_tree::load::{data_of, TbRecord};
 use crate::tech_tree::objects as ob;
 use ee_sim::ids::TechNodeId;
-use ee_sim::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
 
 /// `kTechEpochPrehistoric`, `kTechNone` (static_assert'd in EETechTreeEpoch.cpp): SumCosts walks the ids between.
 const TC_FIRST_ID: i32 = 0;
@@ -101,23 +100,32 @@ pub fn ee_gamecpp_tech_capture_sweep() {
     let classes = ee_sim::world::unit_class::with_class_table(class_technologies);
     for p in 1..players.count {
         let player = players.at(p as i64);
-        if player == 0 || ob::player_tree(player) == 0 {
+        if player == 0 {
             continue;
         }
-        let tree = ob::player_tree(player);
-        let ids = {
-            let mut ids = crate::tech_tree::host::node_ids(tree);
-            for e in 0..ob::epoch_count(tree) {
-                ids.push(data_of(ob::epoch_at(tree, e)).mID);
+        let Some((tid, bytes, ids, tech_sum)) = ee_sim::tech::store::with(|store, world| {
+            let tid = world.player(world.player_id_of_addr(player)?)?.objects.mTechnologies?;
+            let fields = store.tree_fields(tid);
+            let mut ids = Vec::new();
+            for &epoch in fields.epochs() {
+                if let Some(lists) = store.lists(epoch) {
+                    ids.extend(lists.nodes.keys().copied());
+                }
             }
-            ids
+            for &epoch in fields.epochs() {
+                ids.push(store.node_data(epoch).expect("loaded epoch").fields.mID);
+            }
+            Some((tid, capture_tree(fields, fields.mPlayerIndex), ids, store.tree_checksum(tid)))
+        }) else {
+            continue;
         };
+        let tree = tid.to_raw() as P;
         let mut head = TbRecord::default();
         head.u32(0);
-        tree_bytes(&mut head, tree);
+        head.bytes(&bytes);
         head.u32(ids.len() as u32);
         let mut checksum = EeErrorChecksum::new(true);
-        checksum.add(b"EETechTree", ob::tree_walk(tree, EeTechTreeOp::Checksum, 0, 0) as u32);
+        checksum.add(b"EETechTree", tech_sum.verified());
         head.u32(checksum.total());
         head.commit(b"TSWP");
         for &id in ids.iter() {
@@ -158,16 +166,17 @@ pub fn ee_gamecpp_tech_capture_sweep() {
                 r.u32(0);
             }
             // the prerequisite closure, one bit per id of the list
-            let mut bits: u32 = 0;
-            for (j, &other) in ids.iter().enumerate() {
-                if ob::walk(node, EeTechNodeOp::DependsOn, other as i32, false, 0) != 0 {
-                    bits |= 1u32 << (j % 32);
-                }
-                if j % 32 == 31 || j + 1 == ids.len() {
+            ee_sim::tech::store::with(|store, _| {
+                for chunk in ids.chunks(32) {
+                    let mut bits: u32 = 0;
+                    for (j, &other) in chunk.iter().enumerate() {
+                        if store.node_depends_on(tid, node, other) {
+                            bits |= 1u32 << j;
+                        }
+                    }
                     r.u32(bits);
-                    bits = 0;
                 }
-            }
+            });
             r.commit(b"TSWP");
         }
     }

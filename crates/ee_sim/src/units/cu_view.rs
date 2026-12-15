@@ -54,9 +54,7 @@ impl U {
     }
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(self) -> u32 {
-        crate::units::goal_obj::with_world_read(|t| {
-            crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type())
-        })
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type()))
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
     fn location(self, i: usize) -> f32 {
@@ -105,7 +103,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
         crate::units::goal_spec::resolve(unit)
     }
     fn max_velocity(&mut self, unit: u32) -> f32 {
-        rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             Some(rec::unit_view(t, crate::units::goal_spec::resolve(unit))?.stats()?.fields().get().mMaxVelocity)
         })
         .unwrap_or(0.0)
@@ -127,9 +125,22 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     }
 }
 
-/// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
-pub(crate) fn current_player() -> Option<u64> {
-    crate::units::goal_obj::with_world_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
+/// Keep the distinction between a missing viewer and an unowned unit.
+#[derive(Clone, Copy)]
+pub(super) struct Ownership {
+    pub(super) viewer: Option<u64>,
+    pub(super) owner: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LocalOwnership;
+impl RecordQuery for LocalOwnership {
+    type Value = Ownership;
+    fn resolve(self, world: &crate::World, unit: u64) -> Ownership {
+        let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.handle());
+        let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        Ownership { viewer, owner }
+    }
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
@@ -193,7 +204,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
     }
     fn attack_of(&mut self, target: u64) -> f32 {
-        rec::with_unit_stats(target, |s| s.mAttack).unwrap_or(0.0)
+        crate::units::cu_records::FloatField::Attack.live(target)
     }
     fn category(&mut self, unit: u64) -> u32 {
         rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0)
@@ -329,7 +340,10 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
     fn keep_strongest(&mut self, unit: u64) {
         use crate::units::cu_records::{Change, Field};
-        let kept = crate::world::game_hooks::area_records().replace_affecting(unit);
+        let kept =
+            crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
+                .expect("live effect owner")
+                .replace_affecting();
         crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
     }
     fn release_container(&mut self, unit: u64) {
@@ -369,8 +383,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (queue, index) = slot;
         goals::with_queue(unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
     }
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
-        rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
+        rec::with_world_unit(unit, |world, _, unit| {
+            super::cu_body::AreaTemplate::read(world, crate::ids::StatsHandle::opt_u64(unit.unit.mStats), index)
+        })?
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
@@ -673,11 +689,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
-        let Some(player) = current_player() else { return false };
-        player != U(unit).player()
-    }
-    fn current_player_handle(&mut self, _unit: u64) -> u64 {
-        current_player().unwrap_or(0)
+        let Ownership { viewer, owner } = LocalOwnership.live(unit);
+        viewer.is_some_and(|player| player != owner)
     }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::ee_units_waypoints_drop(unit);

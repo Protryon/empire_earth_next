@@ -720,7 +720,7 @@ pub mod game {
             crate::combat::captured::ee_combat_elevation_captured(input)
         }
         fn sound_height(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
+            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
                 .unwrap_or_default()
         }
         fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
@@ -737,7 +737,7 @@ pub mod game {
         }
 
         fn sight_range(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_read(|t| {
+            crate::world::RecordRead::scope(|t| {
                 let u = crate::units::rec::unit_view(t, unit)?;
                 Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
             })
@@ -776,7 +776,8 @@ pub mod game {
             g.mMovesTogether.then_some(g.mInverseSpeed)
         }
         fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
-            crate::units::rec::with_unit_stats(unit, |s| s.mInverseMaxVelocity).unwrap_or_default()
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            FloatField::InverseMaxVelocity.live(unit)
         }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(

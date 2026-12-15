@@ -47,6 +47,24 @@ impl AnimationModel {
     }
 }
 
+/// A positive area template index is scoped to the owner's effect table.
+/// No arena borrow survives the media callbacks made during construction.
+pub struct AreaTemplate {
+    pub(super) index: u32,
+    pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
+}
+
+impl AreaTemplate {
+    pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
+        let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
+        (index > 0).then(|| Self { index: index as u32, records: world.shared.areas.clone() })
+    }
+    #[cfg(test)]
+    pub(super) fn recorded(index: i64) -> Option<Self> {
+        (index > 0).then(|| Self { index: index as u32, records: Default::default() })
+    }
+}
+
 pub trait UnitProperties {
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
@@ -67,7 +85,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_sound1_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
@@ -144,6 +162,7 @@ pub trait UnitProperties {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);
@@ -305,7 +324,6 @@ pub trait UnitActions {
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
-    fn add_generated_effect(&mut self, unit: u64, effect: u64);
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
     fn start_fanaticism(&mut self, unit: u64);
     fn initialize_collision(&mut self, unit: u64, class: u64);
@@ -317,7 +335,6 @@ pub trait UnitActions {
     fn camouflage_set(&mut self, unit: u64) -> u64;
 
     fn model(&mut self, unit: u64) -> AnimationModel;
-    fn effect_dereference(&mut self, unit: u64, effect: u64);
     fn activate(&mut self, unit: u64);
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
@@ -362,7 +379,7 @@ pub trait UnitActions {
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
+    fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
@@ -424,9 +441,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     fn affecting_template(
         &mut self,
+        records: &crate::tech::area_records::AreaRecords,
         effect: crate::ids::AreaEffectHandle,
     ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-        crate::world::game_hooks::area_records().affecting_template(effect)
+        records.affecting_template(effect)
     }
 
     #[cfg(not(test))]
@@ -437,14 +455,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     #[cfg(test)]
     fn cancel_paths(&mut self, _unit: u64) {}
 
-    #[cfg(not(test))]
-    fn affecting_effects(&mut self, unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items().to_vec()).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        Vec::new()
+    fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
+        crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
     }
 
     #[cfg(test)]

@@ -76,10 +76,7 @@ pub struct EeGfxEffect2DHost<'a> {
     pub part_texture: fn(context: *mut c_void, index: u32) -> EeGfxTexture,
     /// every part's frame copied for the draw
     pub parts_snapshot: fn(context: *mut c_void),
-    /// the marching icons': the unit as `IsIconShown` reads it; whether `player` has the area effect `kind` at (x, y)
-    /// (`gAEManager.HasEffect` with the unit's own list)
-    pub area_effect: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool,
-    /// the unit's pending area effects (`mNumAreaEffects`), and its new count (`FnE123D` at 0)
+    /// Current number of effects on the unit.
     pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
     pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
     /// the unit's type is in its player's active group (a town centre or capitol also with 0x23 or 0x29 there)
@@ -375,7 +372,22 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.ask().icon_unit()
     }
     fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
-        (self.area_effect)(self.call, kind, x, y, player)
+        // Release the unit projection before the area search resolves its own owners.
+        let exclude = self.unit.with_views(|views| {
+            let complex = views.source()?.complex_unit_in(views.world)?;
+            ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize)
+        });
+        self.unit
+            .token
+            .session
+            .areas
+            .find(
+                ee_sim::tech::area_records::Search::Effect(kind),
+                ee_base::math::types::Ge2DPoint { x, y },
+                player,
+                exclude,
+            )
+            .is_some()
     }
     fn area_effects(&mut self) -> i32 {
         (self.area_effects)(self.call)

@@ -70,16 +70,8 @@ pub enum EeFixtureOp {
     BuildQueue,
     /// message h's value i0 as i32 (i1 0), bool (i1 1) -> the value; as float (i1 2) -> f0
     MessageValue,
-    /// the calamity classes -> their count
-    CalamityCount,
-    /// calamity class row i0 -> 1, i1 its enum, i2 its target kind; 0 none
-    CalamityClass,
-    /// a calamity of row i0 cast by unit i1 of player i2: i3 0 at unit i4, 1 at (i4, i5), 2 global -> 1 cast
-    CalamityCast,
-    /// the time alive of the last living calamity of enum i0 -> it, -1 none
-    CalamityAlive,
     /// the WON lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
-    LobbyPost,
+    LobbyPost = 44,
     /// the WON lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
     LobbySnapshot,
     // ---- the compound operations' finer ones (compound.rs; one C++ statement each: EETestFixture.cpp names each
@@ -120,18 +112,9 @@ pub enum EeFixtureOp {
     FxGoalGroundAt,
     FxBuildQueueSize,
     FxBuildQueueAt,
-    FxCalamityClassAt,
-    FxCalamityClassEnum,
-    FxCalamityClassTarget,
-    FxCastAtUnit,
-    FxCastAtLocation,
-    FxCastGlobal,
-    FxCalamityCount,
-    FxCalamityEnumAt,
-    FxCalamityTimeAlive,
     // ---- the WON lobby's walk (lobby.rs)
     /// the WON lobby is open (EEIsLobbyOpen)
-    FxLobbyOpen,
+    FxLobbyOpen = 106,
 }
 
 /// One call's arguments and answers (see [`EeFixtureOp`]).
