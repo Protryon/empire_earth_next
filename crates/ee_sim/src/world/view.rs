@@ -105,6 +105,10 @@ impl RecordRead {
 }
 
 impl WorldPublication {
+    pub(crate) fn from_world(world: &crate::World) -> Self {
+        Self { records: world.published_rts, _thread: PhantomData }
+    }
+
     /// The caller must already own simulation access, as for WorldRead::begin.
     pub(crate) fn read(self) -> WorldRead {
         WorldRead { publication: self, handles: RecordRead::new() }

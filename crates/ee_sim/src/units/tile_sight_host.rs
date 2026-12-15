@@ -16,7 +16,7 @@ impl Game<'_> {
     fn notify_minimap(&self, x: i32, y: i32, on: bool) {
         let Some(map) = self.world.and_then(|w| w.map()) else { return };
         if let Some(display) = map.as_map().sight_display.as_ref() {
-            crate::app::minimap::live::count_cell(display, x, y, on);
+            crate::app::minimap::live::count_cell(display, self.world, x, y, on);
         }
     }
 
