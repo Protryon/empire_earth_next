@@ -814,14 +814,11 @@ impl<G: Host> Host for DryHost<G> {
     fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
         self.game.unit_seen_by(unit, player)
     }
-    fn unit_ghost_seen(&mut self, unit: u32) -> bool {
-        self.game.unit_ghost_seen(unit)
-    }
     fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
         self.game.unit_attackable(unit, damage_index)
     }
-    fn unit_class_targetable(&mut self, unit: u32) -> bool {
-        self.game.unit_class_targetable(unit)
+    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
+        self.game.rally_targetable(unit, seen)
     }
     fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
         self.game.unit_can_attack_class(unit, target)

@@ -960,29 +960,18 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
 /// never targetable.
 pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
-    crate::units::uu_host::class_read(class, |c| {
-        let flare: bool = c.unit_class().fields.mIsFlare;
-        let mut i = crate::combat::leaves::EeCombatTargetableIn {
-            attacker: i32::from(attacker != 0),
-            category: c.category() as i32,
-            unit_type: c.unit_type() as u32,
-            family: c.family() as u32,
-            can_be_attacked: i32::from(!flare),
-            ..Default::default()
-        };
-        if attacker != 0 {
-            with_unit(attacker, |a| {
-                let ac = a.class().expect("an attacker has a class");
-                let ammo: i32 = ac.unit_class().fields.mAmmoType;
-                i.ammo_type = ammo;
-                i.land_building = i32::from(land_building(ac.category()));
-                i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));
-            });
-        }
-        u8::from(if can_target != 0 {
-            crate::combat::leaves::can_target_class(&i)
+    let input = crate::units::uu_host::class_read(class, |c| {
+        use crate::units::uh_body::targetable_fields;
+        Some(if attacker == 0 {
+            targetable_fields(c, false, None)
         } else {
-            crate::combat::leaves::targetable(&i)
+            crate::units::uu_host::read(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
         })
+    });
+    let Some(input) = input else { return 0 };
+    u8::from(if can_target != 0 {
+        crate::combat::leaves::can_target_class(&input)
+    } else {
+        crate::combat::leaves::targetable(&input)
     })
 }
