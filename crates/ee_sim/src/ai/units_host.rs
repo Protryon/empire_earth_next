@@ -415,10 +415,8 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
     // U2DPoint's order: lower y first, then larger x
     all.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
     all.dedup();
-    let n = crate::units::uu_note::Note::begin(42);
-    n.t(&all).us(&[]);
-    let (units, blocked) = state.read(|world, st| {
-        crate::ai::wall_scan::scan(world, published, &all, |v, class| {
+    let ((units, blocked), session) = state.read(|world, st| {
+        let result = crate::ai::wall_scan::scan(world, published, &all, |v, class| {
             if !class.land_building() {
                 return None;
             }
@@ -428,27 +426,31 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
                 && class.category() != k::CATEGORY_GATE
                 && st.tiles.contains(&(x as i32, y as i32));
             (!own_wall).then_some(())
-        })
+        });
+        (result, crate::units::uu_note::Session::from_world(world))
     });
-    n.i(i64::from(units.len() as i32)).us(&units);
+    let n = crate::units::uu_note::Note::for_session(42, Some(session));
+    n.t(&all).us(&[]);
+    n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     blocked.is_some()
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
 pub(super) fn gate_side(player: CpHandle, state: StateRef, published: u64, x: i32, y: i32) -> i64 {
-    let n = crate::units::uu_note::Note::begin(41);
-    n.i(x as i64).i(y as i64);
-    let (units, candidate) = state.scan(|world, st| {
+    let ((units, candidate), session) = state.scan(|world, st| {
         st.ids2.clear();
-        crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
+        let result = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
             (class.wall()
                 && u.hit_points() > 0
                 && u.player_in(world)?.handle() == player.0
                 && u.complex_unit_in(world)?.is_built())
             .then(|| (u.tile_xy(), class.unit_type() as u32))
-        })
+        });
+        (result, crate::units::uu_note::Session::from_world(world))
     });
-    n.i(i64::from(units.len() as i32)).us(&units);
+    let n = crate::units::uu_note::Note::for_session(41, Some(session));
+    n.i(x as i64).i(y as i64);
+    n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     drop(n);
     let Some(((wall_x, wall_y), wall_type)) = candidate else { return 0 };
     // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
