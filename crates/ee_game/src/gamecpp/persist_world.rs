@@ -111,16 +111,6 @@ fn player(i: u64) -> P {
     crate::gamecpp::records::g_player(i as usize)
 }
 
-/// `EEPlayer::GetUnit(id)` (rts units.rs, through the shims' FFI).
-#[cfg(not(test))]
-fn player_unit(pl: P, id: u32) -> P {
-    ee_sim::units::player_units::player_unit(pl as u64, id) as usize
-}
-#[cfg(test)]
-fn player_unit(_: P, _: u32) -> P {
-    0
-}
-
 fn unit_id(u: P) -> u32 {
     rts(u).mUnitID
 }
@@ -600,52 +590,11 @@ impl WorldHost for PwCtx {
     fn player_count(&self) -> u32 {
         num_players()
     }
-    fn player_unit(&self, index: u32, id: u32) -> u64 {
-        let pl = player(u64::from(index));
-        if pl != 0 {
-            player_unit(pl, id) as u64
-        } else {
-            0
-        }
+    fn player_unit_ids(&self, index: u32) -> Vec<u32> {
+        ee_sim::units::player_roster::unit_ids(player(u64::from(index)) as u64)
     }
-    fn player_units(&self, index: u32) -> Vec<u64> {
-        let pl = player(u64::from(index));
-        let mut units = Vec::new();
-        let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
-        while owned != 0 {
-            units.push(owned as u64);
-            owned = super::records::unit_next(owned);
-        }
-        units
-    }
-    fn set_player_buckets(&mut self, index: u32, heads: &[(usize, u64)]) {
-        use ee_sim::units::player_objects::{buckets_of, EeRtsUnitBucket};
-        let pl = player(u64::from(index));
-        let buckets = buckets_of(pl) as P;
-        for &(bucket, first) in heads {
-            super::records::at_head_mut::<EeRtsUnitBucket>(buckets, bucket * core::mem::size_of::<EeRtsUnitBucket>())
-                .first = first as usize;
-        }
-    }
-    fn set_player_list(&mut self, index: u32, order: &[u64]) {
-        let pl = player(u64::from(index));
-        let n = order.len();
-        crate::gamecpp::records::with_units_mut(|units| {
-            let ids: Vec<Option<ee_sim::ids::UnitId>> = order.iter().map(|&h| units.id_of_handle(h as u64)).collect();
-            for i in 0..n {
-                if let Some(id) = ids[i] {
-                    if let Some(u) = units.get_mut(id) {
-                        u.rts.mPrevious = if i > 0 { ids[i - 1] } else { None };
-                        u.rts.mNext = if i + 1 < n { ids[i + 1] } else { None };
-                    }
-                }
-            }
-        });
-        let ends = pobj(pl);
-        ends.mFirstUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] as P });
-        ends.mLastUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] as P });
+    fn restore_player_units(&mut self, index: u32, ids: &[u32]) -> bool {
+        ee_sim::units::player_roster::restore_order(player(u64::from(index)) as u64, ids)
     }
 }
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
