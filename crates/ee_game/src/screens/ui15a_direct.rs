@@ -1697,17 +1697,6 @@ pub(crate) fn uim_verify(line: u32) {
     );
 }
 
-/// `((EEUIFMainGame*)main)->DisplayChat(colour, name, text, time, kind)`.
-pub(crate) fn uim_chat_show(main: usize, entry: usize) {
-    if main == 0 || entry == 0 {
-        return;
-    }
-    let Some(line) = crate::screens::chat_log_ffi::entry(entry) else { return };
-    let name = String::from_utf8_lossy(&line.name).into_owned();
-    let text = String::from_utf8_lossy(&line.text).into_owned();
-    crate::iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
-}
-
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(main: usize, info: usize) {
     super::ui14a_direct::with_form_args(
