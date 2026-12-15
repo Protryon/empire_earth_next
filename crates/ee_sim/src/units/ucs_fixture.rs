@@ -85,8 +85,9 @@ impl ShotHost for Mock {
             self.shots.tiles.remove(0)
         }
     }
-    fn footprint(&mut self, _: u64) -> ([i32; 2], i32) {
-        ([0, 0], self.shots.size)
+    fn footprint(&mut self, unit: u64) -> super::Footprint {
+        let size = self.shots.size;
+        super::Footprint { origin: [0, 0], size, single_tile: if size == 1 { self.tile(unit) } else { 0 } }
     }
 }
 impl ImpactReads for Mock {

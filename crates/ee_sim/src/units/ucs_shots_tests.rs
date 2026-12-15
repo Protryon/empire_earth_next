@@ -101,6 +101,11 @@ fn a_unit_on_a_large_targets_footprint_is_on_it() {
     h.shots.size = 2;
     assert!(on_target_tiles(&mut h, 2, 3));
     assert_eq!(h.tile_queries.len(), 3);
+    let mut h = Mock::default().with_complex(50);
+    h.shots.tiles = vec![7, 7];
+    h.shots.size = 1;
+    assert!(on_target_tiles(&mut h, 2, 3));
+    assert!(h.tile_queries.is_empty());
     let mut h = Mock::default();
     h.shots.tiles = vec![7, 8];
     assert!(!on_target_tiles(&mut h, 2, 3));

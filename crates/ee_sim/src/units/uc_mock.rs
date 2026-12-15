@@ -436,8 +436,8 @@ impl UcHost for Mock {
     fn animation_paused(&mut self, _: u64) -> bool {
         self.animation_paused
     }
-    fn tile_terrain(&mut self, _: u64) -> i32 {
-        self.terrain
+    fn unit_terrain(&mut self, _: u64) -> Option<i32> {
+        (self.current_tile != 0).then_some(self.terrain)
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
