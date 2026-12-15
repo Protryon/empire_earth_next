@@ -119,8 +119,10 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve(&mut self, id: u32) -> u64 {
-        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]) {
+        for (&id, out) in ids.iter().zip(handles) {
+            *out = self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p);
+        }
     }
     fn reference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() += 1;

@@ -68,10 +68,32 @@ pub(super) fn tile_in(map: &crate::world::Map, [x, y]: [i32; 2]) -> Option<&crat
     map.tile(i64::from(x), i64::from(y))
 }
 
+/// Resolve every link against the owner of the unit list. The search
+/// consumes the resulting values after the World borrow ends.
+pub(super) fn owned_placements_in(
+    w: &crate::World,
+    owner: &crate::world::Player,
+) -> Vec<super::place_host::OwnedPlacement> {
+    crate::world::PlayerView::from_player(owner)
+        .units_in(w)
+        .map(|u| {
+            let class = u.class_in(w);
+            let (x, y) = u.tile_xy();
+            super::place_host::OwnedPlacement {
+                unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                tile: [x as i32, y as i32],
+                hit_points: u.hit_points() as i32,
+                complex: u.complex_unit_in(w).is_some(),
+                land_building: class.is_some_and(|c| c.unit_class().fields.mIsLandBuildingClass),
+                wall: class.is_some_and(|c| c.unit_class().fields.mIsWall),
+            }
+        })
+        .collect()
+}
+
 /// Read the unit, class and complex-unit links from one arena. The drop-site
 /// rule dispatches by category, independently of the class's placement flag.
-pub(super) fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInfo {
-    let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { return Default::default() };
+pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> super::place_host::EeCpUnitInfo {
     let (x, y) = u.tile_xy();
     let mut i = super::place_host::EeCpUnitInfo {
         tile: [x as i32, y as i32],
@@ -288,10 +310,48 @@ mod tests {
         unit.unit.mHitPoints = 100;
         let (id, h) = w.units_mut().insert(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        let info = unit_info_in(&w, h);
-        assert_eq!((info.tile[0], info.technology, info.drop_site), (9, 703, 1));
-        assert_eq!((info.complex, info.complex_hit_points), (h, 100));
-        assert_eq!(unit_info_in(&w, 0), Default::default());
+        let info = |handle| {
+            crate::world::UnitView::from_world_handle(&w, handle).map(|u| unit_info_in(&w, u)).unwrap_or_default()
+        };
+        let found = info(h);
+        assert_eq!((found.tile[0], found.technology, found.drop_site), (9, 703, 1));
+        assert_eq!((found.complex, found.complex_hit_points), (h, 100));
+        assert_eq!(info(0), Default::default());
+    }
+
+    #[test]
+    fn owner_scan_preserves_order_and_ignores_a_replaced_complex_link() {
+        let mut world = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 77;
+        class.fields.mIsLandBuildingClass = true;
+        class.fields.mIsWall = true;
+        let class_id = crate::ids::ClassId::new(1);
+        world.unit_classes_mut().insert(class_id, class);
+        let mut owner = crate::world::Player::new();
+        let mut insert = |x| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mUnitClass = Some(class_id);
+            u.rts.mTileX = x;
+            u.unit.mHitPoints = 40;
+            world.units_mut().insert(u, false)
+        };
+        let (first, handle) = insert(21);
+        let (next, _) = insert(9);
+        let (stale, _) = insert(2);
+        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+        world.units_mut().get_mut(first).unwrap().rts.mNext = Some(next);
+        world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(first);
+        world.units_mut().get_mut(next).unwrap().unit.mComplexUnit = Some(stale);
+        world.units_mut().remove(stale);
+        world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let scan = owned_placements_in(&world, &owner);
+        assert_eq!(scan.len(), 2);
+        assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
+        assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
+        assert!(scan[0].complex && scan[0].land_building && scan[0].wall);
+        assert!(!scan[1].complex);
     }
 
     #[test]

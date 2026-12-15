@@ -32,24 +32,9 @@ pub(crate) fn start_action(unit: u64, action: i64) {
     crate::units::uck_kinds::game::action_changed(class, unit);
 }
 
-pub(super) enum Owner {
-    Player(u64),
-    Nature,
-}
+use super::Owner;
 
 impl Owner {
-    /// Resolve the owner and its dependent records together. Return owned
-    /// results before issuing commands or changing ownership.
-    pub(super) fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
-        super::cp_world(|w| {
-            let owner = match self {
-                Self::Player(handle) => w.player_by_handle(handle),
-                Self::Nature => w.player(crate::ids::PlayerId::from_index(0)?),
-            }?;
-            Some(read(w, owner))
-        })
-    }
-
     pub(super) fn units(self) -> Option<Vec<u64>> {
         self.read(|w, p| crate::world::PlayerView::from_player(p).units_in(w).map(|u| u.handle()).collect())
     }

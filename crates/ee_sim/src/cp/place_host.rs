@@ -15,6 +15,17 @@ pub type Tile = [i32; 2];
 /// cbindgen:ignore
 pub(crate) const CP_NO_TILE: i32 = -10000;
 
+/// Unit and class data needed by pure placement scans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnedPlacement {
+    pub unit_type: i32,
+    pub tile: Tile,
+    pub hit_points: i32,
+    pub complex: bool,
+    pub land_building: bool,
+    pub wall: bool,
+}
+
 /// One unit's members the searches read (`UNIT_INFO`; a null unit reads as `Default`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCpUnitInfo {
@@ -194,6 +205,25 @@ pub trait PlaceHost {
     fn claim_range(&mut self) -> i32;
     /// the units from `mFirstUnit` (their list's order)
     fn own_units(&mut self) -> Vec<u64>;
+
+    /// Ordered snapshot for searches that do not issue commands or run
+    /// callbacks between units.
+    fn owned_placements(&mut self) -> Vec<OwnedPlacement> {
+        self.own_units()
+            .into_iter()
+            .map(|handle| {
+                let u = self.unit(handle);
+                OwnedPlacement {
+                    unit_type: u.unit_type,
+                    tile: u.tile,
+                    hit_points: u.hit_points,
+                    complex: u.complex != 0,
+                    land_building: u.land_building != 0,
+                    wall: u.wall != 0,
+                }
+            })
+            .collect()
+    }
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>);
     /// `gWorld.mPlayers[0]`'s units from its `mFirstUnit` (None: no player 0)
