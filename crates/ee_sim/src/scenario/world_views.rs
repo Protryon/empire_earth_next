@@ -547,7 +547,8 @@ impl<'w> ScenarioContext<'w> {
     }
 }
 
-pub fn in_cinematic() -> bool {
+#[cfg(test)]
+pub(crate) fn in_cinematic() -> bool {
     read_world(|world| WorldView::from_world(world).is_some_and(|view| view.in_cinematic()))
 }
 

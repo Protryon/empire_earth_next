@@ -1362,6 +1362,7 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    #[cfg(test)]
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
