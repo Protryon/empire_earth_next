@@ -156,7 +156,7 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
             let id = u64::from(p.id());
             let rule = ee_sim::ai::personality::rule(id);
             let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
-            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id))
+            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id, o.mDifficulty))
         } else {
             ("-".to_string(), "-".to_string())
         };

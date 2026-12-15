@@ -492,11 +492,12 @@ fn attack_pair(
 }
 
 /// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
-/// player kinds together, then consult game options and emit CBAF after release.
+/// player kinds and difficulty together, then consult rules and emit CBAF after release.
 #[cfg(not(test))]
 pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
-    let Some(mut input) = crate::combat::world_views::read_world(|w| {
+    let Some((mut input, difficulty)) = crate::combat::world_views::read_world(|w| {
         let (kind, class, players) = attack_pair(w, source, target, ammo)?;
+        let mut difficulty = 0;
         let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
         if input.attackable != 0 {
             let view = crate::world::WorldView::from_world(w);
@@ -507,20 +508,20 @@ pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<
                         && w.player_by_handle(handle)
                             .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
                 };
+                difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
                 input.players_present = 1;
                 input.attacker_human = i32::from(human(p, players[0]));
                 input.target_human = i32::from(human(q, players[1]));
                 input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
             }
         }
-        Some(input)
+        Some((input, difficulty))
     }) else {
         return 0.0;
     };
     if input.players_present != 0 {
         let rules = ee_data::ffi::game_rules();
         let list = &rules.game_options.difficulties;
-        let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
         if let Some(rule) = list.get(difficulty) {
             input.has_rule = 1;
             input.scale_human_target = rule.scale_human_target.as_float();
