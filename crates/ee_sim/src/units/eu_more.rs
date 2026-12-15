@@ -307,34 +307,44 @@ pub(super) fn load_media(h: &mut impl Lifecycle, unit: u64, foundation: bool) {
 
 pub(super) struct Regrowth {
     forest: u64,
+    clock: std::sync::Arc<crate::units::physics_save::SessionClock>,
     tile: (i32, i32),
     random: std::sync::Arc<ee_base::random::RandomStream>,
 }
+impl Regrowth {
+    fn capture(world: &crate::World, unit: u64, forest: u64) -> Self {
+        Self {
+            forest,
+            tile: rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default(),
+            random: world.shared.random.clone(),
+            clock: world.shared.clock.clone(),
+        }
+    }
+
+    fn game_time(&self) -> i32 {
+        self.clock.snapshot().map_or(0, |p| p.mGameTime)
+    }
+}
+
 pub(super) trait Forest: UnitRecords {
     fn kind(&self, unit: u64) -> u32;
-    fn due_forest(&self, unit: u64) -> Option<u64>;
+    fn due_forest(&mut self, unit: u64) -> Option<Regrowth>;
     fn citizen(&self, by: u64) -> bool;
     fn draw(&mut self, site: &Regrowth, min: i32, max: i32) -> i32 {
         site.random.generate_int(min, max)
     }
     fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32);
-    fn time(&self) -> i32;
     fn renew(&mut self, forest: u64, next: u32);
 }
 pub(super) fn regrow_forest(h: &mut impl Forest, unit: u64, by: u64) {
     if matches!(h.kind(unit), 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
         return;
     }
-    let Some(forest) = h.due_forest(unit) else { return };
-    let site = h.records(|world| Regrowth {
-        forest,
-        tile: rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default(),
-        random: world.shared.random.clone(),
-    });
+    let Some(site) = h.due_forest(unit) else { return };
     let (radius, count) = if by != 0 && h.citizen(by) { (h.draw(&site, 0, 2), h.draw(&site, 1, 2)) } else { (3, 3) };
     h.regrow(&site, radius, count);
-    let next = h.time().wrapping_add(h.draw(&site, 125_000, 275_000));
-    h.renew(forest, next as u32)
+    let next = site.game_time().wrapping_add(h.draw(&site, 125_000, 275_000));
+    h.renew(site.forest, next as u32)
 }
 pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64) {
     let last = h.records(|w| w.units().handle_of_opt(rec::unit_in(w, unit).and_then(|u| u.complex.mLastAttacker)));
@@ -443,13 +453,17 @@ pub mod game {
         fn kind(&self, unit: u64) -> u32 {
             fwd::unit_type(unit) as u32
         }
-        fn due_forest(&self, unit: u64) -> Option<u64> {
+        fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
             let forest = host_fwd::cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit);
             if forest == 0 {
                 return None;
             }
-            let next = crate::astar::objects::with_forest(forest, |f| f.next_renewal).unwrap_or_default();
-            (next <= self.time() as u32 && crate::astar::cm_io::area_tile_count(forest) > 1).then_some(forest)
+            self.records(|world| {
+                let area = world.areas().forest(forest)?;
+                let site = Regrowth::capture(world, unit, forest);
+                (area.rec.next_renewal <= site.game_time() as u32 && (area.base.tiles.set.size() as i32) > 1)
+                    .then_some(site)
+            })
         }
         fn citizen(&self, by: u64) -> bool {
             rec::with_unit_class(by, |_, c| matches!(c.fields.mCategory, 6 | 0x16)).unwrap_or(false)
@@ -457,9 +471,6 @@ pub mod game {
         fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
             let (x, y) = site.tile;
             crate::astar::cm_world::ee_astar_forest_regrow(site.forest, x, y, radius, count, &site.random);
-        }
-        fn time(&self) -> i32 {
-            crate::units::rec::current_tick().game_time
         }
         fn renew(&mut self, forest: u64, next: u32) {
             crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);
