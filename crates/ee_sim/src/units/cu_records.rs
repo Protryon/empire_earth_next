@@ -211,7 +211,6 @@ pub trait RecordQuery: Copy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum FloatField {
     Scale,
-    ClassScale(u64),
     InnerSphere,
     CruiseAltitude,
     ComplexScale,
@@ -226,17 +225,11 @@ pub enum FloatField {
 impl RecordQuery for FloatField {
     type Value = f32;
     fn resolve(self, world: &World, unit: u64) -> f32 {
-        if let Self::ClassScale(class) = self {
-            if class != 0 {
-                return world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mScale);
-            }
-        }
         let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
         let class = || world.class(u.unit.mUnitClass?);
         let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| &s.fields);
         match self {
             Self::Scale => stats().map_or(0.0, |s| s.mScale),
-            Self::ClassScale(_) => class().map_or(0.0, |c| c.fields.mScale),
             Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
             Self::CruiseAltitude => class().map_or(0.0, |c| c.fields.mCruiseAltitude),
             Self::ComplexScale => {
@@ -253,10 +246,8 @@ impl RecordQuery for FloatField {
 
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> f32 {
-        let (field, key) = match self {
-            Self::ClassScale(class) => (Self::ClassScale(0), class),
-            _ => (self, peer.unwrap_or(0)),
-        };
+        let field = self;
+        let key = peer.unwrap_or(0);
         let trace = if peer.is_some() { Trace::PeerFloat(field) } else { Trace::ReadFloat(field) };
         f32::from_bits(read(trace, key, 0) as u32)
     }
@@ -525,7 +516,7 @@ pub enum Link {
     HomeBase,
     LastAttacker,
     Container,
-    AppendHeld,
+    HoldByGrowth,
     AppendCargo,
     CargoAt(usize),
     AppendTarget,
@@ -533,6 +524,7 @@ pub enum Link {
 }
 
 pub enum Change {
+    InitializeClass(u64),
     HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
@@ -610,6 +602,18 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::InitializeClass(handle) => {
+                let class = if handle == 0 {
+                    world.units().get(id).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id))
+                } else {
+                    world.unit_classes().by_handle(handle)
+                };
+                let props = class.map(crate::units::cu_life::InitialProperties::read).unwrap_or_default();
+                let Some(unit) = world.units_mut().get_mut(id) else {
+                    return false;
+                };
+                props.install(unit);
+            }
             Self::HeroesInProduction(value) => {
                 if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
                     if let Some(player) = world.player_mut(pid) {
@@ -633,7 +637,18 @@ impl Change {
                     Link::HomeBase => cx.mHomeBase = link,
                     Link::LastAttacker => cx.mLastAttacker = link,
                     Link::Container => cx.mContainer = link,
-                    Link::AppendHeld => cx.mHeldUnits.push(link),
+                    Link::HoldByGrowth => {
+                        // A held unit can refer back to the holder. Detach the
+                        // list to allow shared access to every growth value.
+                        let mut held = std::mem::take(&mut cx.mHeldUnits);
+                        held.push(link);
+                        let growth = |item: Option<crate::ids::UnitId>| {
+                            item.and_then(|i| world.units().get(i)).map_or(0.0, |u| u.complex.mGrowth)
+                        };
+                        crate::units::msvc_sort::sort_by(&mut held, |x, y| growth(*x) < growth(*y));
+                        world.units_mut().get_mut(id).expect("holder remains live during sort").complex.mHeldUnits =
+                            held;
+                    }
                     Link::AppendCargo => cx.mCargo.push(link),
                     Link::CargoAt(index) => cx.mCargo[index] = link,
                     Link::AppendTarget => cx.mCitizenBuildQueue.push(link),
@@ -973,7 +988,6 @@ mod recording {
         UnitDisabledUnprotected,
         IsTransport,
         IsAirBase,
-        HeldSort,
         TileTerrain,
         TileLevel,
         ComplexUnit,
@@ -1103,6 +1117,7 @@ mod recording {
         Link(Link),
         PeerLink(Link),
         PreviousNext,
+        InitializeClass,
         HeroesInProduction,
         Stop,
         SetSound,
@@ -1327,6 +1342,7 @@ mod recording {
     impl Change {
         pub(in crate::units) fn trace(self, peer: Option<u64>) -> (Trace, u64, i64, i64) {
             let (key, a, b, c) = match self {
+                Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
                 Self::PreviousNext(x) => (Trace::PreviousNext, 0, i64::from(x), 0),
                 Self::Stop => (Trace::Stop, 0, 0, 0),
@@ -1418,6 +1434,49 @@ mod tests {
         assert!(!remove().apply(&mut world, 0));
         assert!(remove().apply(&mut world, source));
         assert!(!remove().apply(&mut world, source));
+    }
+
+    #[test]
+    fn holding_sorts_by_live_growth_including_self_and_missing_links() {
+        let mut w = World::new();
+        let (id, holder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (pid, peer) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        w.units_mut().get_mut(id).unwrap().complex.mGrowth = 3.;
+        w.units_mut().get_mut(pid).unwrap().complex.mGrowth = 2.;
+        for target in [holder, 0, peer] {
+            Change::Link(Link::HoldByGrowth, target).apply(&mut w, holder);
+        }
+        assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [None, Some(pid), Some(id)]);
+    }
+
+    #[test]
+    fn initializing_a_unit_uses_the_selected_class_and_falls_back_to_its_own_class() {
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(1);
+        let mut own = crate::world::UnitClass::new();
+        own.fields.mScale = 1.5;
+        own.fields.mIsDeletable = true;
+        world.unit_classes_mut().insert(id, own);
+        let mut other = crate::world::UnitClass::new();
+        other.fields.mScale = 2.0;
+        other.fields.mTransportCapacity = 6;
+        other.fields.mInnerCollisionSphere = 2.25;
+        other.fields.mCategory = 6;
+        other.fields.mIsDeletable = false;
+        let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), other);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        let (uid, source) = world.units_mut().insert(unit, true);
+        Change::InitializeClass(selected).apply(&mut world, source);
+        let unit = world.units().get(uid).unwrap();
+        assert_eq!(unit.physical_model.scale, 2.0);
+        assert!(unit.complex.mIsCitizen);
+        assert!(!unit.complex.mIsDeletable);
+        assert_eq!((unit.complex.mCargoRoom, unit.complex.mCollisionRadius), (6, 2.25));
+        Change::InitializeClass(0).apply(&mut world, source);
+        let unit = world.units().get(uid).unwrap();
+        assert_eq!(unit.physical_model.scale, 1.5);
+        assert!(unit.complex.mIsDeletable);
     }
 
     #[test]

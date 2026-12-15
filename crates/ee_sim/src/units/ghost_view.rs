@@ -22,7 +22,7 @@ impl Class {
 }
 
 impl Placement {
-    fn read(w: &World, g: u64) -> Option<Self> {
+    pub(crate) fn read(w: &World, g: u64) -> Option<Self> {
         let o = w.ghost(ghost_id(g)?)?;
         let f = &o.fields;
         let cls = f.mUnitClass.and_then(|id| w.class(id));
@@ -32,7 +32,7 @@ impl Placement {
         Some(Self {
             class: cls.map_or_else(Class::default, |c| Class::from_fields(c.as_handle(), &c.fields)),
             tile: [f.mTileX, f.mTileY],
-            position: std::array::from_fn(|i| o.transformation.m[i][3]),
+            transformation: o.transformation,
             player,
             player_id: owner.map(|p| p.raw_id()),
             free_camera: w.shared.camera.free(),
@@ -44,8 +44,8 @@ impl Placement {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn get(g: u64) -> Self {
-        crate::world::game_hooks::with_world(|w| Self::read(w, g)).unwrap_or_default()
+    pub(crate) fn get(g: u64) -> Option<Self> {
+        crate::world::game_hooks::with_world(|w| Self::read(w, g))
     }
 }
 
@@ -59,6 +59,25 @@ mod live {
         obj_fields::{self, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
+    impl<C: PlacementQueries> Preview<C> {
+        // Gate turns emit a capture note. Keep the transform and model together
+        // across that call, then publish the frame and orientation in one edit.
+        fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
+            let Some(mut placement) = Placement::get(g) else { return };
+            let index = turn(&mut placement.transformation);
+            let frame = placement
+                .model
+                .and_then(|model| {
+                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
+                })
+                .unwrap_or(0) as i32;
+            self.edit(g, |o| {
+                o.transformation = placement.transformation;
+                o.fields.mFrame = frame;
+                o.fields.mAnimation = index;
+            });
+        }
+    }
     impl<C: PlacementQueries> GhostHost for Preview<C> {
         type Guard = ee_base::ts::safe::SectionGuard;
         fn lock(&self) -> Self::Guard {
@@ -102,27 +121,13 @@ mod live {
             (part as usize, flag)
         }
         fn orient_wall(&mut self, g: u64, corner: i32) {
-            if let Some(index) = obj_fields::with_ghost_mut(g, |o| {
-                crate::units::uu_ffi::orient_wall_piece(&mut o.transformation, corner)
-            }) {
-                self.animate(g, index);
-            }
+            self.pose(g, |t| crate::units::uu_ffi::orient_wall_piece(t, corner));
         }
         fn animate(&mut self, g: u64, index: i32) {
-            let frame = self
-                .placement(g)
-                .model
-                .and_then(|model| {
-                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
-                })
-                .unwrap_or(0) as i32;
-            self.edit(g, |o| {
-                o.fields.mFrame = frame;
-                o.fields.mAnimation = index;
-            });
+            self.pose(g, |_| index);
         }
         fn placement(&self, g: u64) -> Placement {
-            Placement::get(g)
+            Placement::get(g).unwrap_or_default()
         }
         fn edit(&mut self, g: u64, edit: impl FnOnce(&mut GhostObj)) {
             obj_fields::with_ghost_mut(g, edit);
@@ -242,11 +247,7 @@ mod live {
             points
         }
         fn turn_gate(&mut self, g: u64, direction: i32, part: i32) {
-            if let Some(mut transform) = obj_fields::with_ghost(g, |o| o.transformation) {
-                let a = ucn_noted::turn_gate_part(&mut transform, direction, part);
-                self.animate(g, a);
-                self.edit(g, |o| o.transformation = transform);
-            }
+            self.pose(g, |t| ucn_noted::turn_gate_part(t, direction, part));
         }
     }
 }

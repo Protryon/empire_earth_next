@@ -13,20 +13,20 @@
 use crate::units::dop_file::*;
 use crate::world::game_hooks;
 
-/// Register the two-pass restore only for the first completed contact list.
-fn register_contacts(unit: u64, contacts: Vec<u32>) {
-    let first = game_hooks::with_world_mut(|w| {
-        let id = crate::units::rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID);
-        let first = w.dop_contacts_loaded.is_empty();
-        w.dop_contacts_loaded.push((unit, id, contacts));
-        first
+/// Queue the two-pass restore before the first saved unit's own state.
+pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::EeUnitsLiveState) {
+    let (id, first) = game_hooks::with_world_mut(|world| {
+        let id = crate::units::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
+        let Some(contacts) = state.contacts.take() else { return (id, false) };
+        let first = world.dop_contacts_loaded.is_empty();
+        world.dop_contacts_loaded.push((unit, id, contacts));
+        (id, first)
     });
     if first {
-        game_hooks::after_load(
-            crate::world::game_hooks::LoadPhase::Restore,
-            Box::new(|| {
-                // Detach before clearing peers: releases may re-enter the world.
-                let saved = game_hooks::with_world_mut(|w| std::mem::take(&mut w.dop_contacts_loaded));
+        game_hooks::WorldFixup::Then(Box::new(|world| {
+            // Detach before clearing peers: releases may re-enter the world.
+            let saved = std::mem::take(&mut world.dop_contacts_loaded);
+            Some(Box::new(move || {
                 use crate::units::cu_body::game::Game;
                 restore_loaded_contacts(
                     saved,
@@ -35,21 +35,10 @@ fn register_contacts(unit: u64, contacts: Vec<u32>) {
                     |unit| crate::units::cu_world::clear_contacts(&mut Game::default(), unit),
                     |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
                 );
-            }),
-        );
+                None
+            }))
+        }))
+        .queue();
     }
-}
-
-/// Registers `state` to be applied to `unit` on the loaded game's first tick.
-pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::EeUnitsLiveState) {
-    if let Some(contacts) = state.contacts.take() {
-        register_contacts(unit, contacts);
-    }
-    let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
-    game_hooks::after_load(
-        crate::world::game_hooks::LoadPhase::Restore,
-        Box::new(move || {
-            crate::units::dop_load::game::apply(unit, id, &state);
-        }),
-    );
+    crate::units::dop_load::queue(unit, id, state);
 }

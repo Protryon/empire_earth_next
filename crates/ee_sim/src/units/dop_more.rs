@@ -3,15 +3,10 @@
 use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut, EeUnitsComplexDopFields};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
-pub(crate) fn reset(dop: u64) {
-    with_doppelganger_mut(dop, |d| {
-        d.complex = EeUnitsComplexDopFields {
-            mTileX: -10000,
-            mTileY: -10000,
-            mTransformation: d.complex.mTransformation,
-            ..Default::default()
-        };
-    });
+impl EeUnitsComplexDopFields {
+    pub(super) fn reset(&mut self) {
+        *self = Self { mTileX: -10000, mTileY: -10000, mTransformation: self.mTransformation, ..Default::default() };
+    }
 }
 
 fn release_model(dop: u64, unload: impl FnOnce(GraphicObjectHandle)) {
@@ -19,7 +14,7 @@ fn release_model(dop: u64, unload: impl FnOnce(GraphicObjectHandle)) {
     if !model.is_null() {
         unload(model);
     }
-    reset(dop);
+    with_doppelganger_mut(dop, |d| d.complex.reset());
 }
 
 /// Clear the saved index before repairing references. A failed repair must

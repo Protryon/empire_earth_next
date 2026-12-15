@@ -818,7 +818,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct::continents_clear(map(w));
     // port (save version 0.263): a loaded game's continent manager is the saved one (made in place of BuildRegions,
     // below)
-    let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
+    let saved_regions = loaded.then(ee_sim::astar::cm_file::take_regions).flatten();
     progress(19);
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
@@ -914,8 +914,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::minimap::ee_gamecpp_minimap_redraw();
     super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
-    if saved_regions {
-        super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
+    if let Some(block) = saved_regions {
+        super::app_direct::continents_restore(&block); // port (0.263): the saved regions (it builds them itself if it cannot read them)
     } else {
         super::app_direct::continents_build_regions(map(w));
     }

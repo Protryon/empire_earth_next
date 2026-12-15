@@ -36,6 +36,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
         }
         let i0 = io.i[0];
         Some(match op {
+            GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).read(a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
             GoalOp::SetWorkTimer => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
@@ -153,6 +154,7 @@ fn set_hit_points(unit: u64, value: i64) -> i64 {
 
 /// Read-only questions for the goal host.
 enum Query {
+    InteriorTile(i32, i32),
     CanMoveOnTerrain(i32),
     PlayerId,
     Domains,
@@ -177,6 +179,18 @@ impl Query {
         crate::world::game_hooks::with_world(|world| {
             let u = || UnitView::from_world_handle(world, unit);
             Some(match self {
+                Self::InteriorTile(x, y) => {
+                    let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;
+                    if world.map().is_some_and(|map| {
+                        let m = &map.rts;
+                        let h = m.mL195610;
+                        x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
+                    }) {
+                        0
+                    } else {
+                        tile.handle() as i64
+                    }
+                }
                 Self::CanMoveOnTerrain(terrain) => {
                     let u = u()?;
                     let class = u.class_in(world)?;

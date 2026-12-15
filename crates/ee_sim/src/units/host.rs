@@ -452,10 +452,21 @@ pub mod game {
             crate::units::store::with_store(|s| s.get(id).copied())
         }
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
-            // the group object's units as ids (0xffffffff for none)
-            // SAFETY: a live group the host handed out
-            let units = go::units(grp(group));
-            *out = units.into_iter().map(|u| if u == 0 { u32::MAX } else { GameGroups.unit(u).id }).collect();
+            // Freeze all IDs before an order can change membership.
+            *out = GameGroups.inspect(|groups, world| {
+                let Some(group) = groups.get_raw(grp(group) as u64) else { return Vec::new() };
+                group
+                    .units
+                    .iter()
+                    .map(|&member| {
+                        if member == 0 {
+                            u32::MAX
+                        } else {
+                            world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+                        }
+                    })
+                    .collect()
+            });
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)

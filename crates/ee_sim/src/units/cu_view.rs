@@ -131,9 +131,6 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
     fn tile_height(&mut self, tile: u64) -> f32 {
         rec::with_tile_mut(tile, |t| t.height()).unwrap_or(0.)
     }
-    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
-        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
     }
@@ -834,22 +831,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class(unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
-    }
-    fn held_sort(&mut self, unit: u64) {
-        rec::with_units_mut(|units| {
-            let Some(id) = units.id_of_handle(unit) else { return };
-            let Some(mut held) = units.get_mut(id).map(|x| std::mem::take(&mut x.complex.mHeldUnits)) else {
-                return;
-            };
-            crate::units::msvc_sort::sort_by(&mut held, |x, y| {
-                let gx = x.and_then(|i| units.get(i)).map_or(0.0, |u| u.complex.mGrowth);
-                let gy = y.and_then(|i| units.get(i)).map_or(0.0, |u| u.complex.mGrowth);
-                gx < gy
-            });
-            if let Some(x) = units.get_mut(id) {
-                x.complex.mHeldUnits = held;
-            }
-        });
     }
     fn tile_terrain(&mut self, _unit: u64, tile: u64) -> i32 {
         rec::with_tile_mut(tile, |t| t.terrain_type()).unwrap_or(0)

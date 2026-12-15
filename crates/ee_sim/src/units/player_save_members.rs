@@ -10,11 +10,6 @@ use std::ffi::c_void;
 use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
 
-/// A unit's id (`GetUnitID()`: the air traffic's save).
-fn unit_id(unit: *mut c_void) -> u32 {
-    crate::units::player_lists::unit_id(unit as u64) as u32
-}
-
 /// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` / `stats` over `file`: the name, then the series and
 /// the end time; the first error.
 pub fn ee_units_statistics_file(
@@ -55,15 +50,14 @@ pub(super) fn transfer(p: u64, file: SaveFile, section: Section, save: bool) -> 
     use crate::units::player::{with_player, with_player_mut};
     match section {
         Section::Air(index) => {
-            let id = with_player(p, |pl| pl.objects.mAirTraffic[index as usize]).flatten().expect("player air traffic");
             if save {
-                let snapshot = crate::units::atc::with_atc(id, Clone::clone).expect("live air traffic");
-                crate::units::atc_save::save(
-                    &snapshot,
-                    &mut crate::units::player_save::SaveCtx(file.file),
-                    &mut unit_id,
-                )
+                use super::player::PlayerQuery;
+                super::atc_save::AirTraffic(index as usize)
+                    .query(p)
+                    .save(&mut crate::units::player_save::SaveCtx(file.file))
             } else {
+                let id =
+                    with_player(p, |pl| pl.objects.mAirTraffic[index as usize]).flatten().expect("player air traffic");
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
                 let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
                 crate::units::atc::AtcRef::new(id).with(|atc| *atc = loaded);

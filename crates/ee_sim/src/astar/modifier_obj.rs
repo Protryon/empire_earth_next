@@ -548,7 +548,7 @@ fn enemy_near(player: u32, x: i32, y: i32) -> i32 {
             right: rx.wrapping_add(1),
             bottom: ry.wrapping_add(1),
         };
-        crate::cp::ffi::influence_enemies(t, w.handle(), player, rect, true, true)
+        crate::cp::ffi::influence_enemies(t, &w, player, rect, true, true)
     })
 }
 

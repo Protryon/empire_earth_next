@@ -407,7 +407,9 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
-                crate::physics::after_load_world_rust(Box::new(ee_sim::units::town_save::clear_pending));
+                crate::physics::after_load_world_rust(ee_sim::world::game_hooks::WorldFixup::Apply(Box::new(
+                    ee_sim::units::town_save::clear_pending,
+                )));
             }
             r as i64
         }
@@ -592,8 +594,8 @@ impl WorldHost for PwCtx {
         }
         ghost
     }
-    fn dereference(&mut self, unit: u64) {
-        super::unit_dereference(unit as P);
+    fn after_load_ghosts(&mut self) {
+        crate::physics::after_load_ghosts();
     }
     fn player_count(&self) -> u32 {
         num_players()

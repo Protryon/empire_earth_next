@@ -92,22 +92,25 @@ pub fn explore(arg: bool) -> u64 {
     )
 }
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
-pub fn sort_load_units(handles: &mut Vec<u64>) {
-    if handles.len() > 1 {
-        crate::units::rec::with_units(|units| sort_load_units_in(units, handles));
-    }
-}
-
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
     let id = |u: &u64| units.get_by_handle(*u).map_or(0, |unit| unit.rts.mUnitID);
     crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
     handles.dedup();
 }
 
-/// A new load goal of the sorted `handles`.
-pub fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> u64 {
-    let mut io = EeUnitsGoalIo { list: handles.to_vec(), ..Default::default() };
-    construct_goal((kind, arg), GoalAction::NewLoad, (container, 0), &mut io)
+/// Sort and de-duplicate the caller's list before allocating. Keep all host
+/// callbacks outside the borrow, including references taken by NewLoad.
+pub fn new_load(kind: u8, arg: bool, container: u64, handles: &mut Vec<u64>) -> u64 {
+    let (goal, ()) = crate::units::goal_obj::allocate(|world| {
+        if handles.len() > 1 {
+            sort_load_units_in(world.units(), handles);
+        }
+        Some((kind, arg, ()))
+    })
+    .expect("load goals allow an empty unit list");
+    let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
+    crate::units::goal_obj::initialize(goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
+    goal
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.

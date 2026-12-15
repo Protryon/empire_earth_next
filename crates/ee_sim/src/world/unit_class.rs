@@ -437,14 +437,6 @@ pub fn class_id_to_handle(id: Option<ClassId>) -> u64 {
     id.and_then(|c| class_handle_at(c.index())).unwrap_or(0)
 }
 
-/// Transitional reader: looks up the [`ClassId`] of a registered class handle (`0` -> `None`).
-pub fn class_id_of_handle(handle: u64) -> Option<ClassId> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.unit_classes().id_of_handle(handle))
-}
-
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
 /// each slot's handle (0 for an empty slot).

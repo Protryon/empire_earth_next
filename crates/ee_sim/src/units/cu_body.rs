@@ -130,7 +130,6 @@ pub trait UnitProperties {
     fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn held_sort(&mut self, unit: u64);
     fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
     fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
@@ -431,31 +430,11 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         if handles[0] == handles[1] || handles.contains(&0) {
             return;
         }
-        crate::units::rec::with_units_mut(|units| {
-            if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
-                step.apply(&mut dst.complex, &src.complex);
-            }
-        });
+        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
     fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
-
-    #[cfg(not(test))]
-    fn upgrade_limits(&mut self, handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        crate::world::unit_class_upgrade::with_upgrade(handle, |u| crate::units::cu_life::UpgradeLimits {
-            hit_points: u.fields.mMaxHitPoints,
-            power: u.fields.mPower,
-            flight_time: u.fields.mFlightTime,
-            reload_time: u.fields.mReloadTime,
-        })
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn upgrade_limits(&mut self, _handle: u64) -> crate::units::cu_life::UpgradeLimits {
-        Default::default()
-    }
 
     /// The random draw has completed. Borrow the class and upgrade together,
     /// then release the world before calling the land-building predicate.
@@ -477,27 +456,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     #[cfg(test)]
     fn reset_defaults(&mut self, _unit: u64, _has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
-    fn initial_properties(&mut self, unit: u64, class: u64) -> crate::units::cu_life::InitialProperties {
-        let read = |class: &crate::world::UnitClass| crate::units::cu_life::InitialProperties {
-            cargo_room: class.fields.mTransportCapacity,
-            collision_radius: class.fields.mInnerCollisionSphere,
-            category: class.fields.mCategory,
-            deletable: class.fields.mIsDeletable,
-        };
-        if class == 0 {
-            crate::units::rec::with_unit_class(unit, |_, cls| read(cls))
-        } else {
-            crate::units::rec::with_class_ref(class, read)
-        }
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn initial_properties(&mut self, _unit: u64, _class: u64) -> crate::units::cu_life::InitialProperties {
         Default::default()
     }
 

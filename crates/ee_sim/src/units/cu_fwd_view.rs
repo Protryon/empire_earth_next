@@ -270,11 +270,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         );
     }
     fn set_off_map_reason(&mut self, other: u64, reason: i64) {
-        let _ = crate::units::player_lists::with_player_lists_mut(owner(other), |l| {
-            if let Some(info) = l.off_map_find(other) {
-                info.mReason = reason as i32;
-            }
-        });
+        crate::units::player_lists::set_off_map_reason(other, reason as i32);
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))

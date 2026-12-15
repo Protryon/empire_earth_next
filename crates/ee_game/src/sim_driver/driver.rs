@@ -464,7 +464,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.sweep(EE_SIM_DRIVER_SWEEP_END, arg);
+        self.game.end_sweep(arg);
         self.finish(outcome);
     }
 
@@ -539,7 +539,7 @@ impl Driver {
 
     /// After every communications tick, on the physics thread, under the world's write lock.
     pub fn after_tick(&self) {
-        self.game.sweep(EE_SIM_DRIVER_SWEEP_DIALOG, 0);
+        self.game.close_scenario_dialog();
         self.checksum_line();
         let physics = self.game.physics();
         let time = physics.game_ms;
@@ -626,10 +626,10 @@ impl Driver {
             // the formation, combat and other sweeps of the simulation capture, every five game minutes
             if capture && time >= ticks.next_sweep_ms {
                 ticks.next_sweep_ms += 300000;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_FIVE_MINUTES, 0);
+                self.game.capture_five_minutes(world);
                 if !ticks.message_sweep_done {
                     ticks.message_sweep_done = true;
-                    self.game.sweep(EE_SIM_DRIVER_SWEEP_MESSAGES, 0);
+                    self.game.capture_messages();
                 }
             }
             // --calamities: every calamity class in turn, every five game minutes (a loaded game on the continued
@@ -645,7 +645,7 @@ impl Driver {
                 ticks.next_cast_ms += 300000;
                 let n = ticks.casts;
                 ticks.casts += 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_CALAMITIES, n);
+                self.game.cast_calamities(n);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
@@ -655,15 +655,15 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_MINUTE, 0);
+                self.game.capture_minute();
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_CHEATS, 0);
+                self.game.capture_cheats(world);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_STORMS, 0);
+                self.game.capture_storms();
             }
         }
         let due = time >= lock(&self.run).next_sample_ms;
@@ -1495,7 +1495,7 @@ impl Driver {
             o.effect_sweep || o.group_sweep
         };
         if hold {
-            self.game.sweep(EE_SIM_DRIVER_SWEEP_HOLD, 1);
+            self.game.hold_capture();
         }
     }
 

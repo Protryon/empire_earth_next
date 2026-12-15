@@ -13,7 +13,9 @@ use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::{with_unit_and_class, with_world_unit};
-use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
+use crate::units::pm::{
+    EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
+};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::pm_note;
 use crate::units::rec::with_unit_class;
@@ -162,13 +164,12 @@ fn game_tick(world: &crate::World) -> EeUnitsPmTick {
     out
 }
 
-pub(super) fn tick_snapshot(step: Option<u64>) -> (EeUnitsPmTick, crate::units::pm::StepInputs) {
-    use crate::units::pm::StepInputs;
+/// Resolve the caller's selected class independently of the unit's own
+/// class. The model, clock and the step inputs belong to one simulation read.
+pub(super) fn tick_snapshot(step: Option<(u64, u64)>) -> (EeUnitsPmTick, Option<(Kind, StepInputs)>) {
     let (mut out, inputs) = crate::world::game_hooks::with_world(|world| {
-        let tick = game_tick(world);
-        let inputs =
-            step.and_then(|obj| crate::units::rec::unit_in(world, obj)).map(StepInputs::from_unit).unwrap_or_default();
-        (tick, inputs)
+        let inputs = step.and_then(|(class, unit)| StepInputs::for_class(world, class, unit));
+        (game_tick(world), inputs)
     });
     out.trample_min = pm_flight::trample_min();
     (out, inputs)
@@ -543,6 +544,17 @@ impl PmHost for Game {
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd)
+    }
+    fn push_motion(
+        &mut self,
+        unit: u64,
+        speed: f32,
+        tick: &EeUnitsPmTick,
+    ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
+        crate::units::step::UnitStep::live(unit, |step| step.push_motion(speed, tick))
+    }
+    fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32 {
+        crate::units::step::UnitStep::live(unit, |step| step.level_roll(before, elapsed))
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(obj, |u| u.contacts().to_vec()).unwrap_or_default()

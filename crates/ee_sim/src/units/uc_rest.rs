@@ -705,8 +705,13 @@ pub mod game {
     pub fn fourth_part(gate: u64) -> u64 {
         super::fourth_part(&mut Game::default(), gate)
     }
-    pub fn release_classes() {
-        crate::world::game_hooks::with_world_mut(|w| super::release_classes(w.unit_classes_mut()));
+    /// The three consecutive database teardown operations share one World.
+    pub fn release_unit_database() {
+        crate::world::game_hooks::with_world_mut(|world| {
+            world.units_mut().clear_pooled_holders();
+            crate::units::script::delete_all(&mut world.scripts);
+            super::release_classes(world.unit_classes_mut());
+        });
     }
 }
 
