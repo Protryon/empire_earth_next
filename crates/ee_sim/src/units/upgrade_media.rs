@@ -505,12 +505,6 @@ pub mod game {
         crate::world::game_hooks::with_world_mut(|w| w.upgrade_sound(upgrade, selection, index))
     }
 
-    pub fn create_upgrade(class: u64) -> u64 {
-        let handle = crate::world::unit_class_upgrade::new_upgrade(class);
-        crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), handle);
-        handle
-    }
-
     pub fn destroy_upgrade(upgrade: u64) {
         let Some(handle) = StatsHandle::from_u64(upgrade) else { return };
         if let Some(mut h) = Game::live(handle, 0) {
