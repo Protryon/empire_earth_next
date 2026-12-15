@@ -44,14 +44,6 @@ pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
     unsafe { &*ptr }
 }
 
-/// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
-pub(crate) fn world_read() -> ee_sim::world::WorldRead {
-    // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
-    {
-        ee_sim::world::WorldRead::begin()
-    }
-}
-
 /// A calamity's plain members (`EeCalamityFields`, its first base).
 pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
     at_head(c, core::mem::offset_of!(CalamityHead, fields))

@@ -435,7 +435,7 @@ pub mod game {
             return None;
         }
         read_world_view(|t| {
-            let u = crate::world::UnitView::by_id(t, id)?;
+            let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })
     }
@@ -1047,8 +1047,7 @@ pub mod game {
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
             crate::units::host_fwd::placement_upgrade(
                 player_id,
-                crate::units::uh_body::Creation::Unit(unit_type),
-                Some(center),
+                crate::units::host_fwd::Placement::Origin(unit_type, center),
             )
             .origin
         }

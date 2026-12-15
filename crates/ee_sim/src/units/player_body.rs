@@ -1384,9 +1384,7 @@ pub mod game {
             po::with_player_civ(player, |_, civ| !civ.mNoPointsAdded && civ.mAvailablePoints != 0).unwrap_or(false)
         }
         fn recount_population(&mut self, player: u64) {
-            if let Some(refs) = player::refs_of(player) {
-                player::with_ref(&refs, |p| p.recount_population());
-            }
+            player_units::recount_roster(&[player]);
         }
         fn recount_heroes(&mut self, player: u64) {
             if let Some(refs) = player::refs_of(player) {

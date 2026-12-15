@@ -32,6 +32,8 @@ use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
+    /// Stable RTS record bound at game registration. Standalone worlds have no game record.
+    pub(super) published_rts: u64,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -211,6 +213,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared,
             recording: Default::default(),
+            published_rts: 0,
             ai_session,
             towns: TownTable::default(),
             area_ids: Default::default(),

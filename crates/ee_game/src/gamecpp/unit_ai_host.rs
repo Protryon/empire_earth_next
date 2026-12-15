@@ -98,11 +98,6 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
             0
         }
         GoalService::RandomContinent => super::app_direct::goal_random_continent() as i64,
-        GoalService::ResearchedClass { node: a } => {
-            let node = crate::tech_tree::objects::live(a as usize);
-            let eff = ee_sim::scenario::event::researched_effect(node, 0, None).expect("researched event effect");
-            eff.mNewUnitClass as i64
-        }
         GoalService::ReplaceUnit { unit: a, class: b } => {
             use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
             // Staged players may have no world slot yet. Resolve the same

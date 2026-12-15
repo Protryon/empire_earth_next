@@ -140,7 +140,6 @@ pub enum UnitEdit {
     GatherBehavior,
     ResourceFrom(u64),
     PowerFromClass,
-    RestoreCombatReadiness,
     LaunchTimers,
     Velocity(f32),
     FullSpeed,
@@ -164,6 +163,22 @@ pub enum UnitEdit {
     ClearSpecial,
     WakeTimer(i32),
     TurretAngle(usize, f32),
+}
+
+/// Only a successfully placed cheat unit recharges its linked complex part.
+pub(super) fn ready_placed_unit(world: &mut crate::World, unit: u64) -> Option<()> {
+    let parent = world.units().get_by_handle(unit)?;
+    parent.rts.mTileNode?;
+    let part = parent.unit.mComplexUnit?;
+    let linked = world.units_mut().get_mut(part)?;
+    linked.complex.mReloadTimer = 0;
+    let stats = crate::ids::StatsHandle::opt_u64(linked.unit.mStats);
+    let current = linked.complex.mPower;
+    let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);
+    if current != power {
+        world.units_mut().get_mut(part)?.complex.mPower = power;
+    }
+    Some(())
 }
 
 impl UnitEdit {
@@ -208,15 +223,6 @@ impl UnitEdit {
                 dest.mResourceType = kind;
                 if kind != 0 {
                     dest.mResourceAmount = amount;
-                }
-            }
-            Self::RestoreCombatReadiness => {
-                c.mReloadTimer = 0;
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let current = c.mPower;
-                let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);
-                if current != power {
-                    world.units_mut().get_mut(id)?.complex.mPower = power;
                 }
             }
             Self::PowerFromClass => {
@@ -391,7 +397,6 @@ impl UnitEdit {
 /// live RTS ID. Resolve the parent and its complex part in the same arena.
 pub enum EditTarget {
     Direct(u64),
-    ComplexOf(u64),
     EditorUnit(u32),
 }
 
@@ -410,7 +415,6 @@ impl EditTarget {
     fn resolve(self, world: &crate::World) -> Option<u64> {
         let parent = match self {
             Self::Direct(unit) => return Some(unit),
-            Self::ComplexOf(unit) => world.units().get_by_handle(unit)?,
             Self::EditorUnit(id) => crate::units::ffi::resolve_unit_in(world, id)?,
         };
         world.units().handle_of(parent.unit.mComplexUnit?)
@@ -420,7 +424,7 @@ impl EditTarget {
 /// Resolve links and edit the target under the same World borrow.
 pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Option<()> {
     let target = unit.into();
-    if matches!(target, EditTarget::Direct(0) | EditTarget::ComplexOf(0)) {
+    if matches!(target, EditTarget::Direct(0)) {
         return None;
     }
     crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
@@ -1032,7 +1036,7 @@ pub trait UcHost {
     }
     fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
         crate::units::rec::with_read(|t| {
-            let Some(world) = crate::world::WorldView::global(t) else { return PlacementWorld::default() };
+            let Some(world) = t.view() else { return PlacementWorld::default() };
             PlacementWorld {
                 map: world.map().map_or(0, |map| map.handle()),
                 player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),

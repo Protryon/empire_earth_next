@@ -11,6 +11,48 @@ use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
 use std::sync::OnceLock;
 
+/// Tile visibility is tested against the published player, which can still
+/// be staged during setup. A missing tile never counts, even with sees-all.
+#[derive(Clone, Copy)]
+pub(crate) struct VisibleTile(pub u64);
+
+fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshold: u32) -> bool {
+    tile.visibility(player.raw_id() as usize) > threshold || player.rts.mSeesAll
+}
+
+impl crate::units::player::PlayerQuery for VisibleTile {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(player) = world.player_by_handle(player) else {
+            return false;
+        };
+        crate::world::view::TileView::from_world_handle(world, self.0)
+            .is_some_and(|tile| above(tile.as_tile(), player, 0))
+    }
+}
+
+impl VisibleTile {
+    pub(super) fn for_owner(self, world: &crate::World, unit: u64) -> bool {
+        use crate::units::{player::PlayerQuery, rec};
+        let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+        self.read(world, rec::player_handle_in(world, owner))
+    }
+}
+
+/// The explored test permits sees-all, whereas the raw count test always
+/// examines the tile words and defaults to slot zero for an absent player.
+pub(crate) fn sees_tile_in(world: &crate::World, player: u64, [x, y]: [i32; 2], explored: bool) -> bool {
+    let Some(tile) = world.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))) else {
+        return false;
+    };
+    let player = world.player_by_handle(player);
+    if explored {
+        player.is_some_and(|p| above(tile, p, 1))
+    } else {
+        tile.visibility(player.map_or(0, |p| p.rts.mPlayerID as usize)) > 1
+    }
+}
+
 /// What the tile sight reads and calls (players and tiles are their addresses, 0 none).
 pub trait SightWorld {
     /// `gWorld.mMap->GetTile(x, y)` (0 off the map)

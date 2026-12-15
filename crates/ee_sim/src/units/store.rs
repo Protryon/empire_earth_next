@@ -602,7 +602,7 @@ impl Store {
         true
     }
 
-    /// The object of the record under `id` (no read of the object: the world views' lookup, `UnitView::by_id`).
+    /// The object of the record under `id` (no read of the object: the world views' lookup, `UnitView::of`).
     pub fn object_of(&self, id: u32) -> Option<u64> {
         self.records.get(&id).map(|r| r.object)
     }

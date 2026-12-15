@@ -320,9 +320,10 @@ fn restore_cloak(unit: u64) {
     {
         return;
     }
-    let current = crate::units::cu_view::current_player().unwrap_or(0);
-    let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
-    let cloakable = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsCloakable).unwrap_or(false);
+    let (visible, cloakable) = crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+        (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
+    })
+    .unwrap_or_default();
     crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
     if visible {
         move_unit(unit, Movement::Show);
@@ -478,20 +479,25 @@ pub(super) struct PlacementUpgrade {
     creation_sound: Option<u64>,
 }
 
-pub(super) fn placement_upgrade(
-    player: i64,
-    source: crate::units::uh_body::Creation,
-    center: Option<[f32; 2]>,
-) -> PlacementUpgrade {
+pub(super) enum Placement {
+    Origin(i32, [f32; 2]),
+    Finish(crate::units::uh_body::Creation),
+}
+
+pub(super) fn placement_upgrade(player: i64, phase: Placement) -> PlacementUpgrade {
     use crate::units::uh_body::Creation;
-    crate::world::game_hooks::with_world(|world| {
+    crate::world::game_hooks::with_world_mut(|world| {
+        if let Placement::Finish(Creation::Unit { handle, .. }) = phase {
+            crate::units::uc_body::ready_placed_unit(world, handle);
+        }
         let view = crate::world::WorldView::from_world(world);
-        let local = center.is_none()
+        let local = matches!(phase, Placement::Finish(_))
             && player
                 == i64::from(view.as_ref().and_then(|w| w.current_player()).map_or(0, |p| p.rts().get().mPlayerID));
-        let unit_type = match source {
-            Creation::Unit(kind) => kind,
-            Creation::Building(unit) => {
+        let (unit_type, center) = match phase {
+            Placement::Origin(kind, center) => (kind, Some(center)),
+            Placement::Finish(Creation::Unit { kind, .. }) => (kind, None),
+            Placement::Finish(Creation::Building(unit)) => {
                 let creation_sound = if local {
                     crate::units::rec::unit_in(world, unit)
                         .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
@@ -522,8 +528,8 @@ pub(super) fn placement_upgrade(
 }
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame {
-    fn local_creation_sound(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
-        placement_upgrade(player, source, None).creation_sound.expect("live player")
+    fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) -> u64 {
+        placement_upgrade(player, Placement::Finish(source)).creation_sound.expect("live player")
     }
     fn play_sound(&mut self, sound: u64) {
         audio::play(sound, Playback::DefaultVolume);
@@ -890,9 +896,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn deactivate_this(&mut self, unit: u64) {
         crate::app::active_ffi::queue_unit(unit, false);
-    }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        crate::app::active::swap_kind(unit)
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         has_power(unit, POWER_INSURANCE)

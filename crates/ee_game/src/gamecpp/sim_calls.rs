@@ -29,14 +29,6 @@ pub fn group_len(group: P) -> u64 {
     ee_sim::units::group_host::ee_units_group_len(group as *mut _) as u64
 }
 
-/// `ee_units_group_contains(player->mSelectedGroup, complex)`
-pub fn selected_contains(player: P, complex: P) -> bool {
-    // SAFETY: a live player's objects
-    let group = super::pobj(player).mSelectedGroup;
-    // SAFETY: the player's live group
-    ee_sim::units::group_host::ee_units_group_contains(group.cast(), complex as *mut c_void)
-}
-
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`
 pub fn picker_reset() {
     super::picker::reset();

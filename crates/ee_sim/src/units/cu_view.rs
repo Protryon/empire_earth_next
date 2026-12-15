@@ -24,20 +24,7 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
-/// `IsSeenBy`: 1; false for no tile).
-pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
-    crate::world::game_hooks::with_world(|w| {
-        let p = w.player_by_handle(player);
-        let t = w.map().and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)));
-        match (t, p) {
-            (Some(tile), Some(p)) => tile.visibility(p.raw_id() as usize) > above || p.rts.mSeesAll,
-            _ => false,
-        }
-    })
-}
-
-use crate::ids::{GoalId, PatrolGroupId};
+use crate::ids::GoalId;
 use crate::units::rec::with_unit;
 
 /// A unit object's records, by its handle.
@@ -146,9 +133,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
 pub(crate) fn current_player() -> Option<u64> {
-    crate::units::goal_obj::with_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    })
+    crate::units::goal_obj::with_world_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
@@ -648,13 +633,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             ulong(U(other).frame()),
         );
     }
-    fn patrol_remove(&mut self, unit: u64) {
-        let pg = with_unit(unit, |x| x.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw)).unwrap_or(0);
-        crate::units::patrol_group::game_remove(pg, unit);
+    fn patrol_remove(&mut self, unit: u64, group: u64) {
+        crate::units::patrol_group::game_remove(group, unit);
     }
-    fn patrol_dereference(&mut self, unit: u64) {
-        let pg = with_unit(unit, |x| x.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw)).unwrap_or(0);
-        crate::units::patrol_group::game_dereference(pg);
+    fn patrol_dereference(&mut self, _unit: u64, group: u64) {
+        crate::units::patrol_group::game_dereference(group);
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
@@ -701,12 +684,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(unit, target)
     }
-    fn patrol_reference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::reference(group);
-    }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        let Some(player) = current_player() else { return false };
-        crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, player) != 0
+        crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Some(player) = current_player() else { return false };

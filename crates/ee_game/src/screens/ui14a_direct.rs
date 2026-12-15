@@ -148,8 +148,8 @@ pub(crate) fn first_min_range(rec: &FormCallHead) -> f32 {
 pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
-fn panel(rec: &FormCallHead) -> Panel<'_> {
-    Panel { group: main_group_key(form(rec) as usize), token: &rec.token }
+fn panel<'a>(rec: &FormCallHead<'a>) -> Panel<'a> {
+    Panel { group: main_group_key(form(rec) as usize), scope: rec.scope }
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead) {
     super::main_group::refresh(&mut panel(rec));
@@ -197,7 +197,7 @@ pub(crate) fn mf_hide_messages(rec: &FormCallHead) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
 }
 pub(crate) fn mf_update_cursor(rec: &FormCallHead) {
-    crate::screens::cursor_ffi::ee_screens_update_cursor_kind(&rec.token)
+    crate::screens::cursor_ffi::ee_screens_update_cursor_kind(rec.scope)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
@@ -697,7 +697,7 @@ pub(crate) fn with_form_args<R>(
 ) -> R {
     let mut o = super::hud_direct::EeScreensFormCallObjects { mForm: form, ..Default::default() };
     init(&mut o);
-    f(&mut FormCallHead { o, ..Default::default() })
+    crate::sim_world::WorldScope::with_current(|scope| f(&mut FormCallHead { o, ..FormCallHead::new(scope) }))
 }
 
 pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64) {
@@ -972,7 +972,7 @@ pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: 
         |a| gaf::ee_screens_ga_build_wall(a, start_x, start_y, end_x, end_y),
     );
 }
-impl FormCallHead {
+impl FormCallHead<'_> {
     /// The action uses this form invocation's token, even when placement
     /// or scrolling reenters the form while its action slot is detached.
     fn run_action<R>(
@@ -981,7 +981,7 @@ impl FormCallHead {
         run: impl FnOnce(&mut Ga<'_, ScreenWorld<'_>>) -> R,
     ) -> Option<R> {
         dispatch_action(form(self), slot, |fields| {
-            let mut world = ScreenWorld::new(&self.token);
+            let mut world = ScreenWorld::new(self.scope);
             run(&mut Ga::new(fields, &mut world))
         })
     }

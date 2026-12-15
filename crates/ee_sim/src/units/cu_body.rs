@@ -4,7 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query, RecordQuery};
+use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -103,8 +103,8 @@ pub trait UnitProperties {
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
-    fn patrol_remove(&mut self, unit: u64);
-    fn patrol_dereference(&mut self, unit: u64);
+    fn patrol_remove(&mut self, unit: u64, group: u64);
+    fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64);
@@ -118,7 +118,6 @@ pub trait UnitProperties {
     fn location_y(&mut self, unit: u64) -> f32;
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
-    fn patrol_reference(&mut self, unit: u64, group: u64);
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
     fn current_player_handle(&mut self, unit: u64) -> u64;
@@ -296,7 +295,6 @@ pub trait UnitActions {
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_this(&mut self, unit: u64);
-    fn swap_kind(&mut self, unit: u64) -> i32;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
@@ -492,8 +490,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
+        use crate::units::cu_records::Trace;
         let (key, a, b, c) = change.trace(None);
-        self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0
+        let result = self.record(key, unit, a, b, c, &mut [0.0; 4]) != 0;
+        if matches!(key, Trace::SetPatrolGroup) && a != 0 {
+            self.record(Trace::PatrolReference, unit, a, 0, 0, &mut [0.0; 4]);
+        }
+        result
     }
 
     #[cfg(not(test))]
@@ -731,8 +734,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.activate(unit);
     }
     let mut refund = true;
-    if h.read_record(unit, Query::PreviousPart) == 0 && !h.shutting_down(unit) {
-        let state = h.swap_kind(unit);
+    if let Some(state) = h.read_record(unit, DeathSwap(None)) {
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
@@ -884,11 +886,14 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.write_record(unit, Change::Field(Field::ClearBuildTargets));
     release(h, unit, Query::Owner, Link::Owner);
     release(h, unit, Query::LastAttacker, Link::LastAttacker);
-    if h.read_record(unit, Query::PatrolGroup) != 0 {
-        h.patrol_remove(unit);
-        if h.read_record(unit, Query::PatrolGroup) != 0 {
-            h.patrol_dereference(unit);
-            h.write_record(unit, Change::Field(Field::PatrolGroup(None)));
+    let group = h.read_record(unit, Query::PatrolGroup) as u64;
+    if group != 0 {
+        h.patrol_remove(unit, group);
+        // Removal may have changed the unit's route through a callback.
+        let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
+        if remaining != 0 {
+            h.patrol_dereference(unit, remaining);
+            h.write_record(unit, Change::PatrolGroup(0));
         }
     }
     release_set(h, unit, Query::PreviousPart, Link::PreviousPart);

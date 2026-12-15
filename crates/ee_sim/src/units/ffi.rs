@@ -18,6 +18,15 @@ pub(crate) struct UnitIds {
 }
 
 impl UnitIds {
+    #[cfg(test)]
+    pub(crate) fn reload_fixture(units: &[(u32, u64)], clearing: bool) -> Self {
+        let mut ids = Self { clearing, ..Self::default() };
+        for &(id, handle) in units {
+            ids.register(id, handle as usize);
+        }
+        ids
+    }
+
     pub(super) fn register(&mut self, id: u32, unit: usize) {
         if let Some(old) = self.live.insert(id, unit) {
             if old != 0 && old != unit {
@@ -528,7 +537,7 @@ mod tests {
 
     #[test]
     fn linked_edits_follow_the_complex_link_and_reject_retired_parts() {
-        use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
+        use crate::units::uc_body::{ready_placed_unit, EditTarget};
         use crate::world::Unit;
         let editor_id = 0xe500_0023;
         let (parent, handle, part) = with_world_mut(|w| {
@@ -547,8 +556,11 @@ mod tests {
         let direct = [[13.; 4]; 4];
         EditTarget::Direct(handle).set_transform(direct).unwrap();
         EditTarget::EditorUnit(editor_id).set_transform(matrix).unwrap();
-        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::RestoreCombatReadiness).unwrap();
         with_world_mut(|w| {
+            assert_eq!(ready_placed_unit(w, handle), None);
+            assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
+            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            ready_placed_unit(w, handle).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
             assert_eq!(linked.complex.mPower, 0); // absent stats
@@ -557,8 +569,8 @@ mod tests {
             w.units_mut().remove(part);
         });
         assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix), None);
-        assert_eq!(EditTarget::ComplexOf(handle).set_transform(matrix), None);
         with_world_mut(|w| {
+            assert_eq!(ready_placed_unit(w, handle), None);
             w.units_mut().remove(parent);
             assert!(w.unit_ids.unregister(editor_id, handle as usize));
             assert!(!w.unit_ids.unregister(editor_id, handle as usize));

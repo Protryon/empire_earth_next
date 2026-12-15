@@ -12,7 +12,7 @@ use crate::units::rec::{unit_view, with_unit, with_unit_mut};
 use crate::units::uu::{class_flags, inspect_unit, EeUnitsUuClass, EeUnitsUuUnit, Overlap, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
+use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
@@ -272,7 +272,8 @@ impl UuHost for Game {
         crate::units::rec::MapSource::Active(0).read(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        crate::units::goal_fwd_view::tile_visible_to(tile, player)
+        use crate::units::player::PlayerQuery;
+        crate::units::tile_sight::VisibleTile(tile).query(player)
     }
     fn group_units(&mut self, player: u64) -> i32 {
         let g = player_read(player, |p| p.active_group_handle());
@@ -551,7 +552,7 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
 /// A spectator still needs a valid tile. Do not borrow the world while projecting.
 pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
     read(|t| {
-        let w = WorldView::global(t)?;
+        let w = t.view()?;
         if let Some(at) = source {
             let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
             let player = w.current_player()?;

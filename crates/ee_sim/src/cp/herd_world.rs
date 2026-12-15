@@ -52,13 +52,39 @@ pub(crate) fn herd_filter(
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
 
+use super::{herd::HerdMembers, UnitSelection};
+
+/// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
+/// keep their place, including when a prey list is read after releasing a target.
+struct SavedMember(u32);
+
+impl UnitSelection for SavedMember {
+    type Matched = u64;
+
+    fn select_in(self, w: &crate::World) -> Option<u64> {
+        crate::units::ffi::resolve_unit_in(w, self.0).map(|unit| unit.as_handle())
+    }
+}
+
+impl UnitSelection for HerdMembers<'_> {
+    type Matched = Vec<u64>;
+
+    fn select_in(self, w: &crate::World) -> Option<Vec<u64>> {
+        let ids = match self {
+            Self::Draft(ids) => ids,
+            Self::Prey(herd) => &w.areas().herd_fields(herd).expect("live herd fields").mLists.units,
+        };
+        Some(ids.iter().map(|&id| SavedMember(id).select_in(w).unwrap_or(0)).collect())
+    }
+}
+
 /// Capture tile occupants in traversal order. The caller runs IsPassableBy after
 /// this borrow ends, before considering whether the corresponding owner blocks us.
 fn stand_nodes(
     w: &crate::World,
     mover: &crate::world::Unit,
     pos: crate::ids::TilePos,
-    members: &[u64],
+    members: &[u32],
 ) -> Option<Vec<(u64, bool)>> {
     let tile = w.map()?.tile_at_pos(pos)?;
     let units = w.units();
@@ -69,6 +95,7 @@ fn stand_nodes(
         return None;
     }
     let holder = units.handle_of_opt(mover.complex.mHolder);
+    let members = HerdMembers::Draft(members).select_in(w)?;
     Some(
         tile.units()
             .iter()
@@ -262,14 +289,11 @@ pub mod game {
             crate::cp::read_unit(u, |w, u| unit_record(w, u, &mut r));
             r
         }
-        fn resolve_members(&mut self, members: HerdMembers<'_>) {
-            // During reload a serialized ID may still refer to a shadowed unit.
-            crate::cp::cp_world(|w| {
-                members.fill(
-                    |herd| &w.areas().herd_fields(herd).expect("live herd fields").mLists.units,
-                    |id| crate::units::ffi::resolve_unit_in(w, id).map_or(0, |unit| unit.as_handle()),
-                )
-            });
+        fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
+            members.read(|_, handles| Some(handles)).expect("herd roster")
+        }
+        fn resolve(&mut self, id: u32) -> u64 {
+            SavedMember(id).read(|_, handle| Some(handle)).unwrap_or(0)
         }
         fn reference(&mut self, u: u64) {
             crate::units::unit_calls::shims::reference(u as usize);
@@ -358,7 +382,7 @@ pub mod game {
         fn formation(&mut self, plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
             formation(plan, center, units)
         }
-        fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u64]) -> bool {
+        fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             stand(u, x, y, members)
         }
         fn media(&mut self, media: u64, load: bool) {
@@ -525,7 +549,7 @@ pub mod game {
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
-    fn stand(handle: u64, x: i32, y: i32, members: &[u64]) -> bool {
+    fn stand(handle: u64, x: i32, y: i32, members: &[u32]) -> bool {
         let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else { return false };
         let pos = crate::ids::TilePos::new(x, y);
         let Some(nodes) = with_unit(handle, |w, mover| stand_nodes(w, mover, pos, members)).flatten() else {
@@ -664,6 +688,19 @@ mod tests {
     }
 
     #[test]
+    fn saved_member_selection_observes_shadowing_and_retains_empty_slots() {
+        let mut w = crate::World::new();
+        let (_, prior) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, current) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let generations = [(42, prior), (42, current)];
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
+        let ids = [0xffff_ffff, 42, 7, 42];
+        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, current, 0, current]));
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, true);
+        assert_eq!(HerdMembers::Draft(&ids).select_in(&w), Some(vec![0, prior, 0, prior]));
+    }
+
+    #[test]
     fn tile_checks_keep_prepend_order_and_exempt_held_members() {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
@@ -689,14 +726,12 @@ mod tests {
         tile.add_unit_raw(member);
         w.install_map(map);
         let pos = crate::ids::TilePos::new(0, 0);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), Some(vec![(member, true), (0, false)]));
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member)], false);
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, true), (0, false)]));
         w.units_mut().get_mut(other).unwrap().complex.mHolder = Some(id);
-        assert_eq!(
-            stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]),
-            Some(vec![(member, false), (0, false)])
-        );
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), Some(vec![(member, false), (0, false)]));
         w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(2);
-        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[member]), None);
+        assert_eq!(stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]), None);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(other);
         let mut info = crate::cp::herd::EeHerdUnit::default();
         unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);

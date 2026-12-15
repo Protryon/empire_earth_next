@@ -21,7 +21,7 @@ casts to raw pointers, and C types (`c_void`, `c_long`, ...). The ratchet covers
 `&World` / `&mut World`), counted outside test files and outside `#[cfg(test)]` items:
 - `world_hook`: direct calls of the global World hooks: `with_world(`, `try_with_world(`, `with_world_mut(`, `with_world_at(`,
   `with_world_mut_at(` (ee_sim world/game_hooks.rs, ee_game sim_world.rs), `ai_world(`, `ai_world_mut(` (ee_sim
-  ai/mod.rs);
+  ai/mod.rs), and the global game owner calls `cell().inspect(` and `cell().update(`.
 - `world_token`: unscoped global reads that bypass the hooks: `WorldRead::begin(`, ee_sim's `read_token()` and
   `WorldView::global(` (the legacy `gWorld` record);
 - `world_wrapped`: call sites of the crate's thin wrappers over those (a free fn of at most 6 body lines, no
@@ -86,7 +86,9 @@ CRUST = {
 # Global World access (see the module doc).
 HOOK_NAMES = ("with_world", "try_with_world", "with_world_mut", "with_world_at", "with_world_mut_at",
               "ai_world", "ai_world_mut")
-WORLD_HOOK = re.compile(r"(?<![.\w])(?<!fn )(?:" + "|".join(HOOK_NAMES) + r")\s*(?:::<[^>()]*>)?\(")
+WORLD_HOOK = re.compile(
+    r"\bcell\s*\(\s*\)\s*\.\s*(?:inspect|update)\s*\(|"
+    r"(?<![.\w])(?<!fn )(?:" + "|".join(HOOK_NAMES) + r")\s*(?:::<[^>()]*>)?\(")
 WORLD_TOKEN = re.compile(
     r"\bWorldRead::begin\s*\(|(?<![.\w])(?<!fn )read_token\s*\(\s*\)|\bWorldView::global\s*\(")
 WORLD = ("world_hook", "world_token", "world_wrapped", "world_total")
@@ -182,7 +184,7 @@ def wrapper_rx(names):
 
 def has_hook(t: str) -> bool:
     """A cheap prefilter for WORLD_HOOK (the regex is slow over the whole tree)."""
-    return "with_world" in t or "ai_world" in t
+    return "with_world" in t or "ai_world" in t or "cell" in t
 
 
 def has_token(t: str) -> bool:
@@ -322,6 +324,8 @@ def selftest() -> int:
     )
     stripped = strip_cfg_test(hooks)
     checks = [
+        (world_counts(["cell().inspect(c, f); cell().update(c, f); owner.inspect(c, f)"])["world_hook"] == 2,
+         "count global cell calls but exclude explicitly supplied owners"),
         (world_counts(["try_with_world(|w| w.x())"])["world_hook"] == 1, "optional probes count as hooks"),
         (stripped.count("\n") == hooks.count("\n"), "strip keeps the line count"),
         ("fn g()" not in stripped and "fn h()" in stripped, "strip removes only the cfg(test) module"),

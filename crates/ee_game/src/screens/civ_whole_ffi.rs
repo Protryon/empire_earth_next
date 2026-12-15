@@ -5,18 +5,7 @@ use core::ffi::c_void;
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
 
-/// One builder operation reads a single snapshot, initialized on the first
-/// database query. A subsequent operation observes any intervening reload.
-#[derive(Default)]
-pub(crate) struct Host {
-    tables: std::cell::OnceCell<std::sync::Arc<ee_sim::tech::civ::CivTables>>,
-}
-
-impl Host {
-    pub(super) fn tables(&self) -> &ee_sim::tech::civ::CivTables {
-        self.tables.get_or_init(ee_sim::tech::civ::catalog)
-    }
-}
+pub(crate) use crate::screens::civ_host::Host;
 
 impl CbHost for Host {
     fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {

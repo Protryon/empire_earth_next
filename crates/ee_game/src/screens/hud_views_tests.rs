@@ -136,9 +136,9 @@ fn hud_reads_over_the_views() {
         )
     });
     {
-        let t = token();
+        let t = WorldScope::read();
         ee_sim::world::game_hooks::with_world(|w| {
-            let v = UnitView::of_id_in(&t, w, citizen_id).expect("arena citizen view");
+            let v = UnitView::of_id_in(t.token(), w, citizen_id).expect("arena citizen view");
             assert_eq!((v.id(), v.hit_points(), v.complex_unit_handle()), (77, 19, citizen_h));
             assert_eq!(v.complex_unit_in(w).map(|u| u.id()), Some(77));
         });
@@ -177,8 +177,9 @@ fn hud_reads_over_the_views() {
     let c = citizen_h as i64;
     let p = airport_h as i64;
 
-    let mut form = crate::screens::hud_direct::FormCallHead::default();
-    let selection_read = cursor_selection(&form.token).expect("the local player has a selected group");
+    let scope = WorldScope::read();
+    let mut form = crate::screens::hud_direct::FormCallHead::new(&scope);
+    let selection_read = cursor_selection(form.scope).expect("the local player has a selected group");
     assert_eq!(selection_read.player as usize, me_addr);
     assert_eq!(selection_read.group as usize, group as usize);
     assert_eq!(selection_read.first as u64, citizen_h);
@@ -194,26 +195,26 @@ fn hud_reads_over_the_views() {
     assert_eq!(portrait_queue(citizen_h as usize), (None, 0.25));
 
     // the main panel group
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, 0, 0), Some(1));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_SELECTED_COUNT, 0, 0, 0), Some(2));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_SELECTED_UNIT, 1, 0, 0), Some(p));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_VIEWED_UNIT, 0, 0, 0), Some(p));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_HP, c, 0, 0), Some(19));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_ID, c, 0, 0), Some(77));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_KIND, c, 0, 0), Some(1 | 2 | 4));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_KIND, p, 0, 0), Some(0));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_UNIT_L294, c, 0, 0), Some(-5));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_AIRPORT, c, 0, 0), Some(0));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_COMPLEX_LOCAL, c, 0, 0), Some(1));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_COMMAND, c, 8, 0), Some(9));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, c, 0, 0), Some(1));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, p, 0, 0), Some(0));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_WORKER, c, 0, 0), Some(1));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 0, 0), Some(2));
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_KEY, c, 0, 1), Some(202));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, 0, 0), Some(1));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_SELECTED_COUNT, 0, 0, 0), Some(2));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_SELECTED_UNIT, 1, 0, 0), Some(p));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_VIEWED_UNIT, 0, 0, 0), Some(p));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_UNIT_HP, c, 0, 0), Some(19));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_UNIT_ID, c, 0, 0), Some(77));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_UNIT_KIND, c, 0, 0), Some(1 | 2 | 4));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_UNIT_KIND, p, 0, 0), Some(0));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_UNIT_L294, c, 0, 0), Some(-5));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_AIRPORT, c, 0, 0), Some(0));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_COMPLEX_LOCAL, c, 0, 0), Some(1));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_COMMAND, c, 8, 0), Some(9));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, c, 0, 0), Some(1));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_ON_MAP_LOCAL, p, 0, 0), Some(0));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_WORKER, c, 0, 0), Some(1));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 0, 0), Some(2));
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_QUEUE_KEY, c, 0, 1), Some(202));
     // the citizens' queue and the C++'s own ops stay the host's
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 1, 0), None);
-    assert_eq!(main_group(&form.token, EE_SCREENS_MGR_OP_FIELD, 0, 0, 0), None);
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 1, 0), None);
+    assert_eq!(main_group(form.scope, EE_SCREENS_MGR_OP_FIELD, 0, 0, 0), None);
 
     // the icon bar, the portrait, the improvement and command buttons
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(2));
@@ -229,15 +230,15 @@ fn hud_reads_over_the_views() {
     assert_eq!(portrait(EE_SCREENS_PT_OP_RESEARCH, c), Some(-1));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_FIRST_UNIT), Some(c));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_GROUP_COUNT), Some(2));
-    assert_eq!(status_button(&form.token, EE_SCREENS_SB_OP_UNIT_TYPE, 1), Some(TYPE_AIRPORT as i64));
-    assert_eq!(status_button(&form.token, EE_SCREENS_SB_OP_UNIT, 2), Some(0));
+    assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT_TYPE, 1), Some(TYPE_AIRPORT as i64));
+    assert_eq!(status_button(form.scope, EE_SCREENS_SB_OP_UNIT, 2), Some(0));
 
     // the main form
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(1));
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_GROUP_HAS_FIRST, 0), Some(1));
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_RESOURCE, 1), Some(20));
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_GAME_RESULT, 0), Some(3));
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_VICTORY_ENABLED, 0), Some(0));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(1));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_GROUP_HAS_FIRST, 0), Some(1));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_RESOURCE, 1), Some(20));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_GAME_RESULT, 0), Some(3));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_VICTORY_ENABLED, 0), Some(0));
 
     // the box selection's, the command's and the mouse modes' reads (round 6)
     {
@@ -303,8 +304,7 @@ fn hud_reads_over_the_views() {
     assert!(status_box_view(enemy_box_h as i64, false, false) == EeScreensHudUnit { friendly: false, ..e });
     // the read view's airport question: player 2 has none selected, player 1 has the airport in its selection
     {
-        let token = token();
-        let screen = ScreenWorld::new(&token);
+        let screen = ScreenWorld::new(form.scope);
         let world = screen.hud().unwrap();
         assert!(screen.in_cinematic());
         {
@@ -364,8 +364,8 @@ fn hud_reads_over_the_views() {
         id
     });
     {
-        let t = token();
-        let cv = UnitView::of_id(&t, container_id).expect("arena container view");
+        let t = WorldScope::read();
+        let cv = UnitView::of(t.token(), container_id).expect("arena container view");
         assert_eq!(cv.location(), [4.0, 6.0, 0.0]);
     }
     let dead_id = ee_sim::world::game_hooks::with_world_mut(|w| {
@@ -426,7 +426,7 @@ fn hud_reads_over_the_views() {
     // no current player, no group
     world.fields.mCurrentPlayer = 3;
     let _missing_player = with_test_world(&world.rts, &world.fields);
-    assert_eq!(main_form(&form.token, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
+    assert_eq!(main_form(form.scope, EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(-1));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());

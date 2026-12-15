@@ -679,60 +679,69 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
     }
 }
 
-/// The published RTS slots determine checksum order. Read them alongside
-/// the corresponding player records so the dump and hash see the same data.
-fn sync_state(dump: Option<&mut Vec<u8>>) -> u32 {
-    if !crate::world::game_hooks::is_installed() {
-        return 0;
+/// A regular tick only samples checksums when the trace is due. Explicit
+/// synchronization requests always include players, even outside a game tick.
+pub(super) enum SyncRequest<'a> {
+    Tick { time: u32, log: bool, seed: &'a u32, inputs: &'a i32 },
+    Checksum(Option<&'a mut Vec<u8>>),
+}
+
+#[derive(Default)]
+pub(super) struct Sample {
+    pub(super) tick: Option<schedule::Tick>,
+    checksum: u32,
+    trace: Option<crate::ai::next_sync::TraceHash>,
+}
+
+impl SyncRequest<'_> {
+    pub(super) fn sample(self) -> Sample {
+        if matches!(self, Self::Checksum(_)) && !crate::world::game_hooks::is_installed() {
+            return Sample::default();
+        }
+        let sample = crate::world::game_hooks::with_world(|w| self.sample_in(w));
+        if let Some(hash) = &sample.trace {
+            debug_out(&cstr(hash.line(sample.checksum).as_bytes()));
+        }
+        sample
     }
-    crate::world::game_hooks::with_world(|w| {
-        let Some(view) = WorldView::from_world(w) else { return 0 };
-        let rts = view.rts();
-        let slots = &rts.get().mPlayers;
-        let n = (rts.get().mNumPlayers as usize).min(slots.len());
-        crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump)
-    })
+
+    fn sample_in(self, w: &crate::World) -> Sample {
+        let mut sample = Sample::default();
+        let dump = match self {
+            Self::Checksum(dump) => dump,
+            Self::Tick { time, log, seed, inputs } => {
+                let Some((tick, trace_hash)) = schedule::Tick::start_in(w, time, log) else { return sample };
+                sample.tick = Some(tick);
+                if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
+                    return sample;
+                }
+                // Preserve the sampling order. Only these two physics fields
+                // are borrowed and logging waits until the World is released.
+                let units = next_host::sim_hash(w);
+                sample.trace = Some(crate::ai::next_sync::TraceHash { time, units, seed: *seed, inputs: *inputs });
+                None
+            }
+        };
+        if let Some(view) = WorldView::from_world(w) {
+            let rts = view.rts();
+            let slots = &rts.get().mPlayers;
+            let n = (rts.get().mNumPlayers as usize).min(slots.len());
+            sample.checksum = crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump);
+        }
+        sample
+    }
 }
 
 /// Computer players' share of the out-of-synch checksum, in unsigned long arithmetic.
 pub fn ee_ai_out_of_synch_checksum() -> u32 {
-    sync_state(None)
+    SyncRequest::Checksum(None).sample().checksum
 }
 
 /// Per-player checksum inputs for EE-SIM's state dump.
 pub fn out_of_synch_dump() -> Vec<u8> {
     let mut text = next_host::areas_line();
-    sync_state(Some(&mut text));
+    SyncRequest::Checksum(Some(&mut text)).sample();
     text
-}
-
-/// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
-/// line ("EE-AI <ms> p0 sim hash ...").
-pub(super) fn unit_hash(world: &crate::World, time: u32) -> Option<TraceSample> {
-    let session = &world.ai_session;
-    if !trace_on(session) || !with_stats(session, |stats| stats.hash_due(time)) {
-        return None;
-    }
-    Some(TraceSample { time, units: next_host::sim_hash(world) })
-}
-
-/// Physics samples its counters between the unit and AI checksums.
-pub struct TraceSample {
-    time: u32,
-    units: [u32; 3],
-}
-
-impl TraceSample {
-    pub fn write(self, seed: u32, inputs: i32) {
-        let Self { time, units: [tick, count, units] } = self;
-        let line = format!(
-            "EE-AI {time} p0 sim hash pt={tick} units={count}/{units:08x} rng={seed:08x} inputs={inputs} \
-             ai={:08x} | f=0 w=0 s=0 g=0 i=0\n",
-            ee_ai_out_of_synch_checksum()
-        );
-        let c = cstr(line.as_bytes());
-        debug_out(&c);
-    }
 }
 
 #[cfg(test)]

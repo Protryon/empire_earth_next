@@ -246,10 +246,10 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn copy_animation_frame(&mut self, unit: u64, other: u64) {
         self.record(Trace::CopyAnimationFrame, unit, other, 0, 0, &mut [0.0; 4]);
     }
-    fn patrol_remove(&mut self, unit: u64) {
+    fn patrol_remove(&mut self, unit: u64, _group: u64) {
         self.record(Trace::PatrolRemove, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn patrol_dereference(&mut self, unit: u64) {
+    fn patrol_dereference(&mut self, unit: u64, _group: u64) {
         self.record(Trace::PatrolDereference, unit, 0, 0, 0, &mut [0.0; 4]);
     }
 
@@ -288,9 +288,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::InReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn patrol_reference(&mut self, unit: u64, group: u64) {
-        self.record(Trace::PatrolReference, unit, group, 0, 0, &mut [0.0; 4]);
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
         self.record(Trace::CloakedEnemy, unit, 0, 0, 0, &mut [0.0; 4]) != 0
@@ -854,9 +851,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn deactivate_this(&mut self, unit: u64) {
         self.record(Trace::DeactivateThis, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn swap_kind(&mut self, unit: u64) -> i32 {
-        self.record(Trace::SwapKind, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
         self.record(Trace::HasInsurance, unit, 0, 0, 0, &mut [0.0; 4]) != 0
