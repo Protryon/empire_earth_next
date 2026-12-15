@@ -187,13 +187,13 @@ impl Selection {
                 player
             }
         };
-        if let Some(player) = player.filter(|_| world.recording.active()) {
+        if let Some(player) = player.filter(|_| world.shared.recording.active()) {
             let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
             let (tag, bytes) = match self {
                 Self::Pick(_) => (PICK_TAG, pick_record(100, index, ids, &result.members)),
                 Self::Fill { slot, .. } => (FILL_TAG, fill_record(100, index, slot, ids, &result.members)),
             };
-            result.capture = Some(SelectionCapture { owner: world.recording.clone(), tag, bytes });
+            result.capture = Some(SelectionCapture { owner: world.shared.recording.clone(), tag, bytes });
         }
         result
     }
