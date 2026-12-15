@@ -865,14 +865,6 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     super::gfxops_direct::weapon_point(cx, site, model, point, !test_list || has)
 }
 
-/// `gEffectDetail` (`set` >= 0: set it first).
-pub fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
-    if set >= 0 {
-        super::global_objects::with_pref(|p| p.mEffectDetail = set as u32 as i32);
-    }
-    super::global_objects::with_pref(|p| p.mEffectDetail as u32)
-}
-
 /// The initialized contents before the effects capture rewinds or frees its file.
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
     super::with_mem_bytes(file as P, <[u8]>::to_vec)

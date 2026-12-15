@@ -11,6 +11,9 @@ use crate::screens::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
 use crate::screens::menus_ffi::Form;
 
 impl ViewHost for Form {
+    fn free_camera(&mut self) -> bool {
+        super::ui_objects::manager().is_some_and(|manager| manager.session.camera.free())
+    }
     fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView {
         // the C++ reads (game_view_calls.rs over EEScreens.cpp's shims)
         let mut v = crate::screens::game_view_calls::view(&mut crate::screens::game_cpp::Ffi, group, arg);

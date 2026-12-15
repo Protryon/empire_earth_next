@@ -177,7 +177,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         crate::astar::cm_unit::update_wall_unit(unit, remove);
     }
     fn recompute(&mut self) {
-        super::uu_body::recompute_area_effects(&mut super::uu_body::game::Game::new(()), self.player as u64);
+        super::uu_body::recompute_area_effects(self.player as u64);
     }
     fn remove_tree(&mut self, unit: u64) {
         super::player_native::PlayerEdit::DepleteTree { unit }.apply();

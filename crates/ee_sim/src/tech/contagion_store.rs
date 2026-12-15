@@ -110,8 +110,6 @@ pub trait ContagionWorld {
     fn can_infect(&mut self, functor: u64, unit: u64) -> bool;
     /// The unit's immunity effect (area effect 3) shown, if it has one: whether it is immune.
     fn immune(&mut self, unit: u64) -> bool;
-    /// `gPhysics->mRandom.Generate()`.
-    fn random(&mut self) -> f32;
     /// Follow the held unit's complex link and sample both transforms together.
     /// Missing units use the zero transform, including a missing complex link.
     fn held_distance_squared(&mut self, unit: u64, other: u64) -> f32 {
@@ -264,13 +262,19 @@ impl EeContagionHelper {
     }
 
     /// `Update`: the functor's numbers, the timers and the spread ([`contagion::update`]) over this helper.
-    pub fn update<W: ContagionWorld>(&mut self, w: &mut W, params: &EeContagionParams, elapsed: f32) {
+    pub fn update<W: ContagionWorld>(
+        &mut self,
+        w: &mut W,
+        params: &EeContagionParams,
+        elapsed: f32,
+        random: &ee_base::random::RandomStream,
+    ) {
         let mut state = EeContagionState {
             since_spread: self.fields.mTimeSinceLastSpread,
             since_update: self.fields.mTimeSinceLastUpdate,
         };
         contagion::update(
-            &mut UpdateHost { helper: self, world: w, near: Vec::new(), new: Vec::new() },
+            &mut UpdateHost { helper: self, world: w, random, near: Vec::new(), new: Vec::new() },
             &mut state,
             params,
             elapsed,
@@ -296,6 +300,7 @@ impl EeContagionHelper {
 
 /// The helper's update host: `contagion::update`'s ops on the helper, its near and new units.
 struct UpdateHost<'a, W: ContagionWorld> {
+    random: &'a ee_base::random::RandomStream,
     helper: &'a mut EeContagionHelper,
     world: &'a mut W,
     near: Vec<u64>,
@@ -357,7 +362,7 @@ impl<W: ContagionWorld> ContagionHost for UpdateHost<'_, W> {
                     reply.flags |= EE_CONTAGION_NEAR_NOT_ENEMY;
                 }
             }
-            EeContagionOp::Random => reply.x = w.random(),
+            EeContagionOp::Random => reply.x = self.random.generate(),
             EeContagionOp::DistanceSquared => {
                 reply.x = w.held_distance_squared(h.units[at(c.index2)], self.near[at(c.index)]);
             }

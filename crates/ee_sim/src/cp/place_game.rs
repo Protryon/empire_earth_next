@@ -18,6 +18,8 @@ use super::Selection;
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    pub(crate) publication: crate::world::view::WorldPublication,
+    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     /// None for placement operations that have no player.
     pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
@@ -32,6 +34,13 @@ pub struct EeCpPlaceCtx {
 }
 
 impl EeCpPlaceCtx {
+    pub(crate) fn lobby_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
+        self.publication.clone().read().view().map(|world| *world.lobby_options().get()).unwrap_or_default()
+    }
+    pub(crate) fn game_options(&self) -> crate::app::options_fields::EeAppOptionsFields {
+        self.publication.clone().read().view().map(|world| *world.game_options().get()).unwrap_or_default()
+    }
+
     /// Keep references inside a single world borrow. Resolve again after any
     /// engine callback, since it can replace the player or its lists.
     pub(crate) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
@@ -430,13 +439,13 @@ impl PlaceHost for Game<'_> {
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
         let bounds = (rect.left, rect.top, rect.right, rect.bottom);
         if filter == RectFilter::Any {
-            crate::units::uu_ffi::collect_units(bounds, |_| true, units);
+            crate::units::uu_ffi::collect_units(bounds, units);
         } else {
             pw::Grid.read(|_, grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
         }
     }
     fn random(&mut self, max: i32) -> i32 {
-        super::herd_world::random_long(0, max)
+        self.ctx.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
         crate::units::uu_cloak::space_dock_site_open(
@@ -530,10 +539,10 @@ impl PlayerHost for Game<'_> {
         super::player_world::base_population_limit(self.ctx.player)
     }
     fn is_deathmatch(&mut self) -> bool {
-        super::player_game::is_deathmatch()
+        super::player_game::is_deathmatch(&self.ctx.game_options())
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
-        crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
+        crate::ai::personality::cheat_on(self.ctx().player_id as u64, self.ctx.lobby_options().mDifficulty, cheat)
     }
     fn retirement_epoch(&mut self) -> Option<i32> {
         Owner::Player(self.ctx.player)

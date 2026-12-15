@@ -348,7 +348,7 @@ fn world_clear(w: P) {
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let session = ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(w);
+        super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -436,7 +436,8 @@ fn world_clear(w: P) {
 /// EEWorld::RestartUnits (`on`) and RefreshUnits: every unit's sight on (off), the local player's terrain refreshed.
 pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
-    let mut u = super::records::world_units_first();
+    let mut u = super::records::read_unit(super::records::UnitKey::FirstPlaced, |_, unit| Some(unit.as_handle() as P))
+        .unwrap_or_default();
     while u != 0 {
         ee_sim::units::unit_calls::game::sight_here(u as u64, on);
         u = tile_next(u);
@@ -770,10 +771,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, environment) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, environment, random) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.environment.clone())
+        (regions, world.ai_session().clone(), world.shared.environment.clone(), world.shared.random.clone())
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -988,7 +989,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    direct::prepare_and_apply_pending();
+    direct::prepare_and_apply_pending(&random);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1221,25 +1222,27 @@ pub fn ee_gamecpp_world_queue_born() {
 pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     let _ = w;
     active_clear();
-    let mut u = super::records::world_units_first();
-    while u != 0 {
-        let active = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
-            let cx = world.units().get(unit.unit.mComplexUnit?)?;
-            if cx.complex.mPreviousPart.is_some()
-                || cx.rts.mTileX == -10000
-                || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
-                || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
-            {
-                return None;
-            }
-            Some((cx.as_handle() as P, cx.rts.mUnitID))
-        });
+    fn candidate(world: &ee_sim::World, unit: &ee_sim::world::Unit) -> Option<(P, u32)> {
+        let cx = world.units().get(unit.unit.mComplexUnit?)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((cx.as_handle() as P, cx.rts.mUnitID))
+    }
+    let mut key = super::records::UnitKey::FirstPlaced;
+    while let Some((u, active)) =
+        super::records::read_unit(key, |world, unit| Some((unit.as_handle() as P, candidate(world, unit))))
+    {
         if let Some((cx, id)) = active {
             ee_sim::app::active_ffi::ee_app_active_start(id);
             crate::gamecpp::unit_reference(cx);
             crate::gamecpp::unit_reference(cx);
         }
-        u = tile_next(u);
+        key = super::records::UnitKey::Handle(tile_next(u));
     }
 }
 
@@ -1498,20 +1501,22 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    pub fn prepare_and_apply_pending() {
+    pub fn prepare_and_apply_pending(random: &ee_base::random::RandomStream) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
-            if !crate::screens::ui_objects::in_scenario_editor() {
-                ee_sim::scenario::entry::prepare_manager::<Game>(view);
-            }
-            ee_sim::scenario::entry::with_current_round::<Game>(view, |host| {
-                ee_sim::scenario::cinematic::apply_pending(host)
-            });
+            ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
+                view,
+                random,
+                !crate::screens::ui_objects::in_scenario_editor(),
+            );
         });
         #[cfg(test)]
-        panic!("no scenario manager in the tests")
+        {
+            let _ = random;
+            panic!("no scenario manager in the tests")
+        }
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]

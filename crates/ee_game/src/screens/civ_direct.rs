@@ -143,10 +143,7 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
 
 /// Recompute the player's area effects after changing its civilization.
 pub(crate) fn civh_recompute_area_effects(player: i32) {
-    ee_sim::units::uu_body::recompute_area_effects(
-        &mut ee_sim::units::uu_body::game::host(),
-        player_handle(player as i64) as u64,
-    );
+    ee_sim::units::uu_body::recompute_area_effects(player_handle(player as i64) as u64);
 }
 
 /// Record the sound among this player's loaded media.
@@ -515,8 +512,9 @@ fn player_tree(player: i32) -> usize {
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
 pub(crate) fn civh_research(player: i32, kind: i64) {
-    if let Some(id) = crate::tech_tree::objects::tree_id(player_tree(player)) {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, id).research(kind as i32, None);
+    let tree = player_tree(player);
+    if crate::tech_tree::objects::tree_id(tree).is_some() {
+        crate::tech_tree::host::Game.tree(tree).research(kind as i32, None);
     }
 }
 
@@ -533,16 +531,22 @@ pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
 /// `node->ResearchNode(NULL)`.
 pub(crate) fn civh_node_research(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).research_node_now(node);
+    let walk = ee_sim::tech::store::with(|_, world| {
+        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    });
+    if let Some(walk) = walk {
+        walk.research_node_now(node);
     }
 }
 
 /// `node->SetObsolete(true, false)`.
 pub(crate) fn civh_node_set_obsolete(node: usize) {
     let node = crate::tech_tree::objects::live(node);
-    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
-        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).set_obsolete(node, true);
+    let walk = ee_sim::tech::store::with(|_, world| {
+        ee_sim::tech::nodes::TreeWalk::of_node(&crate::tech_tree::host::Game, world, node)
+    });
+    if let Some(walk) = walk {
+        walk.set_obsolete(node, true);
     }
 }
 
@@ -582,11 +586,6 @@ pub(crate) fn cbh_pause() -> i32 {
 /// `gWorld.UnpauseGame()`.
 pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
-}
-
-/// `gFreeCamera`.
-pub(crate) fn cbh_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
 }
 
 /// Player keys are resolved on demand, including during the civilization capture.

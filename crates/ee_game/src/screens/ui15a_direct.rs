@@ -1097,7 +1097,9 @@ pub(crate) fn mf_start_selection(call: &FormCallHead) {
 }
 
 pub(crate) fn mf_start_command(call: &FormCallHead) {
-    crate::screens::ui14a_direct::update_command(call.o.mForm, true);
+    if let Some(session) = call.session.as_deref() {
+        crate::screens::ui14a_direct::update_command(call.o.mForm, Some(&session.camera));
+    }
 }
 
 pub(crate) fn gate_preview(rec: &FormCallHead, x: f32, y: f32, direction: EeScreensShimLongOut) {

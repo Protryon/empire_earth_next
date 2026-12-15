@@ -3,6 +3,7 @@
 use crate::geom::graphic_store::GraphicLibrary;
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
 pub const KINDS: usize = 0x48;
@@ -53,6 +54,8 @@ struct Rows {
 
 #[derive(Default)]
 pub struct GraphicEffects {
+    detail: AtomicU32,
+    capture_depth: AtomicU32,
     rows: RwLock<Rows>,
     by_kind: RwLock<Vec<Vec<usize>>>,
     ids: Mutex<BTreeSet<u32>>,
@@ -65,6 +68,33 @@ impl std::fmt::Debug for GraphicEffects {
 }
 
 impl GraphicEffects {
+    /// Applies to existing effects as well as rows loaded after the change.
+    pub fn set_detail(&self, level: u32) {
+        self.detail.store(level, Ordering::Relaxed);
+    }
+
+    pub fn detail(&self) -> u32 {
+        if self.capture_depth.load(Ordering::Relaxed) != 0 {
+            0xff
+        } else {
+            self.detail.load(Ordering::Relaxed)
+        }
+    }
+
+    /// Exercise every detail level during the effects sweep. Leave the actual
+    /// preference untouched, including changes published while the sweep runs.
+    pub fn with_capture_detail(&self, run: impl FnOnce()) {
+        struct Restore<'a>(&'a AtomicU32);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+        self.capture_depth.fetch_add(1, Ordering::Relaxed);
+        let _restore = Restore(&self.capture_depth);
+        run();
+    }
+
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
         self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
     }
@@ -165,6 +195,19 @@ impl GraphicEffects {
         let Some(index) = kind.media_index() else { return Vec::new() };
         self.by_kind.read().unwrap().get(index).cloned().unwrap_or_default()
     }
+    /// An explicit graphic takes precedence. Otherwise draw once even if
+    /// the kind has no media. Release the table locks before the draw,
+    /// which can invoke a trace observer.
+    pub fn media(&self, effect: usize, random: &ee_base::random::RandomStream) -> usize {
+        let (object, kind) = self.read(effect, |row| (row.object, row.fields.mKind)).unwrap_or_default();
+        if object != 0 {
+            return object;
+        }
+        let list = self.kind_list(GraphicKind(kind));
+        let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
+        list.get(pick as usize).copied().unwrap_or(0)
+    }
+
     pub fn ids(&self) -> Vec<u32> {
         self.ids.lock().unwrap().iter().copied().collect()
     }
@@ -202,4 +245,40 @@ impl GraphicEffects {
             self.visit(next, loading, apply);
         }
     }
+}
+
+#[test]
+fn capture_restores_the_latest_detail_for_its_own_catalog() {
+    let left = GraphicEffects::default();
+    let right = GraphicEffects::default();
+    assert_eq!(left.detail(), 0);
+    left.set_detail(2);
+    right.set_detail(1);
+    left.with_capture_detail(|| {
+        assert_eq!(left.detail(), 0xff);
+        assert_eq!(right.detail(), 1);
+    });
+    assert_eq!(left.detail(), 2);
+    left.with_capture_detail(|| {
+        left.set_detail(0);
+        assert_eq!(left.detail(), 0xff);
+    });
+    assert_eq!(left.detail(), 0);
+    assert_eq!(right.detail(), 1);
+}
+
+#[test]
+fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
+    let table = GraphicEffects::default();
+    let random = ee_base::random::RandomStream::default();
+    let mut expected = ee_base::random::EeURandom::default();
+    let direct = table.fixture(Default::default(), 31);
+    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
+    assert_eq!(table.media(direct, &random), 31);
+    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(table.media(fallback, &random), 0);
+    assert_eq!(random.seed(), expected.next_in_series());
+    table.file_media(&[(32, Some(5)), (33, Some(4))]);
+    assert_eq!(table.media(fallback, &random), 33);
+    assert_eq!(random.seed(), expected.next_in_series());
 }

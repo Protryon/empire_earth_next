@@ -134,7 +134,6 @@ pub struct EeUnitsGoalContext {
 pub enum GoalService<'a> {
     AppendText { buffer: usize, text: &'a str },
     AppendClassName { buffer: usize, unit: u64 },
-    RandomContinent,
     ReplaceUnit { unit: u64, class: u64 },
     FinishBuilding { building: u64 },
     RefreshGroup,
@@ -200,8 +199,6 @@ pub enum GoalOp {
     UnloadAt,
     /// `i[0]`: the space sound
     UnloadSound,
-    /// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
-    LoadUnit,
     CanLoad,
     /// `f[0..3]`: the location, `f[3..6]` the result in and out
     Boarding,
@@ -218,7 +215,6 @@ pub enum GoalOp {
     /// `i[0]`: the sound
     PlaySound,
     ReplaceClass,
-    Generate,
     /// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
     /// complex unit)
     BuildUnit,
@@ -357,8 +353,6 @@ pub enum GoalOp {
     /// sound `a`'s `Play()`
     #[cfg(test)]
     SoundPlayPlain,
-    /// `a->mWaypoints.empty()`
-    NoWaypoints,
     /// the transport class's `CanLoad(a, b)`
     TransportCanLoad,
     /// the transport class's `FindRendezvousTiles(&` the shared complex unit list (goal_more.rs) `, a, the two tiles of `text`)`
@@ -1245,16 +1239,14 @@ impl ExploreHost for OpHost<'_> {
         }
         Some([io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, io.i[3] as i32])
     }
-    fn line_of_sight(&mut self, unit: u64) -> f32 {
-        read_unit(unit, |_, u| unit_line_of_sight(u))
+    fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
+        read_unit(unit, |world, u| (unit_line_of_sight(u), world.shared.random.clone()))
     }
-    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32) -> Vec<(i32, i32)> {
+    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
         // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
         let mut tiles: Vec<(i32, i32)> =
             crate::units::uu_direct::square_ring_tiles(x, y, ring).into_iter().map(|t| (t[0], t[1])).collect();
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| {
-            crate::units::uu_direct::with_game(|g| g.random_long(lo, hi))
-        });
+        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
         tiles
     }
     fn tile_screen(&mut self, unit: u64, x: i32, y: i32) -> bool {
@@ -1294,13 +1286,11 @@ impl ExploreHost for OpHost<'_> {
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
         crate::units::uu_direct::with_game(|g| g.path_area_id(x, y))
     }
-    fn map_dimensions(&mut self) -> [i32; 4] {
-        // The dimensions belong to the continent manager, but the limits
-        // come from the active map, which can differ during editor loads.
-        let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
-        let (span, edge) =
-            crate::units::rec::MapSource::Active(0).read(|_, m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
-        [width, height, span, edge]
+    fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
+        let map = crate::astar::world_view::search_map();
+        let (width, height) = map.dimensions.unwrap_or_default();
+        let [span, edge] = map.limits;
+        ([width as i32, height as i32, span, edge], map.random)
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
         let mut io = EeUnitsGoalIo::default();
@@ -1309,8 +1299,8 @@ impl ExploreHost for OpHost<'_> {
         }
         Some((io.i[0] as i32, io.i[1] as i32))
     }
-    fn random(&mut self, low: i32, high: i32) -> i32 {
-        crate::units::uu_direct::with_game(|g| g.random_long(low, high))
+    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
+        random.generate_int(low, high)
     }
     fn notice_foreign(&mut self, unit: u64) {
         self.op(GoalOp::NoticeForeign, unit, 0);
@@ -1409,8 +1399,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         });
         crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
     }
-    fn random_draw(&mut self) -> f32 {
-        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
+    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let computer = unit != 0
+                && target
+                    .view()
+                    .expect("a unit handle")
+                    .player_in(target.world)
+                    .is_some_and(|p| p.has_computer_player());
+            (computer, target.world.shared.random.clone())
+        })
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -1527,16 +1525,20 @@ impl LoadHost for OpHost<'_> {
         })
     }
     fn load_unit(&mut self, unit: u64) -> LoadUnit {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(GoalOp::LoadUnit, unit, 0, &mut io);
-        LoadUnit {
-            garrison_count: io.i[0] as i32,
-            cargo_room: io.i[1] as i32,
-            hit_points: io.i[2] as i32,
-            disabled: io.i[3] != 0,
-            no_waypoints: io.i[4] != 0,
-            animation: io.i[5],
+        if unit == 0 {
+            return LoadUnit::default();
         }
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let view = target.view().expect("a unit handle");
+            let c = view.complex_fields();
+            LoadUnit {
+                garrison_count: c.mGarrisonCount,
+                cargo_room: c.mCargoRoom,
+                hit_points: view.hit_points() as i32,
+                disabled: c.mIsDisabled,
+                no_waypoints: target.unit().expect("a unit handle").waypoints.as_deref().is_none_or(|w| w.is_empty()),
+            }
+        })
     }
     fn unit_location(&mut self, unit: u64) -> [f32; 3] {
         read_unit(unit, |_, u| u.location())
@@ -1613,8 +1615,12 @@ impl LoadHost for OpHost<'_> {
     fn replace_class(&mut self, container: u64, class: i32) {
         self.op_ints(GoalOp::ReplaceClass, container, 0, &[i64::from(class)]);
     }
-    fn generate(&mut self) -> f32 {
-        self.op_point(GoalOp::Generate, 0, 0, &[])[0]
+    fn waiting_animation(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let animation =
+                if unit == 0 { 0 } else { target.view().expect("a unit handle").complex_fields().mAnimation as i64 };
+            (animation, target.world.shared.random.clone())
+        })
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         read_unit(unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -2317,10 +2323,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
         super::step::UnitStep::live(resource, |step| step.open_spot(worker, space))
     }
-    fn shuffle_units(&mut self, units: &mut [u64]) {
-        crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| {
-            crate::units::uu_direct::with_game(|g| g.random_long(lo, hi))
-        });
+    fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
+        read_unit(unit, |world, u| (u.player_in(world).map_or(0, |p| p.handle()), world.shared.random.clone()))
+    }
+    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
+        crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of(complex, other)

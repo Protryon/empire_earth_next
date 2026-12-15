@@ -14,7 +14,7 @@ use ee_sim::tech::capture_rec::{capture_node, capture_tree};
 use ee_sim::tech::tech_ids::ee_tech_epoch_count;
 
 use super::P;
-use crate::tech_tree::load::{data_of, TbRecord};
+use crate::tech_tree::load::TbRecord;
 use crate::tech_tree::objects as ob;
 use ee_sim::ids::TechNodeId;
 
@@ -50,7 +50,7 @@ fn node_indexes_safe(node: TechNodeId, count: usize) -> bool {
     if ob::unit_class(node, 0) as i64 as u32 >= count {
         return false;
     }
-    let d = data_of(node);
+    let d = ob::nd(node);
     !d.mMakesUnit || (d.mUnitClass as u32) < count
 }
 
@@ -69,7 +69,7 @@ fn sum_costs_safe(tree: P, id: i32, visiting: &mut BTreeSet<i32>, classes: &[Opt
         return false;
     }
     visiting.insert(id);
-    let d = data_of(node);
+    let d = ob::nd(node);
     let mut safe = sum_costs_safe(tree, d.mPrerequisite1, visiting, classes)
         && sum_costs_safe(tree, d.mPrerequisite2, visiting, classes)
         && sum_costs_safe(tree, d.mPrerequisite3, visiting, classes)

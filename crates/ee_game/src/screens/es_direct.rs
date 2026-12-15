@@ -94,11 +94,6 @@ pub fn set_camera_following(following: bool) {
     crate::sim_world::shared().camera.set_following(following);
 }
 
-/// `gFreeCamera`.
-pub fn gv_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
-
 /// `gCameraMaxZoom`.
 pub fn gv_max_zoom() -> f32 {
     get!(gCameraMaxZoom)
@@ -806,7 +801,7 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    records::world_units_first()
+    records::read_unit(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize)).unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices

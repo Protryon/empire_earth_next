@@ -241,7 +241,10 @@ impl SeplHost for Host<'_> {
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
     ) -> (ee_base::math::types::Ge3DPoint, f32) {
-        (crate::screens::cu_direct::ground(at, height), crate::screens::obj_direct::window_size(false) as f32)
+        (
+            crate::screens::cu_direct::ground(&self.0.camera.frame, at, height),
+            crate::screens::obj_direct::window_size(false) as f32,
+        )
     }
     fn rotate_units(&mut self, action: usize, angle: f32) {
         if let Some(UnitAction::Placement { payload, .. }) = UnitAction::lookup(action).as_deref() {

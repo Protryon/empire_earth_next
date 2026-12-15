@@ -74,9 +74,6 @@ impl GroupCapture for Game {
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
         crate::units::goal_obj::capture_location(goal)
     }
-    fn random(&mut self) -> i32 {
-        crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i32
-    }
 }
 impl ActiveGroups for Game {
     fn create_group(&mut self, player: u64) -> u64 {

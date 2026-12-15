@@ -719,7 +719,7 @@ pub(super) fn close_scenario_dialog() {
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-pub(super) fn end_sweep(arg: i32) {
+pub(super) fn end_sweep(arg: i32, random: &ee_base::random::RandomStream) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
@@ -751,7 +751,7 @@ pub(super) fn end_sweep(arg: i32) {
         // EEWorld::RecordStatistics (WSTA): only a game left runs it (EEWorld::Clear); its random draws and the
         // computers' topped-up totals reach nothing after it
         capture_only(tag(b"WSTA"));
-        stats_capture::ee_gamecpp_capture_statistics_sweep();
+        stats_capture::ee_gamecpp_capture_statistics_sweep(random);
         cap::ee_app_capture_exclusive(false);
         capture_only(0);
         cap::ee_app_capture_close();

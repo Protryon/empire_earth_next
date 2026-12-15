@@ -92,7 +92,7 @@ impl Cp {
         pw::is_epoch(id as i32)
     }
     fn cheat_on(&self, cheat: i64) -> bool {
-        crate::ai::personality::cheat_on(self.id(), cheat as i32)
+        crate::ai::personality::cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
     }
     fn id(&self) -> u64 {
         self.ctx.player_id as u64
@@ -166,6 +166,8 @@ fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
 fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     let cp = player.computer()?;
     Some(EeCpPlaceCtx {
+        publication: crate::world::view::WorldPublication::from_world(world),
+        random: world.shared.random.clone(),
         areas: world.shared.areas.clone(),
         session: Some(player.ai_session().clone()),
         player: player.as_handle(),
@@ -256,14 +258,14 @@ fn ee_cp_pl_init(player: u64) {
         }
     });
     drop(behaviors_guard);
-    let difficulty = crate::world::view::world_options(true).mDifficulty as u32;
+    let difficulty = ctx.lobby_options().mDifficulty;
     let level = crate::tech::civ::rules()
         .game_options
         .difficulties
         .get(difficulty as usize)
         .map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(ctx.session.as_deref().expect("computer player context"));
-    let cheat = crate::ai::personality::cheat_on(player_id as u64, ops::CHEAT_COST as i32);
+    let cheat = crate::ai::personality::cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     // The settings and cheat lookups above may access the World.
     crate::units::player::with_player_mut(player, |pl| {
         let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
@@ -366,19 +368,16 @@ impl PlayerMutation for PlayerTimers {
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
     let cp = Cp::of(player);
-    let epochs = {
-        let o = crate::world::view::world_options(false);
-        (o.mEpochEnd - o.mEpochStart + 1) as i32
-    };
-    let deathmatch = is_deathmatch();
+    let options = cp.ctx.game_options();
+    let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
+    let deathmatch = is_deathmatch(&options);
     let (lo, hi) = cp.ctx.read_fields(EeCpFields::attack_interval);
-    let draw = super::herd_world::random_long(lo, hi);
+    let draw = cp.ctx.random.generate_int(lo, hi);
     cp.ctx.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
-pub fn is_deathmatch() -> bool {
-    let options = crate::world::view::world_options(false);
+pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -> bool {
     options.mResources == 4 && !options.mIsScenarioGame
 }
 
@@ -513,14 +512,18 @@ fn tech_id(node: u64) -> i64 {
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
 pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
-    let (player_id, has_tree) =
-        crate::units::player::with_player(player, |p| (p.raw_id() as u64, p.objects.mTechnologies.is_some()))
-            .expect("ee_sim::cp: null player handle");
+    let (player_id, has_tree, difficulty) = super::Owner::Player(player)
+        .read(|world, p| {
+            let difficulty =
+                crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
+            (p.raw_id() as u64, p.objects.mTechnologies.is_some(), difficulty)
+        })
+        .expect("ee_sim::cp: null player handle");
     let epoch = node != 0 && {
         let id = tech_id(node);
         id >= 0 && id < crate::tech::tech_ids::ee_tech_epoch_count() as i64
     };
-    if epoch && has_tree && crate::ai::personality::cheat_on(player_id, ops::CHEAT_EPOCHS as i32) {
+    if epoch && has_tree && crate::ai::personality::cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
         return true;
     }
     let Some(refs) = crate::units::player::refs_of(player) else { return false };
@@ -1029,7 +1032,7 @@ impl PlayerMutation for ReachEpoch {
         if !tech.node(id)?.is_epoch() {
             return None;
         }
-        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(tech, id)?, node: id })
+        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
     }
 }
 
@@ -1081,7 +1084,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
                 let id = world.player_by_handle(player)?.objects.mTechnologies?;
                 let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
                 let owner = crate::tech::tree_objects::TreeOwner(id).read(world, 0);
-                let tree = crate::tech::nodes::BoundTree::of_node(world.tech(), node)?;
+                let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
                 Some((EpochWalk { tree, node }, owner as usize))
             }
         }
@@ -1136,7 +1139,8 @@ fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     let (difficulty, cheating, cost100, aggression, extra) = cp.ctx.read_fields(|f| {
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     });
-    let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as i32) { extra } else { 0 };
+    let cheats = crate::ai::personality::cheats(id, cp.ctx.lobby_options().mDifficulty);
+    let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
     let me = cp.me_ptr();
     let engine = crate::ai::next_game::engine_name(me);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
@@ -1149,7 +1153,7 @@ fn trace_start(cp: &Cp, entries: &[crate::ai::manifest::Entry]) {
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
         String::from_utf8_lossy(&crate::ai::personality::rule(id).id),
-        crate::ai::personality::cheat_names(id),
+        crate::ai::switches::cheat_names(cheats),
         i32::from(crate::ai::personality::demand_split_on(id)),
         exp.to_string_lossy(),
     )
@@ -1239,7 +1243,7 @@ impl Update {
             if PlayerTimers::StartIslandExpansion(player).apply() {
                 regroup(&cp);
             }
-            if crate::world::view::world_options(true).mLoadType == 0 {
+            if cp.ctx.lobby_options().mLoadType == 0 {
                 choice = Some(choose_civilization(&cp));
             }
         }

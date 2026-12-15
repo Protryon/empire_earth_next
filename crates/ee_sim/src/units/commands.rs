@@ -93,7 +93,7 @@ pub fn build_unit(
     let mut moved = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     loop {
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         let Some(&worker) = ids.get(i) else { break };
         let count = ids.len();
         if queued {
@@ -109,7 +109,7 @@ pub fn build_unit(
             if j < farms.len() {
                 host.unit_add_farm_target(worker, farms[j]);
             } else if !farms.is_empty() {
-                let k = host.random(0, farms.len() as i32 - 1);
+                let k = host.random(draw, 0, farms.len() as i32 - 1);
                 host.unit_add_farm_target(worker, farms[k as usize]);
             }
         }
@@ -124,9 +124,9 @@ pub fn build_unit(
     for &unit in &moved {
         host.group_add_member(group, unit);
     }
-    host.group_ids(group, &mut ids);
+    let draw = host.group_ids(group, &mut ids);
     if !ids.is_empty() {
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         host.play_acknowledgement(player, group, index);
     }
 }
@@ -193,9 +193,9 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
             }
             host.unit_start_action(unit, action);
         }
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
     }

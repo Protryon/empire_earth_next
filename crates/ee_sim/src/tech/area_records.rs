@@ -354,31 +354,12 @@ impl AreaRecords {
         let t = self.template(&e);
         let (at, player) = (e.mLocation, e.mPlayer);
         ae::recount(&mut Owner(e.mUnit), &mut e, &t, at, |area| {
-            use crate::units::{player::PlayerQuery, player_units::Roster};
-            struct MoraleBuilding<'a> {
-                unit: u64,
-                area: &'a ae::BuildingSearch,
-            }
-            impl PlayerQuery for MoraleBuilding<'_> {
-                type Output = Option<i32>;
-                fn read(self, world: &crate::World, owner: u64) -> Self::Output {
-                    let u = crate::world::UnitView::from_world_handle(world, self.unit)?;
-                    let class = u.class()?;
-                    (u.player().map_or(0, |p| p.handle()) == owner
-                        && u.hit_points() as i32 > 0
-                        && u.is_built()
-                        && self.area.includes(u.tile_xy(), class.tile_size()))
-                    .then(|| class.unit_type() as i32)
-                }
-            }
-            crate::units::uu_ffi::collect_units(
+            use crate::units::uu_ffi::{collect_matching, RegionFilter};
+            // Release the rules lock before inspecting any simulation records.
+            let types = crate::tech::civ::rules().combat.morale_buildings.clone();
+            collect_matching(
                 area.rect,
-                |unit| {
-                    let kind = MoraleBuilding { unit, area: &area }.query(Roster::Slot(player as usize));
-                    kind.is_some_and(|ty| {
-                        crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
-                    })
-                },
+                RegionFilter::Morale { slot: player as usize, area: &area, types: &types },
                 &mut Vec::new(),
             )
         });
@@ -654,18 +635,15 @@ impl AreaRecords {
     pub fn mark_dirty(&self, effect: usize) {
         self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
     }
-    pub fn mark_generated_dirty(unit: u64) {
-        rec::with_world_unit(unit, |world, _, u| {
-            for effect in u.complex.mAreaEffects.items() {
-                world.shared.areas.mark_dirty(effect.raw());
-            }
-        })
-        .expect("live effect owner");
-    }
     fn report_fields(&self, effect: AreaEffectHandle) -> (EeAreaEffectFields, Option<u32>) {
         let e = self.fields(effect.raw());
         let id = e.mUnit.map(|o| rec::with_unit(o.raw() as u64, |u| u.rts.mUnitID).unwrap_or(0));
         (e, id)
+    }
+    pub(crate) fn checksum_in(world: &crate::World, effect: AreaEffectHandle) -> i32 {
+        let fields = world.shared.areas.fields(effect.raw());
+        let owner = fields.mUnit.and_then(|unit| rec::unit_in(world, unit.raw() as u64));
+        ae::checksum(&fields, fields.mLocation, owner.map_or(0, |u| u.rts.mUnitID as i32))
     }
     pub fn checksum(&self, effect: AreaEffectHandle) -> i32 {
         let (e, id) = self.report_fields(effect);
@@ -686,12 +664,11 @@ pub struct AreaLinks {
 }
 
 impl AreaLinks {
-    pub(crate) fn read(unit: u64, kind: UnitEffectList) -> Option<Self> {
-        rec::with_world_unit(unit, |world, _, u| Self {
-            records: world.shared.areas.clone(),
-            items: kind.get(&u.complex).items.clone(),
-        })
+    pub(crate) fn capture(world: &crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
+        let u = rec::unit_in(world, unit)?;
+        Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
     }
+
     /// Keep every winner alive before the first release. Callers install
     /// the replacement only once the final destructor returns.
     #[cfg(not(test))]
@@ -709,13 +686,6 @@ impl AreaLinks {
             self.records.release(effect);
         }
     }
-}
-
-/// Keep the complete list visible during callbacks. The caller re-resolves
-/// the unit after the last destructor and clears its list.
-#[cfg(not(test))]
-pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
-    AreaLinks::read(unit, kind).expect("live effect owner").release();
 }
 
 /// The four lines of an area effect in an out-of-sync report.
@@ -927,13 +897,23 @@ mod tests {
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
-        AreaRecords::mark_generated_dirty(unit);
-        let links = AreaLinks::read(unit, UnitEffectList::Generated).unwrap();
+        crate::world::game_hooks::with_world_mut(|world| {
+            use crate::units::player::PlayerQuery;
+            let mut owner = Box::new(crate::world::Player::new());
+            owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let player = world.register_unplaced_player(owner);
+            crate::units::uu_body::GeneratedEffects.read(world, player);
+            world.take_player_by_addr(player as usize).unwrap();
+        });
+        let links =
+            crate::world::game_hooks::with_world(|w| AreaLinks::capture(w, unit, UnitEffectList::Generated)).unwrap();
         assert_eq!(links.items, [morale, healing]);
         assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
         assert_eq!(records.checksum(morale), 0x123 + 5);
+        assert_eq!(crate::world::game_hooks::with_world(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
         assert!(records.dump(healing).contains("#00000123"));
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});

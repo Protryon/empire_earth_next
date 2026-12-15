@@ -10,24 +10,6 @@ pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
     (0..12).find(|&k| crate::units::pm::ee_units_pm_model(k) as usize == handle)
 }
 
-/// `gPhysics->mRandom.Generate()`.
-pub(crate) fn physics_generate() -> f32 {
-    crate::world::game_hooks::physics_generate()
-}
-
-/// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
-/// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
-pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
-    let limit = max.wrapping_add(1);
-    let value = physics_generate() * limit.wrapping_sub(min) as f32 + min as f32;
-    let result = ee_base::math::um::lrintf(value) as i32;
-    if result == limit {
-        max
-    } else {
-        result
-    }
-}
-
 /// Keep the source catalog, not a row lock, across the velocity and detail checks.
 pub(crate) struct ClassEffect {
     catalog: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
@@ -62,7 +44,7 @@ impl ClassEffect {
     }
 
     pub(super) fn detailed(&self) -> bool {
-        self.fields().mDetailLevel as u32 <= crate::world::game_hooks::effect_detail()
+        self.fields().mDetailLevel as u32 <= self.catalog.detail()
     }
 }
 

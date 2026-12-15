@@ -511,13 +511,21 @@ pub(super) fn read_from(
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
     pub view: Option<WorldView<'w>>,
+    pub random: Option<&'w ee_base::random::RandomStream>,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     fn from(view: WorldView<'w>) -> Self {
-        Self { view: Some(view) }
+        Self { view: Some(view), random: None }
     }
 }
 impl<'w> ScenarioContext<'w> {
+    pub fn seed(self) -> u32 {
+        self.random.map_or(0, ee_base::random::RandomStream::seed)
+    }
+    pub fn draw(self, low: i32, high: i32) -> i32 {
+        self.random.expect("scenario execution requires its simulation stream").generate_int(low, high)
+    }
+
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
         crate::ids::ScenarioManagerId::from_raw(self.view?.fields().get().mScenarioManager as usize as u64)
     }
@@ -613,8 +621,16 @@ pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
     })
 }
 
-pub(super) fn capture_next_unit(unit: u64) -> u64 {
-    read_unit(unit, |u| u.tile_node.map_or(0, |node| node.next as u64)).unwrap_or(0)
+pub(super) fn capture_placed_after(previous: Option<u64>) -> u64 {
+    read_world(|world| {
+        let units = world.units();
+        match previous {
+            None => units.first_placed().map_or(0, |unit| unit.as_handle()),
+            Some(handle) => {
+                units.get_by_handle(handle).and_then(|unit| unit.tile_node).map_or(0, |node| node.next as u64)
+            }
+        }
+    })
 }
 
 pub(super) struct CaptureComplex {
@@ -819,3 +835,18 @@ pub(super) fn copy_selection(view: WorldView<'_>, index: u32) {
 #[cfg(test)]
 #[path = "world_views_tests.rs"]
 mod tests;
+
+#[test]
+fn scenario_draws_only_advance_the_selected_session() {
+    let a = crate::World::new();
+    let b = crate::World::new();
+    let expected = ee_base::random::RandomStream::default();
+    let ctx = ScenarioContext { view: None, random: Some(&a.shared.random) };
+    let before = b.shared.random.seed();
+    assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));
+    assert_eq!(a.shared.random.seed(), expected.seed());
+    assert_eq!(ctx.seed(), expected.seed());
+    assert_eq!(ScenarioContext::default().seed(), 0);
+    assert_ne!(a.shared.random.seed(), before);
+    assert_eq!(b.shared.random.seed(), before);
+}

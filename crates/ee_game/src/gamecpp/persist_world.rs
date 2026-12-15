@@ -474,22 +474,33 @@ impl WorldHost for PwCtx {
         unit_id(unit as P)
     }
     fn chain(&self) -> Vec<u64> {
-        let mut chain = Vec::new();
-        let mut c = super::records::world_units_first();
-        while c != 0 {
-            chain.push(c as u64);
-            c = super::records::unit_tile_next(c);
-        }
-        chain
+        super::records::read_unit(super::records::UnitKey::FirstPlaced, |world, first| {
+            let mut chain = vec![first.as_handle()];
+            let mut next = first.tile_node.map_or(0, |link| link.next);
+            while next != 0 {
+                chain.push(next as u64);
+                next = world
+                    .units()
+                    .get_by_handle(next as u64)
+                    .and_then(|unit| unit.tile_node)
+                    .map_or(0, |link| link.next);
+            }
+            Some(chain)
+        })
+        .unwrap_or_default()
     }
     fn unit(&self, id: u32) -> u64 {
         world_unit(id) as u64
     }
     fn in_chain(&self, unit: u64) -> bool {
         let u = unit as P;
-        super::records::try_with_unit(u, |unit| unit.tile_node)
-            .flatten()
-            .is_some_and(|l| l.prev != 0 || super::records::world_units_first() == u)
+        super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
+            Some(
+                unit.tile_node?.prev != 0
+                    || world.units().first_placed().is_some_and(|head| head.as_handle() == u as u64),
+            )
+        })
+        .unwrap_or(false)
     }
     fn tile_x(&self, unit: u64) -> i32 {
         rts(unit as P).mTileX as i32

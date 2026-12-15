@@ -109,9 +109,13 @@ pub fn build_regions_world(map: u64) {
 /// A virtual area query can choose a specialized CP implementation. A
 /// request from that implementation must instead draw from its base tiles.
 pub(crate) enum AreaSample {
-    Town,
+    Town(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
     Herd,
-    Tiles { set: Option<ee_base::sparse::set::SparseArray>, on_map: bool },
+    Tiles {
+        set: Option<ee_base::sparse::set::SparseArray>,
+        on_map: bool,
+        random: std::sync::Arc<ee_base::random::RandomStream>,
+    },
 }
 
 /// Resolve the area kind and clone sparse runs in the same read. Both CP
@@ -122,7 +126,7 @@ pub(crate) fn area_sample(area: u64, base_only: bool) -> AreaSample {
         let on_map = !base_only
             && match world.areas().area_kind_of(area) {
                 Some(AreaKind::Herd) => return AreaSample::Herd,
-                None if world.towns().contains(area) => return AreaSample::Town,
+                None if world.towns().contains(area) => return AreaSample::Town(world.shared.clone()),
                 Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) => true,
                 _ => false,
             };
@@ -130,7 +134,7 @@ pub(crate) fn area_sample(area: u64, base_only: bool) -> AreaSample {
             let set = &record.tiles.set;
             (set.size() > 0).then(|| set.clone())
         });
-        AreaSample::Tiles { set, on_map }
+        AreaSample::Tiles { set, on_map, random: world.shared.random.clone() }
     })
 }
 
@@ -213,7 +217,9 @@ mod tests {
         use crate::astar::objects;
         let town = objects::new_town_storage(0);
         let herd = objects::new_herd(9);
-        assert!(matches!(area_sample(town, false), AreaSample::Town));
+        let AreaSample::Town(owner) = area_sample(town, false) else { panic!("town") };
+        let AreaSample::Tiles { random, .. } = area_sample(town, true) else { panic!("town base") };
+        assert!(std::sync::Arc::ptr_eq(&owner.random, &random));
         assert!(matches!(area_sample(herd, false), AreaSample::Herd));
         for h in [town, herd] {
             assert!(matches!(area_sample(h, true), AreaSample::Tiles { on_map: false, .. }));
@@ -227,7 +233,7 @@ mod tests {
         let h = crate::astar::objects::new_object(EeAStarCmTable::RectangleAreas);
         crate::astar::objects::with_area(h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }]));
         let mut draws = 0;
-        let AreaSample::Tiles { set, on_map: true } = area_sample(h, false) else { panic!("rectangle") };
+        let AreaSample::Tiles { set, on_map: true, .. } = area_sample(h, false) else { panic!("rectangle") };
         let picked = area_random_point(set, || {
             draws += 1;
             if draws == 1 {
@@ -237,7 +243,7 @@ mod tests {
         });
         assert_eq!((picked.x, picked.y), (2, 7));
         assert!(draws > 0);
-        let AreaSample::Tiles { set, on_map: false } = area_sample(h, false) else { panic!("stale area") };
+        let AreaSample::Tiles { set, on_map: false, .. } = area_sample(h, false) else { panic!("stale area") };
         let missing = area_random_point(set, || panic!("no draws after release"));
         assert_eq!((missing.x, missing.y), (0, 0));
     }

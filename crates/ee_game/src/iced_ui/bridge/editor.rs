@@ -269,10 +269,17 @@ pub(crate) fn read_scenario_editor_snapshot() -> scenario_editor::Snapshot {
 fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
     use crate::screens::editor_form::MINIMAP_BORDER;
     use crate::screens::mini_map_calls::{hud_target, HudTarget};
-    if !crate::rts::minimap::installed() {
+    let Some(manager) = crate::screens::ui_objects::manager() else { return };
+    if !manager.session.minimap.installed() {
         return;
     }
-    match hud_target(&mut crate::screens::game_cpp::Ffi, input.event, input.size_fraction, MINIMAP_BORDER) {
+    match hud_target(
+        &mut crate::screens::game_cpp::Ffi,
+        &manager.session.minimap,
+        input.event,
+        input.size_fraction,
+        MINIMAP_BORDER,
+    ) {
         Some(HudTarget::Queued(action)) => crate::screens::actions_ffi::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
             crate::screens::ui14a_direct::mm_send_flare(x, y);

@@ -448,7 +448,7 @@ impl Driver {
     }
 
     /// The end of a game in the tick hook (the physics thread): the capture's end sweeps first, once.
-    fn finish_game(&self, outcome: &str) {
+    fn finish_game(&self, random: &ee_base::random::RandomStream, outcome: &str) {
         let sweep = {
             let mut ticks = lock(&self.ticks);
             let sweep = self.game.capture_active() && !ticks.swept;
@@ -464,7 +464,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.end_sweep(arg);
+        self.game.end_sweep(arg, random);
         self.finish(outcome);
     }
 
@@ -538,7 +538,7 @@ impl Driver {
     }
 
     /// After every communications tick, on the physics thread, under the world's write lock.
-    pub fn after_tick(&self) {
+    pub fn after_tick(&self, random: &ee_base::random::RandomStream) {
         self.game.close_scenario_dialog();
         self.checksum_line();
         let physics = self.game.physics();
@@ -746,7 +746,7 @@ impl Driver {
         }
         // the end of the run (tools/harness/ai_game.py's rules)
         if self.game.physics().game_over {
-            self.finish_game("game-end");
+            self.finish_game(random, "game-end");
             return;
         }
         if options.no_human_defeat {
@@ -772,7 +772,7 @@ impl Driver {
                 } else if time - run.standing_since >= 1000 {
                     // two harness samples apart
                     drop(run);
-                    self.finish_game("last-computer-standing");
+                    self.finish_game(random, "last-computer-standing");
                     return;
                 }
             } else {
@@ -789,12 +789,12 @@ impl Driver {
                 }
             }
             if all {
-                self.finish_game("game-end");
+                self.finish_game(random, "game-end");
                 return;
             }
         }
         if time >= (options.game_seconds * 1000.0) as i32 {
-            self.finish_game("time-cap");
+            self.finish_game(random, "time-cap");
         }
     }
 

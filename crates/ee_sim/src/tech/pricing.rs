@@ -112,6 +112,7 @@ impl CostSource {
             }
         }
         PreparedCost {
+            recording: world.recording.active().then(|| world.recording.clone()),
             input,
             epoch,
             costs: self.costs,
@@ -131,8 +132,9 @@ struct EpochFactors {
     first: f32,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct PreparedCost {
+    recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
     input: EeTechCostInput,
     epoch: Option<EpochFactors>,
     costs: [i32; 7],
@@ -165,8 +167,9 @@ impl PreparedCost {
 
     pub fn resource(&self, resource: i32, scale: f32) -> i32 {
         self.calculate(resource, scale, |kind, scale, cost| {
-            if crate::app::capture::ee_app_capture_active() {
+            if let Some(owner) = &self.recording {
                 ee_tech_capture_cost(
+                    owner,
                     kind,
                     self.player_index,
                     self.technology,
@@ -213,6 +216,7 @@ mod tests {
     #[test]
     fn epoch_capture_records_the_adjusted_node_before_the_epoch() {
         let cost = PreparedCost {
+            recording: None,
             input: EeTechCostInput::default(),
             costs: [0, 0, 100, 0, 0, 0, 0],
             epoch: Some(EpochFactors { advanced: 1, later: 2.0, second: 0.75, first: 0.25 }),

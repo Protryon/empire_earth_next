@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -44,6 +45,25 @@ class CensusTests(unittest.TestCase):
                 self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
                                  ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
                                  site)
+
+    def test_remaining_registry_cannot_gain_services(self):
+        # The count of OnceLock declarations cannot see an extra callback or
+        # another resource getter hidden behind the existing trait object.
+        code = sim['clean']((sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text())
+        def members(decl, pattern):
+            match = re.search(decl, code)
+            if not match:
+                return set()
+            start = match.end() - 1
+            end = sim['end_of'](code, start, '')
+            return set(re.findall(pattern, code[start + 1:end - 1]))
+
+        hooks = members(r'\bstruct\s+GameHooks\b[^{;]*\{', r'\b(\w+)\s*:(?!:)')
+        owner = members(r'\btrait\s+GameWorld\b[^{;]*\{', r'\bfn\s+(\w+)')
+        self.assertFalse(hooks - {
+            'effects', 'after_load', 'after_load_world', 'world', 'records',
+        }, hooks)
+        self.assertFalse(owner - {'read', 'write', 'recording'}, owner)
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})

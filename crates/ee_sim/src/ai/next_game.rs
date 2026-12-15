@@ -955,7 +955,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut v = View::default();
     let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
     let epochs = if crate::world::game_hooks::is_installed() { crate::tech::tech_ids::epoch_count() as i32 } else { 0 };
-    let epoch_end = crate::world::view::world_options(false).mEpochEnd;
+    let epoch_end = g.world.game_options().get().mEpochEnd;
     v.player = g.id() as i32;
     v.time = now as i32;
     v.epoch = current;

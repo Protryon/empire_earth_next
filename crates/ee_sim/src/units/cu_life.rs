@@ -609,6 +609,36 @@ fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues:
     cleanup.release(unit, reset.key, true);
 }
 
+#[derive(Clone, Copy)]
+struct ResetHeading {
+    random: bool,
+}
+
+impl super::cu_records::RecordQuery for ResetHeading {
+    type Value = (bool, bool, Option<super::cu_records::PendingDraw>);
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let record = super::rec::unit_in(world, unit);
+        let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
+        let has_stats = has_class && super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer)) != 0;
+        let draw = self.random.then(|| super::cu_records::PendingDraw::Stream(world.shared.random.clone()));
+        (has_class, has_stats, draw)
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::{PendingDraw, Trace};
+        let has_class = Query::HasClass.recorded(peer, &mut read) != 0;
+        let has_stats = has_class && read(Trace::HasPlayer, 0, 0) != 0;
+        let draw = self.random.then(|| PendingDraw::Recorded(f32::from_bits(read(Trace::Random, 0, 0) as u32)));
+        (has_class, has_stats, draw)
+    }
+}
+
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
@@ -618,9 +648,8 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
     s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
-    let has_class = s.h.read_record(s.unit, Query::HasClass) != 0;
-    let has_stats = has_class && s.h.has_player(s.unit);
-    let heading = if random_heading { s.h.random(s.unit) * TWO_PI } else { TWO_PI };
+    let (has_class, has_stats, draw) = s.h.read_record(unit, ResetHeading { random: random_heading });
+    let heading = draw.map_or(TWO_PI, |draw| draw.generate() * TWO_PI);
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
@@ -794,6 +823,20 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     s.h.refresh_goals(s.unit);
 }
 
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct StepAsideFootprint(u64);
+
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for StepAsideFootprint {
+    type Value = (i64, std::sync::Arc<ee_base::random::RandomStream>);
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let size = Query::SelectedClass(self.0, ClassField::TileSize).get(world, unit);
+        (size, world.shared.random.clone())
+    }
+}
+
 /// `StepAside(player, class, x, y, force)`: an idle or gathering unit sent to a random free tile around a
 /// footprint being placed (a waiting gatherer looks for another spot); true if it was sent away.
 pub fn step_aside<H: CuHost + ?Sized>(
@@ -825,6 +868,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
         }
         return false;
     }
+    #[cfg(not(test))]
+    let (size, random) = s.h.read_record(s.unit, StepAsideFootprint(class));
+    #[cfg(test)]
     let size = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize));
     let (min_x, max_x) = (x - size - 1, x + size + 1);
     let (min_y, max_y) = (y - size - 1, y + size + 1);
@@ -840,6 +886,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
             }
         }
     }
+    #[cfg(not(test))]
+    crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+    #[cfg(test)]
     s.h.shuffle_tiles(s.unit, &mut tiles);
     let mut found = false;
     let (mut fx, mut fy) = (0i64, 0i64);

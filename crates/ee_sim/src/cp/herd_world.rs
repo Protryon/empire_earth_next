@@ -274,23 +274,8 @@ pub mod game {
             && tile_y != -10000
     }
 
-    /// `gPhysics->GetRandom(min, max)` (ee_game rts physics.rs `random_range`): one draw scaled to `min..=max`,
-    /// rounded (`UMFloatToLong`), a result past `max` clamped.
-    pub(crate) fn random_long(min: i32, max: i32) -> i32 {
-        let limit = max.wrapping_add(1);
-        let value = crate::units::uc_view::physics_generate() * limit.wrapping_sub(min) as f32 + min as f32;
-        let result = ee_base::math::um::lrintf(value) as i32;
-        if result == limit {
-            max
-        } else {
-            result
-        }
-    }
-
-    // A town borrows only the area sampler. Herd edits also own the
-    // media registrations from the same world as the edited fields.
-    pub(crate) struct Game<A = std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        pub(crate) assets: A,
+    pub(crate) struct Game {
+        pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
     }
@@ -306,7 +291,7 @@ pub mod game {
         MapSource::Active(0).read(|_, map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
 
-    impl<A> AreaHost for Game<A> {
+    impl AreaHost for Game {
         fn has_map(&mut self) -> bool {
             MapSource::Active(0).read(|_, _| ()).is_some()
         }
@@ -314,7 +299,7 @@ pub mod game {
             bounds(self.herd)
         }
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
-            random_long(min, max)
+            self.assets.random.generate_int(min, max)
         }
         fn map_tile(&mut self, x: i32, y: i32) -> bool {
             map_at(x, y).is_some()
@@ -326,7 +311,7 @@ pub mod game {
         fn base_point(&mut self) -> EeHerdPoint {
             use crate::astar::cm_inline::{area_sample, AreaSample};
             let AreaSample::Tiles { set, .. } = area_sample(self.herd, true) else { unreachable!("base area") };
-            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd, set, false);
+            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd, set, false, &self.assets.random);
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
@@ -370,7 +355,7 @@ pub mod game {
             crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::default(), u, growth);
         }
         fn draw(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
+            self.assets.random.generate()
         }
         fn game_time(&mut self) -> i32 {
             self.runtime.time.unwrap_or(-1)
@@ -405,7 +390,7 @@ pub mod game {
             crate::astar::world_view::cm().map_or(0, |r| r.tables().area(id))
         }
         fn map_edge(&mut self) -> u64 {
-            crate::astar::world_view::registered().random_continent(5)
+            crate::astar::world_view::registered().random_continent(5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
             let points: Vec<_> =
@@ -441,7 +426,7 @@ pub mod game {
                 match next.apply() {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
-                        let radius = crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25;
+                        let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;
                         next = CirclePlacement::Resume(circle, radius);
                     }
                 }

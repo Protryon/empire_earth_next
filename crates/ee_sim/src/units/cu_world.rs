@@ -184,45 +184,41 @@ pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, n
 
 /// `IsPassableBy(other)`: whether a unit may pass this gate (closed and locked rules, the Trojan horse) or tile
 /// blocker.
-pub fn is_passable_by<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::Class(ClassField::Category)) == CATEGORY_GATE
-        && s.h.read_record(s.unit, Query::HitPoints) > 0
-    {
-        let mut carrier = unit;
-        loop {
-            let previous = s.h.read_peer(s.unit, carrier, Query::PreviousPart) as u64;
-            if previous == 0 {
-                break;
-            }
-            carrier = previous;
-        }
-        if carrier != 0 && s.h.unit_disabled_unprotected(s.unit, carrier) {
-            return false;
-        }
-        if s.h.gate_is_side_part(s.unit) {
-            return false;
-        }
-        let command =
-            if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
-        if command == ACTION_CLOSED {
-            if other == 0 {
-                return false;
-            }
-            if (s.h.read_record(s.unit, Query::Hostile(other)) != 0 || (s.h.read_record(s.unit, Query::Locked) != 0))
-                && (s.h.read_record(s.unit, Query::Hostile(other)) == 0
-                    || s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType)) != UNIT_TYPE_X04_TROJAN_HORSE)
-            {
-                return false;
-            }
-        }
-    } else if s.h.read_record(s.unit, Query::Class(ClassField::BlocksTile)) != 0
-        && !s.h.is_foundation_now(s.unit)
-        && s.h.read_record(s.unit, Query::HitPoints) > 0
-    {
+pub(super) fn is_passable_by(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+    other: u64,
+) -> bool {
+    let Some(class) = class else { return true };
+    if unit.unit.mHitPoints <= 0 {
+        return true;
+    }
+    if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+        return !class.fields.mBlocksTile || unit.complex.mIsFoundation;
+    }
+    let mut carrier = unit;
+    while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
+        carrier = previous;
+    }
+    if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
         return false;
     }
-    true
+    let handle = unit.as_handle();
+    if super::uu_cases::View(world).gate_side_part(handle) {
+        return false;
+    }
+    let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());
+    if i64::from(command) != ACTION_CLOSED {
+        return true;
+    }
+    if other == 0 {
+        return false;
+    }
+    if Query::Hostile(other).get(world, handle) != 0 {
+        return Query::Class(ClassField::UnitType).get(world, other) == UNIT_TYPE_X04_TROJAN_HORSE;
+    }
+    !unit.complex.mIsLocked
 }
 
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
@@ -504,18 +500,32 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     }
 }
 
+/// One transaction runs until the next effect installation. Never carry
+/// an upgrade or a unit reference across the installation callbacks.
+fn count_effect(first: bool) -> Change {
+    Change::Field(if first { Field::ResetEffectCount } else { Field::CountEffect })
+}
+
+fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<usize>) -> Option<AreaTemplate> {
+    step.change(count_effect(slots.start == 0));
+    let unit = step.world.units().get(step.key?)?;
+    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+    slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
+}
+
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-
-    s.h.write_record(s.unit, Change::Field(Field::ResetEffectCount));
-    for i in 0..4 {
-        let Some(template) = s.h.stats_area_template(unit, i) else {
-            continue;
-        };
-        s.h.install_area_effect(unit, template);
-        s.h.write_record(s.unit, Change::Field(Field::CountEffect));
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+    let mut slots = 0..4;
+    #[cfg(not(test))]
+    while let Some(template) = super::step::UnitStep::live(unit, |step| next_effect(step, &mut slots)) {
+        h.install_area_effect(unit, template);
+    }
+    #[cfg(test)]
+    loop {
+        h.write_record(unit, count_effect(slots.start == 0));
+        let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
+        h.install_area_effect(unit, template);
     }
 }
 
@@ -1024,6 +1034,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
 struct Reload {
+    random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
     limits: (f32, f32),
@@ -1046,11 +1057,12 @@ impl Reload {
             }
         };
         let limits = *step.world.reload_range.get_or_insert_with(range);
-        Some(Self { owner: step.key, time, limits })
+        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
     fn draw(self, h: &mut impl CuHost, unit: u64) {
-        let factor = h.random_between(self.limits.0, self.limits.1);
+        let (min, max) = self.limits;
+        let factor = self.random.generate() * (max - min) + min;
         let timer = h.float_to_long(unit, factor * self.time as f32);
         h.write_record(unit, Change::ReloadTimer { owner: self.owner, timer });
     }

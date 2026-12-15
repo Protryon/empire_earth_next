@@ -292,12 +292,6 @@ fn random(p: P) -> f32 {
     crate::rts::physics::random(p)
 }
 
-/// `gPhysics->mRandom.Generate()`
-#[cfg(not(test))]
-pub(crate) fn random_generate() -> f32 {
-    random(crate::gamecpp::globals::get!(gPhysics) as P)
-}
-
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
@@ -941,7 +935,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     }
     use crate::gamecpp::records::{read_unit, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
-    let mut next = read_unit(UnitKey::Handle(crate::gamecpp::records::world_units_first()), UnitDump::first);
+    let mut next = read_unit(UnitKey::FirstPlaced, UnitDump::first);
     while let Some(report) = next {
         let id = report.id();
         let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);
@@ -1282,7 +1276,10 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     {
         let manager = scenario_id(view);
         let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
-        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(manager, difficulty, view);
+        let random = object(p).shared.random.clone();
+        ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
+            manager, difficulty, view, &random,
+        );
     }
     let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
     if new_result == 0 {

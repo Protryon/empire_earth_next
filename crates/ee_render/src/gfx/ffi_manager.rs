@@ -47,8 +47,6 @@ pub enum EeGfxCaptureOp<'a> {
 pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak)
     pub damaged_tick: fn(token: EffectScope<'_>, effect: EffectPtr) -> EeGfxDamagedTick,
-    /// `gEffectDetail` (`set` >= 0: set it first)
-    pub effect_detail: fn(set: i64) -> u32,
     /// the game's manager (`gEffectManager`'s Rust object; null: none)
     pub current: fn() -> *mut EeGfxEffectManager,
     /// the goal markers' questions (their effect calls are answered here)
@@ -180,10 +178,6 @@ fn record<'a>(e: effect_store::EffectPtr) -> &'a mut effect_state::EeGfxEffectRe
     unsafe { &mut *(*ep(e)).record }
 }
 
-fn detail() -> u64 {
-    u64::from((mworld().effect_detail)(-1))
-}
-
 impl ManagerHost for Objects<'_> {
     fn kind(&mut self, e: effect_store::EffectPtr) -> i32 {
         record(e).kind
@@ -220,7 +214,7 @@ impl ManagerHost for Objects<'_> {
         // SAFETY: a live effect
         let g = self.token.graphic(unsafe { (*ep(e)).graphic_effect } as usize);
         // (unsigned long)mDetailLevel > gEffectDetail
-        u64::from(g.fields().mDetailLevel as u32) > detail()
+        g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: u32) -> effect_store::EffectPtr {
         new_loaded(kind) as effect_store::EffectPtr
@@ -404,7 +398,7 @@ pub(crate) fn create(
     out_handle: *mut u32,
 ) -> i32 {
     let g = token.graphic(args.graphic_effect as usize).fields();
-    let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
+    let detail_ok = g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
     let kind = g.mKind as i32;
     use crate::gfx::effect_ctor::{self, Geometry};
     use ee_sim::world::UnitView;

@@ -45,7 +45,7 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            random: Default::default(),
+            random: environment.random.clone(),
             stepping_unit: Default::default(),
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
@@ -126,10 +126,6 @@ pub struct GameHooks {
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
-    /// `gPhysics->mRandom.Generate()`.
-    pub physics_generate: fn() -> f32,
-    /// `gEffectDetail` preference value.
-    pub effect_detail: fn() -> u32,
 }
 
 // This registration still exposes the active game and is tracked as a
@@ -345,30 +341,6 @@ pub fn register(hooks: GameHooks) -> GameSession {
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
     hooks().is_some()
-}
-
-/// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
-pub fn world_units_first() -> u64 {
-    if is_installed() {
-        crate::units::uu_cases::chain_first()
-    } else {
-        0
-    }
-}
-
-/// Whether the link is the sentinel preceding the first unit.
-pub fn is_world_units_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
-/// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
-pub fn physics_generate() -> f32 {
-    hooks().map_or(0.0, |h| (h.physics_generate)())
-}
-
-/// `gEffectDetail` preference value (0 if unregistered).
-pub fn effect_detail() -> u32 {
-    hooks().map_or(0, |h| (h.effect_detail)())
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).

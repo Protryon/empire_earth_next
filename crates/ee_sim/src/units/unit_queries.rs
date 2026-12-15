@@ -100,9 +100,6 @@ impl UnitQueries {
     pub(crate) fn fire_over_walls(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mCanFireOverWalls)).unwrap_or_default()
     }
-    pub(crate) fn random(&self) -> f32 {
-        crate::units::uc_view::physics_generate()
-    }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
     }

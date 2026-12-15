@@ -1157,7 +1157,6 @@ shims! {
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
-    fn mm_pixel_to_map(row: u32, column: u32) -> f32 = mm_direct::mm_pixel_to_map;
     fn mm_bounds_edge(edge: u32) -> f32 = mm_direct::mm_bounds_edge;
     fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
@@ -1242,7 +1241,6 @@ shims! {
     fn gv_settings_zoom() -> bool = scr_rec::gv_settings_zoom;
     fn gv_zoom_enabled() -> bool = es_direct::gv_zoom_enabled;
     fn gv_difficulty() -> i32 = es_direct::gv_difficulty;
-    fn gv_free_camera() -> bool = es_direct::gv_free_camera;
     fn gv_screen_active() -> bool = uit_direct::game_screen_active;
     fn gv_saved_main_form() -> bool = es_direct::gv_saved_main_form;
     fn gv_max_zoom() -> f32 = es_direct::gv_max_zoom;
@@ -1817,7 +1815,6 @@ shims! {
     fn cbh_civ_locked() -> bool = civ_direct::cbh_civ_locked;
     fn cbh_set_civ_chosen(value: bool) = civ_direct::cbh_set_civ_chosen;
     fn cbh_set_civ_locked(value: bool) = civ_direct::cbh_set_civ_locked;
-    fn cbh_free_camera() -> bool = civ_direct::cbh_free_camera;
     fn cbh_can_buy() -> bool = civ_direct::cbh_can_buy;
     fn cbh_campaign_name() -> bool = civ_direct2::cbh_campaign_name;
     fn cbh_custom_civs() -> bool = civ_direct::cbh_custom_civs;
@@ -1880,8 +1877,6 @@ shims! {
     fn cu_lighting(screen: u32) -> u64 = cu_direct::cu_lighting;
     fn cu_zbuffer(screen: u32) -> u64 = cu_direct::cu_zbuffer;
     fn cu_zcompare(screen: u32) -> u64 = cu_direct::cu_zcompare;
-    fn cu_depth_range(near: f32, far: f32) = cu_direct::cu_depth_range;
-    fn cu_set_viewport_view(screen: u32) = cu_direct::cu_set_viewport_view;
     fn cu_set_zbuffer_test_only(screen: u32) = cu_direct::cu_set_zbuffer_test_only;
     fn cu_set_zcompare_less(screen: u32) = cu_direct::cu_set_zcompare_less;
     fn cu_set_ambient_white(screen: u32) = cu_direct::cu_set_ambient_white;
@@ -1894,19 +1889,6 @@ shims! {
     fn cu_transform_reset() = cu_direct::cu_transform_reset;
     fn cu_transform_yaw(yaw: f32) = cu_direct::cu_transform_yaw;
     fn cu_transform_position(x: f32, y: f32, z: f32) = cu_direct::cu_transform_position;
-    fn cu_camera_zoom() -> f32 = uit_direct::cu_camera_zoom;
-    fn cu_half_width() -> f32 = cu_direct::cu_half_width;
-    fn cu_x_center() -> f32 = cu_direct::cu_x_center;
-    fn cu_y_center() -> f32 = cu_direct::cu_y_center;
-    fn cu_ortho() -> bool = cu_direct::cu_ortho;
-    fn cu_near(x: f32, y: f32, z: f32) = cu_direct::cu_near;
-    fn cu_far(x: f32, y: f32, z: f32) = cu_direct::cu_far;
-    fn cu_denorm_persp_near() = cu_direct::cu_denorm_persp_near;
-    fn cu_denorm_persp_far() = cu_direct::cu_denorm_persp_far;
-    fn cu_denorm_ortho_near() = cu_direct::cu_denorm_ortho_near;
-    fn cu_denorm_ortho_far() = cu_direct::cu_denorm_ortho_far;
-    fn cu_line_define() = cu_direct::cu_line_define;
-    fn cu_line_solve(z: f32) = cu_direct::cu_line_solve;
     fn cu_target_x() -> f32 = cu_direct::cu_target_x;
     fn cu_target_y() -> f32 = cu_direct::cu_target_y;
     fn cu_target_z() -> f32 = cu_direct::cu_target_z;
@@ -2019,8 +2001,6 @@ shims! {
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
     fn ug_custom_civs() -> bool = uit_direct::ug_custom_civs;
-    fn ug_civ_edit() -> i32 = crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization;
-    fn ug_civ_create(civ: usize, reload: bool) -> i32 = crate::screens::civ_whole_ffi::ee_screens_cb_create_civilization;
     // EEAEManager.cpp's Load and running state (area_effect_running.rs)
     // EEAreaEffectTemplate.cpp's (area_effect_lists.rs)
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)

@@ -81,7 +81,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         source.query(player)
     }
     fn research(&mut self, node: TechNodeId) -> i32 {
-        let tree = crate::tech::store::with(|s, _| crate::tech::nodes::BoundTree::of_node(s, node));
+        let tree = crate::tech::store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node));
         tree.map_or(0, |t| t.walk().research_node_now(node))
     }
     fn tree_media(&mut self, player: u64, media: i32) {

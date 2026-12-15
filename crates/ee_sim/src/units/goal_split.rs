@@ -26,10 +26,6 @@ pub enum UnitRead {
     ActiveGroup,
     HitPoints,
     CommandType,
-    GarrisonCount,
-    CargoRoom,
-    IsDisabled,
-    Animation,
     TileX,
     TileY,
     Id,
@@ -117,8 +113,26 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
     }
 }
 
+/// Ground units stay on their own continent. Space fighters may always
+/// sample another one, even when a terrain restriction would ground a flier.
+fn local_continent(domains: i64, space_blocked: bool, kind: impl FnOnce() -> i64) -> bool {
+    (domains & MOVEMENT_AIR == 0 || space_blocked) && kind() != UNIT_TYPE_SP15_SPACE_FIGHTER
+}
+
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn continent(&mut self, a: u64) -> u64 {
+        let h = self;
+        let domains = op0(h, GoalOp::ClassDomains, a, 0);
+        let blocked = domains & MOVEMENT_AIR != 0
+            && op0(h, GoalOp::SpaceMap, 0, 0) != 0
+            && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0;
+        let ground = local_continent(domains, blocked, || op0(h, GoalOp::ClassUnitType, a, 0));
+        (if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) }) as u64
+    }
     /// Create at the resource position and return the fire slot value.
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
@@ -290,11 +304,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             )
         }
         GoalOp::ContinentPoint => {
-            let ground = ((op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) == 0
-                || (op0(h, GoalOp::SpaceMap, 0, 0) != 0 && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0))
-                && op0(h, GoalOp::ClassUnitType, a, 0) != UNIT_TYPE_SP15_SPACE_FIGHTER;
-            let area =
-                if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) } as u64;
+            let area = h.continent(a);
             if area == 0 {
                 return Some(0);
             }
@@ -333,21 +343,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             play_unit_sound(h, a, io.i[0]);
             0
         }
-        // the load goals' (zeros for no unit)
-        GoalOp::LoadUnit => {
-            if a != 0 {
-                let fields = [
-                    h.read(a, UnitRead::GarrisonCount),
-                    h.read(a, UnitRead::CargoRoom),
-                    h.read(a, UnitRead::HitPoints),
-                    h.read(a, UnitRead::IsDisabled),
-                    op0(h, GoalOp::NoWaypoints, a, 0),
-                    h.read(a, UnitRead::Animation),
-                ];
-                io.i[..6].copy_from_slice(&fields);
-            }
-            0
-        }
+        // Load goals
         GoalOp::CanLoad => {
             i64::from(op0(h, GoalOp::IsTransport, a, 0) != 0 && op0(h, GoalOp::TransportCanLoad, a, b) != 0)
         }
@@ -525,6 +521,37 @@ pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 
 impl GoalSplitHost for FfiSplit<'_> {
     #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64 {
+        use super::cu_records::RecordQuery;
+        use super::goal_view::Query;
+        // Resolve movement and the manager together. The actual selection can
+        // read area records and trace the draw, so run it after the borrow.
+        enum Source {
+            Tile(i32, i32),
+            Random(std::sync::Arc<ee_base::random::RandomStream>),
+        }
+        let (manager, source) = crate::astar::world_view::with_manager(|world, manager| {
+            let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
+            let domains = value(Query::Domains);
+            let blocked = domains & MOVEMENT_AIR != 0
+                && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
+                && value(Query::CanMoveOnTerrain(12)) == 0;
+            let ground = local_continent(domains, blocked, || value(Query::UnitType));
+            let source = if ground {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                Source::Tile(x, y)
+            } else {
+                Source::Random(world.shared.random.clone())
+            };
+            (manager.record().expect("registered continent manager"), source)
+        });
+        match source {
+            Source::Tile(x, y) => manager.continent_at(x, y),
+            Source::Random(random) => crate::astar::cm_query::random_continent(manager, 0, &random),
+        }
+    }
+
+    #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
         let Some(super::tech_cases::Caster { index, class, .. }) =
             super::tech_cases::Caster::read(unit, io.i[0] as i32)
@@ -584,7 +611,6 @@ impl GoalSplitHost for FfiSplit<'_> {
             return v;
         }
         let request = match op {
-            GoalOp::RandomContinent => GoalService::RandomContinent,
             GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
             GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
             GoalOp::RefreshGroup => GoalService::RefreshGroup,
@@ -600,10 +626,6 @@ impl GoalSplitHost for FfiSplit<'_> {
                 UnitRead::ActiveGroup => u.active_group_handle() as i64,
                 UnitRead::HitPoints => u.hit_points(),
                 UnitRead::CommandType => i64::from(u.command_type()),
-                UnitRead::GarrisonCount => i64::from(u.complex_fields().mGarrisonCount),
-                UnitRead::CargoRoom => i64::from(u.complex_fields().mCargoRoom),
-                UnitRead::IsDisabled => i64::from(u.complex_fields().mIsDisabled),
-                UnitRead::Animation => u.complex_fields().mAnimation as i64,
                 UnitRead::TileX => u.tile_xy().0,
                 UnitRead::TileY => u.tile_xy().1,
                 UnitRead::Id => i64::from(u.id()),

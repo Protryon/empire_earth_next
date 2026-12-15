@@ -276,9 +276,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_player(&mut self, unit: u64) -> u64 {
         self.record(Trace::UnitPlayer, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn has_player(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasPlayer, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn location_x(&mut self, unit: u64) -> f32 {
         f32::from_bits(self.record(Trace::LocationX, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
@@ -305,9 +302,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     }
     fn drop_finished_goals(&mut self, unit: u64) {
         self.record(Trace::DropFinishedGoals, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool {
-        self.record(Trace::UnitDisabledUnprotected, unit, carrier, 0, 0, &mut [0.0; 4]) != 0
     }
     fn is_transport(&mut self, unit: u64) -> bool {
         self.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.0; 4]) != 0
@@ -561,9 +555,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn scenario_game(&mut self, unit: u64) -> bool {
         self.record(Trace::ScenarioGame, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn random(&mut self, unit: u64) -> f32 {
-        f32::from_bits(self.record(Trace::Random, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
-    }
     fn transport_class(&mut self, unit: u64) -> u64 {
         self.record(Trace::TransportClass, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
@@ -598,9 +589,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool {
         self.record(Trace::OtherIsFoundation, unit, other, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn is_foundation_now(&mut self, unit: u64) -> bool {
-        self.record(Trace::IsFoundationNow, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn add_dead_statistic(&mut self, unit: u64) -> i32 {
         self.record(Trace::AddDeadStatistic, unit, 0, 0, 0, &mut [0.0; 4]) as i32
@@ -674,16 +662,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         self.record(Trace::TakeOverLoad, unit, other, 0, 0, &mut [0.0; 4]);
-    }
-    fn random_between(&mut self, min: f32, max: f32) -> f32 {
-        f32::from_bits(self.record(
-            Trace::RandomBetween,
-            0,
-            0,
-            i64::from(min.to_bits()),
-            i64::from(max.to_bits()),
-            &mut [0.0; 4],
-        ) as u32)
     }
     fn create_remains_unit(&mut self, unit: u64) {
         self.record(Trace::CreateRemainsUnit, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -966,9 +944,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         self.record(Trace::SightReady, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn gate_is_side_part(&mut self, unit: u64) -> bool {
-        self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::AreaTemplate) {
         let effect = self.record(Trace::CreateAreaEffect, unit, 0, i64::from(template.index), 0, &mut [0.0; 4]) as u64;

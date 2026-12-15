@@ -258,7 +258,7 @@ pub mod game {
         match action_for(kinds(class)) {
             Action::Missile => shots::missile_action(scope, class, unit),
             Action::Projectile => shots::projectile_action(scope, class, unit),
-            Action::Sequence(kind) => upd_entry::UpdateTarget::of(unit).action_changed(class, kind),
+            Action::Sequence(kind) => upd_entry::UpdateTarget::action_changed(unit, class, kind),
         }
     }
 

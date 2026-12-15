@@ -1,6 +1,6 @@
 //! The tech tree's objects (player/tech lane, round 3; sim-records lane): the nodes and epochs, their data and an
 //! epoch's lists are owned by the world's tech store (store.rs) and named by [`TechNodeId`]; a tree's epoch list
-//! (`mEpochs`, was a C++ vector of owners) holds the epochs' ids. `Get` is here: a node's epoch from the id tables
+//! (`mEpochs`, was a C++ vector of owners) holds the epochs' ids. The store resolves a node's epoch from the id tables
 //! (tech_ids.rs), then the epoch itself or one of its nodes.
 //!
 //! Player-tree construction, copying and destruction live in tree_lifecycle.rs.
@@ -11,16 +11,6 @@ use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store::{self, TechNodeData};
 use crate::units::{player::PlayerQuery, player_units::Roster};
-
-/// A new node (`epoch`: an epoch, with its lists): the constructors' values, no data, tree or button.
-pub fn node_new(epoch: bool) -> TechNodeId {
-    store::with_mut(|s| s.new_node(epoch))
-}
-
-/// Frees a node (its lists for an epoch; its data stays: `Unload` frees it).
-pub fn node_free(n: TechNodeId) {
-    store::with_mut(|s| s.remove_node(n));
-}
 
 /// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
 pub fn handle(n: Option<TechNodeId>) -> i64 {
@@ -64,14 +54,6 @@ pub fn is_epoch(n: TechNodeId) -> bool {
     store::is_epoch(n)
 }
 
-/// A new node data record for the node (`mData = new RTSTechTreeNodeData()`: zeroed, no class table).
-pub fn data_new(n: TechNodeId) {
-    store::with_mut(|s| {
-        let d = s.new_data();
-        s.fields_mut(n).mData = Some(d);
-    });
-}
-
 /// `delete std::exchange(mData, nullptr)`: the node's data (with its class table) freed.
 pub fn data_delete(n: TechNodeId) {
     store::with_mut(|s| {
@@ -98,18 +80,6 @@ impl EeTechTreeFields {
     pub fn take_epochs(&mut self) -> Vec<TechNodeId> {
         self.mEpochs.take().map_or_else(Vec::new, |v| *v)
     }
-    /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or None.
-    pub fn get(&self, id: i32) -> Option<TechNodeId> {
-        crate::tech::store::with(|s, _| {
-            let epoch = s.epochs.epoch_of(id);
-            let e = self.epoch(epoch as i64)?;
-            if s.node_data(e).is_some_and(|d| d.fields.mID == id) {
-                Some(e)
-            } else {
-                s.lists(e)?.nodes.get(&id).copied()
-            }
-        })
-    }
 }
 
 /// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
@@ -117,7 +87,7 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
     tree.map_or(0, |t| t.to_raw() as usize)
 }
 
-/// [`EeTechTreeFields::get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
+/// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
 pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
     let tid = TechTreeId::from_raw(t as u64)?;
     store::tree_get(tid, id)
@@ -154,31 +124,46 @@ pub fn tree_player(tree: usize) -> usize {
     TreeOwner(TechTreeId::from_raw(tree as u64).expect("live tech tree")).query(0) as usize
 }
 
-struct BuildTime(TechNodeId);
-impl PlayerQuery for BuildTime {
-    type Output = (i32, Option<bool>);
-    fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        let s = world.tech();
-        let time = s.node_data(self.0).expect("a loaded tech node's data").fields.mBuildTime;
-        let n = s.node(self.0).expect("a live tech node");
-        let human = n.is_epoch().then(|| {
-            let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
-            world
-                .player_by_handle(owner)
-                .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-        });
-        (time, human)
+/// Epochs use the owner's research speed. Ordinary nodes use their recorded time.
+pub fn build_time(world: &crate::World, node: TechNodeId) -> i32 {
+    let s = world.tech();
+    let time = s.node_data(node).expect("a loaded tech node's data").fields.mBuildTime;
+    let n = s.node(node).expect("a live tech node");
+    if !n.is_epoch() {
+        return time;
     }
+    let owner = TreeOwner(n.fields.mTree.expect("live tech tree")).read(world, 0);
+    let human = i32::from(
+        world
+            .player_by_handle(owner)
+            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+    );
+    let result = crate::tech::tree::epoch_build_time(human, time);
+    crate::tech::nodes_capture::node_walk(world, 6, None, human, time, result);
+    result
 }
 
-/// Epochs use the owner’s research speed. Ordinary nodes use their recorded time.
-pub fn build_time(node: TechNodeId) -> i32 {
-    let (time, human) = BuildTime(node).query(0);
-    let Some(human) = human else { return time };
-    let human = i32::from(human);
-    let result = crate::tech::tree::epoch_build_time(human, time);
-    crate::tech::nodes_capture::ee_tech_capture_node_walk(6, None, None, None, human, time, result);
-    result
+/// Resolve the requested class and emit the media decision from one snapshot.
+/// Slot zero and out-of-range indices do not name a class.
+pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> {
+    let s = world.tech();
+    let n = s.fields(node);
+    let unit_class = s.node_data(node).expect("loaded technology").fields.mUnitClass;
+    let tree = s.tree_fields(n.mTree.expect("live tech tree"));
+    let family = u16::try_from(unit_class)
+        .ok()
+        .filter(|&id| id != 0)
+        .and_then(|id| world.class(crate::ids::ClassId::new(id)))
+        .map(|c| c.fields.mFamily as i32);
+    let needed = crate::tech::tree::needs_unit_media(
+        family.is_some(),
+        family.unwrap_or(-1),
+        n.mScenEditorObsoleted,
+        n.mObsoleteEpoch,
+        tree.mStartEpoch,
+    );
+    crate::tech::nodes_capture::node_walk(world, 10, Some(node), unit_class, family.unwrap_or(-1), i32::from(needed));
+    needed.then_some(unit_class)
 }
 
 /// Swap each affected unit class before replacing the node's own button.
@@ -217,7 +202,7 @@ pub fn unload_media(node: TechNodeId, player: usize) {
         }
         store::with_mut(|s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
     }
-    let tree = store::with(|s, _| crate::tech::nodes::BoundTree::of_node(s, node));
+    let tree = store::with(|_, world| crate::tech::nodes::BoundTree::of_node(world, node));
     if let Some(tree) = tree {
         tree.walk().node_media(node, player, false);
     }
@@ -299,9 +284,6 @@ mod tests {
         fn verify_failed(&self, _: i32) {
             unreachable!()
         }
-        fn needs_unit_media(&self, _: TechNodeId) -> bool {
-            unreachable!()
-        }
         fn media(
             &self,
             _: &crate::tech::area_records::AreaRecords,
@@ -312,6 +294,22 @@ mod tests {
         ) {
             unreachable!()
         }
+    }
+
+    #[test]
+    fn a_bound_tree_retains_only_its_world_recording() {
+        let mut world = crate::World::new();
+        let other = crate::World::new();
+        let first = Arc::downgrade(&world.recording);
+        let second = Arc::downgrade(&other.recording);
+        let id = world.tech_mut().new_tree();
+        world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe(id)));
+        let tree = BoundTree::resolve(&world, id).unwrap();
+        drop((world, other));
+        assert!(first.upgrade().is_some());
+        assert!(second.upgrade().is_none());
+        drop(tree);
+        assert!(first.upgrade().is_none());
     }
 
     #[test]
@@ -328,7 +326,7 @@ mod tests {
             s.fields_mut(node).mTree = Some(second);
             node
         });
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(store::fields(node).mIsAvailable);
@@ -336,24 +334,23 @@ mod tests {
         assert!(weak_a.upgrade().is_some());
         // A stale tree id cannot select another adapter.
         with_node_mut(node, |n| n.mIsAvailable = false);
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(!store::fields(node).mIsAvailable);
         with_node_mut(node, |n| n.mTree = Some(first));
-        if let Some(tree) = store::with(|s, _| BoundTree::of_node(s, node)) {
+        if let Some(tree) = store::with(|_, world| BoundTree::of_node(world, node)) {
             tree.walk().make_available(node);
         }
         assert!(weak_a.upgrade().is_none());
-        node_free(node);
+        store::with_mut(|s| s.remove_node(node));
     }
 
     #[test]
     fn headless_epoch_checks_need_no_game_adapter() {
         let tree = store::new_tree();
         let count = store::with_mut(|s| std::mem::replace(&mut s.epochs.count, 1));
-        let epoch = node_new(true);
-        data_new(epoch);
+        let epoch = store::test_node(Default::default(), Some(Default::default()), true);
         store::with_mut(|s| {
             s.node_data_mut(epoch).unwrap().fields.mID = 0;
             s.fields_mut(epoch).mTree = Some(tree);
@@ -367,7 +364,8 @@ mod tests {
         assert!(!is_available(epoch));
         assert!(is_obsolete(epoch));
         data_delete(epoch);
-        node_free(epoch);
+        assert!(with_node(epoch, |f| f.mData.is_none()));
+        store::with_mut(|s| s.remove_node(epoch));
         store::remove_tree(tree);
         store::with_mut(|s| s.epochs.count = count);
     }
@@ -390,36 +388,50 @@ mod tests {
         fields.mTree = Some(t);
         fields.mData = Some(data);
         assert_eq!(TreeOwner(t).read(&w, 0), h);
-        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(true)));
+        assert_eq!(build_time(&w, epoch), 321);
         w.tech_mut().tree_mut(t).unwrap().mPlayer = HumanPlayerHandle::NONE;
         assert_eq!(TreeOwner(t).read(&w, 0), 0);
-        assert_eq!(BuildTime(epoch).read(&w, 0), (321, Some(false)));
+        assert_eq!(build_time(&w, epoch), 160);
+    }
+
+    #[test]
+    fn media_follows_the_owning_world_and_rejects_invalid_class_indices() {
+        let mut w = crate::World::new();
+        let t = w.tech_mut().new_tree();
+        w.tech_mut().tree_fields_mut(t).mStartEpoch = 4;
+        let epoch = w.tech_mut().prepare_epoch(t, 0);
+        let node = w.tech_mut().prepare_node(epoch);
+        w.tech_mut().fields_mut(node).mObsoleteEpoch = 4;
+        w.tech_mut().fields_mut(node).mScenEditorObsoleted = false;
+        let mut building = crate::world::UnitClass::new();
+        building.fields.mFamily = 3;
+        w.unit_classes_mut().insert(crate::ids::ClassId::new(1), building);
+        for index in [-1, 0, 2, 65537, 1] {
+            w.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = index;
+            assert_eq!(needed_unit_media(&w, node), (index == 1).then_some(1));
+        }
+        w.tech_mut().tree_fields_mut(t).mStartEpoch = 5;
+        assert_eq!(needed_unit_media(&w, node), None);
     }
 
     #[test]
     fn a_tree_finds_its_epochs_and_nodes() {
-        let n = node_new(false);
-        let e = node_new(true);
-        assert!(!is_epoch(n) && is_epoch(e));
-        data_new(e);
-        store::with_mut(|s| {
-            s.node_data_mut(e).unwrap().fields.mID = 3;
-            s.lists_mut(e).unwrap().nodes.insert(2, n);
-        });
-        let mut t = EeTechTreeFields::default();
-        t.epochs_mut().extend([e, e, e, e]);
-        assert_eq!(t.get(3), Some(e));
-        assert_eq!(t.get(2), Some(n));
-        assert_eq!(t.get(1), None);
-        data_delete(e);
-        assert!(with_node(e, |f| f.mData.is_none()));
-        node_free(n);
-        node_free(e);
+        let mut s = store::TechStore::default();
+        let tree = s.new_tree();
+        let e = s.prepare_epoch(tree, 0);
+        let n = s.prepare_node(e);
+        assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
+        s.node_data_mut(e).unwrap().fields.mID = 3;
+        s.lists_mut(e).unwrap().nodes.insert(2, n);
+        s.tree_fields_mut(tree).epochs_mut().extend([e, e, e]);
+        assert_eq!(s.tree_get(tree, 3), Some(e));
+        assert_eq!(s.tree_get(tree, 2), Some(n));
+        assert_eq!(s.tree_get(tree, 1), None);
     }
 
     #[test]
     fn a_tree_s_epochs() {
-        let e = node_new(true);
+        let e = store::TechStore::default().new_node(true);
         let mut t = EeTechTreeFields::default();
         assert_eq!(t.epochs().len(), 0);
         assert_eq!(t.epoch(0), None);
@@ -427,6 +439,5 @@ mod tests {
         assert_eq!((t.epochs().len(), t.epoch(0), t.epoch(1), t.epoch(-1)), (1, Some(e), None, None));
         assert_eq!(t.take_epochs(), vec![e]);
         assert!(t.mEpochs.is_none());
-        node_free(e);
     }
 }

@@ -33,7 +33,6 @@ struct World {
     log: Vec<String>,
     near: Vec<u64>,
     immune: Vec<u64>,
-    random: f32,
     distance: f32,
     file: Vec<u8>,
     at: usize,
@@ -79,9 +78,6 @@ impl ContagionWorld for World {
     }
     fn immune(&mut self, unit: u64) -> bool {
         self.immune.contains(&unit)
-    }
-    fn random(&mut self) -> f32 {
-        self.random
     }
     fn held_distance_squared(&mut self, _unit: u64, _other: u64) -> f32 {
         self.distance
@@ -278,7 +274,10 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     w.units.get_mut(&2).unwrap().alive = false;
     w.log.clear();
     let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
-    h.update(&mut w, &skip, 10.0);
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(42);
+    h.update(&mut w, &skip, 10.0, &random);
+    assert_eq!(random.seed(), 42);
     assert_eq!(w.log, ["event 10 0 0", "update 10", "event 5 17 0", "apply 1 10", "event 6 34 0", "cure 2"]);
     assert_eq!(h.units, vec![1]);
     assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (10.0, 10.0));
@@ -287,7 +286,10 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     w.log.clear();
     w.near = vec![4, 0];
     let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, flags: 0 };
-    h.update(&mut w, &spread, 10.0);
+    h.update(&mut w, &spread, 10.0, &random);
+    let mut expected = ee_base::random::EeURandom { seed: 42, ..Default::default() };
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
     assert_eq!(h.units, vec![1, 4]);
     assert!(w.log.contains(&"event 4 68 1".to_string()) && w.log.contains(&"infect 4".to_string()));
     assert_eq!(h.fields.mTimeSinceLastUpdate, 0.0);

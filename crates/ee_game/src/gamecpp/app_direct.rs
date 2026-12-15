@@ -40,12 +40,6 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
-/// A goal's random continent uses the simulation's random stream and
-/// bypasses the weather system's separate query capture.
-pub(crate) fn goal_random_continent() -> u64 {
-    ee_sim::astar::cm_query::random_continent(continents(), 0)
-}
-
 /// `gContinentManager.mRecord.restore_loaded(block)`.
 pub(crate) fn continents_restore(block: &[u8]) {
     continents().restore_loaded(block);
@@ -96,27 +90,22 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 }
 
 /// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
+#[cfg(not(test))]
 pub(crate) fn random_long(min: i32, max: i32) -> i32 {
-    #[cfg(not(test))]
-    {
-        let physics = super::globals::get!(gPhysics) as *mut c_void;
-        // SAFETY: the live physics
-        crate::rts::physics::physics_random_range(physics as usize, (min, max))
-    }
-    #[cfg(test)]
-    unreachable!("GetRandom({min}, {max}): no physics in the tests")
+    let physics = super::globals::get!(gPhysics) as *mut c_void;
+    crate::rts::physics::physics_random_range(physics as usize, (min, max))
 }
 
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
-pub(crate) fn random_player() -> P {
+pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
     let count = rec::g_rts().mNumPlayers as i32;
-    rec::g_player(random_long(1, count - 1) as usize)
+    rec::g_player(random.generate_int(1, count - 1) as usize)
 }
 
 /// Select a random slot from the player’s towns.
-pub(crate) fn random_town(player: P) -> P {
+pub(crate) fn random_town(player: P, random: &ee_base::random::RandomStream) -> P {
     let len = player_op(player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
-    let index = random_long(0, len - 1) as u32;
+    let index = random.generate_int(0, len - 1) as u32;
     player_op(player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 

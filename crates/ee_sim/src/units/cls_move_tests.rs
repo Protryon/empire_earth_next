@@ -59,7 +59,7 @@ pub(crate) struct Mock {
     pub(crate) home: BTreeMap<u64, u64>,
     pub(crate) tags: BTreeMap<(u64, i32), Ge3DPoint>,
     pub(crate) command: i32,
-    pub(crate) draw: f32,
+    pub(crate) circle_random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) space: bool,
     pub(crate) reach: Vec<Tile>,
 }
@@ -118,6 +118,9 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
+    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<ee_base::random::RandomStream>) {
+        (self.unit(unit).player_id, Default::default())
+    }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         if obj == 0 {
             return EeUnitsUuUnit::default();
@@ -224,7 +227,7 @@ impl MoveHost for Mock {
     fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn turn_away(&mut self, direction: i32, spread: bool) -> i32 {
+    fn turn_away(&mut self, _: &ee_base::random::RandomStream, direction: i32, spread: bool) -> i32 {
         self.say(format!("turn_away {direction} {spread}"));
         (direction + 4) % 8
     }
@@ -240,7 +243,7 @@ impl MoveHost for Mock {
     fn path_stride(&mut self, unit: u64) -> PathStride {
         PathStride::new(self.u(unit).max_velocity, 1.0, self.unit_class_fields(unit).mCruiseAltitude)
     }
-    fn random_1_2(&mut self) -> i32 {
+    fn random_1_2(&mut self, _: &ee_base::random::RandomStream) -> i32 {
         self.say("random".into());
         2
     }

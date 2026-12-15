@@ -29,10 +29,11 @@ impl CzHost for Game {
                 .map_or(0, |c| c.fields.mTileSize)
         })
     }
-    fn map_size(&mut self) -> (u32, u32) {
+    fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
         // `gMapWidth`, `gMapHeight` (units round 20: the C++ cases of the continent manager went)
-        let (w, h) = crate::units::group_host::map_dimensions();
-        (w as u32, h as u32)
+        let map = crate::astar::world_view::search_map();
+        let (w, h) = map.dimensions.expect("the continent manager is registered");
+        (w, h, map.random)
     }
     // the tile rings: the unit utilities' noted entry points (the C++ forwarders' replaced the list)
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile> {
@@ -47,8 +48,8 @@ impl CzHost for Game {
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
         *tiles = uu_direct::square_ring(x, y, width, height, false);
     }
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>) {
-        uu_direct::ai_random_shuffle(tiles, |lo, hi| uu_direct::with_game(|g| g.random_long(lo, hi)));
+    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
+        uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
     }
     fn tile_continent(&mut self, x: i32, y: i32) -> u16 {
         // `gContinentManager.GetContinent(U2DPoint(x, y), kAIPathLandMass)` (cm_queries.rs)

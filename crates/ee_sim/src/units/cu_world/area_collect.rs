@@ -62,13 +62,9 @@ impl Collection {
 
     #[cfg(not(test))]
     pub(super) fn run(&self, records: &AreaRecords, count: usize) {
-        use crate::units::{step::UnitStep, unit_geom::with_unit, uu_ffi};
+        use crate::units::{step::UnitStep, uu_ffi};
         let mut alive = Vec::new();
-        uu_ffi::collect_units(
-            self.rect(),
-            |u| with_unit(u, |u| u.hit_points() as i32 > 0).unwrap_or(false),
-            &mut alive,
-        );
+        uu_ffi::collect_matching(self.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
         for i in 0..count {
             use crate::units::player_units::UnitQuery;
             let Some((effect, scope)) =

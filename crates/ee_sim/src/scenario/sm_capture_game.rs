@@ -15,11 +15,9 @@ use crate::scenario::sm_capture::{
 use super::lists::ScenarioElementKind;
 use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
-use crate::world::WorldView;
 use std::marker::PhantomData;
 
 enum Physics {
-    Seed,
     LastChecksum,
     Checksum(u32),
     RestoreChecksum(u32),
@@ -44,7 +42,6 @@ impl<G: ScenarioGame> CaptureRead for Live<G> {
     }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {
-            Physics::Seed => G::seed(),
             Physics::LastChecksum => G::last_checksum(),
             Physics::Checksum(flags) => G::checksum(flags),
             Physics::RestoreChecksum(saved) => G::restore_checksum(saved),
@@ -111,7 +108,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     }
 
     fn seed(&mut self) -> u32 {
-        T::physics(Physics::Seed) as u32
+        self.scene.seed()
     }
     fn scene(&mut self) -> sm_capture::CaptureScene {
         sm_capture::CaptureScene {
@@ -155,11 +152,11 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn cp_checksum(&mut self) -> u32 {
         crate::ai::next_game::trace::ee_ai_out_of_synch_checksum()
     }
-    fn first_unit(&mut self) -> u64 {
-        crate::world::game_hooks::world_units_first() as u64
-    }
-    fn next_unit(&mut self, unit: u64) -> u64 {
-        super::world_views::capture_next_unit(unit)
+    fn placed_after(&mut self, previous: Option<u64>) -> u64 {
+        if previous.is_none() && !crate::world::game_hooks::is_installed() {
+            return 0;
+        }
+        super::world_views::capture_placed_after(previous)
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
         crate::units::unit_calls::game::checksum(unit, 3) as u32
@@ -240,14 +237,14 @@ pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTr
 }
 
 /// SMTE.
-pub fn ee_scenario_cap_trigger<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_trigger<G: ScenarioGame>(
     trigger: *const c_void,
     before: &EeScenarioCapTriggerBefore,
-    world: WorldView<'_>,
+    scene: ScenarioContext<'_>,
     time: f32,
     seed: u32,
 ) {
-    sm_capture::trigger(&mut Game::<Live<G>>::new(world.into()), h(trigger), before, time, seed);
+    sm_capture::trigger(&mut Game::<Live<G>>::new(scene), h(trigger), before, time, seed);
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).
@@ -326,13 +323,13 @@ pub fn ee_scenario_cap_saved(manager: *const c_void, kind: i32, result: i32, ver
 }
 
 /// SMUP (and every 120th round SMSV).
-pub fn ee_scenario_cap_update<G: ScenarioGame>(
-    world: WorldView<'_>,
+pub(crate) fn ee_scenario_cap_update<G: ScenarioGame>(
+    scene: ScenarioContext<'_>,
     manager: *const c_void,
     human: bool,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::update(&mut Game::<Live<G>>::new(world.into()), h(manager), human, version);
+    sm_capture::update(&mut Game::<Live<G>>::new(scene), h(manager), human, version);
 }
 
 /// SMPA.

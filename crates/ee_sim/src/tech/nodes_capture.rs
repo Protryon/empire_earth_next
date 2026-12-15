@@ -23,10 +23,11 @@ use crate::tech::tree;
 /// `EETechCaptureNode`: the node's state with its tree's.
 fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: TechNodeId) {
     let count = h.epoch_count();
-    let nf = read_node(n);
-    let df = crate::tech::store::data_fields(n);
-    let b = t.with_ref(|tf| node_bytes(&nf, df.as_ref(), Some(tf), count as i32));
-    r.0.extend_from_slice(&b.0);
+    crate::tech::store::with(|store, _| {
+        let nf = store.fields(n);
+        let df = store.node_data(n).map(|data| &data.fields);
+        r.0.extend_from_slice(&node_bytes(nf, df, Some(store.tree_fields(t.0)), count).0);
+    });
 }
 
 /// `EETechCaptureEpoch`: the node's state, then the epoch's counters.
@@ -52,7 +53,7 @@ pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, un
     if let Some(id) = epoch_id(h, n) {
         return research_epoch(h, t, n, id, unit);
     }
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         return node_research(h, n, unit);
     };
     let mut r = Bytes::default();
@@ -73,7 +74,7 @@ pub fn research_epoch<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         return epoch_research(h, t, e, id, unit);
     };
     let mut r = Bytes::default();
@@ -88,7 +89,7 @@ pub fn research_epoch<H: TechHost + ?Sized>(
 
 /// `EETechTreeNode::SetPrerequisite(id)` (TNPR).
 pub fn set_prerequisite<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, id: i32) {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         node_set_prerequisite(h, n, id);
         return;
     };
@@ -109,7 +110,7 @@ fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, kind: u
             epoch_update_availability(h, t, e)
         }
     };
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         body(h);
         return;
     };
@@ -138,7 +139,7 @@ fn research_unit(world: &crate::World, unit: Option<crate::ids::UnitId>) -> i32 
 
 /// `EETechTree::Research(id, unit)` (TTRS): the next epoch's counter before and after.
 pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<crate::ids::UnitId>) {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         tree_research(h, t, id, unit);
         return;
     };
@@ -168,7 +169,7 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<
 
 /// TEPO: `SetEpoch` (`what` 0), `ResearchToEpoch` (1), `SetEpochRange` (2, with `end`), before their walk.
 pub fn epochs_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, change: crate::tech::nodes::EpochChange) {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         return;
     };
     let mut r = Bytes::default();
@@ -190,7 +191,7 @@ pub fn epochs_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, change: crate::te
 
 /// TRTE: the record of the ResearchToEpoch whose steps were collected: their head, the tree, every epoch.
 pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32, local: bool, steps: &[[i32; 2]]) {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         return;
     };
     let epochs = h.epochs();
@@ -245,42 +246,32 @@ pub(super) struct Walk {
 
 /// The host's TNWK walk record (`node` may be empty; the tree's state when `with_tree`).
 pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps: &[[i32; 2]]) {
-    let Some(owner) = capture::active_recording() else {
+    let Some(owner) = h.active_recording() else {
         return;
     };
     let Walk { kind, a, b, result, with_tree, node } = record;
     let player = h.player_index();
     let count = h.epoch_count();
-    let node_snap = node.map(|n| (read_node(n), crate::tech::store::data_fields(n)));
-    t.with_ref(|tf| {
+    crate::tech::store::with(|s, _| {
+        let tf = s.tree_fields(t.0);
         let tree = with_tree.then_some(tf);
-        let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), Some(tf)));
+        let node = node.map(|id| (s.fields(id), s.node_data(id).map(|d| &d.fields), Some(tf)));
         walk_record(&owner, kind, player, count, tree, node, a, b, result, steps);
     });
 }
 
-/// TNMT records have no steps or tree trailer. A media query includes the
-/// node's tree state, read alongside its epoch count under one borrow.
-pub fn ee_tech_capture_node_walk(
-    kind: i32,
-    node: Option<&EeTechNodeFields>,
-    data: Option<&EeTechNodeDataFields>,
-    node_tree: Option<crate::ids::TechTreeId>,
-    a: i32,
-    b: i32,
-    result: i32,
-) {
-    let Some(owner) = capture::active_recording() else {
+/// TNMT has no steps or tree trailer. Record the same world and node that
+/// supplied the result, even when there is no game host installed.
+pub(super) fn node_walk(world: &crate::World, kind: i32, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
+    if !world.recording.active() {
         return;
-    };
-    if let Some(node) = node {
-        crate::tech::store::with(|s, _| {
-            let tree = node_tree.map(|t| s.tree_fields(t));
-            walk_record(&owner, kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
-        });
-    } else {
-        walk_record(&owner, kind, -1, 0, None, None, a, b, result, &[]);
     }
+    let s = world.tech();
+    let snapshot = node.map(|id| {
+        let n = s.fields(id);
+        (n, s.node_data(id).map(|d| &d.fields), n.mTree.map(|tree| s.tree_fields(tree)))
+    });
+    walk_record(&world.recording, kind, -1, s.epochs.count, None, snapshot, a, b, result, &[]);
 }
 
 #[cfg(test)]

@@ -171,14 +171,15 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
 /// `EEGetUnitsOn` (`which` 0, 42: appended to `io`), `EEGetUnitsOnTiles` (1, not noted); the number found (all of
 /// `io` for 1).
 ///
-/// # Safety
-/// `EEGetUnitsOn` (42): the units of `tiles` appended to `units`; their number.
-pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
+/// `EEGetUnitsOn` (42). Record the appended count and return the source
+/// session's stream for callers that permute the result after capture.
+pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> std::sync::Arc<ee_base::random::RandomStream> {
     let n = Note::begin(42);
     n.t(tiles).us(units);
-    let count = uu::units_on(&mut Game, tiles, units);
+    let (count, random) =
+        super::uu_cases::read_records(|reader| (uu::units_on_in(reader, tiles, units), reader.0.shared.random.clone()));
     n.i(count.into()).us(units);
-    count
+    random
 }
 
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
@@ -441,19 +442,19 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 }
 
 /// `EETurnAway` (32).
-pub fn ee_units_uu_turn_away(direction: i32, spread: i32) -> i32 {
+pub fn ee_units_uu_turn_away(random: &ee_base::random::RandomStream, direction: i32, spread: i32) -> i32 {
     let n = Note::begin(32);
     n.i(direction.into()).i(spread.into());
-    let r = uu::turn_away(&mut Game, direction, spread);
+    let r = uu::turn_away(random, direction, spread);
     n.i(r.into());
     r
 }
 
 /// `EEJitterHeading` (48).
-pub fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
+pub fn ee_units_uu_jitter_heading(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
     let n = Note::begin(48);
     n.f(angle).f(min).f(max);
-    let r = uu::jitter(&mut Game, angle, min, max);
+    let r = uu::jitter(random, angle, min, max);
     n.f(r);
     r
 }
@@ -897,28 +898,59 @@ pub fn aim_point(unit: u64, target: [f32; 3]) -> [f32; 3] {
     p
 }
 
-/// A unit's tile, id and class tile size (the collector's reads).
-fn collector_unit(unit: u64) -> ([i32; 2], u32, i32) {
-    let (x, y, size) = foot_of(unit);
-    ([x as i32, y as i32], with_unit(unit, |u| u.id()), size as i32)
+/// Collect from the published map. Keep all predicates local to this
+/// traversal so a filter cannot reenter the world while a region is borrowed.
+pub(crate) enum RegionFilter<'a> {
+    All,
+    Alive,
+    Near([f32; 3], f32),
+    Morale { slot: usize, area: &'a crate::tech::area_effect::BuildingSearch, types: &'a [i32] },
 }
 
-/// The units of the world map's unit regions under `rect` that `keep` holds for (the collector, unique).
-pub fn collect_units(rect: uu_reads::TileRect, keep: impl FnMut(u64) -> bool, out: &mut Vec<u64>) -> i32 {
-    crate::units::uu_host::with_regions(|regions| {
-        uu_reads::units_in_rectangle(regions, rect, collector_unit, keep, out)
-    })
-    .unwrap_or(out.len() as i32)
+pub(crate) fn collect_matching(rect: uu_reads::TileRect, filter: RegionFilter<'_>, out: &mut Vec<u64>) -> i32 {
+    super::rec::MapSource::Published
+        .read(|world, map| {
+            let Some(regions) = map.unit_regions_ref() else { return out.len() as i32 };
+            let owner = match &filter {
+                RegionFilter::Morale { slot, .. } => super::player_units::Roster::Slot(*slot).resolve(world),
+                _ => 0,
+            };
+            let footprint = |handle| {
+                let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+                let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+                ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+            };
+            let keep = |handle| {
+                let unit = || UnitView::from_world_handle(world, handle);
+                match &filter {
+                    RegionFilter::All => true,
+                    RegionFilter::Alive => unit().is_some_and(|u| u.hit_points() as i32 > 0),
+                    RegionFilter::Near(center, radius) => {
+                        uu_reads::in_circle(unit().map_or([0.; 3], |u| u.location_in(world)), *center, *radius)
+                    }
+                    RegionFilter::Morale { area, types, .. } => unit().is_some_and(|u| {
+                        let Some(class) = u.class_in(world) else { return false };
+                        u.player_in(world).map_or(0, |p| p.handle()) == owner
+                            && u.hit_points() as i32 > 0
+                            && u.is_built()
+                            && area.includes(u.tile_xy(), class.tile_size())
+                            && types.contains(&(class.unit_type() as i32))
+                    }),
+                }
+            };
+            uu_reads::units_in_rectangle(regions, rect, footprint, keep, out)
+        })
+        .unwrap_or(out.len() as i32)
+}
+
+pub fn collect_units(rect: uu_reads::TileRect, out: &mut Vec<u64>) -> i32 {
+    collect_matching(rect, RegionFilter::All, out)
 }
 
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
 pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
     let mut out = Vec::new();
-    collect_units(
-        uu_reads::near_rect(center, radius),
-        |u| uu_reads::in_circle(with_unit(u, |v| v.location()), center, radius),
-        &mut out,
-    );
+    collect_matching(uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
     out
 }
 
@@ -926,7 +958,7 @@ pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
 pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
     let mut units = Vec::new();
     if let Some(rect) = uu_reads::radius_rect([x, y], radius) {
-        collect_units(rect, |_| true, &mut units);
+        collect_units(rect, &mut units);
     }
     units
 }

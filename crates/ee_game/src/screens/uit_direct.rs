@@ -452,10 +452,6 @@ pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
     };
     records::try_with_unit(first, |u| u.rts.mUnitID == caster as u32).unwrap_or(false)
 }
-/// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
-pub(crate) fn cu_camera_zoom() -> f32 {
-    crate::gamecpp::camera_io::zoom()
-}
 
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
 // the map's size (LLE/UI round 4, fork D). A missing class answers 0 (the C++ would have crashed).

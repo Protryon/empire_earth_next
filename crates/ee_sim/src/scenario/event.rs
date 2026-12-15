@@ -358,6 +358,7 @@ pub trait EvHost: EventEffects {
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
+    fn record(&self, tag: u32) -> Record;
     /// A record committed.
     fn commit(&mut self, record: &Record);
     /// EVUN: one unit of a walk (`UnitSteps::push`: dropped when not capturing).
@@ -529,7 +530,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if !self.h.capturing() {
             return self.run_uncaptured(step, index, id, player, unit);
         }
-        let mut r = Record::new(tag(b"EVRN"));
+        let mut r = self.h.record(tag(b"EVRN"));
         let EventStep { key, effect: e, enabled } = step;
         r.u32(key);
         r.i32(e.map_or(-1, |e| e.mKind));
@@ -865,7 +866,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut classes = Vec::new();
         let mut result: i32 = 0;
         let capture = self.h.capturing();
-        let mut call = Record::new(tag(b"EVAT"));
+        let mut call = self.h.record(tag(b"EVAT"));
         if capture {
             call.u32(0);
             call.i32(k as i32);
@@ -902,7 +903,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 let cf = self.h.class_fields(class);
                 let unit_type = cf.mUnitType;
                 let upgrade = self.h.upgrade(p, unit_type as usize);
-                let mut rec = Record::new(tag(b"EVAT"));
+                let mut rec = self.h.record(tag(b"EVAT"));
                 if capture {
                     rec.u32(1);
                     rec.i32(k as i32);
@@ -1367,13 +1368,17 @@ pub struct EeScenarioEvGame<'a, C> {
     // UI for each dispatch: earlier effects can replace it.
     pub(super) owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     game: std::marker::PhantomData<C>,
+    recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
 
 #[cfg(not(test))]
 impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioEvGame<'_, C> {
     fn capturing(&mut self) -> bool {
-        crate::app::capture_record::active()
+        self.recording.active()
+    }
+    fn record(&self, tag: u32) -> Record {
+        Record::for_recording(tag, self.recording.clone())
     }
     fn commit(&mut self, record: &Record) {
         record.commit();
@@ -1391,10 +1396,10 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         ]);
     }
     fn unit_walk(&mut self, record: WalkRecord) {
-        self.unit_steps.commit(record.fields());
+        self.unit_steps.commit(&self.recording, record.fields());
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
-        crate::tech::capture_rec::ee_tech_capture_rescale(what, unit, value, old, new, amount);
+        crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
         crate::units::uu_direct::player_units_of_type(unit_type, index)
@@ -1432,13 +1437,19 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let (actor, first, owner) = crate::tech::store::with(|store, world| {
-        (EventActor::from_tree(world, tree, unit), store.events.event_step(event, Some(0), None), world.shared.clone())
+    let (actor, first, owner, recording) = crate::tech::store::with(|store, world| {
+        (
+            EventActor::from_tree(world, tree, unit),
+            store.events.event_step(event, Some(0), None),
+            world.shared.clone(),
+            world.recording.clone(),
+        )
     });
     let mut host = EeScenarioEvGame::<Game> {
-        scene: super::world_views::ScenarioContext { view },
-        owner,
+        scene: super::world_views::ScenarioContext { view, random: Some(&owner.random) },
+        owner: owner.clone(),
         game: std::marker::PhantomData,
+        recording,
         unit_steps: Default::default(),
     };
     Ev { h: &mut host }.trigger(event, id, actor, first)

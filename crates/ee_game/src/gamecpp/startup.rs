@@ -1227,7 +1227,7 @@ fn load_family(f: *mut c_void) -> i32 {
     res as i32
 }
 fn load_tech_tree(f: *mut c_void) -> i32 {
-    crate::tech_tree::host::ee_gamecpp_tech_load_file(crate::tech_tree::objects::global_tree() as *mut c_void, f)
+    crate::tech_tree::host::load_database(ee_sim::tech::store::global_tree(), f as P)
 }
 fn load_ai_targeting(f: *mut c_void) -> i32 {
     super::db_media::read_records(
@@ -1547,9 +1547,7 @@ fn ee_gamecpp_startup_delete_database(env: &ee_sim::world::environment::Environm
     ee_data_list_clear(EeDataList::StartingResources);
     ee_data_list_clear(EeDataList::GameVariants);
     ee_data::tables::ee_data_world_clear();
-    crate::tech_tree::host::ee_gamecpp_tech_unload_all(
-        crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
-    );
+    crate::tech_tree::host::unload_database(ee_sim::tech::store::global_tree());
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
 }
@@ -1636,7 +1634,7 @@ mod tests {
             table.push(row, |_| TestMedia);
         }
         let handles: Vec<_> = table.indices().keys().copied().collect();
-        session.shared.graphics.replace(table, |_| {});
+        drop(session.shared.graphics.replace(table, |_| {}));
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);

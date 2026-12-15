@@ -202,7 +202,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
-    crate::world::game_hooks::is_world_units_head(link)
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.
@@ -451,17 +451,6 @@ impl ModelSource {
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
-fn area_item(
-    unit: u64,
-    index: usize,
-    list: crate::tech::area_effect::UnitEffectList,
-) -> (std::sync::Arc<crate::tech::area_records::AreaRecords>, crate::ids::AreaEffectHandle) {
-    crate::units::rec::with_world_unit(unit, |world, _, u| {
-        (world.shared.areas.clone(), list.get(&u.complex).items()[index])
-    })
-    .expect("live effect owner")
-}
-
 /// Mutate only after the influence lookup releases the World and table view.
 pub(super) fn update_influence(unit: u64, change: crate::cp::influence::InfluenceChange) {
     use crate::world::unit_arrays::mut_at;
@@ -646,19 +635,20 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
-        let e = records.fields(item.raw());
-        if crate::tech::area_effect::affects_cloak(&e) {
+        let cloak = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let u = target.unit().expect("live effect owner");
+            let item = u.complex.mAffectingAreaEffects.items()[index];
+            crate::tech::area_effect::affects_cloak(&target.world.shared.areas.fields(item.raw()))
+        });
+        if cloak {
             restore_cloak(unit);
         }
     }
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Affecting);
-        records.checksum(item)
+        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Affecting, index).live(unit)
     }
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        let (records, item) = area_item(unit, index, crate::tech::area_effect::UnitEffectList::Generated);
-        records.checksum(item)
+        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index).live(unit)
     }
     fn destroy_heal_effect(&mut self, unit: u64) {
         let effect = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
@@ -680,9 +670,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn take_over_load(&mut self, unit: u64, other: u64) {
         crate::units::uu_body::game::take_over_load(unit, other);
-    }
-    fn random_between(&mut self, min: f32, max: f32) -> f32 {
-        crate::units::uc_view::physics_generate() * (max - min) + min
     }
     fn create_remains_unit(&mut self, unit: u64) {
         crate::units::uc_create::create_remains_unit(
@@ -822,7 +809,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         ModelSource::Graphic(graphic).place(unit, ModelChange::Placement);
     }
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
-        crate::tech::area_records::release_list(unit, list);
+        let links = list.live(unit).expect("live effect owner");
+        if links.items.is_empty() {
+            return;
+        }
+        // Destructors can inspect the complete list. Re-resolve the unit after the final release.
+        links.release();
         UnitStep::live(unit, |step| {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
@@ -1003,9 +995,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready(unit) != 0
-    }
-    fn gate_is_side_part(&mut self, unit: u64) -> bool {
-        super::uu_cases::gate_side_part(unit) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;
