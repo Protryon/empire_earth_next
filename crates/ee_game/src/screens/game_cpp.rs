@@ -2171,5 +2171,4 @@ shims! {
     fn aec_template_at(index: usize) -> usize = [records] civ_direct::aec_template_at;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
-    fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
 }

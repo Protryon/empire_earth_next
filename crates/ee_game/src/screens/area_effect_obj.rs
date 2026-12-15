@@ -148,8 +148,6 @@ pub(crate) fn manager_tick<C: AreaCpp + ?Sized>(c: &mut C, manager: usize, elaps
     clear_effects(c, manager);
     c.aem_for_each(EE_SCREENS_AEM_PASS_REBUILD, manager, 0.0);
     c.aem_for_each(EE_SCREENS_AEM_PASS_UPDATE_AFFECTED, 0, elapsed);
-    #[cfg(not(test))]
-    crate::screens::area_effect_ffi::ee_screens_ae_capture_tick(c.records(), elapsed);
 }
 
 /// `Clear` 0x27b5d1: every template dereferenced, the templates and the active list emptied.

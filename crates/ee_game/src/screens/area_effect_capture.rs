@@ -8,9 +8,9 @@
 //!         player, location, checksum, strength, radius, scale, immunity, the three modifiers of 1000, the morale
 //!         count, its cover of its own unit) and each affecting effect (as its owner's id, its index in the owner's
 //!         list, its kind); the unit count; the active list the same way; the running state's save bytes.
-//! The game calls it through `EEAECaptureTick`, the hook the test-only unit sets to [`tick`]'s export.
+//! The physics session supplies the recording after the manager finishes its passes.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use ee_sim::app::capture::AreaTick;
 
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 
@@ -146,17 +146,11 @@ fn templates<C: AreaCpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])
 
 /// AEFX after a tick of `elapsed` (the templates' records first, once).
 /// `commit` writes a record (tag, payload).
-pub(crate) fn tick<C: AreaCpp + ?Sized>(
-    c: &mut C,
-    elapsed: f32,
-    templates_done: &AtomicBool,
-    commit: &mut impl FnMut(u32, &[u8]),
-) {
-    if !c.aec_active() {
-        return;
-    }
-    if !templates_done.swap(true, Ordering::Relaxed) {
-        templates(c, commit);
+pub(crate) fn tick<C: AreaCpp + ?Sized>(c: &mut C, elapsed: f32, mode: AreaTick, commit: &mut impl FnMut(u32, &[u8])) {
+    match mode {
+        AreaTick::Inactive => return,
+        AreaTick::WithTemplates => templates(c, commit),
+        AreaTick::EffectsOnly => {}
     }
     let mut r = Record::default();
     r.f32(elapsed);
@@ -208,10 +202,22 @@ mod tests {
     #[test]
     fn off_it_records_nothing() {
         let mut fake = Fake::default();
-        let done = AtomicBool::new(false);
-        tick(&mut fake, 2000.0, &done, &mut |_, _: &[u8]| panic!("no record"));
-        assert_eq!(fake.calls(), "aec_active()");
-        assert!(!done.load(Ordering::Relaxed));
+        tick(&mut fake, 2000.0, AreaTick::Inactive, &mut |_, _: &[u8]| panic!("no record"));
+        assert_eq!(fake.calls(), "");
+    }
+
+    #[test]
+    fn templates_come_before_the_first_effect_frame() {
+        let mut fake = Fake::default();
+        fake.answer("aec_template_count", &[1]);
+        let mut records = Vec::new();
+        for mode in [AreaTick::WithTemplates, AreaTick::EffectsOnly] {
+            tick(&mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
+        }
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0], (tag(b"AETP"), vec![0; 8]));
+        assert_eq!(records[1].0, tag(b"AEFX"));
+        assert_eq!(records[1], records[2]);
     }
 
     #[test]
@@ -227,14 +233,13 @@ mod tests {
     #[test]
     fn an_empty_world_records_its_counts_and_the_save() {
         let mut fake = Fake::default();
-        let done = AtomicBool::new(true);
-        fake.answer("aec_active", &[1]).answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
+        fake.answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
         fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
-        tick(&mut fake, 2000.0, &done, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
+        tick(&mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
         assert_eq!(
             fake.calls(),
-            "aec_active()\ncbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)\n\
+            "cbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)\n\
              cbh_num_players()\naem_manager()\naem_effects_count(9)"
         );
         let mut want = 2000.0f32.to_le_bytes().to_vec();

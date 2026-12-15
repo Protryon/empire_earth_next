@@ -2,8 +2,6 @@
 //! Each entry is a retained handle into the effect store.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use std::sync::atomic::AtomicBool;
-
 use super::area_effect_lists::EffectList;
 use ee_sim::ids::AreaEffectHandle;
 use ee_sim::tech::area_effect::UnitEffectList;
@@ -36,8 +34,13 @@ pub fn ee_screens_ae_tick(records: &AreaRecords, effect: usize, unit: usize, ela
     obj::tick(&mut AreaFfi { records }, effect, unit, elapsed)
 }
 
-pub fn ee_screens_aem_tick(records: &AreaRecords, elapsed: f32) {
-    obj::manager_tick(&mut AreaFfi { records }, ae_direct::aem_manager(records), elapsed)
+pub fn ee_screens_aem_tick(shared: &ee_sim::world::game_hooks::SharedWorld, elapsed: f32) {
+    let mut host = AreaFfi { records: &shared.areas };
+    obj::manager_tick(&mut host, ae_direct::aem_manager(&shared.areas), elapsed);
+    let owner = &shared.recording;
+    super::area_effect_capture::tick(&mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
+        owner.commit(tag, payload)
+    });
 }
 
 pub fn ee_screens_aem_clear(records: &AreaRecords, manager: usize) {
@@ -46,15 +49,4 @@ pub fn ee_screens_aem_clear(records: &AreaRecords, manager: usize) {
 
 pub fn ee_screens_aem_clear_effects(records: &AreaRecords, manager: usize) {
     obj::clear_effects(&mut AreaFfi { records }, manager)
-}
-
-/// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-pub fn ee_screens_ae_capture_tick(records: &AreaRecords, elapsed: f32) {
-    static TEMPLATES: AtomicBool = AtomicBool::new(false);
-    crate::screens::area_effect_capture::tick(
-        &mut AreaFfi { records },
-        elapsed,
-        &TEMPLATES,
-        &mut ee_sim::app::capture::commit,
-    )
 }

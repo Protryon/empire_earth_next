@@ -60,6 +60,14 @@ pub fn only_tags(tags: &[u32]) -> Vec<u32> {
     tags.iter().copied().take(4).collect()
 }
 
+/// What to capture after the area manager finishes its passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaTick {
+    Inactive,
+    WithTemplates,
+    EffectsOnly,
+}
+
 #[derive(Default)]
 pub struct Recording {
     pub(super) sight: super::sight_capture::Scopes,
@@ -92,6 +100,7 @@ struct CaptureStream<W> {
     placement: crate::cp::place_capture::Scopes,
     decision_tables_done: bool,
     civ_manager_done: bool,
+    area_templates_done: bool,
     economy: crate::units::player_econ::EconCapture,
     combat: [crate::combat::capture_fold::Folder; 6],
 }
@@ -104,6 +113,7 @@ impl<W> CaptureStream<W> {
             placement: Default::default(),
             decision_tables_done: false,
             civ_manager_done: false,
+            area_templates_done: false,
             economy: Default::default(),
             combat: crate::combat::capture_fold::folders(),
         }
@@ -151,6 +161,19 @@ impl Recording {
     /// Reserve the first upgrade's manager header before its nested file loads.
     pub(crate) fn claim_civ_manager(&self) -> bool {
         self.with_stream(|s| !std::mem::replace(&mut s.civ_manager_done, true)).unwrap_or(false)
+    }
+
+    /// Reserve AETP once per stream. Release the lock before any template,
+    /// effect or save callbacks, which may themselves produce records.
+    pub fn begin_area_tick(&self) -> AreaTick {
+        self.with_stream(|s| {
+            if std::mem::replace(&mut s.area_templates_done, true) {
+                AreaTick::EffectsOnly
+            } else {
+                AreaTick::WithTemplates
+            }
+        })
+        .unwrap_or(AreaTick::Inactive)
     }
 
     pub(crate) fn claim_decision_tables(&self) -> bool {
@@ -327,6 +350,21 @@ mod tests {
         assert_eq!(&bytes[16..24], &stats.to_le_bytes());
         assert_eq!(&bytes[24..32], &events.to_le_bytes());
         assert_eq!(&bytes[48..52], &73u32.to_le_bytes());
+    }
+
+    #[test]
+    fn area_templates_are_independent_of_civilizations_and_other_streams() {
+        let disabled = Recording { stream: OnceLock::from(None), ..Default::default() };
+        assert_eq!(disabled.begin_area_tick(), AreaTick::Inactive);
+        for _ in 0..2 {
+            let bytes = recorded(|owner| {
+                assert_eq!(owner.begin_area_tick(), AreaTick::WithTemplates);
+                assert!(owner.claim_civ_manager());
+                owner.commit(4, b"reentry");
+                assert_eq!(owner.begin_area_tick(), AreaTick::EffectsOnly);
+            });
+            assert_eq!(bytes, record_bytes(4, b"reentry"));
+        }
     }
 
     #[test]
