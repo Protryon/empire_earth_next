@@ -37,18 +37,13 @@ pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
     with_world_unit(handle, |_, id, _| id)
 }
 
-/// Read the unit's complex part from its own arena.
-pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    with_world_unit(unit, |world, _, unit| world.units().get(unit.unit.mComplexUnit?).map(f))?
-}
-
 /// Resolves `handle`'s `mComplexUnit` in one arena borrow.
 #[inline]
 pub(crate) fn complex_handle(handle: u64) -> u64 {
     if handle == 0 {
         return 0;
     }
-    with_complex_unit(handle, Unit::as_handle).unwrap_or(0)
+    with_unit(UnitKey::ComplexOf(handle), Unit::as_handle).unwrap_or(0)
 }
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
@@ -84,7 +79,7 @@ pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
 /// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
 /// Do not call a host function or reacquire the world inside `f`.
 #[inline]
-pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
+pub(crate) fn with_unit<R>(handle: impl Into<UnitKey>, f: impl FnOnce(&Unit) -> R) -> Option<R> {
     with_world_unit(handle, |_, _, unit| f(unit))
 }
 
@@ -115,7 +110,7 @@ pub(crate) fn with_world_unit<R>(
     read: impl FnOnce(&crate::World, crate::ids::UnitId, &Unit) -> R,
 ) -> Option<R> {
     let key = key.into();
-    if matches!(key, UnitKey::Handle(0)) {
+    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
         return None;
     }
     crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))

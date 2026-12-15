@@ -883,7 +883,7 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
             FormationMember {
                 unit,
                 location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
-                position: super::unit_geom::position_in(world, &view),
+                position: super::unit_geom::position(&view),
                 max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
                 inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.mInnerCollisionSphere),
             }

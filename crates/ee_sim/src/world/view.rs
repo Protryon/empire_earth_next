@@ -218,7 +218,7 @@ impl<'t> UnitView<'t> {
     /// Only saved IDs also consult the legacy store.
     pub fn of(token: &'t WorldRead, key: impl Into<UnitKey>) -> Option<Self> {
         let key = key.into();
-        if matches!(key, UnitKey::Handle(0)) {
+        if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
             return None;
         }
         token.inspect(|world| UnitSource::Token(token).lookup(world, key))

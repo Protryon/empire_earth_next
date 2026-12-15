@@ -243,7 +243,8 @@ pub trait PlayerHost {
         self.live().host.redraw_minimap();
     }
     fn foundation(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_complex_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false)
+        use crate::units::rec::{self, UnitKey};
+        rec::with_unit(UnitKey::ComplexOf(unit), |u| u.complex.mIsFoundation).unwrap_or(false)
     }
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
         ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply();
