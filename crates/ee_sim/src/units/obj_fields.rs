@@ -178,18 +178,6 @@ pub fn ghost_id(handle: u64) -> Option<GhostId> {
     GhostId::from_raw(handle)
 }
 
-/// Register a fully initialized placement record before invoking media callbacks.
-#[cfg(not(test))]
-pub(crate) fn new_ghost(kind: usize, player: u64) -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let mut obj = GhostObj::default();
-        obj.reset();
-        obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-        obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
-        w.register_ghost(obj).to_raw()
-    })
-}
-
 /// A drawing slot follows placement order. A saved handle must still name
 /// the same arena generation, even if its old slot has been reused.
 pub enum GhostKey {
