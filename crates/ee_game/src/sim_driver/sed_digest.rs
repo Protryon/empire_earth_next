@@ -13,9 +13,7 @@ use ee_sim::scenario::lists::ScenarioElementKind;
 use super::digest::{hex, Hash};
 use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
 use ee_render::gx::cformat::format_g;
-use ee_sim::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
-};
+use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::trigger_members::TriggerList;
 
 fn trigger_id(trigger: usize) -> ee_sim::ids::ScenarioElementId {
@@ -173,26 +171,9 @@ fn with_object_fields<R>(o: usize, f: impl FnOnce(&mut ee_sim::scenario::fields:
     ee_sim::scenario::store::with_object_mut(id, |obj| f(&mut obj.mFields)).expect("live object")
 }
 
-fn with_trigger_fields<R>(t: usize, f: impl FnOnce(&mut ee_sim::scenario::fields::EeScenarioTriggerFields) -> R) -> R {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(t as u64).expect("live trigger id");
-    ee_sim::scenario::store::with_trigger_mut(id, |tr| f(&mut tr.mFields)).expect("live trigger")
-}
-
 fn with_manager_fields<R>(m: usize, f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
     let mid = ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager id");
     ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live manager")
-}
-
-/// A trigger's condition entry (`EESMTConditionWrapper`, from `ScenarioStore`).
-fn condition_entry(c: usize) -> EeScenarioTConditionWrapper {
-    let id = ee_sim::ids::ScenarioCondEntryId::from_raw(c as u64).expect("live condition entry id");
-    ee_sim::scenario::store::cond_entry(id).expect("live condition entry")
-}
-
-/// A trigger's effect entry (`EESMTEffectWrapper`, from `ScenarioStore`).
-fn effect_entry(e: usize) -> EeScenarioTEffectWrapper {
-    let id = ee_sim::ids::ScenarioEffEntryId::from_raw(e as u64).expect("live effect entry id");
-    ee_sim::scenario::store::eff_entry(id).expect("live effect entry")
 }
 
 /// `gWorld.mGameOptions`.
@@ -209,18 +190,23 @@ fn effect_objects(e: usize) -> Vec<u32> {
 /// and the name lists the screens show.
 pub fn scenario_list_state(out: &mut Vec<String>) {
     let m = x::sm();
-    for (i, &t) in sm_list(ScenarioElementKind::Triggers).iter().enumerate() {
-        let mut s =
-            format!("  trigger {i} {} id {} c", ht(O::TriggerName, t, 0), num(with_trigger_fields(t, |f| f.mID)));
-        for k in 0..h(O::TriggerConditionCount, t, &[]) {
-            s += &format!(" {}", num(condition_entry(h(O::TriggerConditionAt, t, &[k]) as usize).mValue));
+    ee_sim::scenario::store::current_lists(|lists| {
+        for i in 0..lists.list(ScenarioElementKind::Triggers).len() {
+            let trigger = lists.trigger(i).expect("live trigger");
+            let name = trigger.mName.bytes_vec();
+            let mut s = format!("  trigger {i} {} id {} c", String::from_utf8_lossy(&name), num(trigger.mFields.mID));
+            for k in 0..trigger.mConditions.items.len() {
+                let c = lists.trigger_condition(i, k).expect("live condition entry");
+                s += &format!(" {}", num(c.mValue));
+            }
+            s += " e";
+            for k in 0..trigger.mEffects.items.len() {
+                let e = lists.trigger_effect(i, k).expect("live effect entry");
+                s += &format!(" {}", num(e.mEffectIndex));
+            }
+            out.push(s);
         }
-        s += " e";
-        for k in 0..h(O::TriggerEffectCount, t, &[]) {
-            s += &format!(" {}", num(effect_entry(h(O::TriggerEffectAt, t, &[k]) as usize).mEffectIndex));
-        }
-        out.push(s);
-    }
+    });
     // (each name read before its element's fields are borrowed: the store takes no nested access)
     for (i, &c) in sm_list(ScenarioElementKind::Conditions).iter().enumerate() {
         let name = ht(O::ConditionName, c, 0);
@@ -1794,30 +1780,32 @@ fn sub_selection(k: u32) -> (i32, bool) {
 /// condition, operator) and effects (delay, effect, operator).
 pub fn trigger_digest(out: &mut Vec<String>) {
     let (selection, has) = sub_selection(0); // kSETriggerScreenTrigger
-    let t = h(O::SmGetTrigger, x::sm(), &[selection as i64]) as usize;
     out.push(format!("  trigger selection={selection} has={}", has as i32));
-    if t == 0 {
-        out.push("  trigger none".into());
-        return;
-    }
-    let mut conditions = String::new();
-    for i in 0..h(O::TriggerGetConditionCount, t, &[]) {
-        let c = condition_entry(h(O::TriggerGetConditionAt, t, &[i]) as usize);
-        conditions += &format!(
-            "{}{}{}/{}",
-            if i == 0 { "" } else { "," },
-            if c.mIsNot { "!" } else { "" },
-            c.mValue,
-            c.mOperator
-        );
-    }
-    let mut effects = String::new();
-    for i in 0..h(O::TriggerGetEffectCount, t, &[]) {
-        let e = effect_entry(h(O::TriggerGetEffectAt, t, &[i]) as usize);
-        effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
-    }
-    let (name, text) = (ht(O::TriggerName, t, 0), ht(O::TriggerText, t, 0));
-    with_trigger_fields(t, |f| {
+    ee_sim::scenario::store::current_lists(|lists| {
+        let index = selection as u32 as usize;
+        let Some(trigger) = lists.trigger(index) else {
+            out.push("  trigger none".into());
+            return;
+        };
+        let mut conditions = String::new();
+        for i in 0..trigger.mConditions.items.len() {
+            let c = lists.trigger_condition(index, i).expect("live condition entry");
+            conditions += &format!(
+                "{}{}{}/{}",
+                if i == 0 { "" } else { "," },
+                if c.mIsNot { "!" } else { "" },
+                c.mValue,
+                c.mOperator
+            );
+        }
+        let mut effects = String::new();
+        for i in 0..trigger.mEffects.items.len() {
+            let e = lists.trigger_effect(index, i).expect("live effect entry");
+            effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
+        }
+        let name = String::from_utf8_lossy(&trigger.mName.bytes_vec()).into_owned();
+        let text = String::from_utf8_lossy(&trigger.mText.bytes_vec()).into_owned();
+        let f = &trigger.mFields;
         out.push(format!(
             "  trigger '{}' text='{}' on={} duration={} looping={} cinematic={} conditions={conditions} effects={effects}",
             name,
