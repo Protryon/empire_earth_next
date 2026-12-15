@@ -709,8 +709,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
         })
     }
-    fn append_goal_copy(&mut self, unit: u64, (goal, index): (u64, usize)) {
-        crate::units::goals::append_copy(unit, index, goal);
+    fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
+        crate::units::goals::append_copy(unit, entry);
     }
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64)) {
         let (goal, queue) = entry;

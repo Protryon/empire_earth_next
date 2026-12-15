@@ -34,6 +34,13 @@ pub struct GoalTimer {
     pub started: bool,
 }
 
+/// A pending goal associated with one of the unit's queues.
+#[derive(Clone, Copy)]
+pub struct QueueEntry {
+    pub index: usize,
+    pub goal: u64,
+}
+
 /// The goal world the queue calls (goal_obj.rs; a fake in the tests).
 pub trait GoalWorld {
     /// `inGoal->Clone()`: the copy's handle
@@ -41,7 +48,7 @@ pub trait GoalWorld {
     /// `inGoal->SetOwner(inUnit)`
     fn set_owner(&mut self, goal: u64, unit: u64);
     /// Insert before calling the owner, so even a reentrant callback sees the new front.
-    fn insert_front(&mut self, unit: u64, index: usize, goal: u64) {
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
         if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit(unit) {
             self.set_owner(goal, owner);
         }
@@ -60,7 +67,7 @@ impl GoalWorld for Goals {
     fn set_owner(&mut self, goal: u64, unit: u64) {
         goal_obj::invoke(goal, GoalAction::SetOwner, (unit, 0));
     }
-    fn insert_front(&mut self, unit: u64, index: usize, goal: u64) {
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
         add_goal(unit, index, 0, goal);
     }
     fn delete(&mut self, goal: u64) {
@@ -276,7 +283,7 @@ impl InsertGoal {
 }
 
 #[cfg(not(test))]
-pub(super) fn append_copy(unit: u64, index: usize, goal: u64) {
+pub(super) fn append_copy(unit: u64, QueueEntry { index, goal }: QueueEntry) {
     InsertGoal { index, insertion: Insertion::Copied, goal }.run(unit);
 }
 
@@ -774,7 +781,7 @@ fn update_links(unit: u64, change: LinkUpdate) -> Option<Front> {
     prepare_front(unit, 0, QueueCheck::Relink(change)).flatten()
 }
 
-pub(super) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
+pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
     update_links_in(world, unit, LinkUpdate::Both)
 }
 
@@ -802,7 +809,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             front = next;
         }
     }
-    w.insert_front(unit, index, goal);
+    w.insert_front(unit, QueueEntry { index, goal });
     update_links(unit, LinkUpdate::Install { goal, main: index == 0 });
 }
 
@@ -829,15 +836,15 @@ pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
 
 /// Completes ownership callbacks before the caller refreshes the live links.
 #[cfg(not(test))]
-pub(crate) fn append_and_set_owner(unit: u64, goal: u64, index: u32) -> bool {
-    InsertGoal { index: index as usize, insertion: Insertion::At(usize::MAX), goal }.run(unit)
+pub(crate) fn append_and_set_owner(unit: u64, QueueEntry { index, goal }: QueueEntry) -> bool {
+    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run(unit)
 }
 
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
 pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
-    if append_and_set_owner(unit, goal, index) {
+    if append_and_set_owner(unit, QueueEntry { index: index as usize, goal }) {
         refresh_both(unit);
     }
 }

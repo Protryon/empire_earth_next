@@ -691,8 +691,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             },
         )
     }
-    fn append_goal_copy(&mut self, unit: u64, entry: (u64, usize)) {
-        let (goal, queue) = entry;
+    fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
+        let crate::units::goals::QueueEntry { goal, index: queue } = entry;
         self.record(Trace::QueuePushGoal, unit, goal, queue as i64, 0, &mut [0.0; 4]);
         self.record(Trace::GoalSetQueueOwner, unit, goal, queue as i64, 0, &mut [0.0; 4]);
     }
