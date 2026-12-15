@@ -1151,7 +1151,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(&session.camera, 0) == 0
+        || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
     {
         crate::gamecpp::camera_host::update(&session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
