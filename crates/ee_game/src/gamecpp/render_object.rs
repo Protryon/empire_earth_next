@@ -339,7 +339,7 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
             }
             RoCmd::EffectQueuesFill(p, count) => {
                 crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(scope.token(), p, count)
+                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(scope.effects(), p, count)
                 });
                 0
             }
@@ -843,13 +843,14 @@ impl FillHost for GameFill<'_> {
         let ru = list_unit(out);
         let cx = &self.complex_rec(unit).complex;
         let object = Gobj(ru.head.source as usize);
-        let turrets = object.num_parts();
-        ru.turret_angles.resize(turrets, 0.0);
-        ru.turret_models.resize(turrets, None);
-        for i in 0..turrets {
-            ru.turret_angles[i] = cx.mTurretAngles[i];
-            ru.turret_models[i] = object.turret_model(i);
-        }
+        object.with_parts(&self.0.shared.graphics, |parts| {
+            ru.turret_angles.resize(parts.turrets.len(), 0.0);
+            ru.turret_models.resize(parts.turrets.len(), None);
+            for (i, part) in parts.turrets.iter().enumerate() {
+                ru.turret_angles[i] = cx.mTurretAngles[i];
+                ru.turret_models[i] = part.mModel;
+            }
+        });
         let orbitals = cx.mOrbitals.len();
         ru.orbital_angles.resize(orbitals, 0.0);
         ru.orbital_models.resize(orbitals, None);

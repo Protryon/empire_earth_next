@@ -65,6 +65,7 @@ fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
 }
 
 struct World {
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     token: ee_sim::world::WorldRead,
     unit_ids: Vec<ee_sim::ids::UnitId>,
     unit_handles: Vec<u64>,
@@ -196,6 +197,7 @@ fn world(kind: i32) -> World {
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
+        session: ee_sim::world::game_hooks::shared(),
         token: ee_sim::world::WorldRead::begin(),
         unit_ids,
         unit_handles,
@@ -237,7 +239,11 @@ fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
     Ask {
         context: std::ptr::null_mut(),
         refs: r,
-        unit: EffectUnit { token: &w.token, handle: w.unit_handles[unit], id: Some(w.unit_ids[unit]) },
+        unit: EffectUnit {
+            token: EffectScope { world: &w.token, session: &w.session },
+            handle: w.unit_handles[unit],
+            id: Some(w.unit_ids[unit]),
+        },
     }
 }
 
@@ -255,9 +261,10 @@ fn the_kept_objects_members_and_records() {
     assert!(a.loops(3) && !a.loops(2));
     assert_eq!(a.orbital_count(), 1);
     assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
-    assert_eq!(Gobj(w.graphic).num_parts(), 2);
-    assert_eq!(Gobj(w.graphic).find_turret_part(h(0x8200)), (0, Some(1)));
-    assert_eq!(Gobj(w.graphic).find_turret_part(h(0x8300)), (3, None));
+    let graphics = &w.session.graphics;
+    assert_eq!(Gobj(w.graphic).turret_part(graphics, || h(0x8200).unwrap()), Some(Some(1)));
+    assert_eq!(Gobj(w.graphic).turret_part(graphics, || h(0x8300).unwrap()), Some(None));
+    assert_eq!(Gobj(0).turret_part(graphics, || unreachable!()), None);
     assert_eq!(a.default_point(), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
 }
 
@@ -267,10 +274,11 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     let handle = w.unit_handles[0];
     let stale = ee_sim::ids::UnitId::from_parts(u32::MAX - 1, 9);
     for id in [Some(w.unit_ids[0]), None, Some(stale), Some(w.unit_ids[1])] {
-        let unit = EffectUnit { token: &w.token, handle, id };
+        let unit = EffectUnit { token: EffectScope { world: &w.token, session: &w.session }, handle, id };
         assert_eq!(unit.read(|_, u| u.unit_id()), Some(w.unit_ids[0]));
     }
-    let missing = EffectUnit { token: &w.token, handle: 0, id: Some(w.unit_ids[0]) };
+    let missing =
+        EffectUnit { token: EffectScope { world: &w.token, session: &w.session }, handle: 0, id: Some(w.unit_ids[0]) };
     assert!(missing.with_views(|v| v.source().is_none()));
 }
 
@@ -278,7 +286,11 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
 fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
     let w = world(0x40);
     let id = w.unit_ids[0];
-    let unit = EffectUnit { token: &w.token, handle: w.unit_handles[0], id: Some(id) };
+    let unit = EffectUnit {
+        token: EffectScope { world: &w.token, session: &w.session },
+        handle: w.unit_handles[0],
+        id: Some(id),
+    };
     let before = unit.read(|_, u| u.hit_points());
     ee_sim::world::game_hooks::with_world_mut(|world| {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints += 1;

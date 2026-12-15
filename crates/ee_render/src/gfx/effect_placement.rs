@@ -6,6 +6,7 @@
 //! Simulation code (called from the physics models and the units' update, RUST_PLAN 2.1): the effects' random numbers
 //! are drawn in the original's order and count; the same f32 operations in order.
 
+use crate::gfx::effect_reads::EffectScope;
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
@@ -27,7 +28,7 @@ pub struct EeGfxDecalEffect {
 
 /// The C++'s answers (`context`: none).
 pub struct EeGfxDecalHost<'a> {
-    pub(super) token: &'a ee_sim::world::WorldRead,
+    pub(super) token: EffectScope<'a>,
     pub context: *mut c_void,
     /// a graphic effect's numbers (`EEGraphicEffect*`)
     pub effect: fn(context: *mut c_void, effect: *mut c_void) -> EeGfxDecalEffect,
