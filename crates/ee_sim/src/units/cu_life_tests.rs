@@ -676,3 +676,33 @@ fn copy_dispatch_uses_live_kinds_before_animation() {
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(0));
     assert_eq!(w.units().get(id).unwrap().complex.mProjectileStart.x, 9.0);
 }
+
+#[test]
+fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generation() {
+    use crate::units::{cu_small::ModelPlacement, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    let old = crate::geom::model_handle::ModelHandle::from_raw(1 << 32 | 9);
+    unit.physical_model.model = old;
+    unit.physical_model.frame = 4;
+    unit.physical_model.scale = 0.5;
+    unit.physical_model.location.m[1][3] = -55.;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let reset = ResetModel::begin(UnitStep::new(&mut world, handle, false), Default::default(), false).unwrap();
+    assert_eq!(reset.previous, old);
+    assert_eq!(world.units().get(key).unwrap().physical_model.model, old);
+    assert!(matches!(reset.finish(&mut world, ModelPlacement::cleared(), 2), QueueCleanup::Done));
+    let u = world.units().get(key).unwrap();
+    assert!(u.physical_model.model.is_none());
+    assert_eq!(u.physical_model.frame, 0);
+    assert_eq!(u.physical_model.scale, 1.);
+    assert_eq!(u.physical_model.location.m, ee_base::math::types::GeTransformation::default().m);
+    assert_eq!(u.goal_queues().len(), 2);
+    world.units_mut().remove(key);
+    let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(other).unwrap().physical_model.model = old;
+    assert!(matches!(reset.finish(&mut world, ModelPlacement::cleared(), 2), QueueCleanup::Done));
+    let next = world.units().get(other).unwrap();
+    assert_eq!(next.physical_model.model, old);
+    assert!(next.goal_queues().is_empty());
+}

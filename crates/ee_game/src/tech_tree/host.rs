@@ -90,7 +90,7 @@ fn media(player: P, what: Media, id: i32, load: bool) {
 /// group panel refreshed.
 pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) {
     let tree = tree as P;
-    let current = crate::gamecpp::records::PlayerRoster::capture().current();
+    let current = crate::gamecpp::records::PublishedWorld::capture().current();
     if current == 0 || load::player_index(tree) as i64 != ob::player_id(current) {
         return;
     }
@@ -138,15 +138,7 @@ impl TechGame for Game {
     }
     #[cfg(not(test))]
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
-        let tree = tree.to_raw() as P;
-        let (index, player) = (load::player_index(tree), load::player_pointer(tree));
-        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
-            event,
-            index,
-            id,
-            player as u64,
-            crate::gamecpp::records::unit_handle_opt(unit) as u64,
-        );
+        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(tree, event, id, unit);
     }
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
@@ -177,7 +169,7 @@ impl TechGame for Game {
         ee_sim::scenario::event_native::set_events_enabled(enabled);
     }
     fn is_local(&self, tree: TechTreeId) -> bool {
-        let roster = crate::gamecpp::records::PlayerRoster::capture();
+        let roster = crate::gamecpp::records::PublishedWorld::capture();
         roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()
     }
     fn show_epoch_name(&self, tree: TechTreeId, id: i32) {

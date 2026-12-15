@@ -131,7 +131,6 @@ pub mod game {
     use super::*;
     use crate::astar::objects;
     use crate::units::rec::MapSource;
-    use crate::world::UnitView;
     use ee_base::math::types::Ge3DPoint;
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
@@ -557,52 +556,40 @@ pub mod game {
     /// map's unit regions, each region's units from its last.
     fn units_in_rect(rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
         let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-        // The rectangle filter needs only continent bounds, not the map's side length.
-        let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
-        let candidates = crate::cp::cp_world(|w| {
-            let regions = w.map()?.unit_regions_ref()?;
-            let (l, tp, r, b) = regions.rect(left, top, right, bottom);
-            let mut out = Vec::new();
-            for rx in l..=r {
-                for ry in tp..=b {
-                    let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
-                    for &u in region.iter().rev() {
-                        let Some(v) = UnitView::from_world_handle(w, u) else { continue };
-                        let (x, y) = v.tile_xy();
-                        if x < i64::from(left) || x > i64::from(right) || y < i64::from(top) || y > i64::from(bottom) {
-                            continue;
-                        }
-                        let c = v.class_in(w);
-                        let f = FilterUnit {
-                            on_map: (x as u32) < width && (y as u32) < height,
-                            domains: c.map_or(0, |c| c.domains()),
-                            unit_type: c.map_or(0, |c| c.unit_type()) as u32,
-                            category: c.map_or(0, |c| c.category()) as u32,
-                            player_id: v.player_in(w).map_or(0, |p| p.id()),
-                            hit_points: v.hit_points() as i32,
-                        };
-                        // Keep continent queries outside this borrow (they may
-                        // enter the area store), but retain the movement count.
-                        let waypoints = if moving { v.waypoint_count() as i64 } else { 0 };
-                        out.push((u, x, y, f, waypoints));
-                    }
-                }
-            }
-            Some(out)
-        });
+        let Some(cm) = crate::astar::world_view::cm() else { return Vec::new() };
         let mut units = Vec::new();
-        for (u, x, y, f, waypoints) in candidates.unwrap_or_default() {
-            let unit_continent = || {
-                crate::astar::world_view::cm().map_or(0, |r| {
-                    if (x as u32) < r.width && (y as u32) < r.height {
-                        r.continent_id_at(x as i32, y as i32)
-                    } else {
-                        0
-                    }
-                })
-            };
-            if herd_filter(huntable, moving, continent, &f, unit_continent, || waypoints) {
-                units.push(u);
+        let mut pending = Vec::new();
+        crate::cp::place_world::Terrain::read(|grid| {
+            grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+                let c = v.class_in(w);
+                let facts = FilterUnit {
+                    on_map: (x as u32) < cm.width && (y as u32) < cm.height,
+                    domains: c.map_or(0, |c| c.domains()),
+                    unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+                    category: c.map_or(0, |c| c.category()) as u32,
+                    player_id: v.player_in(w).map_or(0, |p| p.id()),
+                    hit_points: v.hit_points() as i32,
+                };
+                // Without the grid, continent tests consult the area store and
+                // emit hull notes. Keep that entire ordered pass outside World.
+                if continent != 0 && cm.continent_ids.is_none() {
+                    let waypoints = if moving { v.waypoint_count() as i64 } else { 0 };
+                    pending.push((v.handle(), x, y, facts, waypoints));
+                } else if herd_filter(
+                    huntable,
+                    moving,
+                    continent,
+                    &facts,
+                    || cm.grid_continent_id(x, y).unwrap_or_default(),
+                    || v.waypoint_count() as i64,
+                ) {
+                    units.push(v.handle());
+                }
+            })
+        });
+        for (unit, x, y, facts, waypoints) in pending {
+            if herd_filter(huntable, moving, continent, &facts, || cm.continent_id_at(x, y), || waypoints) {
+                units.push(unit);
             }
         }
         units

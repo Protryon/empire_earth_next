@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
         assert_eq!(state_to_world(), 2);
-        assert_eq!(teams::all(), vec![vec![1, 2], vec![3], vec![4, 5]]);
+        assert_eq!(teams::save_snapshot().0, vec![vec![1, 2], vec![3], vec![4, 5]]);
         state_clear();
         assert_eq!(state_to_world(), 0);
         // a reused address starts empty; old helpers are dropped past the kept count

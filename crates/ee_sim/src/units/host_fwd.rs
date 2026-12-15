@@ -182,11 +182,6 @@ pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
     crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Transform(m));
 }
 
-/// `unit->mPhysicalModel.GetModel()`.
-pub(crate) fn unit_pm_model(unit: u64) -> Option<crate::geom::model_handle::ModelHandle> {
-    with_unit(unit, |u| u.physical_model.model).flatten()
-}
-
 /// `unit->mPhysicalModel.GetModel() != NULL`: a GE model or a built model's bounds (the farm's ground).
 pub(crate) fn unit_has_model(unit: u64) -> bool {
     with_unit(unit, |u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()).unwrap_or(false)
@@ -272,11 +267,6 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
         [m[0][3], m[1][3], m[2][3]]
     })
     .unwrap_or([0.0; 3])
-}
-
-/// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
-pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, |w, _, u| super::uu_cases::unit_position_in(w, u)).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -481,17 +471,11 @@ pub(crate) fn map_size(b: i64) -> u32 {
 }
 
 fn set_unit_pm_model(unit: u64, model: Option<crate::geom::model_handle::ModelHandle>) {
-    let Some(mut cur) = with_unit(unit, |u| u.physical_model.model) else {
+    let Some(cur) = with_unit(unit, |u| u.physical_model.model) else {
         return;
     };
-    // Run outside `with_unit_mut` because dereferencing the old model may destroy it and remove its
-    // collision entry from `World::collision_mut()`.
-    let collision_id = crate::world::game_hooks::shared().models.set_placed_model(&mut cur, model);
-    with_unit_mut(unit, |u| {
-        u.physical_model.model = cur;
-        u.physical_model.collision_model = collision_id;
-        u.physical_model.built_volumes = None;
-    });
+    let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+    with_unit_mut(unit, |u| placement.install(u));
 }
 fn unit_sound(unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
     with_unit(unit, |u| u.complex.mSound).flatten()
@@ -531,21 +515,6 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
         unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
-    }
-}
-
-/// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
-pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
-    let u = crate::units::world_save::loaded_ghost(id);
-    let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-    let ok = with_unit(u, |unit| {
-        kinds[unit.rts.mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0
-    })
-    .unwrap_or(false);
-    if ok {
-        u
-    } else {
-        0
     }
 }
 

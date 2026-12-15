@@ -11,6 +11,7 @@
 use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
+pub(crate) use crate::world::unit::UnitKey;
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
@@ -101,28 +102,6 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 /// the mComplexUnit link to a different part of a multi-part unit.
 pub(crate) fn write_complex(unit: u64, edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
     with_unit_mut(unit, |u| edit(&mut u.complex));
-}
-
-/// A runtime handle or a retained generation. Neither is a serialized unit ID.
-pub(crate) enum UnitKey {
-    Handle(u64),
-    Id(crate::ids::UnitId),
-}
-
-impl From<u64> for UnitKey {
-    fn from(handle: u64) -> Self {
-        Self::Handle(handle)
-    }
-}
-
-impl UnitKey {
-    fn resolve(self, world: &crate::World) -> Option<(crate::ids::UnitId, &Unit)> {
-        let id = match self {
-            Self::Handle(handle) => world.units().id_of_handle(handle)?,
-            Self::Id(id) => id,
-        };
-        Some((id, world.units().get(id)?))
-    }
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read

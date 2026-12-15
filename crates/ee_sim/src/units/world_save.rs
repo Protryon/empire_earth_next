@@ -19,6 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::active::StepList;
+use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
 
 const OK: i32 = 0;
@@ -851,59 +852,65 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
     }
 }
 
+/// Classify the initialized object, not the saved format's complex flag.
+/// Old saves may encode a simple resource as a complex ghost.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct GhostHandle {
+    pub unit: u64,
+    pub complex: u64,
+}
+impl GhostHandle {
+    fn new(unit: u64, u: &crate::world::Unit) -> Self {
+        use super::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
+        let complex = object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
+        Self { unit, complex: if complex { unit } else { 0 } }
+    }
+}
+
 /// Restore the saved fields after initialization has run. A used-up resource
 /// keeps its tile for terrain queries without joining the tile's chain.
-fn restore_ghost(world: &mut crate::World, unit: u64, g: &EeUnitsWorldGhost) {
-    let tile = world.map().map(|map| {
-        map.tile(i64::from(g.tile_x), i64::from(g.tile_y))
-            .map(|_| crate::ids::TilePos::new(g.tile_x as u16, g.tile_y as u16))
-    });
-    let u = world.units_mut().get_by_handle_mut(unit).expect("new ghost unit");
-    if g.is_complex {
-        u.complex.mIsBuilt = g.is_built;
-        u.physical_model.location.m = g.placement;
-    } else if let Some(tile) = tile {
-        u.rts.mTile = tile;
-    }
-    u.rts.mUnitID = g.id;
-    u.unit.mHitPoints = g.hit_points;
-    u.rts.mTileX = g.tile_x;
-    u.rts.mTileY = g.tile_y;
-    if g.resource_type != u32::MAX {
-        u.unit.mResourceType = g.resource_type;
-        u.unit.mResourceAmount = g.resource_amount;
-    }
-    u.rts.mIsValid = false;
-    if g.id != u32::MAX {
-        world.unit_ids.register(g.id, unit as usize);
-    }
-    world.world_save_ghosts.made.push(unit as usize);
-}
-
-fn made_ghost(world: &crate::World, id: u32) -> Option<u64> {
-    world
-        .world_save_ghosts
-        .made
-        .iter()
-        .copied()
-        .map(|handle| handle as u64)
-        .find(|&handle| world.units().get_by_handle(handle).is_some_and(|u| u.rts.mUnitID == id))
-}
-
-/// Reuse a ghost on all subsequent references. Resolving the class and player
-/// must use the loading world's roster, including players pending installation.
-/// Constructors reenter the world, so release the borrow before calling them.
-#[cfg(not(test))]
-pub(super) fn loaded_ghost(id: u32) -> u64 {
-    use super::{eu_more, u12a_small};
-    enum Ghost {
-        Existing(u64),
-        Create(EeUnitsWorldGhost, u64, u64),
-    }
-    let request = crate::world::game_hooks::with_world(|w| {
-        if let Some(unit) = made_ghost(w, id) {
-            return Some(Ghost::Existing(unit));
+impl RecordUpdate for EeUnitsWorldGhost {
+    type Output = GhostHandle;
+    fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
+        let g = self;
+        let tile = world.map().map(|map| {
+            map.tile(i64::from(g.tile_x), i64::from(g.tile_y))
+                .map(|_| crate::ids::TilePos::new(g.tile_x as u16, g.tile_y as u16))
+        });
+        let u = world.units_mut().get_by_handle_mut(unit).expect("new ghost unit");
+        if g.is_complex {
+            u.complex.mIsBuilt = g.is_built;
+            u.physical_model.location.m = g.placement;
+        } else if let Some(tile) = tile {
+            u.rts.mTile = tile;
         }
+        u.rts.mUnitID = g.id;
+        u.unit.mHitPoints = g.hit_points;
+        u.rts.mTileX = g.tile_x;
+        u.rts.mTileY = g.tile_y;
+        if g.resource_type != u32::MAX {
+            u.unit.mResourceType = g.resource_type;
+            u.unit.mResourceAmount = g.resource_amount;
+        }
+        u.rts.mIsValid = false;
+        let restored = GhostHandle::new(unit, u);
+        if g.id != u32::MAX {
+            world.unit_ids.register(g.id, unit as usize);
+        }
+        world.world_save_ghosts.made.push(unit as usize);
+        restored
+    }
+}
+
+pub(super) struct GhostInit {
+    pub record: EeUnitsWorldGhost,
+    class: u64,
+    player: u64,
+}
+
+impl GhostInit {
+    /// Resolve against the loading roster, including players pending installation.
+    fn lookup(w: &crate::World, id: u32) -> Option<Self> {
         let ghost = w.world_save_ghosts.records.iter().find(|r| r.id == id)?;
         let class = w.unit_classes().handle_at(ghost.unit_type as usize)?;
         let view = crate::world::WorldView::from_world(w)?;
@@ -911,22 +918,55 @@ pub(super) fn loaded_ghost(id: u32) -> u64 {
             return None;
         }
         let player = *view.rts().get().mPlayers.get(ghost.player as usize)? as u64;
-        (class != 0 && player != 0).then_some(Ghost::Create(*ghost, class, player))
-    });
-    let (g, class, player) = match request {
-        None => return 0,
-        Some(Ghost::Existing(unit)) => return unit,
-        Some(Ghost::Create(g, class, player)) => (g, class, player),
-    };
-    let unit = if g.is_complex {
-        let unit = u12a_small::game::create_unit();
-        eu_more::init_complex(&mut eu_more::game::Game, unit, class, player);
-        unit
-    } else {
-        eu_more::game::create_unit(class, [-10000; 2], player)
-    };
-    crate::world::game_hooks::with_world_mut(|w| restore_ghost(w, unit, &g));
-    unit
+        Self::new(*ghost, class, player)
+    }
+
+    fn new(record: EeUnitsWorldGhost, class: u64, player: u64) -> Option<Self> {
+        (class != 0 && player != 0).then_some(Self { record, class, player })
+    }
+
+    /// Constructors reenter the world. Only the saved values survive the borrow.
+    #[cfg(not(test))]
+    pub(super) fn create(&self) -> u64 {
+        use super::{eu_more, u12a_small};
+        if self.record.is_complex {
+            let unit = u12a_small::game::create_unit();
+            eu_more::init_complex(&mut eu_more::game::Game, unit, self.class, self.player);
+            unit
+        } else {
+            eu_more::game::create_unit(self.class, [-10000; 2], self.player)
+        }
+    }
+}
+
+pub(super) enum GhostRequest {
+    Ready(GhostHandle),
+    Create(GhostInit),
+}
+
+pub(super) fn request_ghost(world: &crate::World, id: u32) -> GhostRequest {
+    for &handle in &world.world_save_ghosts.made {
+        if let Some(u) = world.units().get_by_handle(handle as u64) {
+            if u.rts.mUnitID == id {
+                return GhostRequest::Ready(GhostHandle::new(handle as u64, u));
+            }
+        }
+    }
+    match GhostInit::lookup(world, id) {
+        Some(init) => GhostRequest::Create(init),
+        None => GhostRequest::Ready(GhostHandle::default()),
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn loaded_ghost(id: u32) -> GhostHandle {
+    match crate::world::game_hooks::with_world(|w| request_ghost(w, id)) {
+        GhostRequest::Ready(ghost) => ghost,
+        GhostRequest::Create(init) => {
+            let unit = init.create();
+            init.record.commit(unit)
+        }
+    }
 }
 
 #[cfg(test)]

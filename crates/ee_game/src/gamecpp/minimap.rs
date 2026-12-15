@@ -20,19 +20,7 @@ use ee_sim::terrain::TerrainField;
 
 use super::P;
 
-fn pack_player_color_kind(pl: P, shade: bool) -> u16 {
-    let o = super::pobj(pl);
-    let c = if shade { o.mShadeColor } else { o.mColor };
-    pack_a4r4g4b4(c)
-}
-
-fn pack_player_shade(pl: P) -> u16 {
-    pack_player_color_kind(pl, true)
-}
-
-fn pack_player_color(pl: P) -> u16 {
-    pack_player_color_kind(pl, false)
-}
+use super::records::PublishedWorld;
 
 fn item(handle: P, dot: Dot) -> EeAppMiniMapItem {
     super::records::read_unit(super::records::UnitKey::Handle(handle), |world, unit| Snapshot::read(world, unit, dot))
@@ -48,13 +36,16 @@ fn tile_sight(visibility: u32, all: bool) -> TileSight {
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
 struct MiniMapIoHost {
     /// the world's map (its terrain, and its terrain render state's colour table); 0 outside a game
-    map: usize,
+    map: P,
+    player: P,
 }
 
 impl MiniMapIoHost {
     fn new() -> Self {
-        let map = super::map::world_map();
-        Self { map }
+        // The tile walk cannot replace the world. Reacquire both handles on
+        // each pass so a player change or a map reload takes effect together.
+        let world = PublishedWorld::capture();
+        Self { map: world.map, player: world.current() }
     }
 
     fn terrain(&self) -> &TerrainField {
@@ -64,15 +55,15 @@ impl MiniMapIoHost {
 
 impl CellVisibility for MiniMapIoHost {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
-        let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+        let player = self.player;
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
         tile == 0 || super::map::tile_seen_by(tile, player) || crate::sim_world::shared().camera.free()
     }
 }
 impl MiniMapHost for MiniMapIoHost {
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
-        let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+        let player = self.player;
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
         if tile == 0 {
             return None;
         }
@@ -80,8 +71,8 @@ impl MiniMapHost for MiniMapIoHost {
         Some(tile_sight(visibility, sees_all || crate::sim_world::shared().camera.free()))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
-        let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+        let player = self.player;
+        let tile = super::map::map_tile(self.map, i64::from(x), i64::from(y));
         if tile == 0 {
             return;
         }
@@ -149,15 +140,15 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
 }
 
 pub fn ee_gamecpp_minimap_redraw() {
-    let map = super::map::world_map();
-    if map == 0 {
+    let mut host = MiniMapIoHost::new();
+    if host.map == 0 {
         return;
     }
-    let r = *super::map::rts(map);
+    let r = *super::map::rts(host.map);
     with_map_mut(|map| {
         map.layers.width = r.mL195614;
         map.layers.height = r.mL195610;
-        map.layers.redraw(&mut MiniMapIoHost::new());
+        map.layers.redraw(&mut host);
     });
 }
 
@@ -165,10 +156,11 @@ pub fn ee_gamecpp_minimap_redraw() {
 pub fn ee_gamecpp_minimap_recolor() {
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
-    let players = super::map::num_players() as u32;
-    for i in 0..players as usize {
-        units[i] = pack_player_color(crate::gamecpp::records::g_player(i));
-        colors[i] = pack_player_shade(crate::gamecpp::records::g_player(i));
+    let world = PublishedWorld::capture();
+    for i in 0..world.count as usize {
+        let player = super::pobj(world.at(i as i64));
+        units[i] = pack_a4r4g4b4(player.mColor);
+        colors[i] = pack_a4r4g4b4(player.mShadeColor);
     }
     with_map_mut(|map| map.layers.recolor(&units, &colors));
 }
