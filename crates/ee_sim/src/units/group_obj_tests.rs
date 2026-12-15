@@ -85,9 +85,28 @@ impl World {
     }
 }
 
-impl GroupHost for World {
-    fn unit(&mut self, unit: u64) -> GroupUnit {
+impl GroupRecords for World {
+    fn class_count(&self) -> u64 {
+        2
+    }
+    fn player_upgrades(&self, _player: u64) -> &[u64] {
+        &[0, 0x900]
+    }
+    fn current_selection(&self) -> Option<(u64, u64)> {
+        (self.current != 0).then_some((self.current, self.selected))
+    }
+    fn upgrade_values(&self, _upgrade: u64) -> (i32, i32, i32, i64) {
+        self.upgrade_values
+    }
+    fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
+    }
+}
+
+impl GroupHost for World {
+    type Records = Self;
+    fn inspect<R>(&self, read: impl FnOnce(&crate::world::group::Groups, &Self::Records) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| read(world.groups(), self))
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -222,9 +241,6 @@ impl GroupHost for World {
     }
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
-    }
-    fn current_selection(&mut self) -> Option<(u64, u64)> {
-        (self.current != 0).then_some((self.current, self.selected))
     }
     fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
         self.slot_reads += 1;
@@ -795,15 +811,6 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
 }
 
 impl crate::units::selection::UpgradesHost for World {
-    fn class_count(&mut self) -> u64 {
-        1
-    }
-    fn upgrade(&mut self, _player: u64, _class: u64) -> u64 {
-        0x900
-    }
-    fn upgrade_values(&mut self, _upgrade: u64) -> (i32, i32, i32, i64) {
-        self.upgrade_values
-    }
     fn init_upgrade(&mut self, _upgrade: u64) {
         self.upgrade_values = (20, 30, 0, 7);
     }
