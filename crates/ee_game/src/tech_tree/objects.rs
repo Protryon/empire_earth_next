@@ -134,6 +134,7 @@ pub(crate) fn unit_class(node: TechNodeId, i: usize) -> i32 {
 }
 
 /// The database's global tech tree (`gTechTree`, owned by the world's tech store).
+#[cfg(not(test))]
 pub(crate) fn global_tree() -> P {
     store::global_tree().to_raw() as P
 }

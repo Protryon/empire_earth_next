@@ -90,15 +90,10 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 }
 
 /// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
+#[cfg(not(test))]
 pub(crate) fn random_long(min: i32, max: i32) -> i32 {
-    #[cfg(not(test))]
-    {
-        let physics = super::globals::get!(gPhysics) as *mut c_void;
-        // SAFETY: the live physics
-        crate::rts::physics::physics_random_range(physics as usize, (min, max))
-    }
-    #[cfg(test)]
-    unreachable!("GetRandom({min}, {max}): no physics in the tests")
+    let physics = super::globals::get!(gPhysics) as *mut c_void;
+    crate::rts::physics::physics_random_range(physics as usize, (min, max))
 }
 
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
