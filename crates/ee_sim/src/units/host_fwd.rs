@@ -382,11 +382,6 @@ fn continent_by_id(id: u16) -> u64 {
     })
 }
 
-/// `gWorld.GetResourceUsers(unit)` creates a zero count on first access.
-pub(crate) fn resource_users(unit: u64) -> i32 {
-    crate::units::rec::with_units_mut(|units| units.resource_users(unit) as i32)
-}
-
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
 /// technology: tech tree_objects.rs, as cp town_world.rs reads it)
 pub(super) fn node_kind(unit: u64) -> i32 {

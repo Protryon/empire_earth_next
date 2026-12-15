@@ -1708,8 +1708,20 @@ impl BuildHost for OpHost<'_> {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
     }
-    fn resource_users(&mut self, unit: u64) -> i32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(unit))
+    fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
+        if unit == 0 {
+            return (EeUnitsBuildUnit::default(), 0);
+        }
+        super::step::UnitStep::live(unit, |step| {
+            let view = crate::world::UnitView::from_world_handle(step.world, unit).expect("a unit handle");
+            let fields = build_unit_in(step.world, &view, false);
+            let users = if fields.unit_type == super::gather_world::UNIT_TYPE_FARM {
+                step.world.units_mut().resource_users(unit)
+            } else {
+                0
+            };
+            (fields, users)
+        })
     }
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64 {
         crate::units::goal_calls::gather(arg, resource, storage)
@@ -2249,14 +2261,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         io.i[3] = resource as i64;
         self.call(GoalOp::ResourceOfKind, unit, center, &mut io) as u64
     }
-    fn resource_class(&mut self, class: u64) -> (bool, i32) {
-        read_class(class, |c| (c.tree(), c.unit_class().fields.mAnimalID))
+    fn mine_full(&mut self, player: u64, resource: u64) -> bool {
+        super::step::UnitStep::live(resource, |step| step.mine_full(player))
     }
-    fn mining_limit(&mut self, player: u64) -> i32 {
-        read_player(player, |p| p.player().fields.mMiningLimit)
-    }
-    fn users_of(&mut self, resource: u64) -> u32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(resource)) as u32
+    fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
+        super::step::UnitStep::live(resource, |step| step.open_spot(worker, space))
     }
     fn shuffle_units(&mut self, units: &mut [u64]) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| {
