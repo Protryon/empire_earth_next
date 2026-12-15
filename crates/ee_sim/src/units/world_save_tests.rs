@@ -200,24 +200,33 @@ impl WorldHost for World {
     fn player_count(&self) -> u32 {
         self.players.len() as u32
     }
-    fn player_units(&self, p: u32) -> Vec<u64> {
-        self.players[p as usize].clone()
+    fn player_unit_ids(&self, p: u32) -> Vec<u32> {
+        self.players[p as usize].iter().map(|&handle| self.unit_id(handle)).collect()
     }
-    fn player_unit(&self, p: u32, id: u32) -> u64 {
-        let u = unit(id.into());
-        if self.players[p as usize].contains(&u) {
-            u
-        } else {
-            0
+    fn restore_player_units(&mut self, p: u32, ids: &[u32]) -> bool {
+        let current = &self.players[p as usize];
+        let Ok(order) = crate::units::player_roster::restored_order(
+            current,
+            ids,
+            |id| {
+                let u = unit(id.into());
+                if current.contains(&u) {
+                    u
+                } else {
+                    0
+                }
+            },
+            |u| self.unit_id(u),
+        ) else {
+            return false;
+        };
+        if let Some(order) = order {
+            self.players[p as usize] = order.units;
+            for (bucket, first) in order.heads {
+                self.buckets.insert((p, bucket), first);
+            }
         }
-    }
-    fn set_player_list(&mut self, p: u32, order: &[u64]) {
-        self.players[p as usize] = order.to_vec();
-    }
-    fn set_player_buckets(&mut self, p: u32, heads: &[(usize, u64)]) {
-        for &(bucket, first) in heads {
-            self.buckets.insert((p, bucket), first);
-        }
+        true
     }
 }
 
@@ -431,7 +440,9 @@ fn the_host_protocol_carries_long_lists_whole() {
     let mut w = World { chain: (0..100).map(unit).collect(), players: vec![Vec::new()], ..Default::default() };
     assert_eq!(w.chain(), w.chain.clone());
     let order: Vec<u64> = (0..70).map(unit).collect();
-    w.set_player_list(0, &order);
+    w.players[0] = order.iter().copied().rev().collect();
+    assert!(w.restore_player_units(0, &(0..70).collect::<Vec<_>>()));
+    assert_eq!(w.player_unit_ids(0), (0..70).collect::<Vec<_>>());
     assert_eq!(w.players[0], order);
     w.ghosts = (0..65).map(unit).collect();
     assert_eq!(w.ghosts(), (w.ghosts.clone(), 1));
