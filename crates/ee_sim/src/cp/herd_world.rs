@@ -294,7 +294,8 @@ pub mod game {
             && tile_y != -10000
     }
 
-    pub(crate) struct Game {
+    pub(crate) struct Game<T = ()> {
+        pub(crate) tick: T,
         pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
@@ -311,7 +312,7 @@ pub mod game {
         MapSource::Active(0).read(|_, map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
 
-    impl AreaHost for Game {
+    impl<T> AreaHost for Game<T> {
         fn has_map(&mut self) -> bool {
             MapSource::Active(0).read(|_, _| ()).is_some()
         }
@@ -335,7 +336,7 @@ pub mod game {
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
-    impl HerdHost for Game {
+    impl<T> HerdHost for Game<T> {
         fn this(&self) -> u64 {
             self.herd
         }
@@ -367,9 +368,6 @@ pub mod game {
         }
         fn set_graze(&mut self, u: u64, t: u32) {
             UnitKey::Handle(u).edit(|u| u.complex.mGrazeTime = t)
-        }
-        fn set_grow_time(&mut self, u: u64, t: u32) {
-            UnitKey::Handle(u).edit(|u| u.complex.mGrowTime = t)
         }
         fn set_growth(&mut self, u: u64, growth: f32) {
             crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::default(), u, growth);
@@ -442,18 +440,6 @@ pub mod game {
         fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             units_in_rect(rect, continent, huntable, moving)
         }
-        fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-            let mut next = CirclePlacement::Start(plan, ids);
-            loop {
-                match next.apply() {
-                    std::ops::ControlFlow::Break(result) => return result,
-                    std::ops::ControlFlow::Continue(circle) => {
-                        let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;
-                        next = CirclePlacement::Resume(circle, radius);
-                    }
-                }
-            }
-        }
         fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool {
             stand(u, x, y, members)
         }
@@ -483,14 +469,6 @@ pub mod game {
             let attacker = UnitKey::Handle(u).detach(|u| u.complex.mLastAttacker.take());
             if attacker != 0 {
                 self.dereference(attacker)
-            }
-        }
-        fn release_holder(&mut self, u: u64) {
-            let holder = with_unit(u, |w, u| w.units().handle_of_opt(u.complex.mHolder)).unwrap_or(0);
-            crate::units::cu_world::release_held(&mut crate::units::cu_body::game::Game::default(), holder, u);
-            let holder = UnitKey::Handle(u).detach(|u| u.complex.mHolder.take());
-            if holder != 0 {
-                self.dereference(holder)
             }
         }
         fn held(&mut self, u: u64, index: usize) -> u64 {
@@ -525,9 +503,6 @@ pub mod game {
             let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
             let side = MapSource::Active(0).read(|_, m| m.size() as i32).unwrap_or(0);
             MapSize { width, height, side }
-        }
-        fn birth(&mut self, parent: u64, animal: u64) {
-            birth(parent, animal, self.runtime.time.unwrap_or(0) as u32)
         }
         fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
             Owner::Installed(player)
@@ -601,6 +576,50 @@ pub mod game {
         }
     }
 
+    impl HerdTickHost for Game<&dyn crate::world::game_hooks::GameWorld> {
+        fn set_grow_time(&mut self, u: u64, t: u32) {
+            self.tick.write(std::panic::Location::caller(), &mut |world| {
+                if let Some(unit) = world.units_mut().get_by_handle_mut(u) {
+                    unit.complex.mGrowTime = t;
+                }
+            });
+        }
+        fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+            let mut next = CirclePlacement::Start(plan, ids);
+            loop {
+                let mut pending = Some(next);
+                let mut placement = None;
+                self.tick.write(std::panic::Location::caller(), &mut |world| {
+                    placement = Some(pending.take().expect("one formation pass").apply_in(world));
+                });
+                match placement.expect("herd formation") {
+                    std::ops::ControlFlow::Break(result) => return result,
+                    std::ops::ControlFlow::Continue(circle) => {
+                        let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;
+                        next = CirclePlacement::Resume(circle, radius);
+                    }
+                }
+            }
+        }
+        fn release_holder(&mut self, u: u64) {
+            let mut holder = 0;
+            self.tick.read(std::panic::Location::caller(), &mut |world| {
+                let units = world.units();
+                holder = units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder));
+            });
+            crate::units::cu_world::release_held(&mut crate::units::cu_body::game::Game::default(), holder, u);
+            self.tick.write(std::panic::Location::caller(), &mut |world| {
+                holder = UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take());
+            });
+            if holder != 0 {
+                self.dereference(holder)
+            }
+        }
+        fn birth(&mut self, parent: u64, animal: u64) {
+            birth(self.tick, parent, animal, self.runtime.time.unwrap_or(0) as u32)
+        }
+    }
+
     fn with_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
         UnitKey::Handle(handle).read(|w, id| Some(read(w, w.units().get(id)?))).flatten()
     }
@@ -637,35 +656,43 @@ pub mod game {
 
     /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
     /// grow time and search timer, held by the parent.
-    fn birth(parent: u64, animal: u64, now: u32) {
+    fn birth(owner: &dyn crate::world::game_hooks::GameWorld, parent: u64, animal: u64, now: u32) {
         let Some(fields) = ee_data::db_tables::animals().fields(animal) else { return };
-        let Some((class, x, y, player)) = with_unit(parent, |w, u| {
-            (
-                w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
-                u.rts.mTileX,
-                u.rts.mTileY,
-                u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
-            )
-        }) else {
-            return;
-        };
+        let mut origin = None;
+        owner.read(std::panic::Location::caller(), &mut |w| {
+            origin = w.units().get_by_handle(parent).map(|u| {
+                (
+                    w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
+                    u.rts.mTileX,
+                    u.rts.mTileY,
+                    u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
+                )
+            });
+        });
+        let Some((class, x, y, player)) = origin else { return };
         let new = crate::units::uck_dispatch::game::create_unit(class, 0, [x, y], player, false) as u64;
-        let young = with_unit(new, |_, u| {
-            crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
-                & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
-                != 0
-        })
-        .filter(|&complex| complex)
-        .map_or(0, |_| new);
+        let mut young = 0;
+        owner.read(std::panic::Location::caller(), &mut |world| {
+            if world.units().get_by_handle(new).is_some_and(|u| {
+                crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
+                    & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
+                    != 0
+            }) {
+                young = new;
+            }
+        });
         crate::units::cu_world::set_growth(
             &mut crate::units::cu_body::game::Game::default(),
             young,
             fields.mNewbornGrowth,
         );
-        let search = crate::units::rec::with_class(class, |c| c.unit_class().fields.mTargetSearchInterval).unwrap_or(0);
-        UnitKey::Handle(young).edit(|u| {
-            u.complex.mGrowTime = now.wrapping_add(4000) as u32;
-            u.complex.mTargetSearchTimer = search as i32;
+        owner.write(std::panic::Location::caller(), &mut |world| {
+            let search = crate::world::ClassView::from_world_handle(world, class)
+                .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
+            if let Some(u) = world.units_mut().get_by_handle_mut(young) {
+                u.complex.mGrowTime = now.wrapping_add(4000) as u32;
+                u.complex.mTargetSearchTimer = search as i32;
+            }
         });
         crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::default(), parent, young);
     }

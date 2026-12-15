@@ -351,7 +351,6 @@ pub trait HerdHost: AreaHost {
         (animal.initialized, animal.graze_time)
     }
     fn set_graze(&mut self, u: u64, t: u32);
-    fn set_grow_time(&mut self, u: u64, t: u32);
     fn set_growth(&mut self, u: u64, growth: f32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
@@ -367,7 +366,6 @@ pub trait HerdHost: AreaHost {
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
-    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -375,14 +373,12 @@ pub trait HerdHost: AreaHost {
     fn flee(&mut self, u: u64);
     fn can_damage(&mut self, unit: u64, ammo: i32) -> bool;
     fn clear_attacker(&mut self, u: u64);
-    fn release_holder(&mut self, u: u64);
     fn held(&mut self, u: u64, index: usize) -> u64;
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
     fn map_z(&mut self, x: i32, y: i32) -> f32;
     fn map_size(&mut self) -> MapSize;
-    fn birth(&mut self, parent: u64, animal: u64);
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
     fn goals(&mut self, u: u64) -> usize;
     fn goal_location(&mut self, u: u64, index: usize) -> Option<[f32; 2]>;
@@ -395,6 +391,14 @@ pub trait HerdHost: AreaHost {
     fn unit_by_id(&mut self, id: u32) -> u64;
     fn animal_on_map(&mut self, u: u64) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
+}
+
+/// Only physics updates may move formations or advance births and growth.
+pub trait HerdTickHost: HerdHost {
+    fn set_grow_time(&mut self, u: u64, t: u32);
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
+    fn release_holder(&mut self, u: u64);
+    fn birth(&mut self, parent: u64, animal: u64);
 }
 
 /// A slot of a placed formation.
@@ -644,7 +648,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `Chase`: on a water continent, a random moving ship when the target is lost; the herd circles it or heads for
     /// one of its next waypoints. Whether there is a live moving target.
-    pub fn chase(&mut self) -> bool {
+    pub fn chase(&mut self) -> bool
+    where
+        H: HerdTickHost,
+    {
         let continent = self.f().mContinent;
         if let Some((category, hull)) = self.h.continent(continent) {
             if category == CONTINENT_WATER && !self.target_moving() {
@@ -702,7 +709,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `MoveTo`: every animal walks through all the slots of a ring of `radius` round the tile (on the herd's
     /// continent). Whether any animal was ordered.
-    pub fn move_to(&mut self, x: i32, y: i32, radius: u32) -> bool {
+    pub fn move_to(&mut self, x: i32, y: i32, radius: u32) -> bool
+    where
+        H: HerdTickHost,
+    {
         let mut result = false;
         let mut center = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
         let z = self.h.map_z(x, y);
@@ -734,7 +744,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Hunt`: on a water continent, a random fishing boat to circle. Whether the herd was ordered.
-    pub fn hunt(&mut self) -> bool {
+    pub fn hunt(&mut self) -> bool
+    where
+        H: HerdTickHost,
+    {
         let continent = self.f().mContinent;
         match self.h.continent(continent) {
             Some((category, _)) if category == CONTINENT_WATER => {}
@@ -987,7 +1000,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `GrowUnit`: a young one grows a step; an adult is let go by its parent.
-    fn grow_unit(&mut self, unit: u64) {
+    fn grow_unit(&mut self, unit: u64)
+    where
+        H: HerdTickHost,
+    {
         let a = self.animal();
         let mut growth = a.mGrowthStep + self.h.unit(unit).growth;
         if 1.0 < growth {
@@ -1006,7 +1022,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
     /// harmless animal on its continent. Whether the herd has a target.
-    fn follow_nearest_herd(&mut self) -> bool {
+    fn follow_nearest_herd(&mut self) -> bool
+    where
+        H: HerdTickHost,
+    {
         let leader = self.f().mLeader;
         let mut leader = self.h.resolve(leader);
         if leader == 0 {
@@ -1047,7 +1066,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Update`: the young that are due grow, the state's handler runs, the next update is set.
-    pub fn update(&mut self, time: u32) {
+    pub fn update(&mut self, time: u32)
+    where
+        H: HerdTickHost,
+    {
         let mut delay: u32 = 1000;
         if self.f().mNumYoung != 0 {
             self.f().mNumYoung = 0;
@@ -1119,7 +1141,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `GiveBirth`: a newborn held by a parent (when one is found); the next birth set.
-    fn give_birth(&mut self, time: u32) -> bool {
+    fn give_birth(&mut self, time: u32) -> bool
+    where
+        H: HerdTickHost,
+    {
         let parent = self.find_mother();
         let mut result = false;
         if parent != 0 {
@@ -1206,7 +1231,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `Surround`: the herd on a ring round the target (the nearest animal to each slot, from the last); it becomes
     /// the target.
-    fn surround(&mut self, target: u64) {
+    fn surround(&mut self, target: u64)
+    where
+        H: HerdTickHost,
+    {
         let (mut units, mut slots) = self.h.formation(Formation::Surround { target }, &self.f.mLists.units);
         while !units.is_empty() && !slots.is_empty() {
             let mut best = 0u64;
@@ -1240,7 +1268,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `UpdateSurrounding` (state 2): the herd follows the moving target and attacks once the follow timer runs out;
     /// it rests again when the target is gone.
-    fn update_surrounding(&mut self, time: u32) -> u32 {
+    fn update_surrounding(&mut self, time: u32) -> u32
+    where
+        H: HerdTickHost,
+    {
         let t = self.target();
         if t != 0 && self.h.unit(t).hit_points > 0 {
             let u = self.h.unit(t);
@@ -1262,7 +1293,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `UpdateChasing` (state 7).
-    fn update_chasing(&mut self, time: u32) -> u32 {
+    fn update_chasing(&mut self, time: u32) -> u32
+    where
+        H: HerdTickHost,
+    {
         let mut following = true;
         let t = self.target();
         if t != 0 && self.h.unit(t).hit_points > 0 && self.f().mChaseTime > time {
@@ -1289,7 +1323,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `UpdateHunting` (state 9).
-    fn update_hunting(&mut self, time: u32) -> u32 {
+    fn update_hunting(&mut self, time: u32) -> u32
+    where
+        H: HerdTickHost,
+    {
         let t = self.target();
         if t != 0 && self.h.unit(t).hit_points > 0 && self.f().mHuntTime > time {
             let u = self.h.unit(t);
@@ -1340,7 +1377,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `UpdateResting` (state 0): idle animals graze, a birth when due, a chase (animal 0xb), a hunt (0xa) or a
     /// predator's following the nearest herd.
-    fn update_resting(&mut self, time: u32) -> u32 {
+    fn update_resting(&mut self, time: u32) -> u32
+    where
+        H: HerdTickHost,
+    {
         if !self.f().mIsActive {
             return 1000;
         }

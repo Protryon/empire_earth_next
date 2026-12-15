@@ -1075,12 +1075,13 @@ fn idle(p: P) {
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
 /// 1), every player updated, then each stepped unit stepped (last first).
 fn update_units(
+    owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     view: WorldView<'_>,
     tick: ee_sim::units::player_tick::PlayerTick,
 ) {
     let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    tick.update_units(view, detection_unit, &mut |id, unit| {
+    tick.update_units(owner, view, detection_unit, &mut |id, unit| {
         shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
         unit_step(unit);
         ee_sim::units::notes::ee_units_note_update_commit(id, &shared.recording);
@@ -1184,6 +1185,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     update_area_effects_clock(p);
     check_shift_mode(p, view);
     update_units(
+        object(p).owner,
         &object(p).shared.clone(),
         view,
         ee_sim::units::player_tick::PlayerTick {

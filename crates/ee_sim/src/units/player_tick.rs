@@ -227,12 +227,14 @@ pub struct PlayerTick {
 }
 
 #[cfg(not(test))]
-struct LivePlayer {
+struct LivePlayer<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     initial_view: (bool, bool),
     player: u64,
     tick: PlayerTick,
 }
 
+#[derive(Clone, Copy)]
 struct HealClock(i32);
 
 impl super::player::PlayerQuery for HealClock {
@@ -258,6 +260,7 @@ impl super::player::PlayerQuery for HealClock {
 
 /// Skip ineligible units in one read. Re-resolve the link after each hit-point
 /// callback, which can change the player's list.
+#[derive(Clone, Copy)]
 struct NextHealed(u64);
 
 impl super::player::PlayerQuery for NextHealed {
@@ -290,6 +293,7 @@ impl super::player::PlayerQuery for NextHealed {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum ViewedUnits {
     Begin(u32),
     AfterUnview,
@@ -311,6 +315,7 @@ impl super::player::PlayerQuery for ViewedUnits {
 }
 
 #[cfg(not(test))]
+#[derive(Clone, Copy)]
 struct HerdAt {
     index: usize,
     time: u32,
@@ -338,33 +343,42 @@ impl super::player::PlayerQuery for HerdAt {
 }
 
 #[cfg(not(test))]
-impl LivePlayer {
-    fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            f(&mut p.fields.mQueued)
-        })
+impl LivePlayer<'_> {
+    #[track_caller]
+    fn observe<Q: super::player::PlayerQuery + Copy>(&self, query: Q) -> Q::Output {
+        let mut result = None;
+        self.owner.read(std::panic::Location::caller(), &mut |world| result = Some(query.read(world, self.player)));
+        result.expect("player tick observation")
+    }
+
+    /// Timers and the build queue belong to the installed slot. Resolve it
+    /// again after each improvement callback, even if the handle is staged.
+    #[track_caller]
+    fn edit_slot<R>(&self, edit: impl Fn(&mut crate::world::Player) -> R) -> Option<R> {
+        let mut result = None;
+        self.owner.write(std::panic::Location::caller(), &mut |world| {
+            if let Some(id) = world.player_id_of_addr(self.player as usize) {
+                result = world.player_mut(id).map(&edit);
+            }
+        });
+        result
     }
 }
 
 #[cfg(not(test))]
-impl PlayerTickHost for LivePlayer {
+impl PlayerTickHost for LivePlayer<'_> {
     fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
-        use super::player::PlayerQuery;
-        HealClock(ticks).query(self.player)
+        self.observe(HealClock(ticks))
     }
     fn set_heal_timer(&mut self, value: f32) {
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.saved.mHealTimer = value
-        });
+        self.edit_slot(|p| p.saved.mHealTimer = value);
     }
     fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)> {
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            next_due(&mut p.fields.mQueued, after, self.tick.elapsed, p.fields.mInstantBuild)
-        })
-        .flatten()
+        self.edit_slot(|p| next_due(&mut p.fields.mQueued, after, self.tick.elapsed, p.fields.mInstantBuild)).flatten()
     }
     fn queued_finish(&mut self, key: u32, pop: bool) {
-        self.with_queued(|q| {
+        self.edit_slot(|p| {
+            let q = &mut p.fields.mQueued;
             if let Some(e) = q.map.get_mut(&key) {
                 if pop && !e.1.is_empty() {
                     e.1.remove(0);
@@ -374,7 +388,8 @@ impl PlayerTickHost for LivePlayer {
         });
     }
     fn queued_remove(&mut self, key: u32) {
-        self.with_queued(|q| {
+        self.edit_slot(|p| {
+            let q = &mut p.fields.mQueued;
             q.map.remove(&key);
         });
     }
@@ -382,8 +397,7 @@ impl PlayerTickHost for LivePlayer {
         self.initial_view
     }
     fn selected_view_alone(&self) -> bool {
-        use super::player::PlayerQuery;
-        ViewedUnits::AfterUnview.query(self.player).1
+        self.observe(ViewedUnits::AfterUnview).1
     }
     fn unview(&mut self) {
         crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
@@ -395,18 +409,22 @@ impl PlayerTickHost for LivePlayer {
         crate::units::group_obj::validate_player(&mut crate::units::group_host::GameGroups, self.player);
     }
     fn herd_count(&self) -> i32 {
-        use crate::units::player_lists::{player_op, ListOp, PlayerList};
-        player_op(self.player, PlayerList::Herds, ListOp::Len) as i32
+        let mut count = 0;
+        self.owner.read(std::panic::Location::caller(), &mut |world| {
+            let lists =
+                world.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+            count = lists[super::player_lists::PlayerList::Herds].len() as i32;
+        });
+        count
     }
     fn game_time(&self) -> u32 {
         self.tick.game_time
     }
     fn herd(&self, index: usize, time: u32) -> Option<HerdTick> {
-        use super::player::PlayerQuery;
-        HerdAt { index, time }.query(self.player)
+        self.observe(HerdAt { index, time })
     }
     fn update_herd(&mut self, handle: u64, time: u32) {
-        crate::cp::herd_game::update(handle, time);
+        crate::cp::herd_game::update(self.owner, handle, time);
     }
     fn kill_herd(&mut self, members: &[u64]) {
         crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, members, false);
@@ -436,8 +454,7 @@ impl PlayerTickHost for LivePlayer {
         heal_amount(amount, epoch, step, factor)
     }
     fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)> {
-        use super::player::PlayerQuery;
-        NextHealed(previous).query(self.player)
+        self.observe(NextHealed(previous))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
@@ -446,6 +463,7 @@ impl PlayerTickHost for LivePlayer {
 
 /// Start collision scheduling and observe the first occupied player before
 /// any update callback. The tick still begins when the roster is empty.
+#[derive(Clone, Copy)]
 struct BeginTick {
     detection_unit: u32,
     game_time: u32,
@@ -462,30 +480,31 @@ impl BeginTick {
 }
 
 #[cfg(not(test))]
-impl super::player_native::PlayerMutation for BeginTick {
-    type Output = Option<(u64, (bool, bool))>;
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        self.prepare(w)
-    }
-}
-
-#[cfg(not(test))]
 impl PlayerTick {
     /// Only the player count is fixed at entry. A player callback can
     /// change both the next slot and the references on its viewed units.
     pub fn update_units(
         self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         view: crate::world::WorldView<'_>,
         detection_unit: u32,
         step: &mut dyn FnMut(u32, usize),
     ) {
-        use super::{player::PlayerQuery, player_native::PlayerMutation};
+        use super::player::PlayerQuery;
         let mut players = (0..view.num_players() as usize).filter_map(|i| view.player(i).map(|p| p.handle()));
-        let first = BeginTick { detection_unit, game_time: self.game_time, first: players.next() }.apply();
-        let later = players.map(|player| (player, ViewedUnits::Begin(self.game_time).query(player)));
+        let begin = BeginTick { detection_unit, game_time: self.game_time, first: players.next() };
+        let mut first = None;
+        owner.write(std::panic::Location::caller(), &mut |world| first = begin.prepare(world));
+        let later = players.map(|player| {
+            let mut view = None;
+            owner.read(std::panic::Location::caller(), &mut |world| {
+                view = Some(ViewedUnits::Begin(self.game_time).read(world, player))
+            });
+            (player, view.expect("player view"))
+        });
         super::tick::run_ordered_units(
             first.into_iter().chain(later),
-            |(player, initial_view)| update_player(&mut LivePlayer { player, tick: self, initial_view }),
+            |(player, initial_view)| update_player(&mut LivePlayer { owner, player, tick: self, initial_view }),
             step,
         );
     }

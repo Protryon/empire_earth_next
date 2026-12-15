@@ -146,9 +146,6 @@ impl HerdHost for World {
     fn set_graze(&mut self, u: u64, t: u32) {
         self.units.get_mut(&u).unwrap().graze_time = t
     }
-    fn set_grow_time(&mut self, u: u64, t: u32) {
-        self.units.get_mut(&u).unwrap().grow_time = t
-    }
     fn set_growth(&mut self, u: u64, growth: f32) {
         self.units.get_mut(&u).unwrap().growth = growth
     }
@@ -198,19 +195,6 @@ impl HerdHost for World {
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
     }
-    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units =
-            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
-        let center = match plan {
-            Formation::MoveTo { center, .. } => center,
-            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
-            Formation::Surround { target } => self.position(target),
-        };
-        self.formation_center = [center.x, center.y, center.z];
-        let slots =
-            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
-        (units, slots)
-    }
     fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
     }
@@ -231,9 +215,6 @@ impl HerdHost for World {
     }
     fn clear_attacker(&mut self, u: u64) {
         self.units.get_mut(&u).unwrap().last_attacker = 0
-    }
-    fn release_holder(&mut self, u: u64) {
-        self.units.get_mut(&u).unwrap().holder = 0
     }
     fn held(&mut self, _: u64, _: usize) -> u64 {
         0
@@ -258,7 +239,6 @@ impl HerdHost for World {
     fn map_size(&mut self) -> MapSize {
         MapSize::default()
     }
-    fn birth(&mut self, _: u64, _: u64) {}
     fn other_herds(&mut self, _: u64) -> Vec<Candidate> {
         if self.prey.is_empty() {
             return vec![];
@@ -304,6 +284,29 @@ impl HerdHost for World {
         }
         *self.animal
     }
+}
+
+impl HerdTickHost for World {
+    fn set_grow_time(&mut self, u: u64, t: u32) {
+        self.units.get_mut(&u).unwrap().grow_time = t
+    }
+    fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
+        let units =
+            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let center = match plan {
+            Formation::MoveTo { center, .. } => center,
+            Formation::Chase { target_id } => self.position(self.lookup(target_id)),
+            Formation::Surround { target } => self.position(target),
+        };
+        self.formation_center = [center.x, center.y, center.z];
+        let slots =
+            self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
+        (units, slots)
+    }
+    fn release_holder(&mut self, u: u64) {
+        self.units.get_mut(&u).unwrap().holder = 0
+    }
+    fn birth(&mut self, _: u64, _: u64) {}
 }
 
 fn record() -> EeHerdFields {
