@@ -947,14 +947,37 @@ pub(super) fn request_ghost(world: &crate::World, id: u32) -> GhostRequest {
     }
 }
 
+/// A live bucket entry wins if it satisfies the requested object kind.
+/// In particular a simple resource cannot stand in for complex storage.
+fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) -> GhostRequest {
+    if let Some(unit) = world.units().get_by_handle(live) {
+        let handle = GhostHandle::new(live, unit);
+        if !complex || handle.complex != 0 {
+            return GhostRequest::Ready(handle);
+        }
+    }
+    request_ghost(world, id)
+}
+
 #[cfg(not(test))]
-pub(super) fn loaded_ghost(id: u32) -> GhostHandle {
-    match crate::world::game_hooks::with_world(|w| request_ghost(w, id)) {
+pub(super) fn restore_goal_target(id: u32, complex: bool) -> u64 {
+    let Some(request) =
+        super::player_units::UnitQuery::WorldId(id).read(|world, live| saved_goal_target(world, id, live, complex))
+    else {
+        return 0;
+    };
+    // A constructor may reenter. Only the owned request leaves the read.
+    let handle = match request {
         GhostRequest::Ready(ghost) => ghost,
         GhostRequest::Create(init) => {
             let unit = init.create();
             init.record.commit(unit)
         }
+    };
+    if complex {
+        handle.complex
+    } else {
+        handle.unit
     }
 }
 

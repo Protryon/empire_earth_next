@@ -97,13 +97,11 @@ fn start_action_changes_the_action_unless_asked_not_to() {
 }
 
 #[test]
-fn find_unit_and_ghost_pick_their_statement() {
+fn find_unit_picks_the_requested_kind() {
     let mut h = Mock::default().answer(GoalOp::FindComplex, 9, 99);
     assert_eq!(split(&mut h, GoalOp::FindUnit, 9, 1, &mut EeUnitsGoalIo::default()), Some(99));
     split(&mut h, GoalOp::FindUnit, 9, 0, &mut EeUnitsGoalIo::default());
-    split(&mut h, GoalOp::FindGhost, 9, 1, &mut EeUnitsGoalIo::default());
-    split(&mut h, GoalOp::FindGhost, 9, 0, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.ops(), [GoalOp::FindComplex, GoalOp::FindPlain, GoalOp::FindLoadedGhost, GoalOp::FindLoadedGhostUnit]);
+    assert_eq!(h.ops(), [GoalOp::FindComplex, GoalOp::FindPlain]);
 }
 
 #[test]
