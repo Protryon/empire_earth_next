@@ -786,35 +786,52 @@ impl PlayerArea for EeHerdFields {
     }
 }
 
+/// A herd may enter the simulation several times during an edit, but
+/// physics cannot advance until that edit returns. Keep an absent clock
+/// distinct from a signed tick that wrapped below zero.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AreaRuntime {
+    pub(crate) transition: (bool, bool),
+    pub(crate) time: Option<i32>,
+}
+
 pub(crate) enum AreaEdit<F: PlayerArea> {
     Create(F::Init),
     Update(u64),
+    /// A herd operation that schedules growth, birth or grazing.
+    TimedUpdate(u64),
     Delete(u64),
 }
 
 impl<F: PlayerArea> AreaEdit<F> {
-    pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, (bool, bool)) -> R) -> R {
+    pub(crate) fn run<R>(self, body: impl FnOnce(u64, &mut F, AreaRuntime) -> R) -> R {
         let deleting = matches!(self, Self::Delete(_));
+        let timed = matches!(self, Self::TimedUpdate(_));
         let read = |world: &crate::World, h: u64| {
             let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
-            let flags = crate::world::WorldView::from_world(world).map_or((false, false), |view| {
+            let runtime = crate::world::WorldView::from_world(world).map_or_else(AreaRuntime::default, |view| {
                 let fields = view.fields().get();
-                (fields.mLoadingSavedGame, fields.mClearing)
+                AreaRuntime {
+                    transition: (fields.mLoadingSavedGame, fields.mClearing),
+                    time: if timed { view.physics().map(|clock| clock.get().mGameTime) } else { None },
+                }
             });
-            (h, before, flags)
+            (h, before, runtime)
         };
-        let (handle, before, flags) = match self {
+        let (handle, before, runtime) = match self {
             Self::Create(init) => crate::world::game_hooks::with_world_mut(|world| {
                 let handle = F::allocate(world, init);
                 read(world, handle)
             }),
-            Self::Update(h) | Self::Delete(h) => crate::world::game_hooks::with_world(|world| read(world, h)),
+            Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => {
+                crate::world::game_hooks::with_world(|world| read(world, h))
+            }
         };
-        let Some((id, before)) = before else { return body(handle, &mut F::default(), flags) };
+        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime) };
         // The live record remains readable throughout the callback. A nested
         // deletion may immediately recycle both its slot and heap address.
         let mut fields = before.clone();
-        let result = body(handle, &mut fields, flags);
+        let result = body(handle, &mut fields, runtime);
         let removed = crate::world::game_hooks::with_world_mut(|world| {
             if deleting {
                 if F::lookup(world, handle)?.0 == id {
@@ -931,6 +948,19 @@ mod tests {
                 assert_eq!(world.areas().handle_of(id), None);
             });
         }
+    }
+
+    #[test]
+    fn timed_herd_update_without_physics_keeps_reentrant_membership_changes() {
+        let h = new_herd(9);
+        AreaEdit::<EeHerdFields>::TimedUpdate(h).run(|_, fields, runtime| {
+            assert_eq!(runtime.transition, (false, false));
+            assert_eq!(runtime.time, None);
+            fields.mBirthTimer = 4000;
+            AreaEdit::<EeHerdFields>::Update(h).run(|_, nested, _| nested.mNumYoung = 1);
+        });
+        assert_eq!(with_herd_fields(h, |f| (f.mBirthTimer, f.mNumYoung)), Some((4000, 1)));
+        delete_herd_storage(h);
     }
 
     #[test]

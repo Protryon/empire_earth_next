@@ -329,6 +329,16 @@ impl<'t> std::ops::Deref for G<'t> {
 }
 
 impl<'t> Game<'t> {
+    /// The caller already holds this player's read context. Sample caps and
+    /// the current trace manager again for every line, as callbacks can run.
+    pub(super) fn trace_line(&self, manager: Option<&str>, event: &str, text: &[u8]) {
+        super::trace_line::TraceSample::from_player(self.world.game_time() as u32, Some(self.me)).write(
+            manager,
+            cstr(event.as_bytes()).as_bytes(),
+            cstr(text).as_bytes(),
+        );
+    }
+
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(crate::world::game_hooks::world_unit(id as u32))
     }
