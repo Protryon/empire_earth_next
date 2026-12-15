@@ -174,16 +174,6 @@ fn epoch_count() -> i64 {
     crate::tech::tech_ids::ee_tech_epoch_count() as i64
 }
 
-/// `EEComplexUnit::GetMaxAngularVelocity()` of the complex unit `unit`.
-#[cfg(not(test))]
-pub(super) fn max_angular_velocity(unit: u64) -> f32 {
-    crate::units::pm_flight::unit_rates(unit).angular.max
-}
-#[cfg(test)]
-pub(super) fn max_angular_velocity(unit: u64) -> f32 {
-    (unit & 1) as f32
-}
-
 /// `(mDomains & flag) != 0`.
 fn domains(k: ClassView, flag: u8) -> bool {
     k.unit_class().fields.mDomains & flag != 0
@@ -248,6 +238,11 @@ fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option
     Some(EffectUnit {
         id: u.id(),
         complex_handle: complex.map_or(0, |c| c.handle()),
+        turns: u
+            .unit_fields()
+            .mComplexUnit
+            .and_then(|id| world.units().get(id))
+            .is_some_and(|unit| crate::units::pm_flight::rates_in(world, unit).angular.max > 0.),
         hit_points: u.unit_fields().mHitPoints,
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
         tile: (x as i32, y as i32),

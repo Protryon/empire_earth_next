@@ -86,10 +86,11 @@ pub(super) fn damage_inputs(
 }
 
 pub(super) fn notify_damage(victim: u64) {
-    let (class, complex) =
-        unit(victim, |w, u| Some((u.class_in(w).map_or(0, |k| k.handle()), u.complex_unit_handle_in(w))))
-            .unwrap_or_default();
-    crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
+    let roll =
+        read_world(|world| crate::units::cls_status::DamageRoll::prepare(world, world.units().get_by_handle(victim)?));
+    if let Some(roll) = roll {
+        roll.apply();
+    }
 }
 
 pub(super) fn goal_location(object: u64) -> ee_base::math::types::Ge3DPoint {

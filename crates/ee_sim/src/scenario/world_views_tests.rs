@@ -57,6 +57,25 @@ fn a_transport_is_identified_by_its_class() {
 }
 
 #[test]
+fn turn_eligibility_belongs_to_the_same_target_snapshot() {
+    let f = fixture();
+    let id = write_world(|w| {
+        let id = w.units().get(f.soldier_id).unwrap().unit.mComplexUnit.unwrap();
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxAngularVelocity = 1.;
+        let stats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        let unit = w.units_mut().get_mut(id).unwrap();
+        unit.unit.mStats = stats;
+        unit.complex.mActiveGroup = None;
+        id
+    });
+    let target = effect_target(&f, f.soldier_addr);
+    write_world(|w| w.units_mut().get_mut(id).unwrap().unit.mStats = None);
+    assert!(target.turns());
+    assert!(!effect_target(&f, f.soldier_addr).turns());
+}
+
+#[test]
 fn a_unit_s_values_by_id() {
     let mut f = fixture();
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
