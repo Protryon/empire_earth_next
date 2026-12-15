@@ -34,12 +34,25 @@ pub struct GoalTimer {
     pub started: bool,
 }
 
+/// A pending goal associated with one of the unit's queues.
+#[derive(Clone, Copy)]
+pub struct QueueEntry {
+    pub index: usize,
+    pub goal: u64,
+}
+
 /// The goal world the queue calls (goal_obj.rs; a fake in the tests).
 pub trait GoalWorld {
     /// `inGoal->Clone()`: the copy's handle
     fn clone_goal(&mut self, goal: u64) -> u64;
     /// `inGoal->SetOwner(inUnit)`
     fn set_owner(&mut self, goal: u64, unit: u64);
+    /// Insert before calling the owner, so even a reentrant callback sees the new front.
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
+        if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit(unit) {
+            self.set_owner(goal, owner);
+        }
+    }
     /// `delete inGoal`
     fn delete(&mut self, goal: u64);
 }
@@ -53,6 +66,9 @@ impl GoalWorld for Goals {
     }
     fn set_owner(&mut self, goal: u64, unit: u64) {
         goal_obj::invoke(goal, GoalAction::SetOwner, (unit, 0));
+    }
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
+        add_goal(unit, index, 0, goal);
     }
     fn delete(&mut self, goal: u64) {
         goal_obj::delete_goal(goal);
@@ -224,13 +240,56 @@ pub(super) fn fixture_queue<R>(unit: u64, index: usize, edit: impl FnOnce(&mut E
     crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(edit)).flatten()
 }
 
-/// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
+/// A copied queue used to follow its push with a separate SetOwner even
+/// if cloning removed the queue. Preserve that exceptional zero owner.
+#[derive(Clone, Copy)]
+enum Insertion {
+    At(usize),
+    Copied,
+}
+
+struct InsertGoal {
+    index: usize,
+    insertion: Insertion,
+    goal: u64,
+}
+
+impl RecordUpdate for InsertGoal {
+    type Output = Option<(u64, Option<goal_obj::GoalCall>)>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let Self { index, insertion, goal } = self;
+        let at = match insertion {
+            Insertion::At(at) => at,
+            Insertion::Copied => usize::MAX,
+        };
+        let owner = QueueChange::Insert { index, at, goal }.apply(world, unit);
+        let owner = match insertion {
+            Insertion::At(_) => owner?,
+            Insertion::Copied => owner.unwrap_or(0),
+        };
+        Some((owner, goal_obj::GoalCall::bind_owner(world.goals_mut(), goal, owner)))
+    }
+}
+
+impl InsertGoal {
+    fn run(self, unit: u64) -> bool {
+        let Some((owner, call)) = self.commit(unit) else { return false };
+        if let Some(call) = call {
+            call.invoke((owner, 0));
+        }
+        true
+    }
+}
+
 #[cfg(not(test))]
+pub(super) fn append_copy(unit: u64, QueueEntry { index, goal }: QueueEntry) {
+    InsertGoal { index, insertion: Insertion::Copied, goal }.run(unit);
+}
+
+/// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
 pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
-    let Some(owner) = (QueueChange::Insert { index, at, goal }).commit(unit) else {
-        return;
-    };
-    Goals.set_owner(goal, owner);
+    InsertGoal { index, insertion: Insertion::At(at), goal }.run(unit);
 }
 
 fn game_time(world: &crate::World) -> u32 {
@@ -722,7 +781,7 @@ fn update_links(unit: u64, change: LinkUpdate) -> Option<Front> {
     prepare_front(unit, 0, QueueCheck::Relink(change)).flatten()
 }
 
-pub(super) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
+pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
     update_links_in(world, unit, LinkUpdate::Both)
 }
 
@@ -750,9 +809,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             front = next;
         }
     }
-    if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit(unit) {
-        w.set_owner(goal, owner);
-    }
+    w.insert_front(unit, QueueEntry { index, goal });
     update_links(unit, LinkUpdate::Install { goal, main: index == 0 });
 }
 
@@ -777,15 +834,19 @@ pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
     queued_goal(unit, index as usize)
 }
 
+/// Completes ownership callbacks before the caller refreshes the live links.
+#[cfg(not(test))]
+pub(crate) fn append_and_set_owner(unit: u64, QueueEntry { index, goal }: QueueEntry) -> bool {
+    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run(unit)
+}
+
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
 pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
-    let Some(owner) = (QueueChange::Insert { index: index as usize, at: usize::MAX, goal }).commit(unit) else {
-        return;
-    };
-    goal_obj::invoke(goal, GoalAction::SetOwner, (owner, 0));
-    refresh_both(unit);
+    if append_and_set_owner(unit, QueueEntry { index: index as usize, goal }) {
+        refresh_both(unit);
+    }
 }
 
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
@@ -855,6 +916,39 @@ mod tests {
         fn delete(&mut self, goal: u64) {
             self.log.push(format!("delete {goal}"));
         }
+    }
+
+    #[test]
+    fn assigning_an_attack_goal_uses_the_queue_owner_without_changing_its_target() {
+        use crate::world::GoalKind;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(queue(77, &[])));
+        let goals = world.goals_mut();
+        goals.set_service(|_| panic!("attack ownership must not call a service"));
+        let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();
+        goals.set_kind_state(
+            goal,
+            GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                target: 99,
+                sidestep: 11,
+                ..Default::default()
+            }),
+        );
+        let insert = |index, insertion| InsertGoal { index, insertion, goal };
+        let (owner, call) = insert(0, Insertion::Copied).apply(&mut world, unit).unwrap();
+        assert_eq!(owner, 77);
+        assert!(call.is_none());
+        let check = |world: &crate::World, owner| {
+            let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!() };
+            assert_eq!((a.attacker, a.target, a.sidestep), (owner, 99, 11));
+        };
+        check(&world, 77);
+        assert!(insert(1, Insertion::At(0)).apply(&mut world, unit).is_none());
+        check(&world, 77);
+        let (owner, _) = insert(1, Insertion::Copied).apply(&mut world, unit).unwrap();
+        assert_eq!(owner, 0);
+        check(&world, 0);
     }
 
     #[test]
