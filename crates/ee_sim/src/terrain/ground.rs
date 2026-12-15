@@ -35,8 +35,13 @@ impl crate::world::Map {
 
 /// Resolve the slope first, then record it after releasing the map.
 pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = map.read(|_, m| slope(&m.terrain, transform, axis)).expect("terrain map");
-    capture_slope(axis, transform, result);
+    let (result, owner) =
+        map.read(|world, m| (slope(&m.terrain, transform, axis), world.shared.recording.clone())).expect("terrain map");
+    if owner.active() {
+        let mut record = Record::for_recording(u32::from_le_bytes(*b"MAPP"), owner);
+        write_slope(&mut record, axis, transform, result);
+        record.commit();
+    }
     result
 }
 
@@ -127,12 +132,9 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
     r.f32(result);
 }
 
-/// MAPP: transformation in row order with the exact bits of all 16 floats.
-pub fn capture_slope(axis: SlopeAxis, location: &GeTransformation, result: f32) {
-    if let Some(mut r) = Record::begin(u32::from_le_bytes(*b"MAPP")) {
-        write_slope(&mut r, axis, location, result);
-        r.commit();
-    }
+/// Use the editor's published map, which can differ from the active simulation map.
+pub fn editor_pitch(location: &GeTransformation) -> f32 {
+    terrain_tilt(crate::units::rec::MapSource::Published, location, SlopeAxis::Pitch)
 }
 
 #[cfg(test)]

@@ -312,7 +312,7 @@ pub(crate) fn native(
             0
         }
         SEP_TERRAIN_PITCH => {
-            f[0] = crate::gamecpp::map::ee_gamecpp_map_terrain_pitch(map(), t.expect("terrain pitch transformation"));
+            f[0] = ee_sim::terrain::ground::editor_pitch(t.expect("terrain pitch transformation"));
             0
         }
         // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`

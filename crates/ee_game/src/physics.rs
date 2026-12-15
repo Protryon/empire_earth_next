@@ -1654,7 +1654,8 @@ fn update_weather(p: P) {
     // SAFETY: the world's live environment manager (set for every game)
     let env = crate::gamecpp::records::env_mut(manager);
     if env.mNextStep <= time && env.mIsEnabled {
-        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time);
+        let recording = object(p).shared.recording.clone();
+        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time, &recording);
     }
 }
 

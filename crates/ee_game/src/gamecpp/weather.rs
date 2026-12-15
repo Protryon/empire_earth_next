@@ -15,8 +15,8 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_base::math::um;
-use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
+use ee_sim::app::{capture::Recording, capture_record::Payload};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{dereference, is_done, path_tiles};
 use ee_sim::records::EeEnvironmentFields;
@@ -509,21 +509,21 @@ fn effect_bounds(s: P) {
 }
 
 /// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).
-fn storm_step(s: P, time: u32, env: &Environment) {
+fn storm_step(s: P, time: u32, env: &Environment, recording: &Recording) {
     // the record copied in and back, as ee_app_storm_step did (no host operation touches it)
     let mut k = *fields(s);
     st::step(&mut k, &mut Host(s, &env.random), time);
     *fields(s) = k;
-    capture_storm(s, 1, time);
+    capture_storm(s, 1, time, recording);
 }
 
 /// STRM (TEST ONLY): a storm's state after its creation (phase 0) and each step (1, with its time).
-fn capture_storm(s: P, phase: u32, time: u32) {
-    if !capture_record::active() {
+fn capture_storm(s: P, phase: u32, time: u32, recording: &Recording) {
+    if !recording.active() {
         return;
     }
     let k = *fields(s);
-    let mut r = Record::new(u32::from_le_bytes(*b"STRM"));
+    let mut r = Payload::default();
     r.u32(phase);
     r.u32(time as u32);
     r.i32(k.mType as i32);
@@ -552,20 +552,20 @@ fn capture_storm(s: P, phase: u32, time: u32) {
     } else {
         r.u32(0xffff_ffff);
     }
-    r.commit();
+    recording.commit(u32::from_le_bytes(*b"STRM"), &r.0);
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-pub fn ee_gamecpp_capture_storm_sweep() {
+pub fn ee_gamecpp_capture_storm_sweep(recording: &Recording) {
     let m = super::records::g_fields().mEnvironmentManager as P;
-    if !capture_record::active() || m == 0 {
+    if !recording.active() || m == 0 {
         return;
     }
     ee_gamecpp_env_set_enabled(m as *mut c_void, true);
     let env = owner(m).expect("live weather manager");
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
         let s = new_storm(&env, kind, m);
-        capture_storm(s, 0, 0);
+        capture_storm(s, 0, 0, recording);
         let storm = sm(s);
         env.add_storm(m, s, &storm.fields, storm.area.clone());
     }
@@ -625,10 +625,10 @@ pub(crate) fn delete_manager(m: P) {
 
 /// `Step`: the storms and the wind, a finished state cleared, the next step by the game speed (the time of day the
 /// C++ read for them is unused).
-pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
+pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32, recording: &Recording) {
     let m = manager as P;
     let env = owner(m).expect("live weather manager");
-    update_storms(m, time, &env);
+    update_storms(m, time, &env, recording);
     update_wind(m, &env);
     let state = &mut ef(m).mState;
     if *state == 2 {
@@ -641,11 +641,11 @@ pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
 
 /// `UpdateStorms`: each storm stepped, the ones over released and deleted; then a roll for a new storm below the
 /// limit that never makes one (the roll, its extra draw and the rain effect's lookup are all it does).
-fn update_storms(m: P, time: u32, env: &Environment) {
+fn update_storms(m: P, time: u32, env: &Environment, recording: &Recording) {
     let storms = env.storm_handles(m);
     let mut remaining = storms.len();
     for (i, s) in storms.into_iter().enumerate().rev() {
-        storm_step(s, time, env);
+        storm_step(s, time, env, recording);
         if storm_is_over(s) {
             storm_release(s);
             env.remove_storm(m, i);
