@@ -89,11 +89,6 @@ fn detached(c: &UnitView<'_>) -> bool {
     c.complex_fields().mIsDetachedFromAI
 }
 
-/// The player's per-unit state (`EECPUnitsReflexOn`, `EECPUnitsHolds`)
-fn reflex_on(me: CpHandle, name: &CStr) -> bool {
-    crate::ai::units_bind::reflex_on(me, name)
-}
-
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
 /// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
 fn order_attack(c: &UnitView<'_>, target: u64, reference: bool) {
@@ -306,7 +301,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32) {
+pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, militia_enabled: bool) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
         let Some(citizen) = g.unit(citizen) else { return };
@@ -314,7 +309,7 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32) 
             return;
         }
         let Some(foe) = g.world.player(attacker as usize) else { return };
-        if super::super::personality::militia_on(player_id(me) as u64) && reflex_on(me, c"militia") {
+        if super::super::personality::militia_on(player_id(me) as u64) && militia_enabled {
             militia(&g, &citizen, &foe); // (ai.reflex{militia = false}: a script's own militia instead)
             return;
         }

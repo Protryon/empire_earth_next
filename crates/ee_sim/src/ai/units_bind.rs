@@ -619,18 +619,6 @@ pub(crate) fn free_state(me: CpHandle) {
     }
 }
 
-/// `EECPUnitsReflexOn` of a player: "held" (off by default), "naval_flee", "danger", "militia"; others true.
-pub(crate) fn reflex_on(me: CpHandle, name: &CStr) -> bool {
-    with_units_state(me, |s| match name.to_bytes() {
-        b"held" => s.reflex_held,
-        b"naval_flee" => s.reflex_naval_flee,
-        b"danger" => s.reflex_danger,
-        b"militia" => s.reflex_militia,
-        _ => true,
-    })
-    .unwrap_or_else(|| name != c"held")
-}
-
 /// Whether a binding was called (`EECPUnitsUsed`).
 pub(crate) fn units_used(me: CpHandle) -> bool {
     with_units_state(me, |s| s.used).unwrap_or(false)
@@ -695,12 +683,12 @@ impl MicroScan {
 
 /// Resolve IDs and alliances against the same World that receives the event.
 /// The published slots can differ from the installed players during loading.
-fn notify(me: CpHandle, mut event: Event) {
+fn notify(me: CpHandle, mut event: Event<'_>) {
     crate::ai::ai_world_mut(|world| {
         let view = WorldView::from_world(world);
         let now = view.map_or(0, |w| w.game_time() as i32);
         let gaia = match &mut event {
-            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } => 0,
+            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } | Event::Swaps(_) => 0,
             Event::Unit(_, notice) => {
                 let Some(view) = view else { return };
                 if let Notice::Damage { attacker_player, amount, lost } = notice {
@@ -719,6 +707,11 @@ fn notify(me: CpHandle, mut event: Event) {
         };
         event.record(world, me, gaia, now);
     });
+}
+
+/// Transfer held IDs before the player updates its resource centres.
+pub(crate) fn on_swaps(me: CpHandle, swaps: &[(u64, u64)]) {
+    notify(me, Event::Swaps(swaps));
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
