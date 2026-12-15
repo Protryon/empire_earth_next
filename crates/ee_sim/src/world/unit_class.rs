@@ -421,9 +421,15 @@ impl UnitClassTable {
     }
 }
 
+/// Read the installed classes in slot order. Release the borrow before
+/// creating objects or invoking any simulation callbacks.
+pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
+    crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
+}
+
 /// Transitional reader: number of slots in the active unit-class table (`EEUnitClassCount()`).
 pub fn class_table_len() -> usize {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().len())
+    with_class_table(UnitClassTable::len)
 }
 
 /// Transitional reader: handle at `index` in the active unit-class table (`None` if empty or out of bounds).

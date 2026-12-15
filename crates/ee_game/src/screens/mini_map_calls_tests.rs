@@ -4,15 +4,12 @@ use super::*;
 use crate::screens::game_cpp::Fake;
 
 #[test]
-fn the_update() {
-    let mut f = Fake::default();
-    update_map(&mut f, false);
-    assert!(f.log.is_empty());
-    update_map(&mut f, true);
-    let calls = f.calls();
-    assert!(calls.starts_with("mm_map_width()\nmm_map_height()\nmm_map_size()\nmm_update_map_to_pixel(0, 0)"));
-    assert!(calls.contains("mm_set_bounds("));
-    assert!(calls.ends_with("mm_set_transformation()"));
+fn map_bounds_use_the_sampled_projection_and_dimensions() {
+    let mut matrix = ee_base::math::types::GeTransformation { m: [[0.; 4]; 4] };
+    matrix.m[0] = [1., 0., 0., 3.];
+    matrix.m[1] = [0., 1., 0., -2.];
+    let map = EeScreensMiniMapUpdate { width: 32, height: 48, size: 80, ..Default::default() };
+    assert_eq!(update_bounds(map, &matrix), [3.5, 46.5, 82.5, 29.5]);
 }
 
 fn hud_event(button: ee_iced::MinimapButton) -> ee_iced::MinimapEvent {

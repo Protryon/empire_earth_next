@@ -104,17 +104,15 @@ pub trait MoveHost {
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
     /// `GetIsAutoWaypoint`, `GetGroupPathState`/`SetGroupPathState`; a gather goal on wood (`EEGatherGoalCast`)
-    fn goal_kind(&mut self, goal: u64) -> i32;
+    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot;
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
-    fn goal_flag(&mut self, goal: u64, b1d: bool) -> bool;
     fn add_path_attempts(&mut self, goal: u64, n: i32);
     fn sidestep_count(&mut self, goal: u64) -> u32;
     fn set_sidestep_count(&mut self, goal: u64, n: u32);
     fn attack_target(&mut self, goal: u64) -> u64;
-    fn auto_waypoint(&mut self, goal: u64) -> bool;
-    fn group_path_state(&mut self, goal: u64) -> u8;
+    fn location_path(&mut self, goal: u64) -> crate::units::location::EeUnitsLocationGoal;
     fn set_group_path_state(&mut self, goal: u64, state: u8);
     fn gathers_wood(&mut self, goal: u64) -> bool;
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
@@ -130,8 +128,6 @@ pub trait MoveHost {
     fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint;
     fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint>;
     fn next_waypoint(&mut self, unit: u64);
-    fn next_waypoint_point(&mut self, unit: u64) -> Ge3DPoint;
-    fn queue_goals(&mut self, unit: u64) -> i32;
     fn distance_squared_3d(&mut self, unit: u64, point: Ge3DPoint) -> f32;
     /// `mBoundedPathTiles.clear()` / `push_back`
     fn clear_bounded_tiles(&mut self, unit: u64);
@@ -202,7 +198,11 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let goal_point = h.goal_location(goal);
         located = goal_point;
         let uc = h.unit_class_fields(unit);
-        if uc.mIsMelee && h.cx(unit).mVelocity > 0.0 && attack != 0 && h.goal_kind(attack) == MV_GOAL_ATTACK_UNIT {
+        if uc.mIsMelee
+            && h.cx(unit).mVelocity > 0.0
+            && attack != 0
+            && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT
+        {
             let sphere = uc.mInnerCollisionSphere;
             let range = sphere + sphere + 5.0;
             let first = if goal_point.x > 0.1 && position.distance_to_squared(goal_point) < range * range {
@@ -218,7 +218,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
-    if attack != 0 && h.goal_kind(attack) == MV_GOAL_ATTACK_UNIT {
+    if attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT {
         h.set_sidestep_count(attack, 0);
     }
     let domains = h.unit_class_fields(unit).mDomains;
@@ -362,7 +362,7 @@ fn arrived_moving<H: MoveHost + ?Sized>(h: &mut H, unit: u64) {
 fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, attack: u64, mut goal_point: Ge3DPoint) {
     let target = h.attack_target(attack);
     let target_is_wall = h.unit_class_fields(target).mIsWall;
-    if target_is_wall || !h.goal_flag(goal, false) {
+    if target_is_wall || !h.goal_base(goal).b1c {
         h.ignore_target(unit, target);
         if h.melee_retarget(unit, target, attack) {
             h.set_sidestep_count(attack, 0);
@@ -465,30 +465,27 @@ pub fn next_waypoint<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `EEUnitClass::BaseHasArrived(unit, value)`: whether the unit has reached its current waypoint, given the
 /// distance left.
-pub fn base_has_arrived<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    if h.cx(unit).mCollisionState == 8 {
+pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, radius: f32, value: f32) -> bool {
+    if unit.complex.mCollisionState == 8 {
         return true;
     }
-    let count = h.waypoints(unit);
-    let mut location = h.next_waypoint_point(unit);
-    location.z = 0.0;
-    let goal = h.goal(unit);
-    if count > 1
-        || (goal != 0
-            && ((h.queue_goals(unit) > 1 && h.goal_kind(goal) == MV_GOAL_LOCATION)
-                || h.goal_kind(goal) == MV_GOAL_EXPLORE))
-    {
-        if value <= class_rec(h, class).mInnerCollisionSphere {
-            let tile = h.unit_tile(unit);
-            tile == floor_tile(location) || value < 0.05
-        } else {
-            false
-        }
-    } else if count == 1 {
-        value < 0.05
-    } else {
-        false
+    let path = unit.waypoints.as_deref();
+    let count = path.map_or(0, |list| list.len() as i32);
+    let intermediate = count > 1
+        || unit.complex.mGoalState.and_then(|id| world.goals().get(id)).is_some_and(|goal| {
+            let kind = i32::from(goal.kind);
+            kind == MV_GOAL_EXPLORE
+                || (kind == MV_GOAL_LOCATION && unit.owned_goal_queue(0).is_some_and(|q| q.goals.len() as i32 > 1))
+        });
+    if !intermediate {
+        return count == 1 && value < 0.05;
     }
+    let location = path.and_then(|list| list.front()).map_or_else(Ge3DPoint::default, |point| Ge3DPoint {
+        x: point.location[0],
+        y: point.location[1],
+        z: 0.0,
+    });
+    value <= radius && ([unit.rts.mTileX, unit.rts.mTileY] == floor_tile(location) || value < 0.05)
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`: a waypoint `z` above the tile's ground (on water at `z`);
@@ -556,16 +553,18 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             let mut revs = -1;
             let mut arg8 = false;
             let graph;
-            if h.goal_kind(goal) == MV_GOAL_LOCATION {
-                graph = !h.auto_waypoint(goal) && !h.goal_flag(goal, true);
-                if h.group_path_state(goal) == 1 {
+            let base = h.goal_base(goal);
+            if i32::from(base.kind) == MV_GOAL_LOCATION {
+                let location = h.location_path(goal);
+                graph = !location.auto_waypoint && !base.b1d;
+                if location.group_path_state == 1 {
                     revs = 15;
                     h.set_group_path_state(goal, 2);
                 } else {
                     arg8 = !graph;
                 }
             } else {
-                graph = !h.goal_flag(goal, true);
+                graph = !base.b1d;
             }
             h.request_path(unit, goal, floor_tile(goal_point), revs, graph, arg8);
         }
@@ -608,7 +607,7 @@ fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64,
         }
     }
     if count <= 7 {
-        let keep = old_goal != 0 && h.goal_kind(old_goal) == MV_GOAL_EXPLORE;
+        let keep = old_goal != 0 && i32::from(h.goal_base(old_goal).kind) == MV_GOAL_EXPLORE;
         h.flee_goal(unit, destination, keep);
         h.start_action(unit, MV_ACTION_PREPARE_TO_MOVE);
         h.action_changed(class, unit);

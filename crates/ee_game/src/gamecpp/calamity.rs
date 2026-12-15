@@ -1220,9 +1220,9 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         }
         C::Carried => {
             let u = host_unit(host, call.index);
-            if crate::gamecpp::gameops_direct::cx_is_carried(u, &[], &[]) != 0 {
+            if let Some(carrier) = crate::gamecpp::records::linked_carrier(u) {
                 out.ok = true;
-                out.key = crate::gamecpp::gameops_direct::cx_outermost_carrier(u, &[], &[]) as usize as u64;
+                out.key = carrier as u64;
             }
         }
         C::TakeHit => {

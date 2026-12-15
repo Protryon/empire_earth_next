@@ -102,9 +102,12 @@ pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
     apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::Transform(matrix))
 }
 
-/// The two out-of-sync checksum contributions from one pass over the unit store.
-pub fn store_checksums() -> (u64, u64) {
-    with_store(|s| s.checksums())
+/// Read both parts before any per-unit checksum can call back into the game.
+pub fn unit_checksum_inputs(flags: u32) -> (u32, usize) {
+    if flags & (3 | 8 | 0x20) == 0 {
+        return (0, 0);
+    }
+    with_store(|store| store.checksum_inputs(flags))
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.

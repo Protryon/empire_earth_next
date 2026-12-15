@@ -45,8 +45,7 @@ pub fn tile_state(tile: usize) -> (i32, f32, Option<usize>) {
 
 /// The generator uses the table size, including empty slots. Keep script
 /// names separate so no class or name handle survives a game callback.
-pub(super) fn class_names(w: &crate::World, names: &mut Vec<(Vec<u8>, i32, u32)>) -> u32 {
-    let table = w.unit_classes();
+pub(super) fn class_names(table: &crate::world::UnitClassTable, names: &mut Vec<(Vec<u8>, i32, u32)>) -> u32 {
     for i in 0..table.len() {
         let Some(class) = table.at(i).filter(|c| c.fields.mIsEnabled) else { continue };
         let Some(name) = super::rmv::script_name(class.name_ustring().text_bytes()) else { continue };
@@ -64,7 +63,7 @@ pub(super) struct Class {
 
 /// Resolve a live slot and copy the placement facts before any host call.
 pub(super) fn class(index: u32) -> Option<Class> {
-    rec::with_class_ref(rec::ClassRef::at(index as usize)?, |c| {
+    rec::with_class_ref(rec::ClassRef::at(index as usize)?, |c, _| {
         let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory as u32);
         Class {
             handle: c.as_handle() as usize,
@@ -125,7 +124,7 @@ mod tests {
         let tree = unit(f.tree_addr);
         assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
         let mut names = Vec::new();
-        assert_eq!(crate::world::game_hooks::with_world(|w| class_names(w, &mut names)), 1);
+        assert_eq!(crate::world::unit_class::with_class_table(|table| class_names(table, &mut names)), 1);
         assert!(names.is_empty()); // disabled class
         assert!(class(1).is_none());
         assert!(class(u32::MAX).is_none());
@@ -140,7 +139,7 @@ mod tests {
         unit_class.set_name_bytes(b"Animal Herd");
         w.unit_classes_mut().insert(crate::ids::ClassId::new(4), unit_class);
         let mut names = Vec::new();
-        assert_eq!(class_names(&w, &mut names), 5);
+        assert_eq!(class_names(w.unit_classes(), &mut names), 5);
         assert_eq!(names, [(b"AnimalHerd".to_vec(), 4, 1)]);
     }
 }

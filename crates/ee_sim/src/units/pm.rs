@@ -528,8 +528,8 @@ pub trait PmHost {
     fn carrier_tag_count(&mut self, carrier: u64) -> i32;
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint;
     fn route_dock_waypoint(&mut self, obj: u64);
-    /// a gate's first part (no previous part, a next one): its last linked carrier and last linked part
-    fn gate_links(&mut self, obj: u64, carrier: &mut u64, last: &mut u64) -> bool;
+    /// Publish a collapse transform and select any gate parts to step next.
+    fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]>;
     /// `EEPMProjectile::Step0`, `Step2`, `EEPMMissile::Step0` (C++: ee_combat's flight arithmetic and captures)
     fn projectile_step0(&mut self, obj: u64);
     fn projectile_step2(&mut self, obj: u64);

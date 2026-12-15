@@ -296,12 +296,11 @@ fn ee_cp_pl_init(player: u64) {
 /// engines' states deleted.
 pub fn ee_cp_pl_destroy(player: u64) {
     if let Some(ctx) = try_context(player) {
-        pg::lists_free(&ctx);
+        pg::release_list_entries(&ctx);
     }
     let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::units_bind::free_state(handle);
-    crate::ai::next_game::free_next_state(handle);
+    crate::ai::next_game::retire_scripts(handle, crate::ai::units_state::Retirement::Destroy);
     // Drop owned state outside the World borrow, after the release callbacks.
     let _ = crate::units::player::with_player_mut(player, |pl| pl.computer.take());
 }

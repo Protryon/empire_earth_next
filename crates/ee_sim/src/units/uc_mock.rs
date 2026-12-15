@@ -514,8 +514,29 @@ impl UcHost for Mock {
     fn stray_distance(&mut self) -> f32 {
         0.25
     }
-    fn special_attack(&mut self, _: u64) -> bool {
-        false
+    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
+        let projectile = self.projectile_class(class);
+        let unit_type = self.unit_type_id(unit);
+        let has_special = self.class_profile(class).special_attack;
+        let tag = self.weapon_tag(unit);
+        let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
+        let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
+        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut location.m);
+        super::uc_create::Shot {
+            projectile,
+            unit_type,
+            special: false,
+            has_special,
+            tag,
+            building,
+            bomb,
+            location,
+            scale: self.unit_stats_scale(unit),
+        }
+    }
+    fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
+        super::uc_create::SpecialShot::Ordinary
     }
     fn weapon_tag(&mut self, _: u64) -> u32 {
         0
@@ -786,12 +807,12 @@ impl UcHost for Mock {
             self.panel_resets += 1;
         }
     }
-    fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
+    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+        if (garrison && (self.healing.healing == 0 || self.passenger_count(unit) == 0)) || self.cinematic() {
+            return None;
+        }
         self.regeneration_reads.push(unit);
-        self.regeneration
-    }
-    fn healing_points(&mut self, _unit: u64) -> i32 {
-        self.healing.healing
+        Some(self.regeneration)
     }
     fn healing_input(&mut self, _unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         Some((self.garrison.get(index as usize).copied().flatten()?, self.healing))

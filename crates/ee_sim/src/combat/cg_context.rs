@@ -71,10 +71,7 @@ pub(super) fn damage_inputs(
     i: &mut crate::combat::EeCombatDamageIn,
 ) {
     if let Some((ammo, weapon)) = factors {
-        let player = |u: u64| unit(u, |w, v| v.player_in(w).map(|p| p.id())).unwrap_or(0) as u32;
-        let class = crate::units::rec::unit_class_handle(target);
-        i.attack_factor =
-            crate::combat::captured::ee_combat_attack_factor_of(ammo, class, player(source), player(target));
+        i.attack_factor = crate::combat::captured::ee_combat_attack_factor_of(source, target, Some(ammo));
         let column = unit(target, |w, u| u.class_in(w).map(|k| k.unit_class().fields.mWeapon)).unwrap_or(0);
         i.weapon_factor = ee_data::tables::weapon_to_hit_factor(column as usize, weapon as usize);
     }

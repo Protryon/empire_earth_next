@@ -73,38 +73,63 @@ fn research_assets(
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn buttons(class: u64, player: u64, load: bool) {
-    use crate::tech::tree_objects::{player_tree, tree_get};
-    use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-    let tree = player_tree(player as usize);
-    let Some((research, commands)) =
-        crate::units::rec::with_class_ref(class, |c| (c.research_technologies().to_vec(), c.fields.mCommands))
-    else {
-        return;
-    };
-    research_assets(
-        if tree == 0 { &[] } else { &research },
-        commands,
-        |technology| {
-            let node = tree_get(tree, technology)?;
-            let button = crate::units::rec::with_node(node.to_raw() as u64, |n| n.fields().mButton)?;
-            let calamity = crate::tech::store::data_fields(node).filter(|d| d.mKind == 5).map(|d| d.mCalamity as u32);
-            Some((button, calamity))
-        },
-        || kind_of(player) == EeUnitsPlayerKindTag::Human,
-        |asset| match asset {
-            ResearchAsset::Button(button) => {
-                button.load_media(load);
-            }
-            ResearchAsset::Calamity(id) => {
-                calamity_media(player, id, load);
-            }
-        },
-        |command| {
-            ButtonHandle::from_index(command).load_media(load);
-        },
-    )
+/// Only detach values that remain valid across a media callback. Priest graphics
+/// can replace class dependencies, and earlier buttons can modify later nodes.
+pub(super) enum ClassMedia {
+    Base { class: u64, priest: bool },
+    Buttons { tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
+}
+
+impl ClassMedia {
+    pub(super) fn resolve(
+        world: &crate::World,
+        upgrade: &crate::world::UnitClassUpgrade,
+        player: u64,
+        buttons: bool,
+    ) -> Option<Self> {
+        let class = world.class(upgrade.class_id()?)?;
+        if !buttons {
+            let kinds = super::kinds::class_kinds_of(class.fields.mCategory);
+            return Some(Self::Base { class: class.as_handle(), priest: super::uck_dispatch::priest_media(kinds) });
+        }
+        let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
+        let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
+        Some(Self::Buttons { tree, research, commands: class.fields.mCommands })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn apply(self, player: u64, load: bool) {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let (tree, research, commands) = match self {
+            Self::Base { class, priest } => return base_media(class, player, load, priest),
+            Self::Buttons { tree, research, commands } => (tree, research, commands),
+        };
+        research_assets(
+            &research,
+            commands,
+            |technology| {
+                crate::tech::store::with(|store| {
+                    let node = store.tree_get(tree?, technology)?;
+                    let button = store.fields(node).mButton;
+                    let calamity =
+                        store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity as u32);
+                    Some((button, calamity))
+                })
+            },
+            || kind_of(player) == EeUnitsPlayerKindTag::Human,
+            |asset| match asset {
+                ResearchAsset::Button(button) => {
+                    button.load_media(load);
+                }
+                ResearchAsset::Calamity(id) => {
+                    calamity_media(player, id, load);
+                }
+            },
+            |command| {
+                ButtonHandle::from_index(command).load_media(load);
+            },
+        )
+    }
 }
 
 #[cfg(not(test))]
@@ -181,7 +206,7 @@ fn dependencies(
 }
 
 #[cfg(not(test))]
-pub(super) fn base_media(class: u64, player: u64, load: bool, priest: bool) {
+fn base_media(class: u64, player: u64, load: bool, priest: bool) {
     use crate::units::uc_create::ClassProfile;
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let shared = crate::world::game_hooks::shared();

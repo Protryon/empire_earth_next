@@ -389,21 +389,38 @@ pub unsafe fn ee_gfx_manager_free(m: *mut EeGfxEffectManager) {
 pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_handle: *mut u32) -> i32 {
     let g = GraphicEffect(args.graphic_effect as usize).fields();
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
-    let (unit_alive, to_alive) = if args.unit == 0 && args.to_unit == 0 {
-        (false, false)
+    let kind = g.mKind as i32;
+    use crate::gfx::effect_ctor::{self, Geometry};
+    use ee_sim::world::UnitView;
+    let (plan, geometry) = if !detail_ok
+        || !matches!(
+            args.entry,
+            EeGfxEffectEntry::Unit | EeGfxEffectEntry::UnitToPoint | EeGfxEffectEntry::BetweenUnits
+        ) {
+        (effect_manager::plan(args.entry, kind, detail_ok, false, false), Geometry::Direct)
     } else {
         ee_sim::world::game_hooks::with_world(|world| {
-            let alive = |handle| {
-                handle != 0 && world.units().get_by_handle(handle).is_some_and(|u| u.unit.mComplexUnit.is_some())
+            let from = UnitView::from_world_handle(world, args.unit);
+            let to = UnitView::from_world_handle(world, args.to_unit);
+            let plan = effect_manager::plan(
+                args.entry,
+                kind,
+                detail_ok,
+                from.as_ref().and_then(UnitView::complex_unit_id).is_some(),
+                to.as_ref().and_then(UnitView::complex_unit_id).is_some(),
+            );
+            let geometry = if plan.create {
+                effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
+            } else {
+                Geometry::Direct
             };
-            (alive(args.unit), alive(args.to_unit))
+            (plan, geometry)
         })
     };
-    let plan = effect_manager::plan(args.entry, g.mKind as i32, detail_ok, unit_alive, to_alive);
     if !plan.create {
         return plan.result;
     }
-    let e = crate::gfx::effect_ctor::construct(args);
+    let e = effect_ctor::construct(args, &g, geometry);
     let (result, handle) =
         effect_manager::create(&mut Store(m), &mut Objects::of(m), e as effect_store::EffectPtr, plan.saved);
     if let Some(handle) = handle {

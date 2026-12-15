@@ -202,7 +202,6 @@ pub(crate) struct PlayerRoster {
     slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
-    pub cinematic: bool,
 }
 
 impl PlayerRoster {
@@ -211,12 +210,7 @@ impl PlayerRoster {
         let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
         let rts = view.rts().get();
         let fields = view.fields().get();
-        Self {
-            slots: rts.mPlayers.map(|p| p as P),
-            count: rts.mNumPlayers,
-            current_index: fields.mCurrentPlayer,
-            cinematic: fields.mInCinematic,
-        }
+        Self { slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index: fields.mCurrentPlayer }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -242,12 +236,12 @@ fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
 use ee_sim::units::rec::{with_class_ref, ClassRef};
 
 pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    with_class_ref(ClassRef::at(k)?, |class| read(ee_sim::world::ClassView::from_class(class)))
+    with_class_ref(ClassRef::at(k)?, |class, _| read(ee_sim::world::ClassView::from_class(class)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    with_class_ref(handle as u64, read)
+    with_class_ref(handle as u64, |c, _| read(c))
 }
 
 #[test]
@@ -275,11 +269,6 @@ pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
 /// Raw pointer to a `UnitClass` from its handle (null for 0).
 pub fn class_ptr(uc: P) -> *const ee_sim::world::UnitClass {
     at_head(uc, 0)
-}
-
-/// Raw pointer to a `UnitClassUpgrade` from its handle (null for 0).
-pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
-    at_head(up, 0)
 }
 
 /// A player's `RTSPlayer` record.
@@ -449,17 +438,21 @@ pub(crate) fn unit_in_set(handle: P, set: usize) -> bool {
     .unwrap_or_else(|| ee_sim::app::unit_sets::ee_unit_sets_contains(set, 0))
 }
 
+/// A linked head is carried too. Preserve the raw link test even if a
+/// predecessor has gone stale and the walk falls back to the starting unit.
+pub(crate) fn linked_carrier(u: P) -> Option<P> {
+    read_unit(UnitKey::Handle(u), |world, unit| {
+        (unit.complex.mPreviousPart.is_some() || unit.complex.mNextPart.is_some())
+            .then(|| ee_sim::units::cu_inline::outermost_carrier(world.units(), unit).as_handle() as P)
+    })
+}
+
 /// Preserve staged player handles while reading the class of the same unit.
 pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
     read_unit(UnitKey::Handle(u), |world, unit| {
         let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
         Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
     })
-}
-
-/// Resolves an `Option<ClassId>` to its class handle (`0` when `None` or absent) without locking `World`.
-pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
-    cid.and_then(|c| ee_sim::world::unit_class::class_handle_at(c.index())).unwrap_or(0) as P
 }
 
 /// Read the class while its unit and class table are borrowed together.

@@ -126,14 +126,6 @@ mod stubs {
         unreachable!("CxSetOpenFraction: no C++ in the tests")
     }
 
-    pub(crate) fn cx_is_carried(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxIsCarried: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_outermost_carrier(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxOutermostCarrier: no C++ in the tests")
-    }
-
     pub(crate) fn cx_waypoint_count(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxWaypointCount: no C++ in the tests")
     }
@@ -535,7 +527,6 @@ mod imp {
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
-    use ee_sim::units::cu_inline::ee_units_cu_outermost_carrier;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
@@ -608,11 +599,16 @@ mod imp {
     fn unit_model(u: P) -> P {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
-            let un = rec::un(u);
+            let (player, class) = rec::read_unit(rec::UnitKey::Handle(u), |world, unit| {
+                let player = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
+                Some((player, class))
+            })
+            .unwrap_or_default();
             return ee_sim::units::uu_body::player_class_graphic(
                 &mut ee_sim::units::uu_body::game::host(),
-                rec::unit_player(u) as u64,
-                rec::class_handle(un.mUnitClass) as u64,
+                player,
+                class,
             ) as P;
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
@@ -969,22 +965,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `CxIsCarried`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_is_carried(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        (cx().mPreviousPart.is_some() || cx().mNextPart.is_some()) as i64
-    }
-
-    /// `CxOutermostCarrier`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_outermost_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_cu_outermost_carrier(v(p).cast()) as i64
     }
 
     /// `CxWaypointCount`.

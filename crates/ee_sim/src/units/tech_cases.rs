@@ -392,15 +392,14 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
         h(node_of(player as usize, technology)) as u64
     }
-    fn node_kind(&mut self, node: u64) -> i32 {
-        data(nd(node)).mKind as i32
-    }
-    fn node_hero(&mut self, node: u64) -> bool {
-        let c = node_class(nd(node));
-        c > 0
-            && rec::ClassRef::at(c as usize)
-                .and_then(|key| rec::with_class_ref(key, |class| class.fields.mAIKind as u64))
-                == Some(crate::unit_ids::EEUnitAIKind::kAIKindHero as u64)
+    fn research_properties(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::units::uh_body::ResearchProperties> {
+        crate::world::game_hooks::with_world(|world| {
+            crate::units::uh_body::ResearchProperties::read(world, player, technology)
+        })
     }
 }
 

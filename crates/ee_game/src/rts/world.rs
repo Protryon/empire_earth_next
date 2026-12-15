@@ -18,10 +18,16 @@ fn player_clear(player: usize) {
     ee_sim::units::player_kind::ee_units_player_clear(player as *mut core::ffi::c_void)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct PopulationRoster([u64; PLAYERS - 1]);
+
+#[cfg(test)]
+impl ee_base::shim::ShimArg for PopulationRoster {}
+
 ee_base::cpp_shims! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
-    fn player_is_active(player: usize) -> bool = rust::player_is_active;
+    fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
     fn player_recount(player: usize) = rust::player_recount;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = self::player_clear;
@@ -68,12 +74,10 @@ mod rust {
         super::update_population_limit(&mut ee_base::shim::ShimFfi, world, recount)
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
-    pub fn player_is_active(player: usize) -> bool {
-        let t = crate::gamecpp::records::world_read();
-        ee_sim::world::PlayerView::of(&t, player as u64)
-            .is_some_and(|p| !p.player().rts.mObserverMode || p.player().saved.mGameResult != 0)
+    pub fn active_players(roster: super::PopulationRoster) -> u32 {
+        ee_sim::units::player_units::active_player_count(&roster.0)
     }
-    /// `EEPlayer::RecountPopulation` (`EEPlayerUnits(player, 4)`)
+    /// `EEPlayer::RecountPopulation`
     pub fn player_recount(player: usize) {
         if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
             ee_sim::units::player::with_ref(&refs, |p| p.recount_population());
@@ -158,13 +162,11 @@ pub fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(
 /// none), then optionally every player's population recounted.
 pub fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bool) {
     let n = count(c, world);
-    let mut active: u32 = 0;
+    let mut roster = PopulationRoster([0; PLAYERS - 1]);
     for i in 1..n as usize {
-        let p = player(c, world, i);
-        if p != 0 && c.player_is_active(p) {
-            active += 1;
-        }
+        roster.0[i - 1] = player(c, world, i) as u64;
     }
+    let active = if roster.0.iter().any(|&p| p != 0) { c.active_players(roster) } else { 0 };
     let r = f(c, world);
     r.mPlayerPopulationLimit = (r.mPopulationLimit as u32).checked_div(active).map_or(0, |v| v as i32);
     if !recount {
@@ -350,12 +352,12 @@ mod tests {
     fn the_limit_is_split_among_the_active_players_but_player_0() {
         let mut w = world();
         let mut c = fake(&mut w);
-        c.answer("player_is_active", &[1, 1]);
+        c.answer("active_players", &[2]);
         update_population_limit(&mut c, 1, true);
         assert_eq!(w.mPlayerPopulationLimit, 400);
         let calls = c.calls();
-        assert!(calls.contains("player_is_active(11)") && calls.contains("player_is_active(13)"));
-        assert!(!calls.contains("player_is_active(10)"));
+        assert!(calls.contains("active_players(PopulationRoster([11, 0, 13, 0,"));
+        assert!(!calls.contains("player_recount(10)"));
         assert_eq!(c.count("player_recount"), 2);
         let mut c = fake(&mut w);
         update_population_limit(&mut c, 1, false);

@@ -88,7 +88,13 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
-    let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, start_epoch };
+    let world_arg = ee_sim::rmap::object::World {
+        context: core::ptr::from_mut(&mut world) as usize,
+        map,
+        start_epoch,
+        set_carbon: |enabled| super::records::g_fields().mUsingCarbon = enabled,
+        progress: crate::screens::ui_objects::ui_set_load_progress,
+    };
     ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator, seed, out_location)
 }
 

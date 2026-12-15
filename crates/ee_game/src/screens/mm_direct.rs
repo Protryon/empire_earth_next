@@ -21,15 +21,6 @@ mod round13 {
         with_map(|m| m.layers.pixel_to_map.m[row as usize][column as usize]).expect("minimap is initialized")
     }
 
-    pub(crate) fn mm_set_transformation() {
-        let matrix = with_map(|m| m.layers.pixel_to_map).expect("minimap is initialized");
-        crate::gamecpp::global_objects::set_minimap_transformation(matrix);
-    }
-
-    pub(crate) fn mm_update_map_to_pixel(row: u32, column: u32) -> f32 {
-        with_map(|m| m.layers.map_to_pixel.m[row as usize][column as usize]).expect("minimap is initialized")
-    }
-
     /// `(width, height, rgba_pixels, camera_trapezoid_lines)` captured from `EEMiniMap`.
     pub(crate) type MinimapCapture = (u32, u32, Vec<u8>, [[f32; 4]; 4]);
 

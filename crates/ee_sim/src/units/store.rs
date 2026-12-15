@@ -751,6 +751,20 @@ impl<'a> StoreCtx<'a> {
         self.store.is_empty()
     }
 
+    /// Store contributions wrap at 32 bits. Flags 8 and 0x20 require a separate
+    /// traversal of the live chain, including units absent from this store.
+    pub(super) fn checksum_inputs(&self, flags: u32) -> (u32, usize) {
+        let sum = if flags & 3 == 0 {
+            0
+        } else {
+            let (first, second) = self.checksums();
+            let position = if flags & 1 != 0 { first as u32 } else { 0 };
+            position.wrapping_add(if flags & 2 != 0 { second as u32 } else { 0 })
+        };
+        let head = if flags & (8 | 0x20) != 0 { super::placement::first_in(self.units) } else { 0 };
+        (sum, head)
+    }
+
     /// Each on-map complex unit contributes to both flags at the same instant.
     pub fn checksums(&self) -> (u64, u64) {
         self.store
@@ -1140,6 +1154,21 @@ mod tests {
             .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64));
         let second = live().fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64));
         assert_eq!(sums, (first, second));
+        let (id, head) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().chain_first = Some(id);
+        world.with_unit_store_ctx(|store, _| {
+            for flags in 0..64 {
+                let mut expected = 0u32;
+                if flags & 1 != 0 {
+                    expected = expected.wrapping_add(first as u32);
+                }
+                if flags & 2 != 0 {
+                    expected = expected.wrapping_add(second as u32);
+                }
+                let start = if flags & 0x28 != 0 { head as usize } else { 0 };
+                assert_eq!(store.checksum_inputs(flags), (expected, start), "flags={flags}");
+            }
+        });
     }
 
     #[test]
