@@ -153,23 +153,29 @@ pub fn save<H: PlayerRecordIo + ?Sized>(h: &mut H, s: &EeUnitsRtsPlayerFields) -
     result
 }
 
+/// The head's save can change the links. Resolve them after that callback,
+/// staying inside the bucket even when the chain continues into another.
+fn bucket_tail(world: &crate::World, player: u64, first: u64, count: u32) -> u64 {
+    (1..count).fold(first, |unit, _| super::player_units::next_unit_in(world, player, unit).unwrap_or(0))
+}
+
 /// Save the first unit first. The rest run backwards from the tail so
 /// inserting after the head on load reconstructs the original chain.
 fn save_bucket(
     count: u32,
     first: u64,
     mut save: impl FnMut(u64) -> i32,
-    mut next: impl FnMut(u64) -> u64,
+    tail: impl FnOnce(u64, u32) -> u64,
     mut previous: impl FnMut(u64) -> u64,
 ) -> i32 {
     if first == 0 {
         return OK;
     }
     let mut result = save(first);
-    let mut unit = first;
-    for _ in 1..count {
-        unit = next(unit);
+    if count <= 1 {
+        return result;
     }
+    let mut unit = tail(first, count);
     for _ in 1..count {
         if result != OK {
             break;
@@ -194,7 +200,11 @@ pub(super) fn save_units(player: u64, file: SaveFile) -> i32 {
             bucket.count,
             bucket.first as u64,
             |unit| crate::units::player_save::player_unit(player, file, Some(unit)),
-            |unit| player_units::next(player, unit),
+            |first, count| {
+                player_units::UnitQuery::Unit(first)
+                    .read(|world, unit| bucket_tail(world, player, unit, count))
+                    .unwrap_or(0)
+            },
             player_units::prev,
         );
         if rc != OK {
@@ -311,6 +321,19 @@ mod tests {
     use Step::*;
 
     #[test]
+    fn tail_respects_the_bucket_length_and_stale_links() {
+        let mut world = crate::World::new();
+        let [(a, head), (b, middle), (c, end)] =
+            [(); 3].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
+        world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
+        world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
+        assert_eq!(bucket_tail(&world, 0, head, 2), middle);
+        assert_eq!(bucket_tail(&world, 0, head, 3), end);
+        world.units_mut().remove(c);
+        assert_eq!(bucket_tail(&world, 0, head, 3), 0);
+    }
+
+    #[test]
     fn buckets_keep_head_then_reverse_chain_order_and_stop_at_first_error() {
         let mut log = vec![];
         for (count, first) in [(1, 17), (2, 16), (4, 30)] {
@@ -323,7 +346,7 @@ mod tests {
                         log.push(unit as i32);
                         OK
                     },
-                    |u| u + 2,
+                    |head, n| head + u64::from(n - 1) * 2,
                     |u| u - 2
                 ),
                 OK
@@ -343,13 +366,13 @@ mod tests {
                         OK
                     }
                 },
-                |u| u + 2,
+                |head, n| head + u64::from(n - 1) * 2,
                 |u| u - 2
             ),
             7
         );
         assert_eq!(writes, 2);
-        assert_eq!(save_bucket(0, 0, |_| unreachable!(), |_| unreachable!(), |_| unreachable!()), OK);
+        assert_eq!(save_bucket(0, 0, |_| unreachable!(), |_, _| unreachable!(), |_| unreachable!()), OK);
     }
 
     /// A file of values with a log of the C++ parts; a failing call by count.
