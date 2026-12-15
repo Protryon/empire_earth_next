@@ -886,8 +886,7 @@ pub trait UcHost {
         {
             use crate::units::uc_host_fwd::{class_links, unit_effect};
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            let fx = class_links(class)?.mTrailEffect.raw() as u64;
-            Some(crate::units::uc_view::effect_fields(fx).mTime1 as i32)
+            Some(crate::units::uc_view::ClassEffect::trail(class)?.fields().mTime1 as i32)
         }
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
@@ -895,8 +894,8 @@ pub trait UcHost {
     fn ripple_times(&mut self, class: u64) -> [u32; 2] {
         #[cfg(not(test))]
         {
-            let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return [0; 2] };
-            let fx = crate::units::uc_view::effect_fields(links.mRippleEffect.raw() as u64);
+            let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) else { return [0; 2] };
+            let fx = ripple.fields();
             [fx.mTime1, fx.mTime2 as u32]
         }
         #[cfg(test)]

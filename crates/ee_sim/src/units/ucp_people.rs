@@ -60,12 +60,21 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+use crate::world::graphic_effects::GraphicEffects;
+use std::sync::Arc;
+
+struct RemovalMedia {
+    sound: crate::units::audio::Cue,
+    media: ee_data::generated::rules_gen::EpochMedia,
+    effects: Arc<GraphicEffects>,
+}
+
 trait CitizenHost: UcHost {
     fn prepare_research(&mut self, unit: u64) -> Option<bool>;
     fn research(&mut self, unit: u64, technology: i64);
-    fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia;
-    fn epoch_sound(&self, unit: u64, thunder: bool) -> crate::units::audio::Cue;
-    fn place_effect(&mut self, id: u32, at: [f32; 3]);
+    fn removal_media(&mut self, unit: u64) -> RemovalMedia;
+    fn thunder_sound(&self, unit: u64) -> crate::units::audio::Cue;
+    fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(params);
@@ -97,10 +106,9 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
         return;
     }
     let position = h.world_position(unit);
-    let sound = h.epoch_sound(unit, false);
-    let media = h.removal_media(unit);
+    let RemovalMedia { sound, media, effects } = h.removal_media(unit);
     for effect in media.removal_effects {
-        h.place_effect(effect as u32, position);
+        h.place_effect(&effects, effect as u32, position);
     }
     if sound.handle == 0 {
         return;
@@ -115,7 +123,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
     if every == 0 || !h.unit_number(unit).is_multiple_of(every) {
         return;
     }
-    let thunder = h.epoch_sound(unit, true);
+    let thunder = h.thunder_sound(unit);
     if thunder.handle != 0 {
         let params = h.sound_at(position);
         h.play_sound(thunder, params);
@@ -198,10 +206,13 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         h.class_action_changed(class, unit);
         return;
     }
-    if h.indicator(unit) == u32::MAX {
+    let state = h.conversion_effects(unit);
+    if state.indicator == u32::MAX {
         let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
         let mut handle = 0;
-        if h.create_effect(target, effect, &mut handle) && h.indicator(unit) != handle {
+        if h.create_effect(&state.catalog, target, effect, &mut handle)
+            && h.conversion_effects(unit).indicator != handle
+        {
             h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
         }
         show_conversion(h, class, unit);
@@ -267,6 +278,12 @@ struct ConversionSource {
     old_player: u64,
 }
 
+struct ConversionEffects {
+    indicator: u32,
+    swirl: u32,
+    catalog: Arc<GraphicEffects>,
+}
+
 trait ConversionHost: UcHost {
     fn power(&self, unit: u64) -> i32;
     fn cost(&mut self, unit: u64) -> i32;
@@ -274,8 +291,8 @@ trait ConversionHost: UcHost {
     fn is_enemy(&self, unit: u64, target: u64) -> bool;
     fn release(&mut self, unit: u64);
     fn clear_goals(&mut self, unit: u64);
-    fn indicator(&self, unit: u64) -> u32;
-    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool;
+    fn conversion_effects(&self, unit: u64) -> ConversionEffects;
+    fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
     fn warn(&mut self, unit: u64, target: u64);
     fn too_soon(&self, unit: u64, class: u64) -> bool;
     fn elapsed(&mut self, unit: u64) -> i32;
@@ -291,7 +308,6 @@ trait ConversionHost: UcHost {
     fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn temple(&self, class: u64) -> bool;
-    fn swirl(&self, unit: u64) -> u32;
     fn smoke(&self, unit: u64) -> u32;
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
@@ -320,14 +336,18 @@ fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) 
 /// `BasicPriestShowConversionEffects(unit)`: a temple not already showing them starts the tower swirl and smoke
 /// effects and plays the tower convert sound.
 fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.temple(class) || h.swirl(unit) != 0 {
+    if !h.temple(class) {
+        return;
+    }
+    let state = h.conversion_effects(unit);
+    if state.swirl != 0 {
         return;
     }
     let mut handle = 0;
-    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
+    if h.create_effect(&state.catalog, unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
         h.edit_unit(unit, UnitEdit::Cloaked(handle));
     }
-    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
+    if h.create_effect(&state.catalog, unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
         h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
     let (at, catalog) = h.tower_source(unit);
@@ -339,7 +359,7 @@ fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if !h.temple(class) {
         return;
     }
-    let swirl = h.swirl(unit);
+    let swirl = h.conversion_effects(unit).swirl;
     if swirl as i32 > 0 {
         h.destroy(swirl);
         h.edit_unit(unit, UnitEdit::Cloaked(0));
@@ -497,13 +517,13 @@ pub mod game {
     #[derive(Clone, Copy)]
     struct RemovalSource;
     impl crate::units::cu_records::RecordQuery for RemovalSource {
-        type Value = (i32, std::sync::Arc<audio::Sounds>);
+        type Value = (Option<i64>, Arc<crate::world::game_hooks::SharedWorld>);
         fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
             let epoch = crate::world::UnitView::from_world_handle(world, unit)
-                .and_then(|u| u.player())
-                .and_then(|p| p.tech_tree())
-                .map_or(0, |t| t.current_epoch() as i32);
-            (epoch, world.shared.sounds.clone())
+                .and_then(|u| u.player_in(world))
+                .and_then(|p| p.player().objects.mTechnologies)
+                .map(|id| world.tech().tree_fields(id).mCurrentEpoch as i64);
+            (epoch, world.shared.clone())
         }
     }
 
@@ -530,24 +550,29 @@ pub mod game {
         fn research(&mut self, unit: u64, technology: i64) {
             crate::units::tech_cases::research_unit(unit, technology);
         }
-        fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia {
-            let epoch = crate::units::rec::with_read(|t| {
-                Some(crate::units::rec::unit_view(t, unit)?.player()?.tech_tree()?.current_epoch())
-            });
-            let Some(epoch) = epoch else { return Default::default() };
-            let epochs = &crate::tech::civ::rules().epochs;
-            epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned().unwrap_or_default()
-        }
-        fn epoch_sound(&self, unit: u64, thunder: bool) -> crate::units::audio::Cue {
+        fn removal_media(&mut self, unit: u64) -> RemovalMedia {
             use crate::units::cu_records::RecordQuery;
-            let (epoch, catalog) = RemovalSource.live(unit);
-            let handle = catalog.handle(host_fwd::epoch_sound(epoch, thunder)) as u64;
-            audio::Cue { catalog, handle }
+            let (epoch, assets) = RemovalSource.live(unit);
+            let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, false)) as u64;
+            let sound = audio::Cue { catalog: assets.sounds.clone(), handle };
+            let media = epoch
+                .and_then(|epoch| {
+                    let epochs = &crate::tech::civ::rules().epochs;
+                    epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned()
+                })
+                .unwrap_or_default();
+            RemovalMedia { sound, media, effects: assets.graphic_effects.clone() }
         }
-        fn place_effect(&mut self, id: u32, [x, y, z]: [f32; 3]) {
+        fn thunder_sound(&self, unit: u64) -> audio::Cue {
+            use crate::units::cu_records::RecordQuery;
+            let (epoch, assets) = RemovalSource.live(unit);
+            let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, true)) as u64;
+            audio::Cue { catalog: assets.sounds.clone(), handle }
+        }
+        fn place_effect(&mut self, catalog: &GraphicEffects, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             effects().create(&EffectRequest {
-                graphic_effect: crate::units::host_fwd::graphic_effect(id),
+                graphic_effect: catalog.get(id) as u64,
                 place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
             });
         }
@@ -602,13 +627,22 @@ pub mod game {
         fn clear_goals(&mut self, unit: u64) {
             crate::units::cu_life::clear_goals(&mut cu_body::game::Game::default(), unit, 0);
         }
-        fn indicator(&self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or_default()
+        fn conversion_effects(&self, unit: u64) -> ConversionEffects {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    let record = rec::unit_in(world, handle);
+                    ConversionEffects {
+                        indicator: record.map_or(0, |u| u.complex.mConversionEffect.mValue),
+                        swirl: record.map_or(0, |u| u.complex.mCloaked),
+                        catalog: world.shared.graphic_effects.clone(),
+                    }
+                })
+                .expect("conversion on a registered game")
         }
-        fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
+        fn create_effect(&mut self, catalog: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let created = effects().create(&EffectRequest {
-                graphic_effect: host_fwd::graphic_effect(effect),
+                graphic_effect: catalog.get(effect) as u64,
                 place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             if !created.handle.is_none() {
@@ -694,9 +728,6 @@ pub mod game {
         }
         fn temple(&self, class: u64) -> bool {
             rec::with_class(class, |c| c.category() as i64 == CATEGORY_BUILDING_PRIEST).unwrap_or(false)
-        }
-        fn swirl(&self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or_default()
         }
         fn smoke(&self, unit: u64) -> u32 {
             rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()

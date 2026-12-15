@@ -57,9 +57,10 @@ pub(crate) trait ShotHost: UcHost {
             self.edit_unit(unit, edit);
         }
     }
-    fn trail(&mut self, class: u64) -> u64;
-    fn ripple(&mut self, class: u64) -> u64;
-    fn detailed(&mut self, effect: u64) -> bool;
+    type Emission;
+    fn trail(&mut self, class: u64) -> Option<Self::Emission>;
+    fn ripple(&mut self, class: u64) -> Option<Self::Emission>;
+    fn detailed(&mut self, effect: Self::Emission) -> bool;
     fn is_complex(&mut self, target: u64) -> bool;
     fn flight(&mut self, unit: u64) -> (i32, f32);
     fn update(&mut self, class: u64, unit: u64);
@@ -191,12 +192,10 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
     if !h.living(unit) {
         return;
     }
-    let trail = h.trail(class);
-    if trail != 0 && h.unit_velocity(unit) != 0.0 && h.detailed(trail) {
+    if h.trail(class).is_some_and(|trail| h.unit_velocity(unit) != 0.0 && h.detailed(trail)) {
         update_trail(h, class, unit);
     }
-    let ripple = h.ripple(class);
-    if ripple != 0 && h.detailed(ripple) {
+    if h.ripple(class).is_some_and(|ripple| h.detailed(ripple)) {
         update_ripples(h, class, unit);
     }
 }
@@ -308,14 +307,15 @@ mod game {
                 }
             });
         }
-        fn trail(&mut self, class: u64) -> u64 {
-            rec::with_class(class, |c| c.links().mTrailEffect.raw() as u64).unwrap_or_default()
+        type Emission = crate::units::uc_view::ClassEffect;
+        fn trail(&mut self, class: u64) -> Option<Self::Emission> {
+            Self::Emission::trail(class).filter(Self::Emission::linked)
         }
-        fn ripple(&mut self, class: u64) -> u64 {
-            rec::with_class(class, |c| c.links().mRippleEffect.raw() as u64).unwrap_or_default()
+        fn ripple(&mut self, class: u64) -> Option<Self::Emission> {
+            Self::Emission::ripple(class).filter(Self::Emission::linked)
         }
-        fn detailed(&mut self, effect: u64) -> bool {
-            crate::units::uc_view::effect_detailed(effect)
+        fn detailed(&mut self, effect: Self::Emission) -> bool {
+            effect.detailed()
         }
         fn is_complex(&mut self, target: u64) -> bool {
             rec::with_read(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
