@@ -276,9 +276,9 @@ impl<'t> Game<'t> {
     }
 
     /// `EECPUnitsIsResource`
-    fn is_resource(&self, u: &UnitView<'_>) -> bool {
+    fn is_resource(&self, u: &UnitView<'_>, owner: Option<PlayerView<'_>>) -> bool {
         let r = u.resource_type() as i64 - RESOURCE_FOOD as i64;
-        (0..5).contains(&r) && u.resource_amount() > 0 && u.player().is_none_or(|p| p.handle() == self.gaia())
+        (0..5).contains(&r) && u.resource_amount() > 0 && owner.is_none_or(|p| p.handle() == self.gaia())
     }
 
     /// `EECPUnitsAlive`
@@ -302,18 +302,27 @@ impl<'t> Game<'t> {
         None
     }
 
+    fn lookup_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
+        if id <= 0 {
+            return None;
+        }
+        UnitView::of_handle_in(self.t, world, crate::units::uu_cases::world_unit_in(world, id as u32))
+    }
+
+    fn alive_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
+        self.lookup_in(world, id).filter(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some())
+    }
+
+    fn pending_in(&self, world: &crate::World, id: i32) -> Option<UnitView<'t>> {
+        (0..self.me.pending_units_len())
+            .filter_map(|i| UnitView::of_handle_in(self.t, world, self.me.pending_unit_handle(i)))
+            .find(|u| u.id() as i32 == id)
+    }
+
     /// Resolve ownership against the same state that forwarded a swapped id.
     fn own_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitView<'t>> {
         let id = state.forward_id(id);
-        let live = (id > 0)
-            .then(|| crate::units::uu_cases::world_unit_in(world, id as u32))
-            .and_then(|handle| UnitView::of_handle_in(self.t, world, handle))
-            .filter(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some());
-        let unit = live.or_else(|| {
-            (0..self.me.pending_units_len())
-                .filter_map(|i| UnitView::of_handle_in(self.t, world, self.me.pending_unit_handle(i)))
-                .find(|u| u.id() as i32 == id)
-        })?;
+        let unit = self.alive_in(world, id).or_else(|| self.pending_in(world, id))?;
         if unit.player_in(world).map_or(0, |p| p.handle()) != self.me.handle() || unit.class_in(world).is_none() {
             return None;
         }
@@ -327,35 +336,36 @@ impl<'t> Game<'t> {
 
     /// `EECPUnitsKnown`: a unit the player may know of
     fn known(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
-        let fwd = s.with(|st| st.forward_id(id));
-        let mut u = self.alive(fwd);
-        if u.is_none() {
-            if let Some(p) = self.pending(fwd) {
-                if p.class().is_some() && p.complex_unit_handle() != 0 {
-                    return Some(p); // the player's own (its owner field may still be unset)
+        s.read(|world, state| {
+            let forwarded = state.forward_id(id);
+            let live = self.alive_in(world, forwarded);
+            let u = if let Some(unit) = live {
+                unit
+            } else {
+                if let Some(p) = self.pending_in(world, forwarded) {
+                    if p.class_in(world).is_some() && p.complex_unit_handle_in(world) != 0 {
+                        return Some(p); // The player's own foundation may still lack an owner.
+                    }
                 }
+                // A worked mine can have zero hit points. Use the original id.
+                self.lookup_in(world, id).filter(|u| u.valid())?
+            };
+            let class = u.class_in(world)?;
+            let owner = u.player_in(world);
+            let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+            if self.is_resource(&u, owner) {
+                return tile().is_some_and(|t| self.tile_explored(&t)).then_some(u);
             }
-            // a resource is alive with hit points 0 (a worked mine)
-            let r = self.unit(unit_handle(id))?;
-            if !r.valid() || !self.is_resource(&r) {
+            if live.is_none() || projectile_class(Some(class)) {
                 return None;
             }
-            u = Some(r);
-        }
-        let u = u?;
-        u.class()?;
-        if self.is_resource(&u) {
-            return self.explored(&u).then_some(u);
-        }
-        if is_projectile(&u) {
-            return None;
-        }
-        if let Some(c) = u.complex_unit() {
-            if c.container_handle() != 0 && u.player().map_or(0, |p| p.handle()) != self.me.handle() {
+            let mine = owner.is_some_and(|p| p.handle() == self.me.handle());
+            if !mine && u.complex_unit_in(world).is_some_and(|c| contained(world, &c)) {
                 return None;
             }
-        }
-        self.seen(&u).then_some(u)
+            let ally = owner.is_some_and(|p| p.handle() != self.gaia() && self.is_ally(&p));
+            (mine || ally || tile().is_some_and(|t| self.tile_seen(&t))).then_some(u)
+        })
     }
 }
 
@@ -1063,15 +1073,21 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     sorted.clear();
     let mut tested: i64 = 0;
     if let Some(gaia) = g.world.player(0) {
-        for u in gaia.units() {
+        let mut scan = crate::ai::next_scan::Scan::new(g.t, &gaia);
+        while let Some((u, key)) = scan.next_matching(|world, u| {
             tested += 1;
-            if !g.is_resource(&u) || !g.explored(&u) {
-                continue;
+            if !g.is_resource(&u, u.player_in(world))
+                || u.tile_xy().0 == NO_TILE
+                || !g.tile_explored(&u.tile_in(world)?)
+            {
+                return None;
             }
             if f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind {
-                continue;
+                return None;
             }
-            let Some(key) = passes(&u, &f, u.class(), || Game::on_map(&u)) else { continue };
+            let key = passes(&u, &f, u.class_in(world), || true)?;
+            Some((u, key))
+        }) {
             if room && !crate::ai::next_game::has_room(&g, &u) {
                 continue;
             }
@@ -1102,7 +1118,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"px", centi(at[0]));
         set_int(l, c"py", centi(at[1]));
     }
-    if g.is_resource(u) {
+    if g.is_resource(u, u.player()) {
         let r = (u.resource_type() - RESOURCE_FOOD) as usize;
         set_str(l, c"kind", RESOURCE_KINDS[r]);
         set_int(l, c"amount", u.resource_amount() as i32);

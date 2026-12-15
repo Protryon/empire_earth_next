@@ -447,9 +447,18 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let mut n: i64 = 0;
     let mut buf = [0u8; 1024];
     for k in 0..n_ids {
-        let id = s.with(|st| st.ids[k]);
-        let Some(node) = tr.node(id as i64) else { continue };
-        let Some(d) = node_data(&node) else { continue };
+        // Classify the node's research event from the same database as its
+        // fields. Neither table is reloaded during the query. Release the
+        // borrow before constructing the Lua record or checking production.
+        let Some((node, d, citizen_upgrade)) = s.read(|world, st| {
+            let store = world.tech();
+            let id = store.tree_get(tr.tree_id(), st.ids[k])?;
+            let fields = store.node_data(id)?.fields;
+            let citizen_upgrade = world_ops::citizen_upgrade(world, fields.mResearchedEvent as i32);
+            Some((NodeView::of_id(g.t, id), fields, citizen_upgrade))
+        }) else {
+            continue;
+        };
         l.create_table(0, 18);
         let did: i32 = d.mID;
         set_int(l, c"id", did);
@@ -495,11 +504,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, None);
         set_bool(l, c"producible", produce(false));
         set_bool(l, c"affordable", produce(true));
-        set_bool(
-            l,
-            c"citizen_upgrade",
-            crate::ai::ai_world(|world| world_ops::citizen_upgrade(world, d.mResearchedEvent as i32)),
-        );
+        set_bool(l, c"citizen_upgrade", citizen_upgrade);
         n += 1;
         l.raw_seti(-2, n);
     }
