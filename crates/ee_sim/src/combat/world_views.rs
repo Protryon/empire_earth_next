@@ -80,18 +80,14 @@ const XA_AREA_DAMAGE: u32 = 4;
 
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
 /// victims' FNV-1a 32 of id, hit points and resource amount after the hits).
-pub(crate) fn area_capture(
-    object: u64,
-    other: u64,
-    victim_handles: &[u64],
-    tile: [i32; 2],
-    radius: f32,
-    friendly: bool,
-) {
-    let Some((owner, victims, attacker_id, target_id)) = read_world(|w| {
-        if !w.shared.recording.active() {
-            return None;
-        }
+pub(super) struct AreaSnapshot {
+    victims: Vec<[u32; 3]>,
+    attacker_id: u32,
+    target_id: i32,
+}
+
+impl AreaSnapshot {
+    pub(super) fn read(w: &crate::World, object: u64, other: u64, victim_handles: &[u64]) -> Self {
         let victims: Vec<_> = victim_handles
             .iter()
             .map(|&h| {
@@ -101,31 +97,40 @@ pub(crate) fn area_capture(
             .collect();
         let attacker = UnitView::from_world_handle(w, object).expect("a live attacker");
         let target = UnitView::from_world_handle(w, other).filter(|u| u.complex_unit_handle_in(w) != 0);
-        Some((w.shared.recording.clone(), victims, attacker.id(), target.map_or(-1, |u| u.id() as i32)))
-    }) else {
-        return;
-    };
-    let mut r = crate::app::capture_record::Record::for_recording(u32::from_le_bytes(*b"CBAD"), owner);
-    r.i32(attacker_id as i32);
-    r.i32(tile[0]);
-    r.i32(tile[1]);
-    r.f32(radius);
-    r.i32(i32::from(friendly));
-    r.i32(target_id);
-    r.i32(victim_handles.len() as i32);
-    for v in &victims {
-        r.i32(v[0] as i32);
+        Self { victims, attacker_id: attacker.id(), target_id: target.map_or(-1, |u| u.id() as i32) }
     }
-    r.commit();
-    let mut hash: u32 = 0x811c_9dc5;
-    for v in &victims {
-        for w in v {
-            for b in w.to_le_bytes() {
-                hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+
+    pub(super) fn commit(
+        self,
+        owner: std::sync::Arc<crate::app::capture::Recording>,
+        units: [u64; 2],
+        tile: [i32; 2],
+        radius: f32,
+        friendly: bool,
+    ) {
+        let Self { victims, attacker_id, target_id } = self;
+        let mut r = crate::app::capture_record::Record::for_recording(u32::from_le_bytes(*b"CBAD"), owner);
+        r.i32(attacker_id as i32);
+        r.i32(tile[0]);
+        r.i32(tile[1]);
+        r.f32(radius);
+        r.i32(i32::from(friendly));
+        r.i32(target_id);
+        r.i32(victims.len() as i32);
+        for v in &victims {
+            r.i32(v[0] as i32);
+        }
+        r.commit();
+        let mut hash: u32 = 0x811c_9dc5;
+        for v in &victims {
+            for w in v {
+                for b in w.to_le_bytes() {
+                    hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+                }
             }
         }
+        x_action(XA_AREA_DAMAGE, units[0], units[1], hash);
     }
-    x_action(XA_AREA_DAMAGE, object, other, hash);
 }
 
 /// `EECombatCaptureXAction` (capture_units.rs; the game's only).

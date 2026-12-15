@@ -554,7 +554,7 @@ impl<'a, H: QueryHost> Stored<'a, H> {
     }
 
     #[cfg(test)]
-    fn with_world(host: &'a mut H, world: &'a crate::World) -> Self {
+    pub(super) fn with_world(host: &'a mut H, world: &'a crate::World) -> Self {
         Self { host, world: Some(world), trace: None }
     }
 
@@ -636,7 +636,14 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.host.footprint_tile(object)
     }
     fn region_units(&mut self, unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        self.host.region_units(unit)
+        self.read_records(|w| {
+            let table = w.map()?.unit_regions_ref()?;
+            let u = w.units().get_by_handle(unit)?;
+            let (x, y) = (u.rts.mTileX, u.rts.mTileY);
+            let size = table.size();
+            table.region(x.wrapping_div(size) as u32, y.wrapping_div(size) as u32).cloned()
+        })
+        .or_else(|| self.host.region_units(unit))
     }
 }
 
@@ -774,19 +781,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         let out = (self.footprint_tile)(self.ctx, object);
         (out[0], out[1])
-    }
-    /// the world's table (Rust's, regions.rs) and the unit's tile (its view)
-    fn region_units(&mut self, unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        if !crate::world::game_hooks::is_installed() {
-            return None;
-        }
-        crate::combat::world_views::read_world(|w| {
-            let table = w.map()?.unit_regions_ref()?;
-            let u = w.units().get_by_handle(unit)?;
-            let (x, y) = (u.rts.mTileX, u.rts.mTileY);
-            let size = table.size();
-            table.region(x.wrapping_div(size) as u32, y.wrapping_div(size) as u32).cloned()
-        })
     }
 }
 
