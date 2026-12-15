@@ -111,8 +111,8 @@ impl GoalHost for World {
     fn find_unit(&mut self, id: u32, _: bool) -> u64 {
         self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(handle, _)| *handle)
     }
-    fn find_ghost(&mut self, _: u32) -> u64 {
-        0
+    fn restore_target(&mut self, id: u32) -> u64 {
+        self.find_unit(id, false)
     }
     fn velocity(&mut self, u: u64) -> f32 {
         self.unit(u).velocity

@@ -301,10 +301,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
     let mut result = 3;
     let target_id = a.target as u32;
     if target_id != NO_ID {
-        let mut target = h.find_unit(target_id, false);
-        if target == 0 {
-            target = h.find_ghost(target_id);
-        }
+        let target = h.restore_target(target_id);
         a.target = target;
         if target != 0 {
             h.reference(target);
