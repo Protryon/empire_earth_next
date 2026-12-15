@@ -255,13 +255,6 @@ pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSav
     crate::gamecpp::records::g_physics_saved()
 }
 
-/// The complex unit's class category (`mUnitClass->mCategory`).
-fn category_of(c: usize) -> i64 {
-    // SAFETY: the live unit's record
-    let class = crate::gamecpp::records::unit_class(c);
-    crate::gamecpp::records::uc(class).mCategory as i64
-}
-
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
     ee_data::tables::ee_data_world_entry(id)
@@ -446,10 +439,8 @@ fn combat_capture_sweep(
     super::combat_sweep::ee_sim_driver_combat_sweep(&sweep, token, view);
 }
 
-/// A player's living, armed units on the map in its list order (`priests`: priests kept; `missiles`: missiles and
-/// torpedoes kept).
-fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
-    let (missile, torpedo) = (EEUnitCategory::kUnitCategoryMissile as i64, EEUnitCategory::kUnitCategoryTorpedo as i64);
+/// The list search keeps missiles and torpedoes but excludes priests.
+fn armed_units(player: usize) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 { gc::pobj(player).mFirstUnit.raw() } else { 0 };
     while u != 0 {
@@ -460,8 +451,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
             && h(O::ComplexOnMap, c, &[]) != 0
             && (crate::gamecpp::records::rts(c).mTileX as i64) as i32 != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
-            && (priests || h(O::ComplexIsPriest, c, &[]) == 0)
-            && (missiles || ![missile, torpedo].contains(&category_of(c)))
+            && h(O::ComplexIsPriest, c, &[]) == 0
         {
             all.push(c);
         }
@@ -484,7 +474,7 @@ fn list_search_sweep(recording: &cap::Recording) {
         if player == 0 {
             continue;
         }
-        let all = armed_units(player, false, true);
+        let all = armed_units(player);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
             let saved = crate::gamecpp::records::cx(a).mIgnoredTargets.clone();
@@ -545,6 +535,50 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
         .collect()
 }
 
+/// The class catalog and the published player chains belong to one world.
+/// Release the arena before firing the first shot, which can change both lists.
+#[derive(Default)]
+struct MissileRoster {
+    missiles: Vec<(usize, usize)>,
+    armed: Vec<Vec<usize>>,
+}
+impl ee_sim::world::view::PlayerUnitScan for MissileRoster {
+    fn begin(&mut self, world: &ee_sim::World, _: Option<&ee_sim::world::WorldView<'_>>) -> bool {
+        self.missiles = missile_launchers(world.unit_classes());
+        true
+    }
+    fn player<'a>(
+        &mut self,
+        world: &'a ee_sim::World,
+        _: usize,
+        units: impl Iterator<Item = ee_sim::world::UnitView<'a>>,
+    ) {
+        let mut armed = Vec::new();
+        for unit in units {
+            let Some(c) = unit.complex_unit_in(world) else { continue };
+            if unit.hit_points() <= 0
+                || unit.unit_fields().mStats.is_none()
+                || !c.has_tile_node()
+                || c.tile_xy().0 == -10000
+            {
+                continue;
+            }
+            if !c.stats().is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0) {
+                continue;
+            }
+            let Some(class) = c.class_in(world) else { continue };
+            if ![EEUnitCategory::kUnitCategoryMissile as u64, EEUnitCategory::kUnitCategoryTorpedo as u64]
+                .contains(&class.category())
+            {
+                armed.push(c.handle() as usize);
+            }
+        }
+        if !armed.is_empty() {
+            self.armed.push(armed);
+        }
+    }
+}
+
 /// The missile sweep (CBMA, CBMH and the impact tests' records). No game of the capture profiles flies a missile
 /// (EEPMMissile: the missile and torpedo classes), so with EE_SIM_CAPTURE and --missile-sweep (the capture's missile
 /// profile: the oracle's game, its own golden digests of those tags), when the game ends (after the unit-list
@@ -557,17 +591,12 @@ fn missile_launchers(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<(
 /// step, the flight time's count down, the water and ground impact tests (the first true ends it). Only the flight
 /// steps' and impact tests' records are written, and no other thread's while it runs; the game is over and nothing
 /// simulates after it.
-fn missile_sweep(recording: &cap::Recording) {
+fn missile_sweep(token: &ee_sim::world::WorldRead, recording: &cap::Recording) {
     capture_only_list(recording, &[tag(b"CBMA"), tag(b"CBMH"), tag(b"CBGI"), tag(b"CBWI")]);
     recording.exclusive(true);
-    let missiles = ee_sim::world::unit_class::with_class_table(missile_launchers);
-    let mut armed: Vec<Vec<usize>> = Vec::new();
-    for p in 1..h(O::NumPlayers, 0, &[]) {
-        let all = armed_units(crate::tech_tree::objects::world_player(p), true, false);
-        if !all.is_empty() {
-            armed.push(all);
-        }
-    }
+    let mut roster = MissileRoster::default();
+    token.scan_player_units(ee_sim::world::view::PlayerSlots::Published, 1, &mut roster);
+    let MissileRoster { missiles, armed } = roster;
     let mut p = 0;
     while armed.len() > 1 && p < armed.len() {
         let target = *armed[(p + 1) % armed.len()].last().unwrap();
@@ -732,14 +761,12 @@ pub(super) fn close_scenario_dialog() {
 }
 
 /// The end of a game; `arg` 0: nothing swept, only the flush.
-pub(super) fn end_sweep(arg: i32, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn end_sweep(arg: i32, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let recording = &shared.recording;
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        crate::sim_world::WorldScope::with_current(|scope| {
-            ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(scope.token())
-        });
+        ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(token);
         recording.flush_combat();
         recording.close();
         return;
@@ -771,7 +798,7 @@ pub(super) fn end_sweep(arg: i32, shared: &ee_sim::world::game_hooks::SharedWorl
         recording.close();
     }
     if arg & 16 != 0 {
-        missile_sweep(recording);
+        missile_sweep(token, recording);
         // the missiles it made stay on the map (the AI and UI threads would see them): nothing records after it
         recording.flush_combat();
         recording.close();

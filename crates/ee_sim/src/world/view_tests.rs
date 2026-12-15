@@ -566,7 +566,8 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
     assert!(world.player(1).unwrap().has_computer_player());
-    crate::world::unit_class::with_class_table(|table| {
+    crate::world::game_hooks::with_world(|arena| {
+        let table = arena.unit_classes();
         assert_eq!(table.len(), 3);
         assert_eq!(table.handle_at(0), Some(classes[0]));
         assert!(table.at(1).is_none());
@@ -576,7 +577,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     // no registered table: an empty one
     drop(classes_guard);
     let (_empty_guard, _) = crate::world::unit_class::install_test_classes(Vec::new());
-    crate::world::unit_class::with_class_table(|table| assert!(table.is_empty()));
+    crate::world::game_hooks::with_world(|arena| assert!(arena.unit_classes().is_empty()));
 }
 
 /// The HUD's reads (the UI thread lane): a selected group's units in place, the stats' own class and button.
