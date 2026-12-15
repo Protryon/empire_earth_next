@@ -320,9 +320,10 @@ fn restore_cloak(unit: u64) {
     {
         return;
     }
-    let current = crate::units::cu_view::current_player().unwrap_or(0);
-    let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
-    let cloakable = crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsCloakable).unwrap_or(false);
+    let (visible, cloakable) = crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+        (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
+    })
+    .unwrap_or_default();
     crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
     if visible {
         move_unit(unit, Movement::Show);

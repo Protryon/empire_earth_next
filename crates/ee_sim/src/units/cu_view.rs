@@ -688,8 +688,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::patrol_group::reference(group);
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        let Some(player) = current_player() else { return false };
-        crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, player) != 0
+        crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Some(player) = current_player() else { return false };
