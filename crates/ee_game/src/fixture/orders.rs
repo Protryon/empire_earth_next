@@ -276,7 +276,7 @@ fn queue_text(t: &WorldRead, u: &UnitView) -> String {
     if queue.is_empty() {
         return "queue:-".into();
     }
-    let ids: Vec<String> = queue.iter().take(4).map(|&h| id_of(h).to_string()).collect();
+    let ids: Vec<String> = queue.iter().take(4).map(|&h| id_of(t, h).to_string()).collect();
     format!("queue:{}", ids.join(","))
 }
 
