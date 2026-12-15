@@ -392,7 +392,6 @@ impl super::cu_records::RecordQuery for NearestTown {
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u64 {
-        use crate::astar::area_ops::{hull_closest_outline_point_with_capture, hull_contains_with_capture};
         use crate::astar::hull::EeHullPoint;
         let point = EeHullPoint::new(
             Query::TileX.recorded(peer, &mut read) as i32,
@@ -401,11 +400,7 @@ impl super::cu_records::RecordQuery for NearestTown {
         let count = Query::TownCount.recorded(peer, &mut read);
         let towns = (0..count).map(|i| Query::TownAt(i as u32 as usize).recorded(peer, &mut read) as u64);
         closest_town(point, towns, |town| {
-            crate::astar::objects::with_area(town, |area, _| {
-                (!hull_contains_with_capture(area, point, self.0))
-                    .then(|| hull_closest_outline_point_with_capture(area, point, self.0))
-            })
-            .unwrap_or_else(|| Some(EeHullPoint::default()))
+            crate::astar::world_view::read_world(|w| crate::astar::area_ops::town_outline(w, town, point, self.0))
         })
     }
 }

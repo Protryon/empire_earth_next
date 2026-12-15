@@ -442,7 +442,7 @@ impl<'a> TownSlots<'a> {
         self.world.towns().get(*self.handles.get(index)?)
     }
 
-    fn live(&self) -> impl Iterator<Item = &crate::cp::town::EeCpTownObj> {
+    fn live(&self) -> impl DoubleEndedIterator<Item = &crate::cp::town::EeCpTownObj> {
         self.handles.iter().filter_map(|&handle| self.world.towns().get(handle))
     }
 
@@ -460,6 +460,17 @@ use super::player::PlayerQuery;
 fn town_slots(world: &crate::World, owner: u64) -> Option<TownSlots<'_>> {
     let pl = world.player_by_handle(owner)?;
     Some(TownSlots { handles: &pl.lists.as_deref()?[PlayerList::Towns], world })
+}
+
+/// Air-raid detection visits the last town first and stops at the first
+/// containing hull. Keep those geometry records in the owning session.
+pub fn town_contains_in(world: &crate::World, player: u64, point: crate::astar::hull::EeHullPoint) -> bool {
+    town_slots(world, player).is_some_and(|slots| {
+        slots
+            .live()
+            .rev()
+            .any(|town| crate::astar::area_ops::hull_contains(&world.shared.recording, &town.area.area, point))
+    })
 }
 
 /// Read a town only while the exact player's list entry and town are live.

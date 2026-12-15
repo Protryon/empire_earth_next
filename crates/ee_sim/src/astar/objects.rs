@@ -612,19 +612,44 @@ pub(super) fn rebuild_hull(h: u64, points: Option<&[crate::astar::continent_grid
     with_area_object(
         h,
         |world| {
-            crate::world::WorldView::from_world(world)
+            let region = crate::world::WorldView::from_world(world)
                 .and_then(|view| view.influence_table())
-                .map_or(0, |(_, size)| size)
+                .map_or(0, |(_, size)| size);
+            (region, world.shared.recording.clone())
         },
-        |obj, region| {
+        |obj, (region, recording)| {
             let base = obj.base()?;
             if let Some(points) = points {
                 base.tiles.set.create(points);
             }
-            crate::astar::area_ops::update_hull_captured(&mut base.area, &base.tiles, region);
+            crate::astar::area_ops::update_hull_captured(&recording, &mut base.area, &base.tiles, region);
             Some(())
         },
     );
+}
+
+pub(crate) fn set_hull(h: u64, points: &[crate::astar::hull::EeHullPoint]) {
+    with_area_object(
+        h,
+        |w| w.shared.recording.clone(),
+        |obj, recording| {
+            super::area_ops::set_hull_points(&recording, &mut obj.base()?.area, points);
+            Some(())
+        },
+    );
+}
+
+/// Return the affected area kind so that forest bookkeeping runs after the edit.
+pub(super) fn remove_tile(h: u64, p: crate::astar::hull::EeHullPoint) -> Option<i32> {
+    with_area_object(
+        h,
+        |w| w.shared.recording.clone(),
+        |obj, recording| {
+            let base = obj.base()?;
+            super::area_ops::remove_tile_captured(&recording, &mut base.area, &mut base.tiles, p)
+                .then_some(base.area.area_type)
+        },
+    )
 }
 
 fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
@@ -650,7 +675,7 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
     )
 }
 
-pub(super) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
+pub(crate) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
     if handle == 0 {
         return None;
     }

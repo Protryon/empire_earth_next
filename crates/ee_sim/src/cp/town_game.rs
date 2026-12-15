@@ -35,8 +35,9 @@ impl TownHost for Game {
         objects::with_area(self.town, |_, tiles| tiles.set.size() != 0).unwrap_or(false)
     }
     fn hull_contains(&self, (x, y): Point) -> bool {
-        objects::with_area(self.town, |rec, _| crate::astar::area_ops::hull_contains(rec, EeHullPoint::new(x, y)))
-            .unwrap_or(false)
+        crate::astar::world_view::read_world(|w| {
+            crate::astar::area_ops::hull_contains_in(w, self.town, EeHullPoint::new(x, y))
+        })
     }
     fn hull_points(&self) -> Vec<Point> {
         objects::with_area(self.town, |rec, _| rec.hull_points().iter().map(|p| (p.x, p.y)).collect())
@@ -63,14 +64,14 @@ impl TownHost for Game {
     }
     fn set_hull(&mut self, points: &[Point]) {
         let points: Vec<_> = points.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
-        objects::with_area(self.town, |rec, _| crate::astar::area_ops::set_hull_points(rec, &points));
+        objects::set_hull(self.town, &points);
     }
     fn clear_hull(&mut self) {
         objects::with_area(self.town, |rec, _| rec.clear_hull());
     }
     fn closest_hull(&self, (x, y): Point) -> Point {
-        let q = objects::with_area(self.town, |rec, _| {
-            crate::astar::area_ops::closest_hull_point(rec, EeHullPoint::new(x, y))
+        let q = crate::astar::world_view::read_world(|w| {
+            crate::astar::area_ops::closest_in(w, self.town, EeHullPoint::new(x, y))
         })
         .unwrap_or_default();
         (q.x, q.y)

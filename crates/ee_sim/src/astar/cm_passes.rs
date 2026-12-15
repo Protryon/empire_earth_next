@@ -206,12 +206,12 @@ impl Cm {
 }
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
-fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[EePoint], region: i32) -> AStarRect {
+fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[EePoint], p: &Pass) -> AStarRect {
     let area = &mut base.area;
     area.area_type = area_type;
     base.tiles.set.create(tiles);
-    area_ops::update_hull_captured(area, &base.tiles, region);
-    area.update_bounds(region);
+    area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
+    area.update_bounds(p.region);
     let b = area.hull_bounds;
     AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
@@ -262,7 +262,7 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarContinentObj>::default();
                 obj.rec.id = id;
                 obj.rec.category = fill.state().continent.kind;
-                let bounds = create_area(&mut obj.base, AREA_CONTINENT, &tiles, p.region);
+                let bounds = create_area(&mut obj.base, AREA_CONTINENT, &tiles, p);
                 let h = objects::publish(AreaPayload::Continent(obj));
                 fill.finish(Some(bounds));
                 continents.insert(id, h);
@@ -360,7 +360,7 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarHillObj>::default();
                 obj.rec.id = id;
                 obj.rec.continent_id = fill.state().hill.continent_id;
-                let bounds = create_area(&mut obj.base, AREA_HILL, &tiles, p.region);
+                let bounds = create_area(&mut obj.base, AREA_HILL, &tiles, p);
                 let h = objects::publish(AreaPayload::Hill(obj));
                 fill.finish(Some(bounds));
                 hills.insert(id, h);
@@ -435,7 +435,7 @@ impl Cm {
 impl Cm {
     /// `CreateAreas`: a new path area (and a forest for forest tiles) of the filled tiles, or in a kind pass the next
     /// kind id; then the fill finished.
-    fn path_area_create(&mut self, pf: &mut PathAreaFill, region: i32) {
+    fn path_area_create(&mut self, pf: &mut PathAreaFill, p: &Pass) {
         let next_id = pf.fill.state_ref().next_id as u32;
         let tiles = pf.fill.collect(next_id);
         let st = pf.fill.state();
@@ -447,7 +447,7 @@ impl Cm {
             obj.rec.id = id;
             obj.rec.continent_id = continent_id;
             obj.rec.kind = kind as i32;
-            create_area(&mut obj.base, AREA_PATH_AREA, &tiles, region);
+            create_area(&mut obj.base, AREA_PATH_AREA, &tiles, p);
             if kind == TILE_UNIT_OBSTACLE {
                 obj.rec.unit_id = st.path_area.owner_id as i32;
             }
@@ -460,7 +460,7 @@ impl Cm {
                 let resources = st.path_area.resources;
                 obj.rec.id = forest_id;
                 obj.rec.continent_id = continent_id;
-                create_area(&mut obj.base, AREA_FOREST, &tiles, region);
+                create_area(&mut obj.base, AREA_FOREST, &tiles, p);
                 obj.rec.num_resources1 = resources[0] as i32;
                 obj.rec.num_resources3 = resources[2] as i32;
                 obj.rec.num_resources2 = resources[1] as i32;
@@ -540,7 +540,7 @@ impl Cm {
                 // terrain 3 here, as the original
                 pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, 3, x, y, &edges));
                 pf.fill.run(x, y, p.size, p.size);
-                self.path_area_create(&mut pf, p.region);
+                self.path_area_create(&mut pf, p);
             }
         }
         let next = pf.fill.state().next_kind_id as i32;
@@ -573,7 +573,7 @@ impl Cm {
                     continue;
                 }
                 pf.fill.run(x, y, p.size, p.size);
-                self.path_area_create(&mut pf, p.region);
+                self.path_area_create(&mut pf, p);
             }
         }
         let count = pf.fill.state().next_id as u16;
@@ -809,7 +809,7 @@ impl Cm {
 
 impl Cm {
     /// `CreateScenarioAreas`: one rectangle area per scenario area with a rectangle (`ids` the scenario areas' ids).
-    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[i32], region: i32) {
+    fn create_scenario_areas(&mut self, inputs: &[EeScenarioArea], ids: &[i32], p: &Pass) {
         let plan = manager::scenario_area_plan(inputs);
         if plan.is_empty() {
             return;
@@ -841,7 +841,7 @@ impl Cm {
             area.serial = serial;
             area.area_type = AREA_RECTANGLE;
             tile_set.set.create(&tiles);
-            area_ops::update_hull_captured(area, tile_set, region);
+            area_ops::update_hull_captured(&p.recording, area, tile_set, p.region);
             let h = objects::publish(AreaPayload::Rect(obj));
             // `AddRectangleArea`
             self.set(EeAStarCmTable::RectangleAreas, e.id as usize, h);
@@ -1070,7 +1070,7 @@ impl Cm {
                 let tiles = fill.collect(number as u32);
                 let mut obj = Box::<objects::EeAStarChokeObj>::default();
                 obj.rec.index = number as i32;
-                let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p.region);
+                let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p);
                 let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
                 let continent_id = tiles.first().map(|t| self.rec().continent_id_at(t.x as i32, t.y as i32));
                 let c = &mut obj.rec;
@@ -1297,7 +1297,7 @@ pub fn build_regions(map: u64, scenario: &[EeScenarioArea], scenario_ids: &[i32]
         cm.create_path_area_kind(&p, kind);
     }
     if !scenario.is_empty() {
-        cm.create_scenario_areas(scenario, scenario_ids, p.region);
+        cm.create_scenario_areas(scenario, scenario_ids, &p);
     }
     cm.number_chains(&crate::astar::search_note::Notes::new(p.recording.clone()));
     cm.rec().capture(CNTB, &p.recording);

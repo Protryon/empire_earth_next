@@ -326,12 +326,15 @@ pub(super) fn area_pick(p: &mut EeAiUnitsAreaPick) {
             if area == 0 {
                 continue;
             }
-            let hit = crate::astar::objects::with_area(area, |a, _| {
-                crate::astar::area_ops::hull_contains(a, hull_point(x, y))
-                    || distance2(crate::astar::area_ops::closest_hull_point(a, hull_point(x, y)), x, y)
+            let hit = crate::astar::world_view::read_world(|w| {
+                let Some(a) = crate::astar::objects::area_ref_in(w.areas(), w.towns(), area) else {
+                    return false;
+                };
+                let p = hull_point(x, y);
+                crate::astar::area_ops::hull_contains(&w.shared.recording, &a.area, p)
+                    || distance2(crate::astar::area_ops::closest_hull_point(&w.shared.recording, &a.area, p), x, y)
                         <= radius.wrapping_mul(radius)
-            })
-            .unwrap_or(false);
+            });
             if hit {
                 found.push(area);
             }

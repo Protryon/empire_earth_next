@@ -306,7 +306,7 @@ pub mod game {
         }
         fn hull_contains(&mut self, x: i32, y: i32) -> bool {
             let p = crate::astar::hull::EeHullPoint::new(x, y);
-            objects::with_area(self.herd, |a, _| crate::astar::area_ops::hull_contains(a, p)).unwrap_or(false)
+            crate::astar::world_view::read_world(|w| crate::astar::area_ops::hull_contains_in(w, self.herd, p))
         }
         fn base_point(&mut self) -> EeHerdPoint {
             use crate::astar::cm_inline::{area_sample, AreaSample};
@@ -402,10 +402,10 @@ pub mod game {
         }
         fn closest_hull(&mut self, x: i32, y: i32) -> (i32, i32) {
             use crate::astar::hull::EeHullPoint;
-            objects::with_area(self.herd, |ar, _| {
-                let p = crate::astar::area_ops::closest_hull_point(ar, EeHullPoint::new(x, y));
-                (p.x as i32, p.y as i32)
+            crate::astar::world_view::read_world(|w| {
+                crate::astar::area_ops::closest_in(w, self.herd, EeHullPoint::new(x, y))
             })
+            .map(|p| (p.x, p.y))
             .unwrap_or_default()
         }
         fn hull_distance(&mut self, a: u64, b: u64) -> f32 {
