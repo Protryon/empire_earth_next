@@ -130,12 +130,6 @@ pub(crate) fn token() -> WorldRead {
     WorldRead::begin()
 }
 
-/// Begin a read token for the simulation thread's world views.
-pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = token();
-    f(&t)
-}
-
 pub(super) fn unit_transform(world: &crate::World, handle: u64) -> Option<ee_base::math::types::GeTransformation> {
     let complex = UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
     Some(ee_base::math::types::GeTransformation { m: complex.transform_in(world) })
@@ -594,8 +588,8 @@ pub(super) struct CapturePlayer {
     pub mining: i32,
 }
 pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
-    with_read(|t| {
-        let Some(p) = PlayerView::of(t, player) else {
+    read_world(|world| {
+        let Some(p) = world.player_by_handle(player).map(PlayerView::from_player) else {
             return CapturePlayer { difficulty: -1, enemies: vec![0; players], ..Default::default() };
         };
         let d = p.player();
@@ -603,7 +597,7 @@ pub(super) fn capture_player(player: u64, players: usize) -> CapturePlayer {
         let (favorites, difficulty) = if cp == 0 {
             (None, -1)
         } else {
-            PlayerView::of(t, cp).and_then(|c| c.player().computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
+            world.player_by_handle(cp).and_then(|c| c.computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
                 let f = &c.fields;
                 (
                     Some([f.mFavoriteLandType as u32, f.mFavoriteSeaType as u32, f.mFavoriteAirType as u32]),

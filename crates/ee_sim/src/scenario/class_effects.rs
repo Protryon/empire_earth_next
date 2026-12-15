@@ -312,12 +312,11 @@ mod live {
             let target = Target::resolve(self.scene, slot, ty, None);
             let id = if target.player == 0 { -1 } else { target.id };
             let args = capture_args(change, id, target.unit_type);
-            crate::scenario::entry::ee_scenario_en_cap_unit_change::<G>(
-                1,
+            crate::scenario::entry::capture_class_change::<G>(
+                self.scene,
                 &args,
-                std::ptr::null(),
-                std::ptr::with_exposed_provenance(target.player as usize),
-                std::ptr::with_exposed_provenance(target.upgrade as usize),
+                id,
+                crate::ids::StatsHandle::from_u64(target.upgrade),
                 seed,
             );
         }

@@ -90,12 +90,12 @@ fn a_unit_s_values_by_id() {
 fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     let mut f = fixture();
     let _container = ArenaContainerGuard::install(&mut f);
-    with_read(|t| {
-        let unit = UnitView::of(t, f.soldier_addr as u64).unwrap();
-        let complex = unit.complex_unit().unwrap();
+    read_world(|world| {
+        let unit = UnitView::from_world_handle(world, f.soldier_addr as u64).unwrap();
+        let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
-        assert_eq!(read_world(|world| unit.class_in(world).unwrap().category()), 6);
-        assert_eq!(complex.goal().unwrap().0, 11);
+        assert_eq!(unit.class_in(world).unwrap().category(), 6);
+        assert_eq!(complex.goal_in(world).unwrap().0, 11);
     });
     let transform = read_world(|w| unit_transform(w, f.soldier_addr as u64)).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
@@ -254,7 +254,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
     let f = fixture();
     let soldier = f.soldier_addr as i64;
-    let locked = || with_read(|t| UnitView::of(t, soldier as u64).unwrap().complex_fields().mIsLocked);
+    let locked =
+        || read_world(|world| UnitView::from_world_handle(world, soldier as u64).unwrap().complex_fields().mIsLocked);
     assert!(!locked());
     crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
