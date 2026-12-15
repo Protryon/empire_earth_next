@@ -4,7 +4,7 @@
 
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
-use crate::world::unit_class_fields::GraphicEffectHandle;
+use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
@@ -259,8 +259,6 @@ pub struct ClassSummary {
     pub(super) handle: u64,
     pub(super) kind: i64,
     category: i64,
-    tile_size: i32,
-    model: u64,
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
@@ -274,8 +272,6 @@ impl ClassSummary {
             handle: class.as_handle(),
             kind: i64::from(f.mUnitType),
             category: i64::from(f.mCategory),
-            tile_size: f.mTileSize,
-            model: class.links.mModel.raw() as u64,
             technology: f.mTechnology,
             wall: f.mIsWall,
             tower: f.mIsTower,
@@ -480,7 +476,6 @@ pub trait UbHost {
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
     fn tech_available(&self, player: u64, technology: i64) -> bool;
-    fn upgrade_model(&self, player: u64, unit_type: i64) -> u64;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
     fn clear_garrison(&mut self, unit: u64);
     fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32;
@@ -996,24 +991,49 @@ fn move_passengers<H: UbHost + ?Sized>(
     }
 }
 
-/// `EEGetPlayerClassGraphic(player, class)`: the foundation model the player uses for a building class of its size.
-pub fn player_class_graphic<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u64) -> u64 {
-    let class = h.class(class);
-    let t = class.kind;
-    if t == UNIT_TYPE_ROBOTIC_FARM {
-        return h.class_at(UNIT_TYPE_SPACE_FALLOW_FARM).model;
+/// Resolve a foundation in the same world as the source unit. Farm graphics
+/// come from the class table even when no owner has been assigned yet.
+pub fn foundation_graphic(
+    world: &crate::World,
+    owner: Option<crate::ids::PlayerId>,
+    class: Option<&crate::world::UnitClass>,
+) -> GraphicObjectHandle {
+    let kind = class.map_or(0, |c| i64::from(c.fields.mUnitType));
+    if kind == UNIT_TYPE_ROBOTIC_FARM {
+        return world
+            .class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))
+            .map_or(GraphicObjectHandle::NONE, |c| c.links.mModel);
     }
-    let upgrade = if t != UNIT_TYPE_AIRPORT {
-        match class.tile_size {
+    let upgrade = if kind == UNIT_TYPE_AIRPORT {
+        UNIT_TYPE_FOUNDATION_AIRPORT
+    } else {
+        match class.map_or(0, |c| c.fields.mTileSize) {
             1 => FOUNDATION_1,
             2 => FOUNDATION_2,
             3 | 4 => FOUNDATION_3,
             _ => UNIT_TYPE_FOUNDATION6X6,
         }
-    } else {
-        UNIT_TYPE_FOUNDATION_AIRPORT
     };
-    h.upgrade_model(player, upgrade)
+    owner
+        .and_then(|id| world.player_by_handle(world.player_handle(id)))
+        .and_then(|p| world.upgrade(*p.objects.upgrades.get(upgrade as usize)?))
+        .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+}
+
+/// Model attachment and sound follow the complex link, but use the source
+/// unit's class and player even when the linked foundation is another unit.
+pub(super) fn linked_graphic(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+) -> GraphicObjectHandle {
+    if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
+        foundation_graphic(world, unit.rts.mPlayer, class)
+    } else {
+        world
+            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+            .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+    }
 }
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
@@ -1236,16 +1256,6 @@ pub mod game {
             false,
             conversion,
         );
-    }
-
-    struct UpgradeModel(usize);
-    impl crate::units::player::PlayerQuery for UpgradeModel {
-        type Output = u64;
-        fn read(self, w: &crate::World, player: u64) -> u64 {
-            w.player_by_handle(player)
-                .and_then(|pl| w.upgrade(*pl.objects.upgrades.get(self.0)?))
-                .map_or(0, |u| u.model_handle())
-        }
     }
 
     impl<C> UbHost for Game<C> {
@@ -1549,10 +1559,6 @@ pub mod game {
             crate::units::tech_cases::tech_available(player, technology)
         }
 
-        fn upgrade_model(&self, player: u64, unit_type: i64) -> u64 {
-            use crate::units::player::PlayerQuery;
-            UpgradeModel(unit_type as usize).query(player)
-        }
         fn unload_last(&mut self, container: u64) -> Option<u64> {
             const OFF_MAP: [[f32; 4]; 4] =
                 [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];

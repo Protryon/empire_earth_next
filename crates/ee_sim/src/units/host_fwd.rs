@@ -201,63 +201,21 @@ pub(super) struct UnitModel {
     pub handle: u64,
     pub animation: usize,
     pub weapon_tag: usize,
-}
-
-impl UnitModel {
-    fn from_unit(u: &crate::world::Unit, handle: u64) -> Self {
-        Self { handle, animation: u.complex.mAnimation as usize, weapon_tag: u.complex.mWeaponTagPoint as usize }
-    }
-}
-
-/// The clock tests the object itself. Sound and model attachment instead
-/// follow the unit's complex link, which can be another arena entry.
-pub(super) enum ModelLookup {
-    Clock,
-    BeforeProjection,
-    AfterProjection,
-}
-
-impl ModelLookup {
-    pub(super) fn read(self, unit: u64) -> Option<UnitModel> {
-        let (mut model, foundation) = with_world_unit(unit, |w, _, u| {
-            let foundation = match self {
-                Self::Clock => {
-                    crate::world::view::UnitView::from_world_handle(w, unit)?.is_complex() && u.complex.mIsFoundation
-                }
-                _ => u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsFoundation),
-            };
-            if foundation {
-                let owner = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-                let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, |c| c.as_handle());
-                return Some((UnitModel::from_unit(u, 0), Some((owner, class))));
-            }
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-            if matches!(self, Self::Clock) && stats.is_none() {
-                return None;
-            }
-            Some((UnitModel::from_unit(u, stats.map_or(0, |s| s.links.mModel.raw() as u64)), None))
-        })??;
-        if let Some((owner, class)) = foundation {
-            // Player-specific graphic selection may re-enter simulation. Sound
-            // and tag queries consume the post-callback animation, while model
-            // attachment uses the animation that requested the change.
-            let handle =
-                crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), owner, class);
-            if matches!(self, Self::AfterProjection) {
-                model = with_unit(unit, |u| UnitModel::from_unit(u, handle)).unwrap_or_default();
-            }
-            model.handle = handle;
-        }
-        Some(model)
-    }
+    pub frame: u32,
 }
 
 pub(super) fn unit_model_state(unit: u64) -> UnitModel {
-    ModelLookup::AfterProjection.read(unit).unwrap_or_default()
+    with_unit_and_class(unit, |w, u, class| UnitModel {
+        handle: crate::units::uu_body::linked_graphic(w, u, class).raw() as u64,
+        animation: u.complex.mAnimation as usize,
+        weapon_tag: u.complex.mWeaponTagPoint as usize,
+        frame: u.physical_model.frame,
+    })
+    .unwrap_or_default()
 }
 
 pub(crate) fn unit_model(unit: u64) -> u64 {
-    ModelLookup::BeforeProjection.read(unit).map_or(0, |model| model.handle)
+    unit_model_state(unit).handle
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
@@ -830,7 +788,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
         unit_class_media(part, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
     }
     fn set_animation_model(&mut self, unit: u64) {
-        let model = ModelLookup::BeforeProjection.read(unit).unwrap_or_default();
+        let model = unit_model_state(unit);
         let m = crate::world::game_hooks::shared().graphics.model(model.handle, model.animation);
         set_unit_pm_model(unit, m);
     }
@@ -851,11 +809,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
             .sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
-        let g = crate::units::uu_body::player_class_graphic(
-            &mut crate::units::uu_body::game::host(),
-            crate::units::rec::unit_player_handle(unit),
-            crate::units::rec::unit_class_handle(unit),
-        );
+        let g = with_unit_and_class(unit, |w, u, class| {
+            crate::units::uu_body::foundation_graphic(w, u.rts.mPlayer, class).raw() as u64
+        })
+        .unwrap_or(0);
         set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.main(g));
     }
     fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
