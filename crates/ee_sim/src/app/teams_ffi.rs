@@ -18,19 +18,47 @@ pub fn count() -> usize {
     with_teams_read(count_in)
 }
 
-/// [`players`] operating directly on `world`.
+/// Player slots for this team, empty when absent.
 pub fn players_in(world: &crate::World, team: usize) -> &[u32] {
     world.teams.get(team).map_or(&[], Vec::as_slice)
 }
 
-/// Team `team`'s players (none past the end).
-pub fn players(team: usize) -> Vec<u32> {
-    with_teams_read(|w| players_in(w, team).to_vec())
+/// Current team membership and the first `needed` timestamps per player.
+/// The winning entry is selected afterwards, without retaining unit handles.
+pub struct Standing {
+    pub players: Vec<u32>,
+    pub wonders: Vec<(u32, u32)>,
 }
 
-/// Count the standing wonders of every player on a team in one snapshot.
-pub fn has_enough_wonders(team: usize) -> bool {
-    with_teams_read(|w| has_enough_wonders_in(w, team))
+fn standing_in<'a>(
+    world: &crate::World,
+    team: usize,
+    needed: u32,
+    wonders: impl Fn(u32) -> &'a [u64],
+) -> Option<Standing> {
+    let players = world.teams.get(team)?.clone();
+    let mut entries = Vec::new();
+    if needed != 0 {
+        for &id in &players {
+            for &handle in wonders(id).iter().take(needed as usize) {
+                // The wonder's construction time occupies its cloak word.
+                let time = crate::units::rec::unit_in(world, handle).map_or(0, |unit| unit.complex.mCloaked);
+                entries.push((time, id));
+            }
+        }
+    }
+    Some(Standing { players, wonders: entries })
+}
+
+pub fn standing(team: usize, needed: u32) -> Option<Standing> {
+    use crate::units::player_lists::PlayerList;
+    with_teams_read(|world| {
+        let view = crate::world::WorldView::from_world(world);
+        standing_in(world, team, needed, |slot| {
+            let lists = view.as_ref().and_then(|v| v.player(slot as usize)).and_then(|p| p.player().lists.as_deref());
+            lists.map_or(&[][..], |l| l[PlayerList::Wonders].as_slice())
+        })
+    })
 }
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
@@ -165,12 +193,27 @@ mod tests {
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
         assert_eq!(count(), 2);
-        assert_eq!(players(0), vec![1, 3]);
-        assert!(players(5).is_empty());
+        assert_eq!(standing(0, 0).unwrap().players, vec![1, 3]);
+        assert!(standing(5, 0).is_none());
         with_teams_read(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
         assert_eq!(all(), vec![vec![1, 3], vec![2]]);
         change(TeamChange::Clear);
         assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn standing_bounds_each_players_wonders_and_uses_unsigned_times() {
+        let mut world = crate::World::new();
+        set_team_in(&mut world, 0, &[3, 2]);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mCloaked = u32::MAX;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let third = [handle, 0];
+        let second = [0];
+        let team = standing_in(&world, 0, 1, |slot| if slot == 3 { &third } else { &second }).unwrap();
+        assert_eq!(team.players, [3, 2]);
+        assert_eq!(team.wonders, [(u32::MAX, 3), (0, 2)]);
+        assert!(standing_in(&world, 0, 0, |_| panic!("no wonder victory")).unwrap().wonders.is_empty());
     }
 
     #[test]

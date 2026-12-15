@@ -26,14 +26,12 @@ impl GameOverHost for Game<'_> {
     fn defeat_without_recovery(&mut self) -> bool {
         ee_data::ffi::game_rules().game_options.defeat_without_recovery
     }
-    fn teams(&mut self) -> usize {
-        ee_sim::app::teams_ffi::count()
+    fn standing(&mut self, team: usize) -> Option<(i64, Vec<u64>)> {
+        crate::civilization::wonder_standing(team)
     }
-    fn team_state(&mut self, team: usize) -> i64 {
-        i64::from(crate::civilization::ee_gamecpp_wonder_state(team))
-    }
-    fn team_players(&mut self, team: usize) -> Vec<u64> {
-        ee_sim::app::teams_ffi::players(team).into_iter().map(u64::from).collect()
+    fn sole_team(&mut self) -> Option<Vec<u64>> {
+        let mut teams = ee_sim::app::teams_ffi::all();
+        (teams.len() == 1).then(|| teams.remove(0).into_iter().map(u64::from).collect())
     }
     fn exists(&mut self, player: u64) -> bool {
         self.player(player).is_some()
