@@ -79,7 +79,9 @@ pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i
 }
 
 pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], time: u32, kind: u32) {
-    crate::sim_world::shared().ui.post_chat(ChatMessage { colour, name, text, time, kind });
+    if let Some(owner) = super::ui_objects::ui() {
+        owner.session.ui.post_chat(ChatMessage { colour, name, text, time, kind });
+    }
 }
 
 pub(super) fn add(line: ChatLogEntry) {
