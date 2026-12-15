@@ -90,7 +90,7 @@ fn media(player: P, what: Media, id: i32, load: bool) {
 /// group panel refreshed.
 pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) {
     let tree = tree as P;
-    let current = crate::gamecpp::records::PlayerRoster::capture().current();
+    let current = crate::gamecpp::records::PublishedWorld::capture().current();
     if current == 0 || load::player_index(tree) as i64 != ob::player_id(current) {
         return;
     }
@@ -169,7 +169,7 @@ impl TechGame for Game {
         ee_sim::scenario::event_native::set_events_enabled(enabled);
     }
     fn is_local(&self, tree: TechTreeId) -> bool {
-        let roster = crate::gamecpp::records::PlayerRoster::capture();
+        let roster = crate::gamecpp::records::PublishedWorld::capture();
         roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()
     }
     fn show_epoch_name(&self, tree: TechTreeId, id: i32) {

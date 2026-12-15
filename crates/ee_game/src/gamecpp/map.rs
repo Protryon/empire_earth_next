@@ -19,7 +19,6 @@ use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, Textu
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::view::WorldView;
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
 use ee_sim::terrain::ground::SlopeAxis;
@@ -47,19 +46,17 @@ fn free_unit_regions(m: P) {
 
 /// `gWorld.mMap` (0 before the world has one), from the world views.
 pub(crate) fn world_map() -> P {
-    // SAFETY: a read of the world's member (the C++'s read of it, from whichever thread read it)
-    let t = crate::gamecpp::records::world_read();
-    WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle() as P)
+    super::records::PublishedWorld::capture().map
 }
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn num_players() -> i64 {
-    i64::from(super::records::PlayerRoster::capture().count)
+    i64::from(super::records::PublishedWorld::capture().count)
 }
 
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
 pub(crate) fn local_player() -> P {
-    super::records::PlayerRoster::capture().current()
+    super::records::PublishedWorld::capture().current()
 }
 
 #[cfg(test)]
