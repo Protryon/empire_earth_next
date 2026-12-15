@@ -636,11 +636,13 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
             i += 1;
         }
-        tail(st).mRandomSeed = super::records::user_interface().seed() as i64 as i32;
+        let interface = super::records::user_interface();
+        tail(st).mRandomSeed = interface.seed() as i64 as i32;
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
-        let catalog = ee_sim::rmap::object::generator_catalog();
+        let catalog = interface.generators.clone();
+        drop(interface);
         super::rmap_host::create_random_map(
             opts(opt).mEpochStart,
             &rmap_players,

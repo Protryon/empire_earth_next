@@ -1,7 +1,7 @@
 //! The game's random map whole (world lane, round 1): the generator state (`EERandomMapData`, the Default generator
 //! PIMs' struct), the try (`EERandomMap`: its set-up, the generator's steps, the game's passes, the start location)
-//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The C++ keeps the generator list (its
-//! names are `UWideString`s the lobby reads) and answers the world's calls: one operation per C++ call
+//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The UI owns the immutable generator
+//! list used by the lobby and the editor. The game answers the world's calls: one operation per C++ call
 //! ([`EeRmapCpp`], one-statement cases of `ee_rmap_cpp` / `ee_rmap_cpp_f` in `EERandomMap.cpp`).
 //!
 //! The state moved from the C++ struct field for field: the grids, the players, the teams, the lists a script builds,
@@ -1170,7 +1170,7 @@ pub fn discover_generators() -> GeneratorCatalog {
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    GeneratorCatalog(list.into())
+    list.into()
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1206,19 +1206,17 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 }
 
 /// An immutable list in script-index order. Readers retain the whole list for
-/// one operation even if the world installs another list or shuts down.
+/// one operation even if the UI installs another list or shuts down.
 #[derive(Debug, Clone, Default)]
 pub struct GeneratorCatalog(std::sync::Arc<[Generator]>);
 
-impl GeneratorCatalog {
-    /// Publish the discovered list or an empty shutdown catalog. Retire old
-    /// scripts only after releasing the world, once their last reader leaves.
-    pub fn install(self) {
-        let previous =
-            crate::world::game_hooks::with_world_mut(|world| std::mem::replace(&mut world.rmap_generators, self));
-        drop(previous);
+impl From<Vec<Generator>> for GeneratorCatalog {
+    fn from(scripts: Vec<Generator>) -> Self {
+        Self(scripts.into())
     }
+}
 
+impl GeneratorCatalog {
     pub fn count(&self) -> u32 {
         self.0.len() as u32
     }
@@ -1256,10 +1254,6 @@ impl GeneratorCatalog {
     pub fn script(&self, name: &[u8]) -> Option<&Generator> {
         self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name) == 0)
     }
-}
-
-pub fn generator_catalog() -> GeneratorCatalog {
-    crate::world::game_hooks::with_world(|w| w.rmap_generators.clone())
 }
 
 /// The selected script borrows its immutable catalog for the entire retry
@@ -1414,9 +1408,9 @@ mod generator_tests {
     }
 
     #[test]
-    fn owned_generator_queries_on_world_never_return_borrowed_pointers() {
-        GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into()).install();
-        let catalog = generator_catalog();
+    fn owned_generator_queries_survive_replacing_the_source_catalog() {
+        let mut source = GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into());
+        let catalog = source.clone();
         assert_eq!(catalog.count(), 1);
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
@@ -1424,8 +1418,8 @@ mod generator_tests {
         let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
-        GeneratorCatalog::default().install();
-        assert_eq!(generator_catalog().count(), 0);
+        source = GeneratorCatalog::default();
+        assert_eq!(source.count(), 0);
         assert_eq!(catalog.find_index(b"continental"), None);
         assert_eq!(catalog.script(b"continental").unwrap().name, b"Continental\0");
         assert_eq!(name.as_bytes(), b"Continental");

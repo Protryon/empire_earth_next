@@ -375,8 +375,10 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_RANDOM_MAP => {
             let players = SEAX_RMAP.lock().unwrap().0.clone();
-            let seed = crate::gamecpp::records::user_interface().seed();
-            let catalog = crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::generator_catalog);
+            let (seed, catalog) = {
+                let interface = crate::gamecpp::records::user_interface();
+                (interface.seed(), interface.generators.clone())
+            };
             let mut point = SEAX_RMAP.lock().unwrap().1;
             crate::gamecpp::rmap_host::create_random_map(
                 i(2),
