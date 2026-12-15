@@ -89,11 +89,9 @@ mod live {
         fn changed(&mut self, on: bool) {
             ghosts::set_changed(on);
         }
-        fn count(&self) -> usize {
-            ghosts::ee_app_ghost_count() as usize
-        }
-        fn at(&self, i: usize) -> u64 {
-            ghosts::at(i).map_or(0, |id| id.to_raw())
+        fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
+            let list = ghosts::window::<N>(i);
+            (list.count, list.parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
             ghosts::clear();
@@ -133,7 +131,7 @@ mod live {
             obj_fields::with_ghost_mut(g, edit);
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-            rec::MapSource::Active(0).read(|m| m.tile(x, y).map(|t| t.terrain_type() as i32)).flatten()
+            rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type() as i32)).flatten()
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {
             crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)
@@ -160,7 +158,7 @@ mod live {
                 return false;
             }
             let tile = rec::MapSource::Active(0)
-                .read(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
+                .read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
                 .unwrap_or(0);
             crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
         }
@@ -191,7 +189,7 @@ mod live {
         }
         fn units(&self, x: i32, y: i32) -> Vec<u64> {
             rec::MapSource::Active(0)
-                .read(|m| m.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
+                .read(|_, m| m.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
                 .flatten()
                 .unwrap_or_default()
         }

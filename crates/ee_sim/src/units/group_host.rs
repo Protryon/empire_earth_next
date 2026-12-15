@@ -84,14 +84,6 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
     request::with_request(path, |q| f(q)).expect("live path request")
 }
 
-fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::units::rec::with_unit(unit, f)
-}
-
-fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::units::rec::with_unit_mut(unit, f);
-}
-
 impl go::GroupRecords for crate::World {
     type Layout<'a> = crate::formations::units::PathFormation<'a>;
     fn path_layout<'a>(&self, formation: u64, units: &'a [u64]) -> Self::Layout<'a> {
@@ -196,8 +188,8 @@ impl GroupHost for GameGroups {
     fn dereference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::release_unit_ref(unit);
     }
-    fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
+    fn change_membership(&mut self, unit: u64, change: go::Membership) -> u32 {
+        super::step::UnitStep::live(unit, |step| step.change_membership(change))
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
@@ -390,21 +382,8 @@ impl crate::units::selection::SelectionHost for GameGroups {
         )
     }
     fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-        let sound = crate::world::game_hooks::with_world_mut(|w| {
-            let selection = cue == crate::units::selection::Sound::Selection;
-            let world = WorldView::from_world(w);
-            if selection && (world.is_none() || !w.executing_local_selection) {
-                return None;
-            }
-            let local = world.map(|view| view.current_player().map_or(0, |p| p.handle()));
-            let slot = w.sound_turns.next(selection);
-            let unit = w.units().get_by_handle(unit)?;
-            let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
-            // Advance the sound turn even for a remote player. Only playback
-            // is local, and must run after releasing the unit arena.
-            let sound = w.upgrade(stats)?.links.media_slot(slot);
-            (Some(player) == local && sound != 0).then_some(sound)
-        });
+        use crate::units::upgrade_media::{game::sound, GroupCue};
+        let sound = sound(GroupCue::Command { player, unit, cue });
         if let Some(sound) = sound {
             crate::units::audio::play(sound, crate::units::audio::Playback::DefaultVolume);
         }
@@ -448,14 +427,11 @@ impl crate::units::selection::UpgradesHost for GameGroups {
     fn init_upgrade(&mut self, upgrade: u64) {
         crate::units::uc_rest::upgrade_init(&mut crate::units::uc_body::game::Game::default(), upgrade);
     }
-    fn flight_time(&mut self, complex: u64) -> i32 {
-        read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
-    }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
     }
-    fn set_flight_time(&mut self, complex: u64, value: i32) {
-        edit_unit(complex, |u| u.complex.mFlightTime = value);
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
+        super::step::UnitStep::live(complex, |step| step.rescale_flight_time(old, new));
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);

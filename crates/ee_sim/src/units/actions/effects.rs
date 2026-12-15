@@ -3,7 +3,7 @@
 use super::{ActionNote, ActionReads};
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
-use crate::units::{rec::with_unit_mut, uai_fwd_view::action_changed, uca_air, ucb_release};
+use crate::units::{uai_fwd_view::action_changed, uca_air, ucb_release};
 
 impl UnitStep<'_> {
     pub(super) fn note_action(&mut self, tag: ActionNote) {
@@ -28,12 +28,24 @@ impl UnitStep<'_> {
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
     fn animation_source(mut self) -> (u64, usize) {
+        self.note_action(ActionNote::PauseAnimation);
+        crate::units::update_views::UnitStore::Pause.apply_in(self.world, self.handle, None);
         self.note_action(ActionNote::RandomAnimationTime);
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
             return (0, 0);
         };
         let model = unit.stats().map_or(0, |s| s.links().mModel.as_ptr() as u64);
         (model, unit.complex_fields().mAnimation as usize)
+    }
+
+    fn finish_path(mut self, hold: Option<u32>) {
+        if let Some(time) = hold {
+            if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                u.complex.mAnimationTime = time;
+            }
+        }
+        self.note_action(ActionNote::DropPath);
+        self.drop_path();
     }
 }
 impl ActionReads<'_> {
@@ -191,16 +203,18 @@ impl ActionReads<'_> {
             }
         }
     }
-    pub(super) fn random_animation_time(&mut self) {
+    pub(super) fn random_animation_time(&mut self) -> u32 {
         #[cfg(test)]
-        self.note(ActionNote::RandomAnimationTime, 0, 0);
+        {
+            self.note(ActionNote::PauseAnimation, 0, 0);
+            self.note(ActionNote::RandomAnimationTime, 0, 0);
+            0
+        }
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            let (model, anim) = UnitStep::live(unit, |step| step.animation_source());
+            let (model, anim) = UnitStep::live(self.host.unit, |step| step.animation_source());
             let hold = crate::units::rec::with_graphic_fields(model, |g| g.mHoldTimes[anim] as i32).unwrap_or(0);
-            let t = crate::units::uc_view::physics_random_range(0, hold) as u32;
-            with_unit_mut(unit, |u| u.complex.mAnimationTime = t);
+            crate::units::uc_view::physics_random_range(0, hold) as u32
         }
     }
     pub(super) fn cloak_chain(&mut self) {
@@ -307,12 +321,13 @@ impl ActionReads<'_> {
         UnitStep::live(self.host.unit, |step| step.start_action_goal());
     }
     pub(super) fn drop_path(&mut self) {
+        self.drop_path_after(None);
+    }
+    pub(super) fn drop_path_after(&mut self, _hold: Option<u32>) {
+        #[cfg(test)]
         self.note(ActionNote::DropPath, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            crate::units::waypoints::ee_units_waypoints_drop(unit);
-        }
+        UnitStep::live(self.host.unit, |step| step.finish_path(_hold));
     }
     pub(super) fn release_heal_effect(&mut self) {
         self.note(ActionNote::ReleaseHealEffect, 0, 0);
@@ -401,6 +416,10 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
     unit.complex.mAnimation = 3;
+    unit.complex.mCollisionResolutionCount = 3.;
+    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+    path.add([3.; 3], [0.; 3]);
+    unit.waypoints = Some(Box::new(path));
     unit.complex.mInitialContactLocation.x = 123.;
     let (key, handle) = world.units_mut().insert(unit, true);
     let mut expected = crate::units::notes::Notes::default();
@@ -411,6 +430,13 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     UnitStep::new(&mut world, handle, true).start_action_goal();
     assert_eq!(goal_obj::goal_start_time_in(&world, goal), 0);
     assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (0, 3));
+    assert!(world.units().get(key).unwrap().complex.mIsAnimationPaused);
+    UnitStep::new(&mut world, handle, true).finish_path(Some(19));
+    UnitStep::new(&mut world, handle, false).finish_path(None);
+    let u = world.units().get(key).unwrap();
+    assert_eq!(u.complex.mAnimationTime, 19);
+    assert_eq!(u.complex.mCollisionResolutionCount, 0.);
+    assert!(u.waypoints.as_ref().unwrap().is_empty());
     UnitStep::new(&mut world, handle, true).capture_contact(ActionNote::ContactFollow);
     let u = world.units().get(key).unwrap();
     assert_eq!(u.complex.mInitialContactLocation.x, u.physical_model.location.x());
@@ -422,7 +448,9 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     for tag in [
         ActionNote::GoalStep,
         ActionNote::GoalStartTime,
+        ActionNote::PauseAnimation,
         ActionNote::RandomAnimationTime,
+        ActionNote::DropPath,
         ActionNote::ContactFollow,
         ActionNote::FaceYaw,
         ActionNote::ContactCheckRange,

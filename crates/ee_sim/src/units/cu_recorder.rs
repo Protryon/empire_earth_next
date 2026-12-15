@@ -356,7 +356,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             }
 
             UnitEdit::Command(command) => (Trace::ApplyCommand, unit, crate::ids::ActionHandle::opt_u64(command), 0),
-            UnitEdit::Planet(id) => (Trace::UnitSetPlanet, 0, unit, i64::from(id)),
             UnitEdit::NextFrame(frame) => (Trace::SetNextFrame, unit, 0, i64::from(frame)),
             UnitEdit::KeepMapPosition => (Trace::KeepMapPosition, 0, unit, 0),
             _ => panic!("unexpected complex-unit edit"),
@@ -368,8 +367,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             self.record(Trace::SetCommand, unit, 0, i64::from(action), 0, &mut [0.0; 4]) as u64
         )
     }
-    fn land_continent(&mut self, unit: u64) -> u16 {
-        self.record(Trace::LandContinent, 0, unit, 0, 0, &mut [0.0; 4]) as u16
+    fn set_land_planet(&mut self, unit: u64) {
+        let planet = self.record(Trace::LandContinent, 0, unit, 0, 0, &mut [0.0; 4]) as u16;
+        self.record(Trace::UnitSetPlanet, 0, unit, i64::from(planet), 0, &mut [0.0; 4]);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4]);

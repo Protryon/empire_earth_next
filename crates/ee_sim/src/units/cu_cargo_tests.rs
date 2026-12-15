@@ -228,6 +228,26 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 }
 
 #[test]
+fn aircraft_unload_assigns_the_queried_planet_before_activation() {
+    let mut h = Mock::default()
+        .answer(Trace::Read(Query::Cargo(0)), 0, 9)
+        .answer(Trace::Peer(Query::HitPoints), 9, 3)
+        .answer(Trace::Peer(Query::Class(ClassField::Domains)), 9, MOVEMENT_AIR)
+        .answer(Trace::LandContinent, 9, 0x1_0007);
+    unload_cargo_at(&mut h, 1, 0, &identity());
+    let trace = h
+        .log
+        .iter()
+        .copied()
+        .filter(|e| matches!(e.0, Trace::LandContinent | Trace::UnitSetPlanet | Trace::ActivateUnit))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        trace,
+        [(Trace::LandContinent, 9, 0, 0), (Trace::UnitSetPlanet, 9, 7, 0), (Trace::ActivateUnit, 9, 0, 0)]
+    );
+}
+
+#[test]
 fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
     order_repair(&mut h, 1, 9);

@@ -67,24 +67,22 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
-}
-
 /// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
     crate::units::rec::with_read(f)
 }
 
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+/// One uninterrupted change to computer-player records. Return any pending
+/// releases or random inputs before the game can re-enter the simulation.
+pub(crate) trait Change: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+
+    #[cfg(not(test))]
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
 }
 
 /// Loading and save capture resolve slots in the installed roster only.
@@ -95,17 +93,35 @@ pub(crate) enum Owner {
     Slot(u32),
 }
 
-impl Owner {
-    fn in_world(self, world: &crate::World) -> Option<&crate::world::Player> {
+/// Borrow all inputs to a CP query together. A projection may borrow the
+/// selected player, class or map, but only owned results can leave the read.
+pub(crate) trait Selection: Sized {
+    type Matched<'w>;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>>;
+
+    fn read<R>(self, read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| self.select_in(world).map(|matched| read(world, matched)))
+    }
+}
+
+impl<A: Selection, B: Selection> Selection for (A, B) {
+    type Matched<'w> = (A::Matched<'w>, B::Matched<'w>);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        Some((self.0.select_in(world)?, self.1.select_in(world)?))
+    }
+}
+
+impl Selection for Owner {
+    type Matched<'w> = &'w crate::world::Player;
+
+    fn select_in(self, world: &crate::World) -> Option<&crate::world::Player> {
         match self {
             Self::Player(handle) => world.player_by_handle(handle),
             Self::Installed(handle) => world.player(world.player_id_of_addr(handle as usize)?),
             Self::Slot(index) => world.player(crate::ids::PlayerId::from_index(index as usize)?),
         }
-    }
-
-    pub(crate) fn read<R>(self, read: impl FnOnce(&crate::World, &crate::world::Player) -> R) -> Option<R> {
-        cp_world(|w| self.in_world(w).map(|owner| read(w, owner)))
     }
 }
 
@@ -135,26 +151,26 @@ impl From<crate::ids::UnitId> for UnitKey {
     }
 }
 
-/// A CP query may select one unit or an ordered list from a herd. Resolve
-/// the selection and its related records together, before any host call.
-trait UnitSelection: Sized {
-    type Matched;
+impl Selection for UnitKey {
+    type Matched<'w> = crate::ids::UnitId;
 
-    fn select_in(self, world: &crate::World) -> Option<Self::Matched>;
-
-    fn read<R>(self, read: impl FnOnce(&crate::World, Self::Matched) -> Option<R>) -> Option<R> {
-        cp_world(|world| read(world, self.select_in(world)?))
-    }
-}
-
-impl UnitSelection for UnitKey {
-    type Matched = crate::ids::UnitId;
-
-    fn select_in(self, world: &crate::World) -> Option<Self::Matched> {
+    fn select_in(self, world: &crate::World) -> Option<crate::ids::UnitId> {
         match self {
             Self::Handle(handle) => unit_id_in(world, handle),
             Self::Id(id) => Some(id),
         }
+    }
+}
+
+#[cfg(not(test))]
+struct EditUnit<F>(UnitKey, F);
+
+#[cfg(not(test))]
+impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> Change for EditUnit<F> {
+    type Output = u64;
+
+    fn apply_in(self, world: &mut crate::World) -> u64 {
+        self.0.edit_in(world, self.1)
     }
 }
 
@@ -173,7 +189,7 @@ impl UnitKey {
     /// them is a separate step because it can run destruction callbacks.
     #[cfg(not(test))]
     fn detach(self, change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>) -> u64 {
-        cp_world_mut(|w| self.edit_in(w, change))
+        EditUnit(self, change).apply()
     }
 
     #[cfg(not(test))]
@@ -191,7 +207,7 @@ fn read_unit<R>(
     key: impl Into<UnitKey>,
     read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
 ) -> Option<R> {
-    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?)))
+    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
 }
 
 /// Shared-read helper for a live player handle inside `cp`.
@@ -217,12 +233,12 @@ mod access_tests {
         let player = world.register_unplaced_player(Box::new(Player::new()));
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.stage_player(slot, player as usize);
-        assert_eq!(Owner::Player(player).in_world(&world).unwrap().as_handle(), player);
-        assert!(Owner::Slot(2).in_world(&world).is_none());
-        assert!(Owner::Installed(player).in_world(&world).is_none());
+        assert_eq!(Owner::Player(player).select_in(&world).unwrap().as_handle(), player);
+        assert!(Owner::Slot(2).select_in(&world).is_none());
+        assert!(Owner::Installed(player).select_in(&world).is_none());
         world.install_player_from_handle(slot, player);
-        assert_eq!(Owner::Slot(2).in_world(&world).unwrap().as_handle(), player);
-        assert_eq!(Owner::Installed(player).in_world(&world).unwrap().as_handle(), player);
+        assert_eq!(Owner::Slot(2).select_in(&world).unwrap().as_handle(), player);
+        assert_eq!(Owner::Installed(player).select_in(&world).unwrap().as_handle(), player);
     }
 
     #[test]

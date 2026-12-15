@@ -17,7 +17,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::formations::units::{self as formations, FormationChange, FormationSource};
+use crate::formations::units::{self as formations, FormationSource};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::save_prim::SaveIo;
@@ -276,6 +276,46 @@ pub trait GroupRecords {
     }
 }
 
+/// The previous reference is released first, outside the membership edit,
+/// since releasing it can run callbacks and destroy the old group.
+#[derive(Clone, Copy)]
+pub enum Membership {
+    Join(u64),
+    Remove(u64),
+    Clear,
+}
+
+impl Membership {
+    pub(super) fn link(self) -> u64 {
+        match self {
+            Self::Join(group) => group,
+            Self::Remove(_) | Self::Clear => 0,
+        }
+    }
+    pub(super) fn update_group(self, groups: &mut Groups, id: u32) {
+        match self {
+            Self::Join(group) => {
+                let gr = groups.get_raw_mut(group).expect("live group handle");
+                gr.references = gr.references.wrapping_add(1);
+            }
+            Self::Remove(group) => {
+                groups.get_raw_mut(group).expect("live group handle").destinations.remove(&id);
+            }
+            Self::Clear => {}
+        }
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn change_membership(self, change: Membership) -> u32 {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
+        }
+        change.update_group(self.world.groups_mut(), self.id);
+        self.id
+    }
+}
+
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     type Records: GroupRecords;
@@ -285,8 +325,8 @@ pub trait GroupHost {
     }
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
-    /// the unit's `mActiveGroup` pointer, stored (no reference counted)
-    fn set_active_group_member(&mut self, unit: u64, group: u64);
+    /// Store the unit's link and update the group in the same arena. Return the unit's RTS id.
+    fn change_membership(&mut self, unit: u64, change: Membership) -> u32;
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
     /// `gContinentManager.GetContinentID(unit)`
@@ -695,7 +735,7 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
                 if old != 0 {
                     dereference(h, old as G);
                 }
-                h.set_active_group_member(unit, 0);
+                h.change_membership(unit, Membership::Clear);
             }
             base_clear(h, g);
             h.compute_values(g as u64);
@@ -771,11 +811,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if old != 0 {
                 dereference(h, old as G);
             }
-            h.set_active_group_member(unit, 0);
-            let id = h.unit(unit).id;
-            with_group(g, |gr| {
-                gr.destinations.remove(&id);
-            });
+            let id = h.change_membership(unit, Membership::Remove(raw_of(g)));
             h.compute_values(g as u64);
             let empty_path = with_group(g, |gr| {
                 if gr.requests.is_empty() {
@@ -861,7 +897,56 @@ fn arrange_in(world: &mut World, group: u64, center: [f32; 3], yaw: Option<f32>)
 
 /// `SetFormation(formation)`: the reference moves.
 pub fn set_formation(group: u64, source: FormationSource) {
-    formations::replace_formation(FormationChange::Group { group, source });
+    GroupSetup::Assign(source).apply(group);
+}
+
+/// Resolve both groups and transfer their formation references in one
+/// generation. Unit callbacks and path restoration run outside this edit.
+enum GroupSetup<'a> {
+    Assign(FormationSource),
+    Copy { other: u64, count: usize },
+    Fill { selection: u64 },
+    Restore(&'a SavedGroup),
+}
+
+impl GroupSetup<'_> {
+    fn apply(self, group: u64) {
+        with_groups_mut(|world| match self {
+            Self::Assign(source) => {
+                formations::replace_group_in(world, group, source);
+            }
+            Self::Copy { other, count } => {
+                let formation = world.groups().get_raw(other).expect("live source group").formation;
+                formations::replace_group_in(world, group, FormationSource::Shared(formation));
+                world.groups_mut().get_raw_mut(group).unwrap().units.reserve(count);
+            }
+            Self::Fill { selection } => {
+                let gr = world.groups_mut().get_raw_mut(group).expect("live active group");
+                gr.fields.mAction = ACTION_IDLE;
+                gr.goal = 0;
+                let formation = world.groups().get_raw(selection).expect("live selection").formation;
+                formations::replace_group_in(world, group, FormationSource::Shared(formation));
+            }
+            Self::Restore(s) => {
+                let source = FormationSource::Saved { kind: s.formation_kind as i32, fields: s.formation };
+                formations::replace_group_in(world, group, source);
+                let gr = world.groups_mut().get_raw_mut(group).unwrap();
+                gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
+                gr.kind_flags = s.kind_flags as i32;
+                gr.fields.mAction = s.action;
+                for &(id, p) in &s.destinations {
+                    gr.destinations.insert(id, p);
+                }
+                gr.u48 = s.u48.clone();
+                gr.u58 = s.u58.clone();
+                gr.fields.set_values(&s.values);
+                gr.fields.mIsFinished = s.flags[0];
+                gr.fields.mIsQueued = s.flags[1];
+                gr.fields.mMovesTogether = s.flags[2];
+                gr.fields.mIsSpecialAttack = s.flags[3];
+            }
+        });
+    }
 }
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
@@ -959,9 +1044,7 @@ pub fn copy_group<H: GroupHost>(h: &mut H, g: G, other: G) {
 pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     let count = len(other);
     clear(h, g);
-    let formation = with_group(other, |gr| gr.formation);
-    set_formation(raw_of(g), FormationSource::Shared(formation));
-    with_group(g, |gr| gr.units.reserve(count));
+    GroupSetup::Copy { other: raw_of(other), count }.apply(raw_of(g));
     for i in 0..count {
         let unit = unit_at(other, i);
         let u = h.unit(unit);
@@ -1630,8 +1713,7 @@ pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     if old != 0 {
         dereference(h, old as G);
     }
-    h.set_active_group_member(unit, group as u64);
-    reference(group);
+    h.change_membership(unit, Membership::Join(raw_of(group)));
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
@@ -1710,12 +1792,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         gr.u58.clear();
     });
     clear(h, g);
-    with_group(g, |gr| {
-        gr.fields.mAction = ACTION_IDLE;
-        gr.goal = 0;
-    });
-    let formation = with_group(selection, |gr| gr.formation);
-    set_formation(raw_of(g), FormationSource::Shared(formation));
+    GroupSetup::Fill { selection: raw_of(selection) }.apply(raw_of(g));
     if sort == 0 {
         sort_units(h, selection);
     }
@@ -2144,35 +2221,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    with_groups_mut(|world| {
-        let formation = formations::formation_new_in(world, s.formation_kind as i32);
-        if formation != 0 {
-            let f = formations::formation_fields_mut_in(world, formation);
-            for (k, v) in f.mOrientation.iter_mut().flatten().enumerate() {
-                *v = s.formation.orientation[k];
-            }
-            f.mCenter = s.formation.center;
-            f.mHeading = s.formation.heading;
-            f.mB5C = s.formation.b5c;
-        }
-        let old = world.groups().get_raw(raw_of(g)).expect("live group handle").formation;
-        formations::formation_dereference_in(world, old);
-        let gr = world.groups_mut().get_raw_mut(raw_of(g)).unwrap();
-        gr.formation = formation;
-        gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
-        gr.kind_flags = s.kind_flags as i32;
-        gr.fields.mAction = s.action;
-        for &(id, p) in &s.destinations {
-            gr.destinations.insert(id, p);
-        }
-        gr.u48 = s.u48.clone();
-        gr.u58 = s.u58.clone();
-        gr.fields.set_values(&s.values);
-        gr.fields.mIsFinished = s.flags[0];
-        gr.fields.mIsQueued = s.flags[1];
-        gr.fields.mMovesTogether = s.flags[2];
-        gr.fields.mIsSpecialAttack = s.flags[3];
-    });
+    GroupSetup::Restore(s).apply(raw_of(g));
     for r in &mut s.requests {
         let path = std::mem::take(&mut r.request);
         if path != 0 {
@@ -2469,4 +2518,40 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     assert_eq!(layout.members[1].location[0], 6.25);
     assert_eq!(layout.members[2].max_velocity, 0.75);
     assert_eq!(layout.members[2].inner_sphere, 0.125);
+}
+
+#[test]
+fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().rts.mUnitID = 420;
+    let key = world.groups_mut().alloc(Group { references: 1, ..Group::default() });
+    let raw = key.to_raw();
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
+    let group = world.groups_mut().get_raw_mut(raw).unwrap();
+    assert_eq!(group.references, 2);
+    group.destinations.insert(420, [1.; 3]);
+    group.destinations.insert(421, [2.; 3]);
+    // Releasing the old reference precedes the membership change.
+    group.references -= 1;
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
+    assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
+    let group = world.groups().get_raw(raw).unwrap();
+    assert_eq!(group.references, 1);
+    assert!(!group.destinations.contains_key(&420));
+    assert!(group.destinations.contains_key(&421));
+}
+
+#[test]
+fn flight_rescale_rounds_up_and_keeps_nonpositive_results_unchanged() {
+    use crate::units::step::UnitStep;
+    let mut world = World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (time, old, new, expected) in [(3, 4, 9, 7), (1, 4, 0, 1), (0, 10, 20, 0), (-1, 10, 20, -1)] {
+        world.units_mut().get_mut(id).unwrap().complex.mFlightTime = time;
+        UnitStep::new(&mut world, handle, false).rescale_flight_time(old, new);
+        assert_eq!(world.units().get(id).unwrap().complex.mFlightTime, expected);
+    }
 }

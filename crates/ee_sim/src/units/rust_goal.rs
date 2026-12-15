@@ -248,7 +248,9 @@ pub enum GoalOp {
     Hunt,
     SetGathered,
     LastWaypoint,
-    FindGhost,
+    RestoreTarget {
+        complex: bool,
+    },
     LineToUnitBlocked,
     Accessible,
     /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
@@ -432,10 +434,6 @@ pub enum GoalOp {
     FindAction,
     /// `a->SetGoal(EEUGRust::NewAttackUnit(a, b, i[0] != 0, false), 1, 0)`
     SetAttackGoal,
-    /// `EEFindLoadedGhost(a)`
-    FindLoadedGhost,
-    /// `EEFindLoadedGhostUnit(a)`
-    FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
     /// Credit one unit to the gatherer and replace its last resource.
@@ -557,6 +555,8 @@ impl BodySnapshot {
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Path(crate::units::location::PathEdit),
+    Gather(crate::units::gather::Edit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -573,6 +573,8 @@ impl GoalUpdate {
     fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> BodySnapshot {
         use crate::world::GoalKind;
         match self {
+            Self::Path(edit) => edit.apply_in(goals, goal),
+            Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -1013,9 +1015,6 @@ impl GoalHost for OpHost<'_> {
 // SAFETY (every call): `group` is a live patrol group the goal holds; `unit` a live unit.
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
-    fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new()
-    }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
     }
@@ -1249,7 +1248,7 @@ impl ExploreHost for OpHost<'_> {
         // come from the active map, which can differ during editor loads.
         let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
         let (span, edge) =
-            crate::units::rec::MapSource::Active(0).read(|m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
+            crate::units::rec::MapSource::Active(0).read(|_, m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
         [width, height, span, edge]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
@@ -1916,8 +1915,8 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply(goal);
     }
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
-        self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
+        self.op(GoalOp::RestoreTarget { complex }, u64::from(id), 0) as u64
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
@@ -1973,13 +1972,9 @@ impl GatherHost for OpHost<'_> {
     fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64) {
         crate::units::world::naval_search(self, unit, resource)
     }
-    fn reset_active_path(&mut self, unit: u64) {
-        let active =
-            crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
-                .unwrap_or(0);
-        if active != 0 {
-            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
-        }
+    fn reset_active_path(&mut self, unit: u64, finished: Option<u64>) {
+        use crate::units::dop_records::RecordUpdate;
+        crate::units::gather::ResetPath(finished).commit(unit);
     }
 }
 

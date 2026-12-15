@@ -1930,7 +1930,7 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
-    s.edit(UnitsStateId::clear_routes);
+    RouteChange::Clear(s.0).apply();
     let flags =
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
     let planner = new_wall_planner(enemy as u32, 0);
@@ -1968,5 +1968,5 @@ fn route_state(s: StateRef, handle: i64) -> i64 {
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    s.edit(|key, world| key.take_route(world, handle));
+    RouteChange::Take(s.0, handle).apply();
 }

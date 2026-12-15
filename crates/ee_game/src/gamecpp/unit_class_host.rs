@@ -48,21 +48,18 @@ mod upgrade_level_tests {
 
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
-        use ee_sim::units::upgrade_media::{
-            game::{destroy_upgrade, sound},
-            MediaSlot,
-        };
+        use ee_sim::units::upgrade_media::{game::destroy_upgrade, MediaSlot};
         use ee_sim::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
         let handle =
             crate::sim_world::with_world_mut(|w| w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None)));
         with_upgrade_mut(handle, |u, _| u.links.set_media_slot(MediaSlot::SelectionFirst, 123)).unwrap();
-        let read = || sound(handle, true, 0);
+        let read = || crate::sim_world::with_world_mut(|w| w.upgrade_sound(handle, true, 0));
         assert_eq!(read(), 123);
         destroy_upgrade(handle);
         assert!(with_upgrade(handle, |_, _| ()).is_none());
         assert_eq!(read(), 0);
         destroy_upgrade(handle);
-        assert_eq!(sound(0, true, 0), 0);
+        assert_eq!(crate::sim_world::with_world_mut(|w| w.upgrade_sound(0, true, 0)), 0);
     }
 
     /// A level change on an upgrade borrowed from the World (UPGRADE_REAPPLY, COPY_LEVELS, CHANGE_LEVEL): its class
@@ -95,8 +92,11 @@ mod upgrade_level_tests {
         assert_eq!(seen, Some((cls, proj)));
         let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         assert_eq!(after[9], before[9] + 1);
-        drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
-        crate::sim_world::with_world_mut(|w| w.unit_classes_mut().clear());
+        drop(crate::sim_world::with_world_mut(|w| {
+            let owner = w.remove_upgrade(upgrade);
+            w.unit_classes_mut().clear();
+            owner
+        }));
         ee_data::tables::ee_data_list_begin(list, 0);
     }
 }

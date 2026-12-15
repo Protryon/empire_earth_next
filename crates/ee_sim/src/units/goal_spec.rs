@@ -132,7 +132,7 @@ pub(crate) fn resolve(id: u32) -> u64 {
 /// through the host here would re-enter the world for each goal argument.
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     let units = w.units();
-    let unit = |id| if id == EE_UNIT_ID_NONE { 0 } else { w.unit_ids.resolve(id, false) as u64 };
+    let unit = |id| w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64;
     let complex_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| units.handle_of_opt(unit.unit.mComplexUnit));
     let player_of =
         |u: u64| units.get_by_handle(u).map_or(0, |unit| crate::units::rec::player_handle_in(w, unit.rts.mPlayer));

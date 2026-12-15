@@ -10,6 +10,7 @@
 
 use super::next_scan::Scan;
 use super::units_bind::{BindingWorld, Game};
+use crate::cp::Selection;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 

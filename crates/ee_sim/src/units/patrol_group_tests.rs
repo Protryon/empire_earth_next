@@ -31,6 +31,7 @@ struct Mock {
     read_at: usize,
     fail_read_at: Option<usize>,
     refuse_select: Option<u64>,
+    release_during_detach: Option<u64>,
 }
 
 impl Mock {
@@ -262,6 +263,40 @@ fn select_stops_at_the_first_refusal() {
 }
 
 #[test]
+fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
+    let mut groups = PatrolGroups::new();
+    for fail in 0..=6 {
+        let mut host = Mock::new();
+        host.file = vec![88, 2, 23, 44, 1, 1, 77];
+        host.fail_read_at = Some(fail);
+        let (handle, result) = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(&mut groups);
+        assert_eq!(result, 5);
+        assert_eq!(groups.next_id, fail as u32 + 1);
+        let record = groups.get_raw(handle).unwrap();
+        assert_eq!(record.fields.id, if fail == 0 { 0 } else { 88 });
+        assert_eq!(record.points, [23, 44][..fail.saturating_sub(2).min(2)]);
+        assert_eq!(record.refs, 1);
+    }
+}
+
+#[test]
+fn a_town_patrol_has_a_reference_for_each_owner_and_is_appended_in_order() {
+    use crate::units::player_lists::PlayerList;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let handle = world.register_unplaced_player(player);
+    let first = TownPatrol(handle).attach(&mut world);
+    let second = TownPatrol(handle).attach(&mut world);
+    let lists = world.player_by_handle(handle).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::Patrols], [first.to_raw(), second.to_raw()]);
+    let route = world.patrol_groups().get(second).unwrap();
+    assert_eq!(route.id(), 1);
+    assert!(route.is_town_patrol());
+    assert_eq!(route.refs, 2);
+}
+
+#[test]
 fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     use crate::units::cu_records::Change;
     let mut world = crate::World::new();
@@ -293,7 +328,7 @@ fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
 
 #[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
     let mut m = Mock::new();
     for expected in 0..2 {
         let handle = new_group();
@@ -341,7 +376,7 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     e.fail_read_at = Some(3);
     assert_eq!(load(G, 0, 254, &mut e), 5);
     assert_eq!(e.points[&G].len(), 1);
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
 }
 
 #[test]
@@ -369,7 +404,7 @@ impl PatrolGroupHost for ObjectHost {
         group_fields(group)
     }
     fn make_loop(&mut self, group: u64) {
-        with_group(by_handle(group), |_, g, _| g.fields.is_loop = true);
+        with_group(group, |entry| entry.route.fields.is_loop = true);
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
         load_group_fields(group, fields, next_id_floor);
@@ -387,6 +422,12 @@ impl PatrolGroupHost for ObjectHost {
         self.0.create_point(group, x, y, player)
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
+        if let Some(route) = self.0.release_during_detach.take() {
+            assert_eq!(group, 0);
+            assert_eq!(group_points(route), [unit]);
+            assert!(!dereference(route, self));
+            assert_eq!(group_points(route), [unit]);
+        }
         self.0.set_patrol_group(unit, group)
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
@@ -429,22 +470,6 @@ impl PatrolGroupHost for ObjectHost {
 }
 
 #[test]
-fn only_the_selected_patrol_is_retained() {
-    let mut host = ObjectHost(Mock::new());
-    let first = new_group();
-    let other = new_group();
-    assert_eq!(reference_matching(|_| None), None);
-    let chosen = reference_matching(|w| {
-        assert!(w.patrol_groups().get_raw(first).is_some());
-        PatrolGroupId::from_raw(other)
-    });
-    assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
-    assert!(dereference(first, &mut host));
-    assert!(!dereference(other, &mut host));
-    assert!(dereference(other, &mut host));
-}
-
-#[test]
 fn the_group_object_counts_references_and_kills_its_points_last() {
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
@@ -466,14 +491,18 @@ fn a_reference_given_back_during_the_body_wraps() {
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
     reference(group);
-    // two references: one given back, then the count would pass 0 the way the original's unsigned long did
+    let point = host.0.unit(3, 4);
+    set_group_points(group, &[point]);
+    host.0.release_during_detach = Some(group);
     assert!(!dereference(group, &mut host));
     assert!(dereference(group, &mut host));
+    assert!(host.0.release_during_detach.is_none());
+    assert!(try_group(group, |_, _| ()).is_none());
 }
 
 #[test]
 fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
     let group = new_group();
     let mut host = ObjectHost(Mock::new());
     host.0.file = vec![22, 0, 1, 1, 65];
@@ -490,7 +519,7 @@ fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
         assert!(!group_is_town_patrol(group));
     }
     assert!(dereference(group, &mut host));
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
 }
 
 #[test]
@@ -519,4 +548,38 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     assert_eq!(route.neighbor(world.units(), b, Direction::Next), a);
     route.points.reverse();
     assert_eq!(route.closest(world.units(), [4, -3]), b);
+}
+
+#[test]
+fn only_the_selected_patrol_is_retained() {
+    let mut host = ObjectHost(Mock::new());
+    let first = new_group();
+    let other = new_group();
+    assert_eq!(reference_matching(|_| None), None);
+    let chosen = reference_matching(|w| {
+        assert!(w.patrol_groups().get_raw(first).is_some());
+        PatrolGroupId::from_raw(other)
+    });
+    assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
+    assert!(dereference(first, &mut host));
+    assert!(!dereference(other, &mut host));
+    assert!(dereference(other, &mut host));
+}
+
+#[test]
+fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
+    use super::super::ffi::ee_units_world_clearing;
+    let mut host = ObjectHost(Mock::new());
+    ee_units_world_clearing(false);
+    let first = new_group();
+    ee_units_world_clearing(true);
+    let last = new_group();
+    assert_eq!(group_id(first), 0);
+    assert_eq!(group_id(last), 1);
+    assert!(dereference(first, &mut host));
+    assert!(dereference(last, &mut host));
+    ee_units_world_clearing(false);
+    let incoming = new_group();
+    assert_eq!(group_id(incoming), 0);
+    assert!(dereference(incoming, &mut host));
 }

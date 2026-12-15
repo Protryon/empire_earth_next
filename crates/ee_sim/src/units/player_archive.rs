@@ -206,8 +206,7 @@ impl PlayerArchive for PlayerFile<'_> {
         player_op(self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
-        let g = patrol_group::ee_units_pg_new();
-        let result = patrol_group::game_load(g, self.file.major, self.file.minor, self.file.file as u64);
+        let (g, result) = patrol_group::game_load(self.file.major, self.file.minor, self.file.file as u64);
         finish_patrol(
             result,
             || {

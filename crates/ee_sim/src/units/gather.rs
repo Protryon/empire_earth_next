@@ -15,8 +15,8 @@ use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::build::BuildHost;
-use crate::units::goal_obj::with_goals_mut;
 use crate::units::load::um_floor;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
 
@@ -139,34 +139,99 @@ fn get(goal: u64) -> Gather {
 }
 
 fn put(goal: u64, state: Gather) {
-    change(goal, |g| *g = state);
+    Edit::Replace(state).apply(goal);
 }
 
-/// Constructors and individual field edits both update a single arena slot.
-/// The closure only assigns fields; it never invokes the host.
-fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
-    with_goals_mut(|goals| {
-        let Some(record) = goals.get_raw_mut(goal) else {
-            // Synthetic goal handles in the host replay have no arena record.
-            #[cfg(test)]
-            {
-                let mut g = match goals.kind_state(goal) {
-                    Some(GoalKind::Gather(g)) => *g,
-                    _ => Gather::empty(),
-                };
-                f(&mut g);
-                goals.set_kind_state(goal, GoalKind::Gather(g));
-            }
-            return;
-        };
-        if let GoalKind::Gather(g) = &mut record.state {
-            f(g);
+/// Apply only the fields owned by the current step. A preceding host call
+/// can change the links or waiting area while the step is in progress.
+pub(super) enum Edit {
+    Replace(Gather),
+    Resource(Held),
+    Storage(Held),
+    InitialPoint([f32; 3]),
+    Destination([f32; 3]),
+    WaitingArea([f32; 3]),
+    Wait,
+    ReturnToStorage,
+    Resume,
+    Finish,
+    NoResource,
+    CopyMotion(Gather),
+}
+
+impl Edit {
+    fn apply(self, goal: u64) {
+        GoalUpdate::Gather(self).apply(goal);
+    }
+
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+        if let Some(GoalKind::Gather(g)) = goals.kind_state_mut(goal) {
+            self.update(g);
         } else {
             let mut g = Gather::empty();
-            f(&mut g);
-            record.state = GoalKind::Gather(g);
+            self.update(&mut g);
+            goals.set_kind_state(goal, GoalKind::Gather(g));
         }
-    });
+    }
+
+    fn update(self, g: &mut Gather) {
+        match self {
+            Self::Replace(state) => *g = state,
+            Self::Resource(r) => g.resource = r,
+            Self::Storage(s) => g.storage = s,
+            Self::InitialPoint(d) => {
+                g.destination = d;
+                g.waiting_area = d;
+            }
+            Self::Destination(d) => g.destination = d,
+            Self::WaitingArea(p) => g.waiting_area = p,
+            Self::Wait => {
+                g.gathering = false;
+                g.waiting = true;
+            }
+            Self::ReturnToStorage => {
+                g.gathering = false;
+                g.waiting = false;
+            }
+            Self::Resume => {
+                g.gathering = true;
+                g.waiting = false;
+            }
+            Self::Finish => g.gathering = false,
+            Self::NoResource => {
+                g.resource = Held::None;
+                g.waiting = false;
+                g.gathering = false;
+            }
+            Self::CopyMotion(source) => {
+                g.gathering = source.gathering;
+                g.waiting = source.waiting;
+                g.destination = source.destination;
+                g.waiting_area = source.waiting_area;
+            }
+        }
+    }
+}
+
+/// Finish the specified gather order, but reset attempts on the unit's
+/// current active order. A host call can leave them on different goals.
+pub(super) struct ResetPath(pub Option<u64>);
+impl crate::units::dop_records::RecordUpdate for ResetPath {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, unit: u64) {
+        if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) {
+            crate::units::goal_obj::update_attempts(
+                world.goals_mut(),
+                active.to_raw(),
+                0,
+                None,
+                crate::units::goal_obj::has_host(),
+            );
+        }
+        if let Some(goal) = self.0 {
+            Edit::Finish.apply_in(world.goals_mut(), goal);
+        }
+    }
 }
 
 fn forget(goal: u64) -> Gather {
@@ -237,8 +302,8 @@ pub trait GatherHost: BuildHost {
     fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool;
     /// the goal's `mIsActive`
     fn set_active(&mut self, goal: u64, active: bool);
-    /// the loaded ghost of an id (`EEFindLoadedGhostUnit`, or `EEFindLoadedGhost` for a complex unit)
-    fn find_ghost(&mut self, id: u32, complex: bool) -> u64;
+    /// Find a live unit of the requested kind or restore its loaded ghost.
+    fn restore_target(&mut self, id: u32, complex: bool) -> u64;
     /// `IsAtResource` (the gatherer faces it), `IsAtStorage`
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool;
     fn at_storage(&mut self, unit: u64, storage: u64) -> bool;
@@ -253,7 +318,7 @@ pub trait GatherHost: BuildHost {
     /// `SearchNavalResource`'s world part: 0 idle, 1 another fish (the result), 2 nothing, 3 waits facing it
     fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64);
     /// the unit's active goal's `SetPathAttempts(0)`
-    fn reset_active_path(&mut self, unit: u64);
+    fn reset_active_path(&mut self, unit: u64, finished: Option<u64>);
 }
 
 /// `SetResource`: the reference moved.
@@ -262,7 +327,7 @@ fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     if old != 0 {
         host.dereference(old, false);
     }
-    change(goal, |g| g.resource = Held::of(unit));
+    Edit::Resource(Held::of(unit)).apply(goal);
     if unit != 0 {
         host.reference(unit, false);
     }
@@ -274,7 +339,7 @@ fn set_storage(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     if old != 0 {
         host.dereference(old, false);
     }
-    change(goal, |g| g.storage = Held::of(unit));
+    Edit::Storage(Held::of(unit)).apply(goal);
     if unit != 0 {
         host.reference(unit, false);
     }
@@ -297,10 +362,7 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
     if at != 0 {
         let (x, y) = host.unit_tile(at);
         let d = host.tile_location(x, y);
-        change(goal, |g| {
-            g.destination = d;
-            g.waiting_area = d;
-        });
+        Edit::InitialPoint(d).apply(goal);
     }
 }
 
@@ -350,7 +412,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
             }
         }
         let d = *out;
-        change(goal, |g| g.destination = d);
+        Edit::Destination(d).apply(goal);
     } else if g.storage != Held::None {
         let mut passed: Vec<u64> = Vec::new();
         loop {
@@ -363,7 +425,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn GatherHo
             set_storage(goal, next, host);
         }
         let d = *out;
-        change(goal, |g| g.destination = d);
+        Edit::Destination(d).apply(goal);
     } else {
         let (x, y) = host.unit_tile(unit);
         *out = [x as f32, y as f32, host.tile_height(unit)];
@@ -376,7 +438,7 @@ pub fn find_gather_spot(goal: u64, unit: u64, host: &mut dyn GatherHost) -> bool
     let r = resource(goal);
     match host.gather_spot(unit, r) {
         Some(p) => {
-            change(goal, |g| g.waiting_area = p);
+            Edit::WaitingArea(p).apply(goal);
             true
         }
         None => false,
@@ -426,10 +488,7 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost) {
             return;
         }
     }
-    change(goal, |g| {
-        g.gathering = false;
-        g.waiting = true;
-    });
+    Edit::Wait.apply(goal);
 }
 
 /// `Step`: the current command's handler.
@@ -468,10 +527,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
             if r == 0 || host.build_unit(r).unit_type != UNIT_TYPE_FARM {
                 host.build_farms(unit, goal);
             }
-            change(goal, |g| {
-                g.gathering = false;
-                g.waiting = false;
-            });
+            Edit::ReturnToStorage.apply(goal);
         }
         ACTION_MOVE_TO_RESOURCE => {
             // GatherNextTree
@@ -480,10 +536,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
                 set_resource(goal, found, host);
             }
             host.set_physics_action(unit, 0);
-            change(goal, |g| {
-                g.waiting = false;
-                g.gathering = true;
-            });
+            Edit::Resume.apply(goal);
         }
         ACTION_FIND_FARM => host.next_farm(unit, resource(goal)),
         ACTION_WAIT_FOR_OPEN_POSITION => {
@@ -495,7 +548,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
                     set_resource(goal, found, host);
                     host.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
                 }
-                3 => change(goal, |g| g.gathering = false),
+                3 => Edit::Finish.apply(goal),
                 _ => {}
             }
         }
@@ -505,8 +558,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
             if ru.resource_type != RESOURCE_WOOD && ru.family != FAMILY_ANIMAL {
                 host.set_gathered(unit, 0);
             }
-            host.reset_active_path(unit);
-            change(goal, |g| g.gathering = false);
+            host.reset_active_path(unit, Some(goal));
         }
         _ => {}
     }
@@ -611,10 +663,10 @@ fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn GatherHost) {
         return;
     }
     if host.build_unit(new).player == host.build_unit(s).player {
-        change(goal, |g| g.storage = Held::Object(new));
+        Edit::Storage(Held::Object(new)).apply(goal);
         host.reference(new, false);
     } else {
-        change(goal, |g| g.storage = Held::None);
+        Edit::Storage(Held::None).apply(goal);
     }
     host.dereference(old, false);
 }
@@ -821,37 +873,27 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut result = 0;
     let id = g.resource.saved_id();
     if id != u32::MAX {
-        let mut r = host.find_unit(id, false);
-        if r == 0 {
-            r = host.find_ghost(id, false);
-        }
-        change(goal, |g| g.resource = Held::of(r));
+        let r = host.restore_target(id, false);
+        Edit::Resource(Held::of(r)).apply(goal);
         if r != 0 {
             host.reference(r, false);
         } else {
             result = 3;
         }
     } else {
-        change(goal, |g| {
-            g.resource = Held::None;
-            g.waiting = false;
-            g.gathering = false;
-        });
+        Edit::NoResource.apply(goal);
     }
     let id = g.storage.saved_id();
     if result == 0 && id != u32::MAX {
-        let mut s = host.find_unit(id, true);
-        if s == 0 {
-            s = host.find_ghost(id, true);
-        }
-        change(goal, |g| g.storage = Held::of(s));
+        let s = host.restore_target(id, true);
+        Edit::Storage(Held::of(s)).apply(goal);
         if s != 0 {
             host.reference(s, false);
         } else {
             result = 3;
         }
     } else {
-        change(goal, |g| g.storage = Held::None);
+        Edit::Storage(Held::None).apply(goal);
     }
     result
 }
@@ -931,12 +973,7 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
             let g = get(goal);
             let copy = host.new_goal(GOAL_GATHER, b != 0);
             create(copy, g.resource.object(), g.storage.object(), host);
-            change(copy, |c| {
-                c.gathering = g.gathering;
-                c.waiting = g.waiting;
-                c.destination = g.destination;
-                c.waiting_area = g.waiting_area;
-            });
+            Edit::CopyMotion(g).apply(copy);
             return copy as i64;
         }
         GoalAction::Checksum => return checksum(goal, host),
@@ -971,9 +1008,46 @@ mod tests {
     use crate::units::build::tests::{world, World, B, P, W};
     use crate::units::rust_goal::*;
 
+    fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
+        let mut g = get(goal);
+        f(&mut g);
+        put(goal, g);
+    }
+
     const R: u64 = 0x300;
     const R2: u64 = 0x400;
     const S2: u64 = 0x500;
+
+    #[test]
+    fn finishing_after_reentry_resets_the_active_path_and_preserves_the_original_order_links() {
+        use crate::units::dop_records::RecordUpdate;
+        let mut world = crate::World::new();
+        let gather = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let next = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        for id in [gather, next] {
+            let g = world.goals_mut().get_mut(id).unwrap();
+            g.path_attempts = 5;
+            g.state = GoalKind::Gather(Gather {
+                resource: Held::Object(R2),
+                gathering: true,
+                waiting: true,
+                ..Gather::empty()
+            });
+        }
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mActiveGoal = Some(next);
+        let (_, unit) = world.units_mut().insert(u, false);
+        ResetPath(Some(gather.to_raw())).apply(&mut world, unit);
+        let original = world.goals().get(gather).unwrap();
+        assert_eq!(original.path_attempts, 5);
+        assert!(matches!(&original.state,GoalKind::Gather(g) if g.resource==Held::Object(R2)&&g.waiting&&!g.gathering));
+        let active = world.goals().get(next).unwrap();
+        assert_eq!(active.path_attempts, 0);
+        assert!(matches!(&active.state,GoalKind::Gather(g) if g.gathering));
+        world.goals_mut().remove(gather);
+        ResetPath(Some(gather.to_raw())).apply(&mut world, unit);
+        assert!(world.goals().get(gather).is_none());
+    }
 
     #[test]
     fn resource_lookup_is_scoped_to_the_goal_arena() {
@@ -1076,8 +1150,11 @@ mod tests {
         fn set_active(&mut self, _g: u64, a: bool) {
             self.log.push(format!("active {a}"));
         }
-        fn find_ghost(&mut self, id: u32, c: bool) -> u64 {
-            if id == 0x0100_0004 && !c {
+        fn restore_target(&mut self, id: u32, c: bool) -> u64 {
+            let live = self.find_unit(id, c);
+            if live != 0 {
+                live
+            } else if id == 0x0100_0004 && !c {
                 R2
             } else {
                 0
@@ -1108,8 +1185,11 @@ mod tests {
         fn naval_search(&mut self, _u: u64, _r: u64) -> (i64, u64) {
             (knob(self, "naval"), R2)
         }
-        fn reset_active_path(&mut self, u: u64) {
+        fn reset_active_path(&mut self, u: u64, finished: Option<u64>) {
             self.log.push(format!("reset path {u:x}"));
+            if let Some(goal) = finished {
+                Edit::Finish.apply(goal);
+            }
         }
     }
 
@@ -1175,8 +1255,8 @@ mod tests {
     #[test]
     fn live_gather_field_edits_preserve_previous_updates() {
         let goal = crate::units::goal_obj::goal_new(GOAL_GATHER, false);
-        change(goal, |g| g.resource = Held::Object(R));
-        change(goal, |g| g.storage = Held::Object(B));
+        Edit::Resource(Held::Object(R)).apply(goal);
+        Edit::Storage(Held::Object(B)).apply(goal);
         assert_eq!(gather_units(goal), (R, B));
         put(goal, Gather::empty());
         assert_eq!(gather_units(goal), (0, 0));

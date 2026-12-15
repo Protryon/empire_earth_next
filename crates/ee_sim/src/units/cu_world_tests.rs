@@ -463,6 +463,9 @@ fn detaching_contacts_unlinks_only_the_first_peer_before_releases() {
         world.units_mut().get_mut(key).unwrap().add_contact_head(handle);
     }
     world.units_mut().get_mut(id).unwrap().add_contact_head(0);
+    // It is allocated but not linked in a player ID bucket. A stale
+    // saved contact must leave both sides intact for the normal drain.
+    assert!(UnitStep::new(&mut world, handle, false).detach_loaded_contacts(42).is_none());
     let batch = UnitStep::new(&mut world, handle, false).detach_contacts().unwrap();
     assert_eq!((batch.first, batch.reciprocal), (first, true));
     assert_eq!(batch.pending.as_slice(), &[next]);

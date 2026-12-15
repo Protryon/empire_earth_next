@@ -164,10 +164,6 @@ const GOAL_LOAD_GARRISON: u8 = 12;
 /// The dry building (`EEMakeBuilding` makes none) and the two dry farms (ids no unit has).
 const DRY_BUILDING: u32 = 0x7e00_0002;
 const DRY_FARMS: [u32; 2] = [0x7e00_0004, 0x7e00_0003];
-/// `kUnitTypeAirport`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const UNIT_TYPE_AIRPORT: u32 = 0x42;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
 #[derive(Clone, Copy)]
 struct DryGoal {
@@ -219,69 +215,59 @@ fn resolved(unit: u32) -> u32 {
     }
 }
 
-struct DryClass {
-    category: u32,
-    unit_type: u32,
-    attack_ground: bool,
-    special_attack: bool,
-}
-
-impl DryClass {
-    fn citizen(self) -> bool {
-        matches!(self.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-    }
+/// Read a selection from the live generation, including the stationary
+/// airport exception. No callbacks can change membership during this pass.
+fn retain_mobile(world: &crate::World, units: &mut Vec<u32>) {
+    units.retain(|&id| {
+        let Some(u) = crate::units::ffi::resolve_unit_in(world, id) else { return false };
+        if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
+            return false;
+        }
+        let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats.raw_u64()));
+        stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
+            || u.unit
+                .mUnitClass
+                .and_then(|class| world.class(class))
+                .is_some_and(|class| class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32)
+    });
 }
 
 #[cfg(not(test))]
 mod reads {
     //! The objects' reads the dry host makes itself (the C++ dry branches' member reads), over the world views.
-    use crate::world::UnitView;
-
-    pub(super) fn unit<R>(id: u32, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
-        let object = crate::units::ffi::UnitLookup::Live.resolve(id) as u64;
-        crate::units::goal_obj::with_world_read(|t| {
-            let u = crate::units::rec::unit_view(t, object)?;
-            Some(f(&u))
-        })
-    }
+    use crate::units::grp_fwd_view::inspect_order;
+    use crate::units::{group_host::GameGroups, group_obj::GroupHost};
 
     /// `PlayerID(player)`: `mPlayerID`
     pub(super) fn player_id(player: *mut std::ffi::c_void) -> u32 {
         crate::units::host_fwd::player_id_of(player as u64)
     }
 
-    /// `mIsCommandable && mHitPoints > 0`
-    pub(super) fn live_commandable(id: u32) -> bool {
-        unit(id, |u| u.commandable() && u.hit_points() > 0).unwrap_or(false)
+    pub(super) fn keep_mobile(units: &mut Vec<u32>) {
+        GameGroups.inspect(|world, _| super::retain_mobile(world, units));
     }
 
-    pub(super) fn class(id: u32) -> Option<super::DryClass> {
-        unit(id, |u| {
-            let c = u.class()?;
-            let f = &c.unit_class().fields;
-            Some(super::DryClass {
-                category: f.mCategory,
-                unit_type: f.mUnitType,
-                attack_ground: f.mCanAttackGround,
-                special_attack: f.mHasSpecialAttack,
-            })
+    /// Copy the caster's type before querying power, cost or technology.
+    pub(super) fn caster_type(id: u32) -> Option<u32> {
+        inspect_order(id, |order| {
+            let u = order.unit()?;
+            let class = order.world.class(u.unit.mUnitClass?)?;
+            (u.complex.mIsCommandable && u.unit.mHitPoints > 0 && class.fields.mHasSpecialAttack)
+                .then_some(class.fields.mUnitType)
         })
-        .flatten()
     }
 
-    /// `mStats->GetMaxVelocity()`
-    pub(super) fn max_velocity(id: u32) -> f32 {
-        unit(id, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity)).unwrap_or(0.0)
-    }
-
-    /// `mGoalState`'s `mKind` (0: none)
     pub(super) fn goal_state_kind(id: u32) -> u8 {
-        unit(id, |u| u.goal().map_or(0, |(kind, _)| kind)).unwrap_or(0)
+        inspect_order(id, |order| {
+            let Some(unit) = order.unit() else { return 0 };
+            crate::world::UnitView::from_world_handle(order.world, unit.as_handle())
+                .and_then(|view| view.goal_in(order.world))
+                .map_or(0, |(kind, _)| kind)
+        })
     }
 
-    /// `GetTileX()`, `GetTileY()`
     pub(super) fn tile(id: u32) -> (i64, i64) {
-        unit(id, |u| u.tile_xy()).unwrap_or((0, 0))
+        inspect_order(id, |order| order.unit().map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY))))
     }
 
     /// A route's two words: its points' count + 1 (0: none) and its first point's id (heap addresses differ between
@@ -304,14 +290,9 @@ mod reads {
     pub(super) fn player_id(player: *mut std::ffi::c_void) -> u32 {
         player as usize as u32
     }
-    pub(super) fn live_commandable(_id: u32) -> bool {
-        true
-    }
-    pub(super) fn class(_id: u32) -> Option<super::DryClass> {
-        Some(super::DryClass { category: 1, unit_type: 1, attack_ground: true, special_attack: true })
-    }
-    pub(super) fn max_velocity(_id: u32) -> f32 {
-        1.0
+    pub(super) fn keep_mobile(_units: &mut Vec<u32>) {}
+    pub(super) fn caster_type(_id: u32) -> Option<u32> {
+        Some(1)
     }
     pub(super) fn goal_state_kind(_id: u32) -> u8 {
         0
@@ -377,30 +358,11 @@ impl<G> DryHost<G> {
         GoalHandle::from_ptr(self.new_goal(goal)).expect("a dry goal's handle")
     }
 
-    /// A keep over the group: `keeps` is the store's test, `object` the object's (a disagreement counts).
-    fn keep(
-        &mut self,
-        group: HostRef,
-        code: u32,
-        keeps: impl Fn(Option<&crate::units::store::EeUnitRecord>) -> bool,
-        object: impl Fn(u32) -> bool,
-    ) where
+    fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter)
+    where
         G: Host,
     {
-        let units = &mut self.groups[tag(group)];
-        let mut i = 0;
-        while i < units.len() {
-            let u = units[i];
-            let k = keeps(self.game.unit(u).as_ref());
-            if k != object(u) {
-                self.mismatches += 1;
-            }
-            if k {
-                i += 1;
-            } else {
-                remove_first(units, u);
-            }
-        }
+        self.mismatches += self.game.check_members(&mut self.groups[tag(group)], filter);
         self.log_group(code, group);
     }
 }
@@ -472,19 +434,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[PENDING, pid(player), tag(group) as u32]);
     }
     fn group_keep_mobile(&mut self, group: HostRef) {
-        // EEActiveGroup::KeepMobileUnits' loop and test over the objects
-        let units = &mut self.groups[tag(group)];
-        let mut i = 0;
-        while i < units.len() {
-            let u = units[i];
-            if reads::live_commandable(u)
-                && (reads::max_velocity(u) != 0.0 || reads::class(u).is_some_and(|c| c.unit_type == UNIT_TYPE_AIRPORT))
-            {
-                i += 1;
-            } else {
-                remove_first(units, u);
-            }
-        }
+        reads::keep_mobile(&mut self.groups[tag(group)]);
         self.log_group(KEEP_MOBILE, group);
     }
     fn group_clear_goal(&mut self, group: HostRef) {
@@ -522,9 +472,7 @@ impl<G: Host> Host for DryHost<G> {
         h
     }
     fn group_keep_ground_attackers(&mut self, group: HostRef) {
-        self.keep(group, KEEP_GROUND, crate::units::group::keeps_ground_attacker, |u| {
-            reads::class(u).is_some_and(|c| c.attack_ground)
-        });
+        self.keep(group, KEEP_GROUND, crate::units::group::MemberFilter::GroundAttackers);
     }
     fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
         self.log(&[SEND_COMMAND, tag(group) as u32, target, pid(player), command as u32, queue as u32]);
@@ -547,8 +495,11 @@ impl<G: Host> Host for DryHost<G> {
         self.log_route(route);
         route
     }
-    fn object_unit_type(&mut self, unit: u32) -> Option<u32> {
-        self.game.object_unit_type(unit)
+    fn command_unit_type(&mut self, unit: u32) -> i64 {
+        self.game.command_unit_type(unit)
+    }
+    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
+        self.game.check_members(ids, filter)
     }
     fn group_set_queued(&mut self, group: HostRef, queued: bool) {
         self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
@@ -569,10 +520,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[ADD_MEMBER, tag(group) as u32, unit]);
     }
     fn group_keep_non_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_NON_CITIZENS, crate::units::group::keeps_non_citizen, |u| {
-            let citizen = reads::class(u).is_some_and(DryClass::citizen);
-            reads::live_commandable(u) && !citizen
-        });
+        self.keep(group, KEEP_NON_CITIZENS, crate::units::group::MemberFilter::NonCitizens);
     }
     fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
         self.log(&[LONE_PATROL, pid(player), bits(x), bits(y)]);
@@ -611,10 +559,7 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[RESET_PATHS, tag(group) as u32]);
     }
     fn group_keep_citizens(&mut self, group: HostRef) {
-        self.keep(group, KEEP_CITIZENS, crate::units::group::keeps_citizen, |u| {
-            let citizen = reads::class(u).is_some_and(DryClass::citizen);
-            reads::live_commandable(u) && citizen
-        });
+        self.keep(group, KEEP_CITIZENS, crate::units::group::MemberFilter::Citizens);
     }
     fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
         self.log(&[WALL_PLAN, pid(player), technology as u32, bits(start.0), bits(start.1), bits(end.0), bits(end.1)]);
@@ -775,14 +720,10 @@ impl<G: Host> Host for DryHost<G> {
         let mut i = 0;
         while i < units.len() {
             let u = units[i];
-            let caster = reads::class(u);
-            if reads::live_commandable(u)
-                && caster.is_some_and(|c| {
-                    c.special_attack
-                        && self.game.unit_power(u) >= self.game.calamity_cost(class)
-                        && self.game.technology_contains(player, technology, i64::from(c.unit_type))
-                })
-            {
+            if reads::caster_type(u).is_some_and(|kind| {
+                self.game.unit_power(u) >= self.game.calamity_cost(class)
+                    && self.game.technology_contains(player, technology, i64::from(kind))
+            }) {
                 i += 1;
             } else {
                 remove_first(units, u);

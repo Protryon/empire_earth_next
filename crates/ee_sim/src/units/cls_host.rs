@@ -87,7 +87,7 @@ impl TrHost for ClsGame {
         self.0.tile_visible_to(tile, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
-        point(rec::MapSource::Active(0).read(|m| m.tile_location(x, y)).flatten().unwrap_or_default())
+        point(rec::MapSource::Active(0).read(|_, m| m.tile_location(x, y)).flatten().unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.0.continent_id(x, y)
@@ -346,7 +346,7 @@ impl BuildingHost for ClsGame {
         crate::units::host_fwd::is_space_map()
     }
     fn map_size(&mut self) -> i32 {
-        rec::MapSource::Active(0).read(|m| m.rts.mSize as i32).unwrap_or(0)
+        rec::MapSource::Active(0).read(|_, m| m.rts.mSize as i32).unwrap_or(0)
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         self.0.continent_at(x, y)
@@ -603,15 +603,15 @@ impl CondHost for ClsGame {
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
         crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
     }
-    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
-        let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goals::game_time_now().wrapping_sub(start) >= ms
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+        self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        crate::units::waypoints::next_auto(unit)
+        self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
+            && crate::units::waypoints::can_advance_auto_path(unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(unit, check)

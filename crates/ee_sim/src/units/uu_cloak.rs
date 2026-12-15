@@ -38,9 +38,6 @@ pub trait CkHost {
     fn set_cloak(&mut self, unit: u64, handle: u32);
     fn cloak(&mut self, unit: u64) -> u32;
     fn destroy(&mut self, handle: u32);
-    fn space_map(&mut self) -> bool;
-    fn tile(&mut self, unit: u64) -> [i32; 2];
-    fn continent(&mut self, x: i32, y: i32) -> u16;
 }
 
 /// `(long)` of a small float: a truncation
@@ -308,46 +305,50 @@ pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-fn land_at<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32) -> bool {
-    match h.dock_tile(x, y) {
-        Some((t, edge)) => t != TERRAIN_SPACE && !edge,
-        None => false,
+/// A continent lookup records a region query, so only the coordinates
+/// can leave the terrain scan. The recording can itself access the World.
+#[derive(Debug, PartialEq)]
+enum LandQuery {
+    Fixed(u16),
+    Region(i32, i32),
+}
+
+impl LandQuery {
+    /// Search the origin, then the eight rays at increasing distances.
+    fn search(space: bool, [x, y]: [i32; 2], mut tile: impl FnMut(i32, i32) -> Option<(i64, bool)>) -> Self {
+        if !space {
+            return Self::Fixed(1);
+        }
+        let mut land = |x, y| tile(x, y).is_some_and(|(kind, edge)| kind != TERRAIN_SPACE && !edge);
+        if land(x, y) {
+            return Self::Region(x, y);
+        }
+        for step in 1..=6 {
+            for i in -1..=1 {
+                for j in -1..=1 {
+                    if i == 0 && j == 0 {
+                        continue;
+                    }
+                    let (tx, ty) = (i * step + x, j * step + y);
+                    if land(tx, ty) {
+                        return Self::Region(tx, ty);
+                    }
+                }
+            }
+        }
+        Self::Fixed(0)
     }
 }
 
-/// `EEGetLandContinentOf(unit)`: the planet under the unit or nearest it within 6 tiles; 1 on a non-space map, 0
-/// when none.
-pub fn land_continent_of<H: CkHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
-    if !h.space_map() {
-        return 1;
-    }
-    let [ux, uy] = h.tile(unit);
-    let (mut x, mut y) = (ux, uy);
-    let mut found = land_at(h, x, y);
-    let mut step = 1;
-    while step <= 6 && !found {
-        let mut i = -1;
-        while i <= 1 && !found {
-            let mut j = -1;
-            while j <= 1 && !found {
-                if !(i == 0 && j == 0) {
-                    x = i * step + ux;
-                    y = j * step + uy;
-                    if land_at(h, x, y) {
-                        found = true;
-                    }
-                }
-                j += 1;
-            }
-            i += 1;
-        }
-        step += 1;
-    }
-    if found {
-        h.continent(x, y)
-    } else {
-        0
-    }
+fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(i64, bool)> {
+    let kind = map.tile(i64::from(x as u32), i64::from(y as u32))?.terrain_type();
+    (kind >= 0).then(|| (i64::from(kind), crate::terrain::ground::is_edge_tile(&map.rts, x, y)))
+}
+
+#[derive(Clone, Copy)]
+enum PlanetScope {
+    Single,
+    Sweep,
 }
 
 /// Both the list member and its complex unit may be replaced while the
@@ -357,10 +358,14 @@ struct PlanetTarget {
     member: crate::ids::UnitId,
     complex: crate::ids::UnitId,
     member_handle: u64,
-    complex_handle: u64,
 }
 
 impl PlanetTarget {
+    fn commit(self, world: &mut crate::World, planet: u16) -> Option<u16> {
+        world.units_mut().get_mut(self.complex)?.complex.mPlanetID = planet;
+        Some(planet)
+    }
+
     fn resolve(world: &crate::World, member: crate::ids::UnitId, u: &crate::world::Unit) -> Option<Self> {
         let complex = u.unit.mComplexUnit?;
         let cx = world.units().get(complex)?;
@@ -370,18 +375,49 @@ impl PlanetTarget {
                 i64::from(class.mUnitType),
                 UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
             );
-        updates.then_some(Self { member, complex, member_handle: u.as_handle(), complex_handle: cx.as_handle() })
+        updates.then_some(Self { member, complex, member_handle: u.as_handle() })
     }
 }
 
 impl super::step::UnitStep<'_> {
-    /// Apply the prior result and walk over ineligible units in the same
-    /// borrow. Each terrain query runs outside it and can change the chain.
-    fn next_planet_target(self, result: Option<(PlanetTarget, u16)>) -> Option<PlanetTarget> {
-        if let Some((target, planet)) = result {
-            if let Some(unit) = self.world.units_mut().get_mut(target.complex) {
-                unit.complex.mPlanetID = planet;
+    /// The publication decides whether this is space, but the original
+    /// dock-tile probe searches the active terrain during map replacement.
+    fn planet_step(
+        mut self,
+        scope: PlanetScope,
+        previous: Option<(PlanetTarget, u16)>,
+    ) -> std::ops::ControlFlow<Option<u16>, (PlanetTarget, LandQuery)> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let target = match scope {
+            PlanetScope::Sweep => {
+                let Some(target) = self.next_planet_target(previous) else { return Break(None) };
+                target
             }
+            PlanetScope::Single => {
+                if let Some((target, planet)) = previous {
+                    return Break(target.commit(self.world, planet));
+                }
+                let Some(id) = self.key else { return Break(None) };
+                PlanetTarget { member: id, complex: id, member_handle: self.handle }
+            }
+        };
+        let unit = self.world.units().get(target.complex).expect("live planet target");
+        let origin = [unit.rts.mTileX, unit.rts.mTileY];
+        let space =
+            crate::units::rec::MapSource::Published.select(self.world).is_some_and(|m| m.terrain.is_space_map());
+        let map = self.world.map();
+        let query = LandQuery::search(space, origin, |x, y| dock_tile(map?, x, y));
+        if let (PlanetScope::Single, LandQuery::Fixed(id)) = (scope, &query) {
+            return Break(target.commit(self.world, *id));
+        }
+        Continue((target, query))
+    }
+
+    /// Apply the prior result and walk over ineligible units in the same
+    /// borrow. Recorded region queries run outside it and can change the chain.
+    fn next_planet_target(&mut self, result: Option<(PlanetTarget, u16)>) -> Option<PlanetTarget> {
+        if let Some((target, planet)) = result {
+            target.commit(self.world, planet);
             if self.key != Some(target.member) {
                 return None;
             }
@@ -410,12 +446,7 @@ pub mod game {
 
     impl CkHost for Game {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            rec::MapSource::Active(0)
-                .read(|m| {
-                    let kind = m.tile(i64::from(x as u32), i64::from(y as u32))?.terrain_type();
-                    (kind >= 0).then(|| (i64::from(kind), crate::terrain::ground::is_edge_tile(&m.rts, x, y)))
-                })
-                .flatten()
+            rec::MapSource::Active(0).read(|_, m| dock_tile(m, x, y)).flatten()
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
@@ -447,29 +478,35 @@ pub mod game {
         fn destroy(&mut self, handle: u32) {
             host_fwd::destroy_effect(handle);
         }
-        fn space_map(&mut self) -> bool {
-            host_fwd::is_space_map()
+    }
+
+    /// Commit to the original generation after each recorded region query.
+    fn assign_planets(mut unit: u64, scope: PlanetScope) -> Option<u16> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut previous = None;
+        while unit != 0 {
+            let (target, query) =
+                match crate::units::step::UnitStep::live(unit, |step| step.planet_step(scope, previous)) {
+                    Break(result) => return result,
+                    Continue(next) => next,
+                };
+            let planet = match query {
+                LandQuery::Fixed(id) => id,
+                LandQuery::Region(x, y) => host_fwd::cm().region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE),
+            };
+            previous = Some((target, planet));
+            unit = target.member_handle;
         }
-        fn tile(&mut self, unit: u64) -> [i32; 2] {
-            rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-        }
-        fn continent(&mut self, x: i32, y: i32) -> u16 {
-            host_fwd::cm().region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE) as u16
-        }
+        None
+    }
+
+    pub(crate) fn set_land_planet(unit: u64) -> Option<u16> {
+        assign_planets(unit, PlanetScope::Single)
     }
 
     /// Update the planet of every air unit, space dock, space turret and orbital station.
     pub fn update_land_continents() {
-        let mut unit = crate::world::game_hooks::world_units_first();
-        let mut result = None;
-        while unit != 0 {
-            let Some(target) = crate::units::step::UnitStep::live(unit, |step| step.next_planet_target(result)) else {
-                break;
-            };
-            let planet = land_continent_of(&mut Game, target.complex_handle);
-            result = Some((target, planet));
-            unit = target.member_handle;
-        }
+        assign_planets(crate::world::game_hooks::world_units_first(), PlanetScope::Sweep);
     }
 }
 
@@ -501,8 +538,12 @@ mod tests {
         let (first, a) = make(true);
         let (second, b) = make(true);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
-        let job = UnitStep::new(&mut world, start, false).next_planet_target(None).unwrap();
-        assert_eq!((job.member_handle, job.complex_handle), (a, a));
+        let std::ops::ControlFlow::Continue((job, LandQuery::Fixed(1))) =
+            UnitStep::new(&mut world, start, false).planet_step(PlanetScope::Sweep, None)
+        else {
+            panic!("eligible first unit")
+        };
+        assert_eq!((job.member_handle, job.complex), (a, first));
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
         let job = UnitStep::new(&mut world, a, false).next_planet_target(Some((job, 4))).unwrap();
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
@@ -514,6 +555,24 @@ mod tests {
         assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
     }
 
+    #[test]
+    fn a_single_assignment_finishes_locally_and_rejects_a_reused_slot() {
+        use crate::units::step::UnitStep;
+        use std::ops::ControlFlow::Break;
+        let mut world = crate::World::new();
+        let (old, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let result = UnitStep::new(&mut world, handle, false).planet_step(PlanetScope::Single, None);
+        assert!(matches!(result, Break(Some(1))));
+        assert_eq!(world.units().get(old).unwrap().complex.mPlanetID, 1);
+        let job = PlanetTarget { member: old, complex: old, member_handle: handle };
+        world.units_mut().remove(old);
+        let (new, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 9;
+        let result = UnitStep::new(&mut world, replacement, false).planet_step(PlanetScope::Single, Some((job, 4)));
+        assert!(matches!(result, Break(None)));
+        assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 9);
+    }
+
     #[derive(Default)]
     struct Mock {
         tiles: BTreeMap<(i64, i64), i64>,
@@ -522,8 +581,6 @@ mod tests {
         cloak: u32,
         created: EffectCreated,
         destroyed: Vec<u32>,
-        space: bool,
-        asked: Option<[i32; 2]>,
     }
     impl CkHost for Mock {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
@@ -550,16 +607,6 @@ mod tests {
         }
         fn destroy(&mut self, handle: u32) {
             self.destroyed.push(handle)
-        }
-        fn space_map(&mut self) -> bool {
-            self.space
-        }
-        fn tile(&mut self, _: u64) -> [i32; 2] {
-            [5, 5]
-        }
-        fn continent(&mut self, x: i32, y: i32) -> u16 {
-            self.asked = Some([x, y]);
-            4
         }
     }
     fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {
@@ -654,9 +701,17 @@ mod tests {
     #[test]
     fn the_land_continent_is_searched_in_rings() {
         let mut h = grid(|x, y| if (x, y) == (7, 5) { 1 } else { TERRAIN_SPACE });
-        h.space = true;
-        assert_eq!(land_continent_of(&mut h, 1), 4);
-        assert_eq!(h.asked, Some([7, 5]));
+        assert_eq!(LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y)), LandQuery::Region(7, 5));
+        let mut count = 0;
+        let none = LandQuery::search(true, [5, 5], |_, _| {
+            count += 1;
+            Some((1, true))
+        });
+        assert_eq!(none, LandQuery::Fixed(0));
+        assert_eq!(count, 49);
+        assert_eq!(LandQuery::search(false, [5, 5], |_, _| panic!("ordinary map")), LandQuery::Fixed(1));
+        let first = LandQuery::search(true, [5, 5], |x, y| (x != 5 || y != 5).then_some((1, false)));
+        assert_eq!(first, LandQuery::Region(4, 4));
     }
     #[test]
     fn cloak_replacement_uses_the_result_even_when_the_handle_disagrees() {

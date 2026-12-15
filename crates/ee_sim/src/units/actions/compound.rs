@@ -6,7 +6,7 @@ use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
-    rec::{self, with_unit, with_unit_mut},
+    rec::{self, with_unit},
     uai_fwd_view::{self as live, p},
     ucn_noted,
 };
@@ -65,7 +65,47 @@ fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::id
     Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, airport))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Height {
+    Here,
+    HereAndClearHeading,
+    NextWaypoint,
+}
+
+impl Height {
+    fn note(self) -> ActionNote {
+        match self {
+            Self::Here | Self::HereAndClearHeading => ActionNote::HeightHere,
+            Self::NextWaypoint => ActionNote::HeightAtNextWaypoint,
+        }
+    }
+}
+
 impl crate::units::step::UnitStep<'_> {
+    fn height_point(mut self, height: Height) -> Option<[f32; 3]> {
+        self.note_action(height.note());
+        let unit = self.key.and_then(|id| self.world.units().get(id));
+        match height {
+            Height::Here | Height::HereAndClearHeading => Some(unit.map_or([0.; 3], |u| {
+                let m = &u.physical_model.location.m;
+                [m[0][3], m[1][3], m[2][3]]
+            })),
+            Height::NextWaypoint => unit?.waypoints.as_deref()?.front().map(|wp| wp.location),
+        }
+    }
+
+    fn finish_height(mut self, height: Height, value: f32) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            if u.complex.mHeight != value {
+                u.complex.mHeight = value;
+            }
+        }
+        if height == Height::HereAndClearHeading {
+            self.note_action(ActionNote::ClearHeading);
+            crate::units::update_views::UnitStore::ClearHeading.apply_in(self.world, self.handle, None);
+        }
+    }
+
     pub(super) fn capture_contact(mut self, tag: ActionNote) {
         self.note_action(tag);
         if let Some(u) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) {
@@ -85,14 +125,6 @@ impl ActionReads<'_> {
         let [x, y, z] = &mut params;
         crate::units::uck_dispatch::game::ee_units_uck_sound(p(self.host.class), p(self.host.unit), p(sound), x, y, z);
         params
-    }
-    fn set_height_at(&self, [x, y, z]: [f32; 3]) {
-        let h = ucn_noted::ee_units_ucn_height_at(self.host.class, self.host.unit, x, y, z);
-        with_unit_mut(self.host.unit, |u| {
-            if u.complex.mHeight != h {
-                u.complex.mHeight = h;
-            }
-        });
     }
 }
 
@@ -261,25 +293,21 @@ impl ActionReads<'_> {
             },
         );
     }
-    pub(super) fn height_here(&mut self) {
-        self.note(ActionNote::HeightHere, 0, 0);
-        #[cfg(not(test))]
+    pub(super) fn set_height(&mut self, height: Height) {
+        #[cfg(test)]
         {
-            let point = with_unit(self.host.unit, |u| {
-                let m = &u.physical_model.location.m;
-                [m[0][3], m[1][3], m[2][3]]
-            })
-            .unwrap_or_default();
-            self.set_height_at(point);
+            self.note(height.note(), 0, 0);
+            if height == Height::HereAndClearHeading {
+                self.clear_heading();
+            }
         }
-    }
-    pub(super) fn height_at_next_waypoint(&mut self) {
-        self.note(ActionNote::HeightAtNextWaypoint, 0, 0);
         #[cfg(not(test))]
         {
-            let point = with_unit(self.host.unit, |u| u.waypoints.as_deref()?.front().map(|wp| wp.location)).flatten();
-            if let Some(point) = point {
-                self.set_height_at(point);
+            use crate::units::step::UnitStep;
+            let unit = self.host.unit;
+            if let Some([x, y, z]) = UnitStep::live(unit, |step| step.height_point(height)) {
+                let value = ucn_noted::ee_units_ucn_height_at(self.host.class, unit, x, y, z);
+                UnitStep::live(unit, |step| step.finish_height(height, value));
             }
         }
     }
@@ -289,6 +317,34 @@ impl ActionReads<'_> {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn height_action_records_before_sampling_and_preserves_signed_zero() {
+        use crate::units::step::UnitStep;
+        let mut w = crate::World::new();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.complex.mHeight = -0.;
+        u.complex.mInitialContactHeading = 3.;
+        u.physical_model.location.m[0][3] = 4.;
+        let (id, handle) = w.units_mut().insert(u, true);
+        let mut expected = crate::units::notes::Notes::default();
+        expected.action_begin(10);
+        w.unit_diagnostics.notes.action_begin(10);
+        assert_eq!(UnitStep::new(&mut w, handle, true).height_point(Height::NextWaypoint), None);
+        let mode = Height::HereAndClearHeading;
+        assert_eq!(UnitStep::new(&mut w, handle, true).height_point(mode).unwrap()[0], 4.);
+        UnitStep::new(&mut w, handle, true).finish_height(mode, 0.);
+        let u = w.units().get(id).unwrap();
+        assert!(u.complex.mHeight.is_sign_negative());
+        assert_eq!(u.complex.mInitialContactHeading, -10000.);
+        for note in [ActionNote::HeightAtNextWaypoint, ActionNote::HeightHere, ActionNote::ClearHeading] {
+            expected.action(note as i32, 0, 0);
+        }
+        expected.action_end();
+        w.unit_diagnostics.notes.action_end();
+        assert_eq!(w.unit_diagnostics.notes.commit(8), expected.commit(8));
+    }
 
     #[test]
     fn starting_one_door_can_remove_or_replace_its_neighbor() {

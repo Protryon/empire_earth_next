@@ -464,3 +464,24 @@ fn removing_a_plane_reenters_before_revocation_and_keeps_the_next_item() {
     destroy(p, &mut w);
     assert!(w.units.values().all(|unit| unit.refs == 0));
 }
+
+#[test]
+fn retirement_keeps_the_controller_visible_and_rechecks_generation_after_callbacks() {
+    use super::super::player::PlayerMutation;
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    initialize_player(&mut world, player);
+    let original = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
+    let mut state = RetireControl { player, index: 0, controller: None, slot: 0 };
+    world.atcs_mut().get_mut(original).unwrap().slots.push(Slot::new(std::ptr::null_mut()));
+    assert_eq!(state.apply_in(&mut world), Some(original));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], Some(original));
+    // An airport callback removed this controller and reused its slot.
+    world.atcs_mut().remove(original);
+    let replacement = world.atcs_mut().insert(EeUnitsAtc::default());
+    assert_ne!(replacement, original);
+    state.slot += 1;
+    assert_eq!(state.apply_in(&mut world), None);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], None);
+    assert!(world.atcs().get(replacement).is_some());
+}

@@ -244,11 +244,9 @@ pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64)
 pub trait UpgradesHost: SelectionHost {
     /// the upgrade's `Init()`
     fn init_upgrade(&mut self, upgrade: u64);
-    /// a complex unit's `mFlightTime`
-    fn flight_time(&mut self, complex: u64) -> i32;
     /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn set_flight_time(&mut self, complex: u64, value: i32);
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32);
     fn make_area_effects(&mut self, complex: u64);
 }
 
@@ -256,6 +254,22 @@ pub trait UpgradesHost: SelectionHost {
 fn rescale(value: i32, old: i32, new: i32) -> i32 {
     let scaled = (value as f32 / old as f32) * new as f32;
     crate::units::load::um_ceil(scaled) as f32 as i32
+}
+
+pub(super) fn scaled_flight(value: i32, old: i32, new: i32) -> Option<i32> {
+    let result = rescale(value, old, new);
+    (result > 0).then_some(result)
+}
+
+impl super::step::UnitStep<'_> {
+    /// Re-resolve after the hit-point callback. A depleted aircraft stays depleted.
+    pub(super) fn rescale_flight_time(self, old: i32, new: i32) {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        let time = &mut unit.complex.mFlightTime;
+        if let Some(value) = scaled_flight(*time, old, new) {
+            *time = value;
+        }
+    }
 }
 
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
@@ -304,10 +318,7 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
                 continue;
             }
             if old_flight != flight {
-                let v = rescale(h.flight_time(complex), old_flight, flight);
-                if v > 0 {
-                    h.set_flight_time(complex, v);
-                }
+                h.rescale_flight_time(complex, old_flight, flight);
             }
             if old_kind != kind {
                 h.make_area_effects(complex);
