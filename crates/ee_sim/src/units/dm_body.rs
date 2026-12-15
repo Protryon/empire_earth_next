@@ -427,19 +427,24 @@ pub mod game {
     use ee_base::fs::{field_io::CppFileIo, status, CppFile};
     use std::os::raw::c_void;
 
-    #[derive(Default)]
     pub struct Game<'a> {
-        owner: Option<&'a dyn GameWorld>,
+        owner: &'a dyn GameWorld,
         saved: Option<DmFile<CppFileIo>>,
+    }
+
+    impl Default for Game<'_> {
+        fn default() -> Self {
+            Self { owner: &crate::astar::world_view::RegisteredWorld, saved: None }
+        }
     }
 
     impl<'a> Game<'a> {
         pub fn for_owner(owner: &'a dyn GameWorld) -> Self {
-            Self { owner: Some(owner), saved: None }
+            Self { owner, saved: None }
         }
 
         pub fn for_optional_owner(owner: Option<&'a dyn GameWorld>) -> Self {
-            Self { owner, saved: None }
+            Self { owner: owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), saved: None }
         }
     }
 
@@ -448,13 +453,8 @@ pub mod game {
             self.read(|w| w.tile_at(x, y))
         }
         fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
-            let created = NewImage::Live.commit_for(self.owner, unit);
-            #[cfg(not(test))]
-            if self.owner.is_none() {
-                crate::units::dop_calls::initialize(created.id, unit, player, created.tile, created.complex);
-                return created.id;
-            }
-            crate::units::dop_file::game::initialize_for(
+            let created = NewImage::Live.commit_in(self.owner, unit);
+            crate::units::dop_file::game::initialize_in(
                 self.owner,
                 created.id,
                 ImageSource { unit, player },
@@ -466,12 +466,7 @@ pub mod game {
             // A nested load advances the same file but has separate scratch values.
             if let Some(saved) = &self.saved {
                 let CppFileIo(file) = &saved.file;
-                #[cfg(not(test))]
-                if self.owner.is_none() {
-                    crate::units::dop_calls::load(image, *file, major, minor);
-                    return;
-                }
-                crate::units::dop_file::game::load_for(self.owner, image, *file, (major, minor));
+                crate::units::dop_file::game::load_in(self.owner, image, *file, (major, minor));
             }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
@@ -498,10 +493,10 @@ pub mod game {
             (i64::from(s.read_flag()), s.flag != 0)
         }
         fn allocate(&mut self, complex: bool) -> u64 {
-            NewImage::Saved(complex).commit_for(self.owner, 0).id
+            NewImage::Saved(complex).commit_in(self.owner, 0).id
         }
         fn queue_repair(&mut self, image: u64, tile: u64) {
-            QueueImage { tile }.commit_for(self.owner, image);
+            QueueImage { tile }.commit_in(self.owner, image);
         }
         fn land_building(&self, unit: u64) -> bool {
             self.read(|w| {
@@ -518,10 +513,6 @@ pub mod game {
             })
         }
         fn wonder(&self, unit: u64) -> bool {
-            #[cfg(not(test))]
-            if self.owner.is_none() {
-                return crate::units::host_fwd::node_kind(unit) == 4;
-            }
             self.read(|w| {
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 let technology = i64::from(u.class_in(w)?.technology());
@@ -533,7 +524,7 @@ pub mod game {
         fn seen_by(&self, unit: u64, player: u64) -> bool {
             #[cfg(not(test))]
             {
-                crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
+                crate::combat::cg_query::is_seen_by_for(Some(self.owner), unit, player, true)
             }
             #[cfg(test)]
             {
@@ -549,10 +540,7 @@ pub mod game {
     impl DmHost for Game<'_> {
         type View = crate::World;
         fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R {
-            match self.owner {
-                Some(owner) => owner.inspect(f),
-                None => crate::world::game_hooks::with_world(f),
-            }
+            self.owner.inspect(f)
         }
         fn set_file(&mut self, file: u64) -> i64 {
             if file == 0 {
@@ -576,35 +564,25 @@ pub mod game {
                 return;
             }
             if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
-                let edit = |t: &mut crate::world::map::Tile| {
-                    if add {
-                        t.add_doppelganger(d);
-                    } else {
-                        t.remove_doppelganger(d);
-                    }
-                };
-                match self.owner {
-                    Some(owner) => {
-                        owner.update(|w| {
-                            if let Some(m) = w.map_mut() {
-                                if let Some(idx) = m.array_index_of_handle(tile) {
-                                    if let Some(t) = m.tile_by_array_index_mut(idx as usize) {
-                                        edit(t);
-                                    }
+                self.owner.update(|w| {
+                    if let Some(m) = w.map_mut() {
+                        if let Some(idx) = m.array_index_of_handle(tile) {
+                            if let Some(t) = m.tile_by_array_index_mut(idx as usize) {
+                                if add {
+                                    t.add_doppelganger(d);
+                                } else {
+                                    t.remove_doppelganger(d);
                                 }
                             }
-                        });
+                        }
                     }
-                    None => {
-                        crate::units::rec::with_tile_mut(tile, edit);
-                    }
-                }
+                });
             }
         }
         fn dispose(&mut self, image: u64) {
             let (assets, model) = crate::units::dm_dop::clear(self, image, |w| w.shared.clone());
             if let Some(model) = model {
-                crate::units::dop_more::release_model_for(self.owner, image, model, |model| {
+                crate::units::dop_more::release_model_in(self.owner, image, model, |model| {
                     #[cfg(not(test))]
                     assets.object_media(model.raw(), false);
                     #[cfg(test)]
@@ -615,12 +593,12 @@ pub mod game {
                 // The original manager cleared before returning the image to its pool,
                 // whose destructor cleared again before releasing the slot.
                 crate::units::dm_dop::release_references(self, image, |_| ());
-                if let Some(model) = RetireImage::Unlink.commit_for(self.owner, image) {
+                if let Some(model) = RetireImage::Unlink.commit_in(self.owner, image) {
                     #[cfg(not(test))]
                     assets.object_media(model.raw(), false);
                     #[cfg(test)]
                     let _ = (&assets, model);
-                    RetireImage::AfterUnload.commit_for(self.owner, image);
+                    RetireImage::AfterUnload.commit_in(self.owner, image);
                 }
             }
         }
@@ -637,64 +615,25 @@ pub mod game {
             i64::from(self.saved.as_mut().unwrap().write_id(id))
         }
         fn resolve_unit(&self, id: u32) -> u64 {
-            match self.owner {
-                Some(owner) => owner
-                    .inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).read_in(w, |_, h| h))
-                    .unwrap_or_default(),
-                None => crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default(),
-            }
+            self.owner
+                .inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).read_in(w, |_, h| h))
+                .unwrap_or_default()
         }
         fn reference(&mut self, unit: u64) {
-            match self.owner {
-                Some(owner) => {
-                    owner.update(|world| {
-                        let _ = crate::units::step::UnitStep::for_tick(world, unit).retain();
-                    });
-                }
-                None => {
-                    #[cfg(not(test))]
-                    crate::units::cu_fwd_view::add_unit_ref(unit);
-                    #[cfg(test)]
-                    {
-                        let _ = crate::units::step::UnitStep::live(unit, |mut step| step.retain());
-                    }
-                }
-            }
+            #[cfg(not(test))]
+            crate::units::cu_fwd_view::add_unit_ref_in(self.owner, unit);
+            #[cfg(test)]
+            self.owner.update(|world| {
+                let _ = crate::units::step::UnitStep::for_tick(world, unit).retain();
+            });
         }
         fn release(&mut self, unit: u64) {
-            match self.owner {
-                Some(owner) => {
-                    let released =
-                        owner.update(|world| crate::units::step::UnitStep::for_tick(world, unit).release(|_, _| ()));
-                    #[cfg(not(test))]
-                    {
-                        use crate::units::cu_records::Release;
-                        match released {
-                            Some(Release::Complex(pending)) => {
-                                crate::units::cu_small::last_dereference(
-                                    &mut crate::units::cu_body::game::Game::default(),
-                                    unit,
-                                    pending,
-                                );
-                            }
-                            Some(Release::Simple) => {
-                                crate::units::eu_more::last_dereference(&mut crate::units::eu_more::game::Game, unit);
-                            }
-                            _ => {}
-                        }
-                    }
-                    #[cfg(test)]
-                    let _ = released;
-                }
-                None => {
-                    #[cfg(not(test))]
-                    crate::units::cu_fwd_view::release_unit_ref(unit);
-                    #[cfg(test)]
-                    {
-                        let _ = crate::units::step::UnitStep::live(unit, |step| step.release(|_, _| ()));
-                    }
-                }
-            }
+            #[cfg(not(test))]
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
+            #[cfg(test)]
+            self.owner.update(|world| {
+                let _ = crate::units::step::UnitStep::for_tick(world, unit).release(|_, _| ());
+            });
         }
         fn media(&mut self, unit: u64, load: bool) {
             let media = self.read(|w| {
@@ -710,7 +649,7 @@ pub mod game {
             }
         }
         fn update(&mut self, image: u64, links: Links) -> LinkedImage {
-            links.commit_for(self.owner, image)
+            links.commit_in(self.owner, image)
         }
     }
 }

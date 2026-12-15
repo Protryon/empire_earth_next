@@ -13,17 +13,25 @@ use crate::World;
 use super::uu_world_ops::Records;
 
 pub(super) struct View<'w>(pub(super) &'w World);
+pub(super) fn read_records_in<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    read: impl FnOnce(&mut View<'_>) -> R,
+) -> R {
+    owner.inspect(|w| read(&mut View(w)))
+}
 pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| read(&mut View(w)))
+    read_records_in(&crate::astar::world_view::RegisteredWorld, read)
 }
 pub(super) fn read_records_for<R>(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     read: impl FnOnce(&mut View<'_>) -> R,
 ) -> R {
-    match owner {
-        Some(owner) => owner.inspect(|w| read(&mut View(w))),
-        None => read_records(read),
-    }
+    read_records_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), read)
+}
+
+/// Whether visibility updates are permitted during the current phase.
+pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+    read_records_in(owner, |v| v.0.sight_updates_enabled)
 }
 
 /// Whether visibility updates are permitted during the current phase.
@@ -33,12 +41,17 @@ pub fn sight_updates_enabled_for(owner: Option<&dyn crate::world::game_hooks::Ga
 
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
-    sight_updates_enabled_for(None)
+    sight_updates_enabled_in(&crate::astar::world_view::RegisteredWorld)
+}
+
+/// Suspend updates during load or editing without changing player visibility.
+pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
+    owner.update(|w| w.enable_sight(enabled));
 }
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates(enabled: bool) {
-    super::eu_more::Game.enable_sight(enabled);
+    set_sight_updates_in(&crate::astar::world_view::RegisteredWorld, enabled);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -78,16 +91,26 @@ pub(super) trait Updates: super::eu_more::UnitRecords {
 impl<T: super::eu_more::UnitRecords> Updates for T {}
 
 /// Resolve the unit, owner, sight radius and switch in a single world read.
+pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
+    read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
+}
+
+/// Resolve the unit, owner, sight radius and switch in a single world read.
 pub(super) fn sight_ready(unit: u64) -> i64 {
-    read_records(|v| i64::from(v.sight_ready(unit)))
+    sight_ready_in(&crate::astar::world_view::RegisteredWorld, unit)
+}
+
+/// Resolve the civilization power and its linked unit set before releasing the world.
+pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, power: i32, missing: usize) -> u64 {
+    read_records_in(owner, |v| {
+        let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
+        crate::app::unit_sets::set_handle_in(v.0, index)
+    })
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
 pub(super) fn power_set(power: i32, missing: usize) -> u64 {
-    read_records(|v| {
-        let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(v.0, index)
-    })
+    power_set_in(&crate::astar::world_view::RegisteredWorld, power, missing)
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -284,9 +307,14 @@ impl Records for View<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_garrison(unit: u64) {
+pub(super) fn clear_garrison_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::cu_records::{Change, Field};
-    crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ClearGarrison)));
+    owner.update(|w| crate::units::step::UnitStep::for_tick(w, unit).change(Change::Field(Field::ClearGarrison)));
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_garrison(unit: u64) {
+    clear_garrison_in(&crate::astar::world_view::RegisteredWorld, unit);
 }
 
 impl UnitStep<'_> {
@@ -365,16 +393,20 @@ impl Attachment {
     }
 }
 
-pub(super) fn last_resource(unit: u64) -> (u64, Attachment) {
-    read_records(|v| {
+pub(super) fn last_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, Attachment) {
+    read_records_in(owner, |v| {
         let resource = unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource));
         (resource, Attachment::capture(v.0, unit))
     })
 }
 
+pub(super) fn last_resource(unit: u64) -> (u64, Attachment) {
+    last_resource_in(&crate::astar::world_view::RegisteredWorld, unit)
+}
+
 #[cfg(not(test))]
 #[allow(dead_code)]
-pub(crate) struct OwnedOps<'a>(pub Option<&'a dyn crate::world::game_hooks::GameWorld>);
+pub(crate) struct OwnedOps<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 #[cfg(not(test))]
 mod game {
@@ -383,24 +415,24 @@ mod game {
     use crate::world::game_hooks::GameWorld;
 
     pub(crate) trait OpsOwner {
-        fn world_owner(&self) -> Option<&dyn GameWorld>;
+        fn world_owner(&self) -> &dyn GameWorld;
     }
 
     impl OpsOwner for OwnedOps<'_> {
-        fn world_owner(&self) -> Option<&dyn GameWorld> {
+        fn world_owner(&self) -> &dyn GameWorld {
             self.0
         }
     }
 
     impl OpsOwner for crate::units::uu_host::Ops {
-        fn world_owner(&self) -> Option<&dyn GameWorld> {
-            None
+        fn world_owner(&self) -> &dyn GameWorld {
+            &crate::astar::world_view::RegisteredWorld
         }
     }
 
     impl<T: OpsOwner> crate::units::uu_world_ops::UuOps for T {
         fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
-            read_records_for(self.world_owner(), |view| f(view))
+            read_records_in(self.world_owner(), |view| f(view))
         }
         fn add_build_target(&mut self, unit: u64, piece: u64) {
             crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), unit, piece);
@@ -416,40 +448,50 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: u64) {
-            match self.world_owner() {
-                Some(owner) => {
-                    let class = owner.inspect(|w| {
-                        rec::unit_in(w, unit)
-                            .and_then(|u| u.unit.mUnitClass)
-                            .and_then(|id| w.class(id))
-                            .map_or(0, crate::world::UnitClass::as_handle)
-                    });
-                    crate::units::uck_kinds::game::action_for_owner(owner, class, unit);
-                }
-                None => crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit),
-            }
+            let class = self.world_owner().inspect(|w| {
+                rec::unit_in(w, unit)
+                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|id| w.class(id))
+                    .map_or(0, crate::world::UnitClass::as_handle)
+            });
+            crate::units::uck_kinds::game::action_for_owner(self.world_owner(), class, unit);
         }
         fn tile_add(&mut self, tile: u64, unit: u64) {
             // Retain outside the map borrow. Reference accounting needs the World.
             if tile != 0 {
                 if unit != 0 {
-                    crate::units::unit_calls::shims::reference(unit as usize);
+                    crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
                 }
-                if rec::with_tile_mut(tile, |t| t.add_unit_raw(unit)).is_none() && unit != 0 {
-                    crate::units::unit_calls::shims::dereference(unit as usize);
+                let added = self.world_owner().update(|w| {
+                    let m = w.map_mut()?;
+                    let idx = m.array_index_of_handle(tile)?;
+                    let t = m.tile_by_array_index_mut(idx as usize)?;
+                    t.add_unit_raw(unit);
+                    Some(())
+                });
+                if added.is_none() && unit != 0 {
+                    crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
                 }
             }
         }
         fn tile_remove(&mut self, tile: u64, unit: u64) {
-            if rec::with_tile_mut(tile, |t| t.remove_unit_raw(unit)).unwrap_or(false) && unit != 0 {
-                crate::units::unit_calls::shims::dereference(unit as usize);
+            let removed = if tile == 0 {
+                false
+            } else {
+                self.world_owner()
+                    .update(|w| {
+                        let m = w.map_mut()?;
+                        let idx = m.array_index_of_handle(tile)?;
+                        m.tile_by_array_index_mut(idx as usize).map(|t| t.remove_unit_raw(unit))
+                    })
+                    .unwrap_or(false)
+            };
+            if removed && unit != 0 {
+                crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
             }
         }
         fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
-            match self.world_owner() {
-                Some(owner) => owner.update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal()),
-                None => UnitStep::live(unit, |step| step.prepare_ambient_removal()),
-            }
+            self.world_owner().update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal())
         }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill(unit, false, false, false);
@@ -475,21 +517,20 @@ mod game {
             ) as u64
         }
         fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
-            rec::MapSource::Active(0).read(|_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0) as i32
+            self.world_owner()
+                .inspect(|w| rec::MapSource::Active(0).select(w).map(|m| m.raised_corners(x as u32, y as u32)))
+                .unwrap_or(0) as i32
         }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
             crate::units::eu_body::game::set_hit_points(unit, i64::from(amount));
         }
         fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
-            match self.world_owner() {
-                Some(owner) => owner.inspect(|w| host_fwd::Visibility(unit).read(w, player)) as u32,
-                None => host_fwd::Visibility(unit).query(player) as u32,
-            }
+            self.world_owner().inspect(|w| host_fwd::Visibility(unit).read(w, player)) as u32
         }
         fn add_unseen(&mut self, unit: u64) {
             crate::units::dm_body::add_for_unseen_unit(
-                &mut crate::units::dm_body::game::Game::for_optional_owner(self.world_owner()),
+                &mut crate::units::dm_body::game::Game::for_owner(self.world_owner()),
                 unit,
             );
         }
@@ -503,26 +544,28 @@ mod game {
             crate::units::tech_cases::space_wall_available(player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
-            match self.world_owner() {
-                Some(owner) => crate::units::uu_body::space_energy_wall(
-                    &mut crate::units::uu_body::game::Game::for_owner(owner, ()),
-                    unit,
-                    false,
-                ),
-                None => crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), unit, false),
-            }
+            crate::units::uu_body::space_energy_wall(
+                &mut crate::units::uu_body::game::Game::for_owner(self.world_owner(), ()),
+                unit,
+                false,
+            );
         }
         fn ensure_paid(&mut self, unit: u64) {
-            match self.world_owner() {
-                Some(owner) => owner.update(|w| UnitStep::for_tick(w, unit).ensure_paid()),
-                None => UnitStep::live(unit, |step| step.ensure_paid()),
-            }
+            self.world_owner().update(|w| UnitStep::for_tick(w, unit).ensure_paid());
         }
         fn path_area(&mut self, x: i32, y: i32) -> u64 {
-            host_fwd::cm().area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
+            self.world_owner().inspect(|w| {
+                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
+                    r.area_at_in(
+                        w,
+                        crate::astar::cm_queries::CmArea::PathArea,
+                        crate::astar::continent_grid::EePoint { x, y },
+                    )
+                })
+            })
         }
         fn path_area_id(&mut self, area: u64) -> u16 {
-            crate::astar::objects::with_path_area(area, |pa| pa.id).unwrap_or(0)
+            self.world_owner().inspect(|w| w.areas().path_area(area).map_or(0, |pa| pa.rec.id))
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
             let model = host_fwd::unit_model_state(unit);
@@ -530,8 +573,11 @@ mod game {
             part.main.is_some().then_some(part.top)
         }
         fn box_top(&mut self, unit: u64) -> [f32; 3] {
-            let cxu = rec::complex_handle(unit);
-            let anim = rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let (cxu, anim) = self.world_owner().inspect(|w| {
+                let cxu = rec::unit_in(w, unit).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit));
+                let anim = rec::unit_in(w, cxu).map_or(0, |u| u.complex.mAnimation as usize);
+                (cxu, anim)
+            });
             let model = host_fwd::unit_model_state(unit);
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, anim);
@@ -539,7 +585,7 @@ mod game {
             [pt.x, pt.y, pt.z]
         }
         fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
-            crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);
+            crate::units::uu_ffi::shape_wall_in(self.world_owner(), complex, (corner, raised));
         }
     }
 }
@@ -765,5 +811,69 @@ mod tests {
         assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, a)).enemy);
         assert!(!candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, 0)).enemy);
         assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, b)).enemy);
+    }
+
+    #[test]
+    fn read_records_in_and_sight_switches_isolate_two_independent_worlds() {
+        use crate::world::game_hooks::{GameWorld, WorldAccess};
+        use std::panic::Location;
+        use std::sync::Mutex;
+
+        struct LocalOwner(Mutex<WorldAccess>);
+        impl GameWorld for LocalOwner {
+            fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                self.0.try_lock().expect("non-reentrant read").read(caller, f);
+            }
+            fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                self.0.try_lock().expect("non-reentrant write").write(caller, f);
+            }
+        }
+
+        let make_owner = |sight: f32, resource_amount: i32| {
+            let mut w = World::new();
+            let pid = PlayerId::new(1).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = 1;
+            player.rts.mSaveVisMap = true;
+            w.set_player(pid, player);
+
+            let mut res = Box::new(Unit::new(true));
+            res.unit.mResourceAmount = resource_amount;
+            let (res_id, res_handle) = w.units_mut().insert(res, true);
+
+            let mut u = Box::new(Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mPlayer = Some(pid);
+            u.rts.mUnitID = 0x0100_0007;
+            u.complex.mSight = sight;
+            u.complex.mLastResource = Some(res_id);
+            let (uid, uhandle) = w.units_mut().insert(u, true);
+            w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+
+            (LocalOwner(Mutex::new(WorldAccess::new(w))), uid, uhandle, res_id, res_handle)
+        };
+
+        let (owner_a, uid_a, u_a, res_id_a, res_a) = make_owner(5.0, 111);
+        let (owner_b, uid_b, u_b, res_id_b, res_b) = make_owner(0.0, 222);
+        assert_eq!(uid_a, uid_b);
+        assert_eq!(res_id_a, res_id_b);
+
+        assert!(sight_updates_enabled_in(&owner_a));
+        assert!(sight_updates_enabled_in(&owner_b));
+        assert_eq!(sight_ready_in(&owner_a, u_a), 1);
+        assert_eq!(sight_ready_in(&owner_b, u_b), 0);
+
+        // Disabling sight updates in world A leaves world B enabled.
+        set_sight_updates_in(&owner_a, false);
+        assert!(!sight_updates_enabled_in(&owner_a));
+        assert!(sight_updates_enabled_in(&owner_b));
+        assert_eq!(sight_ready_in(&owner_a, u_a), 0);
+
+        let (last_a, _) = last_resource_in(&owner_a, u_a);
+        let (last_b, _) = last_resource_in(&owner_b, u_b);
+        assert_eq!(last_a, res_a);
+        assert_eq!(last_b, res_b);
+        assert_eq!(read_records_in(&owner_a, |v| v.resource_amount(last_a)), 111);
+        assert_eq!(read_records_in(&owner_b, |v| v.resource_amount(last_b)), 222);
     }
 }
