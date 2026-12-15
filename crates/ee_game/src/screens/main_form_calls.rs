@@ -34,6 +34,20 @@ pub(crate) fn call<C: Cpp + ?Sized>(
     b: i64,
     io: &mut EeScreensMainFormIo,
 ) -> Option<i64> {
+    if rec.session.is_none()
+        && matches!(
+            op,
+            EE_SCREENS_MF_OP_PREVIEW_PLACEMENT
+                | EE_SCREENS_MF_OP_MD_PREVIEW
+                | EE_SCREENS_MF_OP_MD_GATE_PREVIEW
+                | EE_SCREENS_MF_OP_PREVIEW_GATE
+                | EE_SCREENS_MF_OP_GHOST
+                | EE_SCREENS_MF_OP_GHOST_LOCK
+                | EE_SCREENS_MF_OP_CLEAR_GHOSTS
+        )
+    {
+        return Some(0);
+    }
     let (x, y) = (io.f[0], io.f[1]);
     Some(match op {
         // ---- the mouse modes' (mouse_modes.rs)

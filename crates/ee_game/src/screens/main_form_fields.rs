@@ -363,7 +363,7 @@ mod tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = super::super::hud_direct::FormCallHead::new(&scope);
         call.o.mForm = form;
-        assert_eq!(call.field_operation(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0), None);
+        assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
         assert!(call.session.is_some());
         let session = with_registered_fields(address, |_, live| live.clone()).unwrap();
         replace_group(address, true);
@@ -388,7 +388,15 @@ mod tests {
         remove_objects(address);
         let mut stale = super::super::hud_direct::FormCallHead::new(&scope);
         stale.o.mForm = form;
-        assert_eq!(stale.field_operation(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0), Some(0));
+        assert!(stale.with_fields(|_| ()).is_none());
+        let mut host = super::super::game_cpp::Fake::default();
+        let mut io = EeScreensMainFormIo { n: [42, 0], ..Default::default() };
+        assert_eq!(
+            super::super::main_form_calls::call(&mut host, &mut stale, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0, &mut io),
+            Some(0)
+        );
+        assert_eq!(io.n[0], 42);
+        assert!(host.calls().is_empty());
         assert!(stale.session.is_none());
         assert!(std::sync::Arc::ptr_eq(call.session.as_ref().unwrap(), &session));
         assert!(with_fields(address, |_| ()).is_none());

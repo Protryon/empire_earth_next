@@ -5,7 +5,10 @@ use crate::screens::game_cpp::Fake;
 
 fn run(f: &mut Fake, op: u32, a: i64, b: i64) -> (Option<i64>, EeScreensMainFormIo) {
     let mut io = EeScreensMainFormIo { f: [1.0, 2.0, 3.0, 4.0], n: [7, 8] };
-    let r = call(f, &mut FormCallHead::new(&crate::sim_world::WorldScope::read()), op, a, b, &mut io);
+    let scope = crate::sim_world::WorldScope::read();
+    let mut live = FormCallHead::new(&scope);
+    live.session = Some(Default::default());
+    let r = call(f, &mut live, op, a, b, &mut io);
     (r, io)
 }
 
