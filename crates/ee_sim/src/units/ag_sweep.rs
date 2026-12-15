@@ -47,7 +47,7 @@ pub trait GroupCapture {
 pub trait ActiveGroups: GroupCapture {
     fn create_group(&mut self, player: u64) -> u64;
     fn add_member(&mut self, group: u64, unit: u64);
-    fn set_formation(&mut self, group: u64, formation: u64);
+    fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource);
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool);
     fn enqueue_and_plan(&mut self, group: u64);
     fn tell(&mut self, group: u64, unit: u64);
@@ -99,11 +99,7 @@ impl Sweep<'_> {
                 self.h.add_member(g, u);
             }
         }
-        let f = crate::formations::units::formation_new(formation as i32);
-        if f != 0 {
-            self.h.set_formation(g, f);
-            crate::formations::units::formation_dereference(f);
-        }
+        self.h.set_formation(g, crate::formations::units::FormationSource::New(formation as i32));
         g
     }
     /// `Run(group, goal, action, queued)`; `action` < 0: the goal set alone (the spreads'); `special` the group's

@@ -102,8 +102,9 @@ impl ActiveGroups for Game {
     fn add_member(&mut self, group: u64, unit: u64) {
         go::add_member(&mut GameGroups, group as go::G, unit, true);
     }
-    fn set_formation(&mut self, group: u64, formation: u64) {
-        go::set_formation(&mut GameGroups, group as go::G, formation);
+    fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource) {
+        use go::GroupHost;
+        GameGroups.acquire_formation(Some(group), source);
     }
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups, group as go::G, goal, queued);

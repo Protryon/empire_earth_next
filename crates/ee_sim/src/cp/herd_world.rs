@@ -202,8 +202,9 @@ pub mod game {
             objects::with_area(self.herd, |a, _| crate::astar::area_ops::hull_contains(a, p)).unwrap_or(false)
         }
         fn base_point(&mut self) -> EeHerdPoint {
-            let p =
-                crate::astar::cm_world::ee_astar_area_random_point(self.herd, crate::astar::cm_world::AreaPick::Any);
+            use crate::astar::cm_inline::{area_sample, AreaSample};
+            let AreaSample::Tiles { set, .. } = area_sample(self.herd, true) else { unreachable!("base area") };
+            let p = crate::astar::cm_world::ee_astar_area_random_point(self.herd, set, false);
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }
@@ -507,18 +508,25 @@ pub mod game {
             let f = formations::formation_new_in(w, 6);
             if place {
                 formations::formation_fields_mut_in(w, f).mCenter = center;
+            } else {
+                formations::formation_dereference_in(w, f);
             }
             f
         });
         // The RNG call happens after setting the centre, with no live formation borrow.
-        let slots = if place {
+        if place {
             let radius = match plan {
                 Formation::MoveTo { radius, .. } => radius,
                 _ => crate::units::uc_view::physics_generate() * (2.75 - 1.25) + 1.25,
             };
             crate::cp::cp_world_mut(|w| {
                 formations::formation_fields_mut_in(w, f).mMinRadius = radius;
-                formations::formation_place_in(w, f, units)
+                let slots = formations::formation_place_in(w, f, units);
+                // Chase retains its circle. Other orders keep only the calculated slots.
+                if !matches!(plan, Formation::Chase) {
+                    formations::formation_dereference_in(w, f);
+                }
+                slots
             })
             .into_iter()
             .map(|s| {
@@ -528,12 +536,7 @@ pub mod game {
             .collect()
         } else {
             Vec::new()
-        };
-        // Place leaves the members in input order. Chase keeps its formation.
-        if !matches!(plan, Formation::Chase) {
-            formations::formation_dereference(f);
         }
-        slots
     }
 
     /// `CanStandOn` (0xa1e75): walkable terrain, passable units and no other herd member (the `input` units) there.
