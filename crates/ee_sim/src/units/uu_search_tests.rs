@@ -36,9 +36,6 @@ impl SrHost for Mock {
     fn candidate(&mut self, _uni_t: u64, _t: u64) -> Candidate {
         self.candidate
     }
-    fn regions(&mut self) -> u64 {
-        0
-    }
     fn tick_random(&mut self) -> i32 {
         self.tick
     }
@@ -137,9 +134,6 @@ impl SrHost for Mock {
     }
     fn targeting_table(&mut self) -> [i32; 30] {
         [7; 30]
-    }
-    fn regions_size(&mut self, _regions: u64) -> i32 {
-        16
     }
     fn capture(&mut self) -> bool {
         self.capture
@@ -256,7 +250,9 @@ fn search_target_records_cbst() {
     m.stats.range = 4.0;
     m.stats.melee = 1;
     m.tick = 9;
-    let best = search_target(&mut m, UNIT, [1, 2, 3, 4], 5, 6, 0.5, &mut |i, _r, calls| {
+    let regions = crate::combat::regions::EeCombatUnitRegions::new(1, 16);
+    let best = search_target(&mut m, UNIT, [1, 2, 3, 4], [5, 6], Some(&regions), 0.5, &mut |i, r, calls| {
+        assert!(std::ptr::eq(r.unwrap(), &regions));
         assert_eq!((i.left, i.bottom, i.region_size, i.range, i.table[0]), (1, 4, 16, 4.0, 7));
         calls.trace(7, EE_COMBAT_SEARCH_TRACE_BEST, 33);
         EeCombatSearchOut { best: 7, score: 33, done: 1 }
@@ -313,7 +309,7 @@ fn pursuer_returns_its_complex_unit() {
 fn find_new_target_retargets_the_choice() {
     let mut m = Mock { capture: true, ..Default::default() };
     m.candidate.disabled = true;
-    let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, _r, calls| {
+    let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
         assert!(calls.disabled(2));
         assert!(!calls.screen(5));
@@ -325,7 +321,7 @@ fn find_new_target_retargets_the_choice() {
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 10, 20, 3, 0, 1, 2, 10, 20, 1, 20]);
     let mut m = Mock::default();
-    assert!(!find_new_target(&mut m, 40, 41, UNIT, (0, 0), 1, true, 0, &mut |_i, _r, _c| (vec![], None)));
+    assert!(!find_new_target(&mut m, 40, 41, UNIT, (0, 0), 1, true, 0, &mut |_i, _c| (vec![], None)));
     assert!(!m.log.iter().any(|e| matches!(e, Event::Retarget(..))));
 }
 

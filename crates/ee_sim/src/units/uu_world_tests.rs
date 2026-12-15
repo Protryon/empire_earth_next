@@ -292,11 +292,8 @@ impl UuHost for World {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn regions_size(&mut self) -> i32 {
-        4
-    }
-    fn regions_len(&mut self, _x: i32, _y: i32) -> i32 {
-        0
+    fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
+        false
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.u(unit).goal
@@ -434,12 +431,14 @@ impl UuWorld for World {
     fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
         unit_type == 0x70
     }
-    fn region_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        // regions of 4 tiles: the units whose tile is in the region
-        (0..self.units.len())
-            .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == x && self.units[i].rts.mTileY as i32 / 4 == y)
-            .map(|i| (i as u64 + 1) * 0x100)
-            .collect()
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
+            units.extend(
+                (0..self.units.len())
+                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
+                    .map(|i| (i as u64 + 1) * 0x100),
+            );
+        })
     }
     fn clear_resource_amount(&mut self, unit: u64) {
         let u = &mut self.units[(unit / 0x100) as usize - 1];
@@ -760,4 +759,12 @@ fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
     assert_eq!((changed.near_depth, changed.far_depth), (0.25, 0.75));
     assert_eq!(camera.projection().0, game);
     assert_eq!(CameraTargets::default().frame.snapshot(), GeViewport::default());
+}
+
+#[test]
+fn spacing_walk_keeps_row_order_and_duplicate_region_members() {
+    let list = crate::units::uu_world::spacing_candidates([6, 7], 4, |x, y, units| {
+        units.extend([0, (10 * y + x) as u64]);
+    });
+    assert_eq!(list, [0, 0, 0, 1, 0, 2, 0, 10, 0, 11, 0, 12, 0, 20, 0, 21, 0, 22]);
 }

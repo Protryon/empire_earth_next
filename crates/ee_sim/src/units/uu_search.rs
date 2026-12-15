@@ -94,7 +94,6 @@ pub(super) fn search_stats(
 pub trait SrHost {
     fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64) -> Candidate;
-    fn regions(&mut self) -> u64;
     fn tick_random(&mut self) -> i32;
     fn location(&mut self, unit: u64) -> [f32; 3];
     fn neighbor(&mut self, unit: u64, prev: bool) -> u64;
@@ -122,8 +121,6 @@ pub trait SrHost {
     fn targetable(&mut self, unit: u64, class: u64) -> bool;
     /// `ee_data_ai_targeting_table` (zero when not loaded)
     fn targeting_table(&mut self) -> [i32; 30];
-    /// `ee_combat_regions_size(regions)`
-    fn regions_size(&mut self, regions: u64) -> i32;
     /// `EESimCaptureRecord::Active()`
     fn capture(&mut self) -> bool;
     /// a record's `Commit()`
@@ -302,7 +299,12 @@ fn capture_id<H: SrHost + ?Sized>(h: &mut H, unit: u64) -> i32 {
 }
 
 /// A search over the views: `ee_combat`'s walk with its inputs, the unit regions and the callbacks.
-pub type Walk<'w> = dyn FnMut(&EeCombatSearchIn, u64, &mut dyn SearchCallbacks) -> EeCombatSearchOut + 'w;
+pub type Walk<'w> = dyn FnMut(
+        &EeCombatSearchIn,
+        Option<&crate::combat::regions::EeCombatUnitRegions>,
+        &mut dyn SearchCallbacks,
+    ) -> EeCombatSearchOut
+    + 'w;
 
 /// `EESearchTarget(unit, area, x, y, scale)`: the best target around (x, y) in the area's regions, scored by an
 /// `EEUUTargetSearch` (`walk`: ee_combat's `search_target`); CBST records it.
@@ -311,8 +313,8 @@ pub fn search_target<H: SrHost + ?Sized>(
     h: &mut H,
     unit: u64,
     area: [i32; 4],
-    x: i32,
-    y: i32,
+    [x, y]: [i32; 2],
+    regions: Option<&crate::combat::regions::EeCombatUnitRegions>,
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
@@ -321,8 +323,7 @@ pub fn search_target<H: SrHost + ?Sized>(
     i.top = area[1];
     i.right = area[2];
     i.bottom = area[3];
-    let regions = h.regions();
-    i.region_size = h.regions_size(regions);
+    i.region_size = regions.map_or(0, |r| r.size());
     i.tick_random = h.tick_random();
     [i.position_x, i.position_y, _] = h.location(unit);
     let mut s = search(h, Kind::Regions, unit);
@@ -361,7 +362,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
 ) -> u64 {
     let i = input(h, unit, x, y, scale);
     let mut s = search(h, Kind::AlongList, unit);
-    let out = walk(&i, 0, &mut s);
+    let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
     if s.capture {
         let mut r = Record::new(TAG_CBSL);
@@ -450,8 +451,7 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
 }
 
 /// The new target walk: ee_combat's `units_in_area` then `choose_target` (the candidates, the index chosen).
-pub type TargetWalk<'w> =
-    dyn FnMut(&EeCombatFindTargetIn, u64, &mut dyn TargetCallbacks) -> (Vec<u64>, Option<usize>) + 'w;
+pub type TargetWalk<'w> = dyn FnMut(&EeCombatFindTargetIn, &mut dyn TargetCallbacks) -> (Vec<u64>, Option<usize>) + 'w;
 
 /// `EEFindNewTarget(screen, goal, unit, tile, radius, arg6, arg7)`: gives the unit's goal the first enemy near the
 /// tile that passes the screen (`EERetargetAttack`); false when none. CBFT records it.
@@ -474,8 +474,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
         bottom: tile.1.wrapping_add(radius),
         skip_kind: i32::from(skip_kind),
     };
-    let regions = h.regions();
-    let (units, choice) = walk(&i, regions, &mut NewTarget { h, screen, unit, ignore_argument });
+    let (units, choice) = walk(&i, &mut NewTarget { h, screen, unit, ignore_argument });
     if let Some(n) = choice {
         h.retarget(unit, goal, units[n]);
     }
@@ -525,9 +524,6 @@ pub mod game {
         }
         fn candidate(&mut self, unit: u64, t: u64) -> Candidate {
             rec::with_world_unit(unit, |w, observer| candidate(w, observer, t)).unwrap_or_default()
-        }
-        fn regions(&mut self) -> u64 {
-            rec::MapSource::Active(0).read(|m| m.unit_regions_handle() as u64).unwrap_or(0)
         }
         fn tick_random(&mut self) -> i32 {
             rec::current_tick().random
@@ -635,9 +631,6 @@ pub mod game {
             ee_data::tables::ee_data_ai_targeting_table(&mut t);
             t
         }
-        fn regions_size(&mut self, _regions: u64) -> i32 {
-            crate::units::uu_host::with_regions(|r| r.size()).unwrap_or(0)
-        }
         fn capture(&mut self) -> bool {
             crate::app::capture_record::active()
         }
@@ -647,12 +640,15 @@ pub mod game {
     }
 
     pub fn ee_units_sr_search_target(unit: u64, area: [i32; 4], [x, y]: [i32; 2], scale: f32) -> u64 {
-        search_target(&mut Game::new(), unit, area, x, y, scale, &mut |i, _r, calls| {
-            crate::units::uu_host::with_regions(|unit_regions| {
-                crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(unit_regions), calls })
+        // The region size and rows must come from the same published map.
+        // Before publication the empty search still contributes its capture.
+        let run = |regions: Option<&crate::combat::regions::EeCombatUnitRegions>| {
+            search_target(&mut Game::new(), unit, area, [x, y], regions, scale, &mut |i, table, calls| {
+                let Some(table) = table else { return EeCombatSearchOut::default() };
+                crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
             })
-            .unwrap_or_default()
-        })
+        };
+        crate::units::uu_host::with_regions(|r| run(Some(r))).unwrap_or_else(|| run(None))
     }
 
     /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
@@ -693,7 +689,7 @@ pub mod game {
             radius,
             skip_kind != 0,
             i64::from(ignore_argument),
-            &mut |i, _r, calls| {
+            &mut |i, calls| {
                 crate::units::uu_host::with_regions(|unit_regions| {
                     let mut w = TargetWorld { unit_regions, calls };
                     let units = crate::combat::walks::units_in_area(i, &mut w);

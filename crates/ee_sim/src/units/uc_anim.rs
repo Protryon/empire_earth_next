@@ -94,32 +94,8 @@ fn apply_animation_model(input: &mut EeUnitsAnimateIn, graphic: &ee_data::tables
 
 #[cfg(not(test))]
 pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
-    // Only a foundation uses the player-specific graphic. Release the unit borrow
-    // before looking up the player graphic, which can re-enter the simulation.
-    enum Source {
-        Foundation(u64, u64),
-        Model(u64),
-    }
-    let source = crate::world::game_hooks::with_world(|w| {
-        let view = crate::world::view::UnitView::from_world_handle(w, unit)?;
-        let u = crate::units::rec::unit_in(w, unit)?;
-        if view.is_complex() && u.complex.mIsFoundation {
-            let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-            let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, crate::world::UnitClass::as_handle);
-            Some(Source::Foundation(player, class))
-        } else {
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            Some(Source::Model(stats.links.mModel.raw() as u64))
-        }
-    });
-    let model = match source {
-        None => return,
-        Some(Source::Model(handle)) => handle,
-        Some(Source::Foundation(player, class)) => {
-            crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), player, class)
-        }
-    };
-    crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
+    let Some(model) = crate::units::host_fwd::ModelLookup::Clock.read(unit) else { return };
+    crate::units::rec::with_graphic_fields(model.handle, |graphic| apply_animation_model(input, graphic));
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {

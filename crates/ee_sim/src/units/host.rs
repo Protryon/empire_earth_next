@@ -1065,16 +1065,7 @@ pub mod game {
             })
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
-            // `gWorld.mPlayers[player_id]->mUnitClassUpgrades[gUnitClassTable[unit_type]->mUnitType]->mScale`
-            read_world_view(|t| {
-                let Some(player) = crate::world::WorldView::global(t).and_then(|w| w.player(player_id as usize)) else {
-                    return 0.0;
-                };
-                let Some(class) = crate::world::view::ClassView::by_index(t, unit_type as usize) else { return 0.0 };
-                let upgrade = crate::units::player_upgrades::at(player.handle(), class.unit_type() as usize);
-                // SAFETY: live upgrade for the player
-                crate::units::rec::stats_view(t, upgrade).map_or(0.0, |s| s.scale())
-            })
+            crate::units::host_fwd::placement_upgrade(player_id, unit_type).map_or(0.0, |u| u.scale)
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
             read_world_view(|t| {

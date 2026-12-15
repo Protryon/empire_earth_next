@@ -7,14 +7,6 @@ use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
-/// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over each class's localized name in byte order.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_types_sort_by_resource_name() {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.unit_classes_mut().sort_types_by_resource_name();
-    });
-}
-
 /// `EEUnitClass::GetUnitTypes().size()`.
 pub fn ee_units_unit_type_count() -> u32 {
     crate::world::game_hooks::with_world(|w| w.unit_classes().sorted_types().len() as u32)
