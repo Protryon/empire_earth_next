@@ -8,7 +8,7 @@ use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
 
-use crate::units::rec::{unit_view, with_unit, with_unit_mut};
+use crate::units::rec::{unit_view, with_unit};
 use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
@@ -332,7 +332,8 @@ impl UuHost for Game {
         uu_world_ops::path_area_id(&mut Ops, x, y)
     }
     fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
-        with_unit_mut(unit, |u| u.complex.mLaunchYaw = yaw);
+        use crate::units::uc_body::{EditTarget, UnitEdit};
+        EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::LaunchYaw(yaw));
     }
 }
 
@@ -400,13 +401,8 @@ impl UuWorld for Game {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
     fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        crate::units::rec::edit_before_live_update(|world| {
-            if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
-            }
-            add.then_some(())
-        })
-        .is_some()
+        use crate::units::uu_cases::Updates;
+        crate::units::eu_more::Game.change_footprint([x, y], size, complex, add)
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);

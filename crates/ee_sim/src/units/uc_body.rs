@@ -175,6 +175,7 @@ pub enum UnitEdit {
     ConversionEffect(u32),
     ClearConversionStart,
     Cloaked(u32),
+    LaunchYaw(f32),
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
     StartContact([f32; 3]),
@@ -276,6 +277,7 @@ impl UnitEdit {
             Self::ConversionEffect(v) => c.mConversionEffect.mValue = v,
             Self::ClearConversionStart => c.mConversionStartTime = 0,
             Self::Cloaked(v) => c.mCloaked = v,
+            Self::LaunchYaw(yaw) => c.mLaunchYaw = yaw,
             Self::GrowTime(v) => c.mGrowTime = v,
             Self::Contact(p) => c.mInitialContactLocation = p,
             Self::ProjectileStart([x, y, z]) => {

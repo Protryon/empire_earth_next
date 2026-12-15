@@ -1632,14 +1632,8 @@ pub mod game {
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            if upgrade == 0 {
-                return None;
-            }
-            crate::units::rec::edit_before_live_update(|world| {
-                let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
-                let base = classes.get(up.class_id()?)?.fields.mHitPoints;
-                raise_max_hp(base, &mut up.fields.mMaxHitPoints, factor)
-            })
+            use crate::units::uu_cases::Updates;
+            self.lifecycle.upgrade_max_hp(upgrade, factor)
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
