@@ -341,17 +341,23 @@ pub struct UnitSweep {
 impl UnitSweep {
     /// Finish each placed producer synchronously on the invoking driver's input stream.
     #[cfg(not(test))]
-    pub fn run(&mut self, finish: impl FnMut(u64)) {
+    pub fn run(&mut self, token: &WorldRead, world: Option<WorldView<'_>>, finish: impl FnMut(u64)) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, finish);
+        let (made, failed) = self.sweep(&mut crate::units::sweep_game::Game, call, token, world, finish);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 
     /// One call of the sweep -> (made, failed).
-    pub fn sweep(&mut self, h: &mut dyn UnitOrders, call: i64, mut finish: impl FnMut(u64)) -> (i64, i64) {
-        let t = crate::units::rec::read_token();
-        let Some(world) = WorldView::global(&t) else { return (0, 0) };
+    pub fn sweep(
+        &mut self,
+        h: &mut dyn UnitOrders,
+        call: i64,
+        t: &WorldRead,
+        world: Option<WorldView<'_>>,
+        mut finish: impl FnMut(u64),
+    ) -> (i64, i64) {
+        let Some(world) = world else { return (0, 0) };
         let n = world.num_players() as usize;
         let producers = &mut self.producers;
         if producers.len() < n {
@@ -362,11 +368,11 @@ impl UnitSweep {
             let Some(player) = world.player(p) else { continue };
             *a = anchor(h, &player);
             if *a != 0 {
-                make_producers(h, &t, world, &mut producers[p], player.handle(), *a, &mut finish);
+                make_producers(h, t, world, &mut producers[p], player.handle(), *a, &mut finish);
             }
         }
         let (mut made, mut failed) = (0, 0);
-        let classes = ClassView::count(&t);
+        let classes = ClassView::count(t);
         for p in 1..n {
             if anchors[p] == 0 {
                 continue;
@@ -383,9 +389,9 @@ impl UnitSweep {
                 continue;
             }
             let town = anchors[q];
-            let carrier = producer(&t, producers[q][CARRIER]);
-            let dock = producer(&t, producers[q][DOCK]);
-            let space = producer(&t, producers[q][SPACE_CARRIER]);
+            let carrier = producer(t, producers[q][CARRIER]);
+            let dock = producer(t, producers[q][DOCK]);
+            let space = producer(t, producers[q][SPACE_CARRIER]);
             let mut candidates = (((p + call as usize) & 1)..classes).step_by(2);
             while let Some(Production { class: handle, index: c, domains, from, before }) =
                 crate::world::game_hooks::with_world(|w| {
