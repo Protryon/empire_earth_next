@@ -166,6 +166,7 @@ fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
 fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     let cp = player.computer()?;
     Some(EeCpPlaceCtx {
+        random: world.shared.random.clone(),
         areas: world.shared.areas.clone(),
         session: Some(player.ai_session().clone()),
         player: player.as_handle(),
@@ -372,7 +373,7 @@ pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
     };
     let deathmatch = is_deathmatch();
     let (lo, hi) = cp.ctx.read_fields(EeCpFields::attack_interval);
-    let draw = super::herd_world::random_long(lo, hi);
+    let draw = cp.ctx.random.generate_int(lo, hi);
     cp.ctx.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
 }
 

@@ -4,11 +4,11 @@
 
 use crate::astar::cm_io;
 
-use crate::units::uc_view::physics_random_range;
+use ee_base::random::RandomStream;
 
 /// `EEAIForest::RegrowTrees`: when the tile is in the forest, `count` trees (unit type 0x147) at random forest
 /// tiles within `radius` of it (11 tries each, else the tile), flagged as regrowing -> whether it is in the forest.
-pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32) -> bool {
+pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32, random: &RandomStream) -> bool {
     if !cm_io::contains(forest, x, y) {
         return false;
     }
@@ -20,8 +20,8 @@ pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i
         let mut found = false;
         let mut tries = 10;
         while tries >= 0 && !found {
-            let ty = physics_random_range(top, bottom);
-            let tx = physics_random_range(left, right);
+            let ty = random.generate_int(top, bottom);
+            let tx = random.generate_int(left, right);
             point = (tx, ty);
             found = cm_io::contains(forest, tx, ty);
             tries -= 1;
@@ -50,12 +50,13 @@ pub(crate) fn ee_astar_area_random_point(
     area: u64,
     set: Option<ee_base::sparse::set::SparseArray>,
     on_map: bool,
+    random: &RandomStream,
 ) -> crate::astar::hull::EeHullPoint {
     use crate::astar::cm_inline::{area_random_point, rect_candidates, rect_on_map_point};
-    let first = area_random_point(set, crate::world::game_hooks::physics_generate);
+    let first = area_random_point(set, || random.generate());
     if on_map {
         let tiles = crate::world::game_hooks::with_world(|world| rect_candidates(world, area, first));
-        if let Some(p) = rect_on_map_point(tiles, physics_random_range) {
+        if let Some(p) = rect_on_map_point(tiles, |min, max| random.generate_int(min, max)) {
             return crate::astar::hull::EeHullPoint::new(p.x, p.y);
         }
     }

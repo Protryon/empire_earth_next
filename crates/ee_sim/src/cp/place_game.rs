@@ -18,6 +18,7 @@ use super::Selection;
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     /// None for placement operations that have no player.
     pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
@@ -436,7 +437,7 @@ impl PlaceHost for Game<'_> {
         }
     }
     fn random(&mut self, max: i32) -> i32 {
-        super::herd_world::random_long(0, max)
+        self.ctx.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
         crate::units::uu_cloak::space_dock_site_open(
