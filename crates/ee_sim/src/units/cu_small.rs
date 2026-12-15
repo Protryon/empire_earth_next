@@ -30,21 +30,19 @@ fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: 
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
     crate::units::unit_calls::game::free_node(unit);
-    for kind in [UnitEffectList::Affecting, UnitEffectList::Generated] {
-        let Some(items) = take_effects(id, kind) else { return };
-        #[cfg(not(test))]
-        crate::tech::area_records::release_effects(items);
-        #[cfg(test)]
-        assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
+    let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
+    loop {
+        match rec::with_units_mut(|units| detach_before_model(units, id, &mut effects)) {
+            None => return,
+            Some(BeforeModel::Ready) => break,
+            Some(BeforeModel::Effects(items)) => {
+                #[cfg(not(test))]
+                crate::tech::area_records::release_effects(items);
+                #[cfg(test)]
+                assert!(items.is_empty(), "a fixture with live effects needs an effect manager");
+            }
+        }
     }
-    let Some(()) = rec::with_units_mut(|units| {
-        let u = units.get_mut(id)?;
-        crate::world::unit_arrays::free(&mut u.complex);
-        u.waypoints = None;
-        Some(())
-    }) else {
-        return;
-    };
     h.clear_model(unit);
     // Goal destruction can dereference other units. Keep this unit registered
     // until every queue has finished, without retaining the arena borrow.
@@ -61,12 +59,28 @@ fn destroy_complex<H: CuHost + ?Sized>(h: &mut H, id: crate::ids::UnitId, unit: 
     crate::units::eu_more::retire_unit(id);
 }
 
-/// Detach one list at a time. Its destructors can inspect the other list.
-fn take_effects(id: crate::ids::UnitId, kind: UnitEffectList) -> Option<Vec<crate::ids::AreaEffectHandle>> {
-    rec::with_units_mut(|units| {
-        let u = units.get_mut(id)?;
-        Some(std::mem::take(&mut kind.get_mut(&mut u.complex).items))
-    })
+enum BeforeModel {
+    Effects(Vec<crate::ids::AreaEffectHandle>),
+    Ready,
+}
+
+/// Empty lists require no callback. Otherwise yield the whole list, leaving
+/// later lists and arrays intact until its last destructor has run.
+fn detach_before_model(
+    units: &mut crate::world::unit::Units,
+    id: crate::ids::UnitId,
+    effects: &mut impl Iterator<Item = UnitEffectList>,
+) -> Option<BeforeModel> {
+    let u = units.get_mut(id)?;
+    for kind in effects {
+        let items = std::mem::take(&mut kind.get_mut(&mut u.complex).items);
+        if !items.is_empty() {
+            return Some(BeforeModel::Effects(items));
+        }
+    }
+    crate::world::unit_arrays::free(&mut u.complex);
+    u.waypoints = None;
+    Some(BeforeModel::Ready)
 }
 
 /// `ReleaseSound()`: the playing sound released.
@@ -301,21 +315,32 @@ mod tests {
     #[test]
     fn effects_are_detached_in_order_and_only_from_the_original_generation() {
         use crate::ids::AreaEffectHandle;
-        let unit = crate::units::eu_more::allocate_unit(true, false);
-        let id = rec::unit_id(unit).unwrap();
+        let mut world = crate::World::new();
+        let units = world.units_mut();
+        let (id, _) = units.insert(Box::new(crate::world::Unit::new(true)), false);
         let a = AreaEffectHandle::from_raw(1).unwrap();
         let b = AreaEffectHandle::from_raw(2).unwrap();
-        rec::with_unit_mut(unit, |u| {
-            u.complex.mAffectingAreaEffects.items = vec![a, b, a];
-            u.complex.mAreaEffects.items = vec![b];
-        })
-        .unwrap();
-        assert_eq!(take_effects(id, UnitEffectList::Affecting).unwrap(), [a, b, a]);
-        assert_eq!(take_effects(id, UnitEffectList::Generated).unwrap(), [b]);
-        rec::with_units_mut(|units| units.remove(id)).unwrap();
-        let next = crate::units::eu_more::allocate_unit(true, false);
-        assert!(take_effects(id, UnitEffectList::Generated).is_none());
-        rec::with_units_mut(|units| units.remove_by_handle(next)).unwrap();
+        let cx = &mut units.get_mut(id).unwrap().complex;
+        cx.mAffectingAreaEffects.items = vec![a, b, a];
+        cx.mAreaEffects.items = vec![b];
+        cx.mBuildQueue.push(Default::default());
+        let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
+        assert!(
+            matches!(detach_before_model(units,id,&mut effects),Some(BeforeModel::Effects(items)) if items==[a,b,a])
+        );
+        // A release callback may still observe or change generated effects.
+        let cx = &mut units.get_mut(id).unwrap().complex;
+        assert_eq!(cx.mBuildQueue.len(), 1);
+        cx.mAreaEffects.items.push(a);
+        assert!(matches!(detach_before_model(units,id,&mut effects),Some(BeforeModel::Effects(items)) if items==[b,a]));
+        assert_eq!(units.get(id).unwrap().complex.mBuildQueue.len(), 1);
+        assert!(matches!(detach_before_model(units, id, &mut effects), Some(BeforeModel::Ready)));
+        assert!(units.get(id).unwrap().complex.mBuildQueue.is_empty());
+        units.remove(id).unwrap();
+        let (next, _) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+        units.get_mut(next).unwrap().complex.mBuildQueue.push(Default::default());
+        assert!(detach_before_model(units, id, &mut effects).is_none());
+        assert_eq!(units.get(next).unwrap().complex.mBuildQueue.len(), 1);
     }
 
     #[test]

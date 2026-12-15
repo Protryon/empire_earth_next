@@ -42,13 +42,6 @@ impl Order<'_> {
             .and_then(|u| self.world.class(u.unit.mUnitClass?))
             .map_or(0, crate::world::UnitClass::as_handle)
     }
-
-    fn goal(&self, choose: impl FnOnce(&crate::world::Unit) -> Option<crate::ids::GoalId>, kind: Option<u8>) -> u64 {
-        self.unit()
-            .and_then(choose)
-            .filter(|&g| kind.is_none_or(|k| self.world.goal_kind(g) == Some(k)))
-            .map_or(0, |g| g.to_raw())
-    }
 }
 
 fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
@@ -57,6 +50,37 @@ fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
         read(Order { world, handle })
     })
 }
+/// Resolve the goal and its live route while its owner is still borrowed.
+pub(super) fn unit_goal_patrol_route(id: u32) -> u64 {
+    inspect_order(id, |order| {
+        let Some(goal) = order.unit().and_then(|u| u.complex.mGoalState).and_then(|id| order.world.goals().get(id))
+        else {
+            return 0;
+        };
+        match &goal.state {
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 && crate::units::goal_obj::registered().is_some() => {
+                p.group_handle()
+            }
+            _ => 0,
+        }
+    })
+}
+
+pub(super) fn unit_load_farm(id: u32) -> u32 {
+    inspect_order(id, |order| {
+        let Some(goal) = order.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| order.world.goals().get(id))
+        else {
+            return u32::MAX;
+        };
+        match &goal.state {
+            crate::world::GoalKind::Gather(g) if goal.kind == 6 && crate::units::goal_obj::registered().is_some() => {
+                crate::units::uh_body::farm_id(order.world, g.handles().0)
+            }
+            _ => u32::MAX,
+        }
+    })
+}
+
 impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
     fn start_linked_action(&mut self, id: u32, action: i64) {
         if let Some(actor) = inspect_order(id, |order| (order.handle != 0).then(|| order.complex())) {
@@ -121,9 +145,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         let target = if target == u32::MAX { 0 } else { resolve(target) };
         crate::units::ag_host::ee_units_ag_split_calamity_casters(group, spell.0, spell.1, target);
     }
-    fn node_makes_unit(&mut self, node: u64) -> bool {
-        crate::units::rec::with_node_data(node, |d| d.fields.mMakesUnit).unwrap_or(false)
-    }
     fn is_epoch(&mut self, tech: i64) -> bool {
         tech >= 0 && tech < i64::from(crate::tech::tech_ids::ee_tech_epoch_count())
     }
@@ -146,14 +167,10 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
             crate::units::player_lists::ListOp::Add(group),
         );
     }
-    fn patrol_goal(&mut self, id: u32) -> u64 {
-        inspect_order(id, |order| order.goal(|u| u.complex.mGoalState, Some(9)))
-    }
-    fn load_gather_goal(&mut self, id: u32) -> u64 {
-        inspect_order(id, |order| order.goal(|u| u.complex.mActiveGoal, Some(6)))
-    }
     fn load_goal(&mut self, id: u32) -> u64 {
-        inspect_order(id, |order| order.goal(|u| u.complex.mActiveGoal, None))
+        inspect_order(id, |order| {
+            order.unit().and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw)
+        })
     }
     fn restore_combat_readiness(&mut self, unit: u64) {
         apply_unit_edit(EditTarget::ComplexOf(unit), UnitEdit::RestoreCombatReadiness);
@@ -173,14 +190,12 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
     }
-    fn gather_resource(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64
-    }
     fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
-        if crate::units::rec::with_unit_class(other, |_, cls| cls.fields.mTileSize).unwrap_or(0) <= 1 {
-            return false;
-        }
-        let actor = inspect_order(first, |order| (order.handle != 0).then(|| order.complex()));
+        let actor = inspect_order(first, |order| {
+            let other = order.world.units().get_by_handle(other)?;
+            let class = order.world.class(other.unit.mUnitClass?)?;
+            (class.fields.mTileSize > 1 && order.handle != 0).then(|| order.complex())
+        });
         actor.is_some_and(|actor| !crate::units::unit_calls::game::is_passable_by(other, actor))
     }
 }

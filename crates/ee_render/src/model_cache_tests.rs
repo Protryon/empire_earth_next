@@ -243,6 +243,21 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
 }
 
 #[test]
+fn collision_tree_and_release_stay_in_the_supplied_registry() {
+    let original = CollisionStore::new();
+    let mut nodes = Vec::new();
+    let root = store_collision(&original.shared(), &hierarchy(), &[], false, &mut nodes);
+    let ids: Vec<_> = nodes.iter().map(|node| node.collision.as_ref().unwrap().id()).collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(root, ids[0]);
+    for pair in ids.windows(2) {
+        assert_eq!(original.with_model(pair[0], |model| model.sub_models[0]), Some(pair[1]));
+    }
+    drop(nodes);
+    assert!(ids.into_iter().all(|id| !original.contains(id)));
+}
+
+#[test]
 fn simulation_placements_share_renderer_references_and_collision_ids() {
     let cache = ModelCache::new();
     let models = cache.model_reader();

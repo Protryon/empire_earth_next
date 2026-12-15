@@ -82,9 +82,6 @@ pub(crate) fn save<C: Cpp + ?Sized, H: CalamityIo>(c: &mut C, io: &mut H) {
     let mut state = EeAreaEffectRunning::default();
     let players = c.cbh_num_players();
     for p in 1..players {
-        if c.aeh_player(p as i32) == 0 {
-            continue;
-        }
         let mut unit = c.civh_first_unit(p as i32);
         while unit != 0 {
             let u = c.aes_unit_complex(unit);
@@ -298,7 +295,7 @@ mod tests {
     fn the_save_and_restore_round_trip_a_units_effects() {
         // the save: one player, one unit with one morale effect acting on itself, active too
         let mut fake = Fake::default();
-        fake.answer("cbh_num_players", &[2]).answer("aeh_player", &[100]).answer("civh_first_unit", &[10]);
+        fake.answer("cbh_num_players", &[2]).answer("civh_first_unit", &[10]);
         use crate::screens::area_effect_store::fixture;
         use ee_sim::tech::area_effect::EeAreaEffectFields;
         let effect = fixture::effect(EeAreaEffectFields {

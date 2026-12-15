@@ -13,7 +13,7 @@
 use ee_sim::geom::model_library::{ModelCollision, ModelLibrary, ModelNode, ModelReader, ModelTable as Table};
 use std::sync::Arc;
 
-use ee_sim::geom::collision::CollisionModelId;
+use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::Mutex;
 
@@ -347,7 +347,14 @@ impl ModelCache {
     /// graphics device up, its renderer entry); None (nothing kept) when the model is refused.
     pub fn store(&self, name: &[u8], model: &CemModel, shared: &[(u32, i32)]) -> Option<ModelHandle> {
         let mut built = Vec::new();
-        store_collision(model, shared, false, &mut built);
+        if model.counts.is_some() {
+            // A hierarchy belongs to one registry. Release the World before
+            // decoding meshes or inserting collision records into its store.
+            let store = ee_sim::world::game_hooks::with_world(|w| w.collision().shared());
+            store_collision(&store, model, shared, false, &mut built);
+        } else {
+            built.push(BuiltNode::refused());
+        }
         if model.result != OK {
             return None;
         }
@@ -575,9 +582,16 @@ struct BuiltNode {
     collision: Option<ModelCollision>,
 }
 
+impl BuiltNode {
+    fn refused() -> Self {
+        Self { mesh: NodeMesh::refused(), collision: None }
+    }
+}
+
 /// The collision geometry of `model` and of its sub-models (theirs first, each inserted into the world's store as the
 /// original's stores did), the nodes' meshes pushed in that order; the model's own collision id.
 fn store_collision(
+    store: &CollisionStore,
     model: &CemModel,
     shared: &[(u32, i32)],
     has_parent: bool,
@@ -585,17 +599,17 @@ fn store_collision(
 ) -> CollisionModelId {
     // (the original's sub-model beyond the slots its counts made was stored, then held by nothing: none is made)
     let Some(c) = model.counts else {
-        built.push(BuiltNode { mesh: NodeMesh::refused(), collision: None });
+        built.push(BuiltNode::refused());
         return CollisionModelId::NULL;
     };
     let at = built.len();
     built.push(BuiltNode { mesh: NodeMesh::store(model, c, shared), collision: None });
     let mut sub_ids = vec![CollisionModelId::NULL; c.sub_model as usize];
     for (i, sub) in model.sub_models.iter().enumerate().take(c.sub_model as usize) {
-        sub_ids[i] = store_collision(sub, shared, true, built);
+        sub_ids[i] = store_collision(store, sub, shared, true, built);
     }
     built[at].collision = crate::openformats::find::cem_to_collision_model(model, shared, has_parent, sub_ids)
-        .map(|collision| ee_sim::world::game_hooks::with_world(|w| ModelCollision::insert(w.collision(), collision)));
+        .map(|collision| ModelCollision::insert(store, collision));
     built[at].collision.as_ref().map_or(CollisionModelId::NULL, ModelCollision::id)
 }
 

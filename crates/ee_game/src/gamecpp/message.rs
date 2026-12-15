@@ -26,7 +26,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
@@ -187,11 +187,6 @@ fn set_local(e: P, player: i32) {
 pub(super) fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
     // SAFETY: a live unit's record, used before the next C++ call
     crate::gamecpp::records::un_rts_mut(u)
-}
-
-pub(super) fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
 }
 
 pub(super) fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {

@@ -42,6 +42,7 @@ pub mod next_state;
 mod next_sync;
 pub mod next_value;
 pub mod personality;
+mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
@@ -53,6 +54,7 @@ pub mod units_lua;
 mod units_research;
 pub mod units_save;
 pub mod units_state;
+mod wall_scan;
 
 #[cfg(test)]
 mod golden;
@@ -65,6 +67,7 @@ mod golden_lua;
 pub struct Session {
     pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
     traces: trace_line::Traces,
+    reflexes: reflex_times::ReflexTimes,
     inbox: chat::Inbox,
     names: names_db::Tables,
     llm: llm::Client,
@@ -159,8 +162,5 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
 #[cfg(not(test))]
 pub fn reset_cp_states(cp: u64) {
-    crate::cp::objects::with_objects(cp, |o| o.mEngine = 1);
-    let me = CpHandle(cp);
-    next_game::free_next_state(me);
-    units_bind::free_state(me);
+    next_game::retire_scripts(CpHandle(cp), units_state::Retirement::Reset);
 }

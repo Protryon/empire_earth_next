@@ -11,7 +11,7 @@ use crate::units::{
 };
 use std::ffi::c_void;
 
-use crate::units::build::{BuildHost, GOAL_BUILD_REPAIR};
+use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
 use crate::units::calamity::CalamityHost;
 use crate::units::explore::ExploreHost;
 use crate::units::gather::{GatherHost, GOAL_GATHER};
@@ -534,6 +534,37 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
     Active(bool),
+    Attempts { value: i32, has_host: bool },
+    ExploreStep(crate::units::explore::Explore),
+}
+
+impl GoalUpdate {
+    pub(super) fn apply(self, goal: u64) {
+        goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
+    }
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+        match self {
+            Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
+            Self::ExploreStep(state) => {
+                goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
+                goal_obj::update_attempts(goals, goal, 0, None, true);
+            }
+            Self::Active(active) => {
+                if let Some(g) = goals.get_raw_mut(goal) {
+                    g.is_active = active
+                }
+            }
+            Self::Restore(f) => {
+                let Some(g) = goals.get_raw_mut(goal) else { return };
+                g.action = f.action;
+                g.b1c = f.b1c;
+                g.id = f.id;
+                g.b1d = f.b1d;
+                g.start_time = f.start_time;
+                g.creation_time = f.creation_time;
+            }
+        }
+    }
 }
 
 impl OpHost<'_> {
@@ -548,23 +579,6 @@ impl OpHost<'_> {
             creation_time: g.creation_time,
         }
     }
-    pub(super) fn update_goal(&self, goal: u64, change: GoalUpdate) {
-        goal_obj::with_goals_mut(|goals| {
-            let Some(g) = goals.get_raw_mut(goal) else { return };
-            match change {
-                GoalUpdate::Active(active) => g.is_active = active,
-                GoalUpdate::Restore(f) => {
-                    g.action = f.action;
-                    g.b1c = f.b1c;
-                    g.id = f.id;
-                    g.b1d = f.b1d;
-                    g.start_time = f.start_time;
-                    g.creation_time = f.creation_time;
-                }
-            }
-        })
-    }
-
     /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
     fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64) -> i32 {
         let mut f = self.base_fields(goal);
@@ -572,7 +586,7 @@ impl OpHost<'_> {
             return base_save(self, &f);
         }
         let result = base_load(self, a as u32, b as u32, &mut f);
-        self.update_goal(goal, GoalUpdate::Restore(f));
+        GoalUpdate::Restore(f).apply(goal);
         result
     }
 }
@@ -726,14 +740,30 @@ pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
 
 /// The build/repair and gather goals' reads of a unit (`GoalOp::BuildUnit`, once a C++ record fill) over
 /// the views; `basic`: RepairPointers' (the unit's other pointers are still saved ids: the class, player and tile
-/// only). The host is queried after collecting all unit fields.
+/// only).
 fn build_unit_fields(unit: u64, basic: bool) -> EeUnitsBuildUnit {
-    let mut fields = read_unit(unit, |world, u| build_unit_in(world, u, basic));
-    // IsHuman may call into the game and must see an unborrowed world.
-    if !basic && fields.player != 0 {
-        fields.human = crate::units::uu_direct::with_game(|game| game.is_human(fields.player));
+    read_unit(unit, |world, u| build_unit_in(world, u, basic))
+}
+
+fn first_part<'a>(
+    world: &'a crate::World,
+    mut first: Option<crate::world::UnitView<'a>>,
+) -> Option<crate::world::UnitView<'a>> {
+    while let Some(p) = first.and_then(|v| crate::world::UnitView::from_world_id(world, v.previous_part_id()?)) {
+        first = Some(p);
     }
-    fields
+    first
+}
+
+fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
+    let Some(complex) = target.complex_unit_in(world) else {
+        return WorkSite::default();
+    };
+    let outer = first_part(world, complex.complex_unit_in(world)).unwrap_or(complex);
+    let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
+    let can_work = (outer.hit_points() as i32) < max_hit_points
+        && !crate::world::WorldView::from_world(world).is_some_and(|view| view.in_cinematic());
+    WorkSite { outer: outer.handle(), max_hit_points, can_work }
 }
 
 fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, basic: bool) -> EeUnitsBuildUnit {
@@ -760,11 +790,7 @@ fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, basic: bool) 
         return f;
     }
     let complex = u.complex_unit_in(world);
-    let mut first = complex;
-    while let Some(p) = first.and_then(|v| crate::world::UnitView::from_world_id(world, v.previous_part_id()?)) {
-        first = Some(p);
-    }
-    f.first = first.map_or(0, |v| v.handle());
+    f.first = first_part(world, complex).map_or(0, |v| v.handle());
     f.hit_points = u.hit_points() as i32;
     if let Some(s) = u.stats() {
         let sf = &s.upgrade().fields;
@@ -786,6 +812,7 @@ fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, basic: bool) 
         f.is_tree = c.tree();
     }
     if let Some(p) = player {
+        f.human = world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human);
         f.instant_build = p.player().fields.mInstantBuild;
         f.computer = p.has_computer_player();
     }
@@ -892,7 +919,7 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |_, u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        goal_obj::set_path_attempts(goal, 0, None, Some(self.0));
+        GoalUpdate::Attempts { value: 0, has_host: true }.apply(goal);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action]);
@@ -1119,6 +1146,9 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
+    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
+        GoalUpdate::ExploreStep(state).apply(goal);
+    }
     fn player_human(&mut self, unit: u64) -> bool {
         player_human(unit)
     }
@@ -1674,8 +1704,11 @@ impl BuildHost for OpHost<'_> {
         // The player may be staged during load and absent from the owned player slots.
         read_player(player, |p| handle == p.handle() || p.enemy(id as usize) == 0)
     }
-    fn in_cinematic(&mut self) -> bool {
-        with_read(|t| crate::world::WorldView::global(t).is_some_and(|w| w.in_cinematic()))
+    fn work_site(&mut self, target: u64) -> WorkSite {
+        if target == 0 {
+            return WorkSite::default();
+        }
+        read_unit(target, work_site_in)
     }
     fn set_paid(&mut self, outer: u64) {
         write_complex(outer, |c| c.mIsPaidFor = true);
@@ -1833,7 +1866,7 @@ impl GatherHost for OpHost<'_> {
         })
     }
     fn set_active(&mut self, goal: u64, active: bool) {
-        self.update_goal(goal, GoalUpdate::Active(active));
+        GoalUpdate::Active(active).apply(goal);
     }
     fn find_ghost(&mut self, id: u32, complex: bool) -> u64 {
         self.op(GoalOp::FindGhost, u64::from(id), u64::from(complex)) as u64
@@ -1891,7 +1924,7 @@ impl GatherHost for OpHost<'_> {
             crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
                 .unwrap_or(0);
         if active != 0 {
-            goal_obj::set_path_attempts(active, 0, None, None);
+            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
         }
     }
 }
@@ -2163,5 +2196,35 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))
+    }
+}
+
+#[cfg(test)]
+mod work_site_tests {
+    use super::*;
+
+    #[test]
+    fn site_uses_the_first_part_and_only_owned_players_report_human() {
+        let mut world = crate::World::new();
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut human = Box::new(crate::world::Player::new());
+        human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        world.stage_player(owner, human.as_handle() as usize);
+        let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        for id in [first, second] {
+            world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        }
+        let target = world.units_mut().get_mut(second).unwrap();
+        target.rts.mPlayer = Some(owner);
+        target.unit.mComplexUnit = Some(second);
+        target.complex.mPreviousPart = Some(first);
+        let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
+        assert_eq!(work_site_in(&world, &view).outer, first_handle);
+        assert!(!build_unit_in(&world, &view, false).human);
+        world.set_player(owner, human);
+        let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
+        assert!(build_unit_in(&world, &view, false).human);
+        assert!(!build_unit_in(&world, &view, true).human);
     }
 }

@@ -42,7 +42,7 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
     }
 }
 
-fn priest_media(kinds: u64) -> bool {
+pub(super) fn priest_media(kinds: u64) -> bool {
     use crate::units::kinds::*;
     kinds & (EE_CLASS_KIND_BUILDING_PRIEST | EE_CLASS_KIND_BASIC_PRIEST) != 0
 }
@@ -245,9 +245,6 @@ pub mod game {
             ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
         }
     }
-    pub(crate) fn class_media(class: u64, player: u64, load: bool) {
-        crate::units::uc_media::base_media(class, player, load, priest_media(kinds(class)));
-    }
     pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
         if kinds(class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
@@ -346,7 +343,7 @@ pub mod game {
     /// may re-enter the class table and must start after the lookup releases the world.
     pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
         let (class, kind) =
-            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), creation_for_class)?;
+            crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))?;
         Some(create_resolved(kind, class, 0, tile, player, false))
     }
 

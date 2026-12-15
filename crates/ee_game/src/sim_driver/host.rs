@@ -80,7 +80,12 @@ pub trait Game: Send + Sync {
     fn end_sweep(&self, arg: i32);
     fn hold_capture(&self);
     fn close_scenario_dialog(&self);
-    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep);
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
     fn engine_choice(&self, name: &str) -> i32;
@@ -191,8 +196,13 @@ impl Game for CppGame {
     fn capture_active(&self) -> bool {
         ee_sim::app::capture::ee_app_capture_active()
     }
-    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep) {
-        sweep.run(|unit| {
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    ) {
+        sweep.run(token, world, |unit| {
             ee_sim::units::cu_body::game::set_built_with_input(
                 unit,
                 true,

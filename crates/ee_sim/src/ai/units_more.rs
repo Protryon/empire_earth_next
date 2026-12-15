@@ -177,16 +177,8 @@ fn tree<'t>(g: &Game<'t>) -> Option<TechTreeView<'t>> {
     g.me.tech_tree()
 }
 
-pub(super) fn scale_cost(g: &Game<'_>, v: i32) -> i32 {
-    g.me.player().computer().map_or(0, |cp| cp.fields.scale_cost(v))
-}
-
 fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
     n.data()
-}
-
-fn data_costs(n: &NodeView<'_>) -> [i32; 7] {
-    node_data(n).map_or([0; 7], |d| d.mCosts)
 }
 
 /// The name of a tech into a buffer (the binding pushes it before the buffer goes)
@@ -213,16 +205,17 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 /// `EECPUnitsPushCost`: the node's cost as the player pays it (for the class), then its listed cost scaled
 fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, n: &NodeView<'_>, unit_type: i32) {
     l.create_table(0, 5);
-    let costs = tech_ops::resource_costs(&g.me, n.node_id(), unit_type);
+    let price = tech_ops::Price::for_player(g.me_ptr, n.node_id(), unit_type);
+    let costs = price.paid();
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         l.push_integer(costs[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"cost");
-    let costs = data_costs(n);
+    let costs = price.listed();
     l.create_table(0, 5);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(scale_cost(g, costs[RESOURCE_FOOD as usize + i]) as i64);
+        l.push_integer(costs[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"data_cost");
@@ -340,17 +333,17 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // the cost as the player pays it (0 for a class the player's tree has no node for)
         let node = tree(&g).and_then(|tr| tr.node(c.technology()));
         l.create_table(0, 0);
-        let costs = node.as_ref().map_or([0; 5], |n| tech_ops::resource_costs(&g.me, n.node_id(), TYPE_TOWN_CENTER_L));
+        let price = node.as_ref().map(|n| tech_ops::Price::for_player(g.me_ptr, n.node_id(), TYPE_TOWN_CENTER_L));
+        let costs = price.as_ref().map_or([0; 5], tech_ops::Price::paid);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
             l.push_integer(costs[i] as i64);
             l.set_field(-2, name);
         }
         l.set_field(-2, c"cost");
         l.create_table(0, 0);
-        let listed = node.as_ref().map(data_costs);
+        let listed = price.as_ref().map_or([0; 5], tech_ops::Price::listed);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            let v = listed.as_ref().map_or(0, |costs| scale_cost(&g, costs[RESOURCE_FOOD as usize + i]));
-            l.push_integer(v as i64);
+            l.push_integer(listed[i] as i64);
             l.set_field(-2, name);
         }
         l.set_field(-2, c"data_cost");
@@ -1268,11 +1261,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) {
-        crate::ai::next_game::enemy_near(&g, x, y)
-    } else {
-        world_ops::enemy_near_all(&g, &map, x, y) > 0
-    };
+    let near = crate::ai::next_game::enemy_near(&g, &map, x, y);
     l.push_boolean(near);
     1
 }
@@ -1743,8 +1732,10 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, host_ops::wall_line);
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let wall_tiles = EeAiUnitsTiles { xy: s.with(|st| st.tiles.clone()), from: [0; 2], to: [0; 2] };
-    let blocked = host_ops::wall_blocked(me_ptr.as_ptr(), &wall_tiles);
+    let blocked = {
+        let line = s.with(|st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>());
+        host_ops::wall_blocked(me_ptr, &line)
+    };
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {
@@ -1925,14 +1916,6 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
     0
 }
 
-/// The wall routes' requests dropped (a new request, the state's end).
-pub(crate) fn routes_clear(s: &mut UnitsState) {
-    for (_, r) in std::mem::take(&mut s.routes) {
-        // SAFETY: the state's reference
-        crate::astar::request::dereference(r);
-    }
-}
-
 /// `ai.wall_route`'s request (one at a time: a new one drops the old): the path manager's request for the enemy
 /// from `from` to `to` on the citizen class's terrain (`RequestPath(enemy, from, to, flags, 2, -1, the wall
 /// planner, 1)`) -> its handle (0: none).
@@ -1940,10 +1923,7 @@ pub(crate) fn routes_clear(s: &mut UnitsState) {
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
-    let old = s.with_mut(|st| std::mem::take(&mut st.routes));
-    for (_, r) in old {
-        request::dereference(r);
-    }
+    s.edit(UnitsStateId::clear_routes);
     let flags =
         request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
     let planner = new_wall_planner(enemy as u32, 0);
@@ -1976,23 +1956,10 @@ fn route_request(_s: StateRef, _enemy: i64, _citizen: u64, _from: [i32; 2], _to:
 
 /// The route `handle`: -2 not held, -1 running, else its path's length.
 fn route_state(s: StateRef, handle: i64) -> i64 {
-    let Some(r) = s.with(|st| st.routes.get(&handle).copied()) else {
-        return -2;
-    };
-    crate::astar::request::with_request(r, |q| if q.r.done { q.path.len() as i64 } else { -1 }).unwrap_or(-1)
+    s.read(|world, st| st.route_length(world, handle))
 }
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    let r = s.with_mut(|st| {
-        st.tiles.clear();
-        st.routes.remove(&handle)
-    });
-    if let Some(r) = r {
-        let tiles: Vec<(i32, i32)> =
-            crate::astar::request::with_request(r, |q| q.path.iter().map(|t| (t[0] as i32, t[1] as i32)).collect())
-                .unwrap_or_default();
-        crate::astar::request::dereference(r);
-        s.with_mut(|st| st.tiles.extend(tiles));
-    }
+    s.edit(|key, world| key.take_route(world, handle));
 }

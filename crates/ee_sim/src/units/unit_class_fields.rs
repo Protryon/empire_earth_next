@@ -126,11 +126,8 @@ const COMMAND_PATROL: u32 = 0x12;
 /// `kActionGetNextPatrolPoint`
 const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 
-impl EeUnitsUnitClassFillIn {
-    pub(super) fn with_script(mut self, script: &crate::units::script::Script) -> Self {
-        self.has_patrol_action = script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT);
-        self
-    }
+pub(super) fn has_patrol_action(script: &crate::units::script::Script) -> bool {
+    script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT)
 }
 
 /// the largest line of sight (0x447ac8)

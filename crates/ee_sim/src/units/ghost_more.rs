@@ -105,14 +105,6 @@ impl SavedGhost {
     }
 }
 
-/// Compute the noted farm slot before reacquiring the ghost to move it.
-#[cfg(not(test))]
-pub fn move_to_farm_slot(g: u64, direction: i32) {
-    let [x, y] = super::ghost_body::Placement::get(g).unwrap_or_default().tile;
-    let [tx, ty] = super::uu_ffi::slot_tile(x, y, direction);
-    super::obj_fields::with_ghost_mut(g, |o| o.tile(tx, ty));
-}
-
 #[cfg(test)]
 #[path = "ghost_more_tests.rs"]
 mod tests;

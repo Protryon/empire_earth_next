@@ -29,6 +29,10 @@ impl Patrol {
     pub(super) fn target_handle(&self) -> u64 {
         self.target.object()
     }
+
+    pub(super) fn empty(group: u64) -> Self {
+        Self { group: Held::Object(group), target: Held::None, forward: true }
+    }
 }
 
 fn get(goal: u64) -> Patrol {
@@ -77,7 +81,7 @@ pub trait PatrolHost: GoalHost {
 /// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
-    let _ = replace(goal, Some(Patrol { group: Held::Object(group), target: Held::None, forward: true }));
+    let _ = replace(goal, Some(Patrol::empty(group)));
 }
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
@@ -94,6 +98,10 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
     let Some(p) = replace(goal, None) else { return };
+    release(p, host);
+}
+
+pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost) {
     if let Held::Object(g) = p.group {
         host.dereference(g, true);
     }
@@ -107,8 +115,14 @@ pub fn target(goal: u64) -> u64 {
     get(goal).target_handle()
 }
 
+impl Patrol {
+    pub(super) fn group_handle(&self) -> u64 {
+        self.group.object()
+    }
+}
+
 pub fn group(goal: u64) -> u64 {
-    get(goal).group.object()
+    get(goal).group_handle()
 }
 
 pub fn forward(goal: u64) -> bool {

@@ -80,7 +80,7 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             0
         }
         IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
-        MAP_SIZE => crate::screens::uit_direct::mm_map_size() as isize,
+        MAP_SIZE => crate::screens::uit_direct::map_dimensions().size as isize,
         MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,
         SET_MAX_PLAYERS => {
             g_fields().mMaxPlayers = i0 as i32;
