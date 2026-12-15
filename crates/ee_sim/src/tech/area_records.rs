@@ -106,28 +106,37 @@ pub enum Search {
 }
 
 fn relation(player: i32, other: i32) -> i32 {
-    crate::scenario::world_views::read_world(|world| {
-        let view = crate::world::WorldView::from_world(world);
-        let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
-        let p = at(player);
-        let q = at(other);
-        let a = p.map_or(0, |v| v.handle());
-        let b = q.map_or(0, |v| v.handle());
-        let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
-        if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q))
-        {
-            bits |= ae::EE_AREA_EFFECT_ALLIED;
-        }
-        if p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0) {
-            bits |= ae::EE_AREA_EFFECT_AT_WAR;
-        }
-        bits
-    })
+    crate::scenario::world_views::read_world(|world| relation_in(world, player, other))
+}
+fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
+    let view = crate::world::WorldView::from_world(world);
+    let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
+    let p = at(player);
+    let q = at(other);
+    let a = p.map_or(0, |v| v.handle());
+    let b = q.map_or(0, |v| v.handle());
+    let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
+    if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q)) {
+        bits |= ae::EE_AREA_EFFECT_ALLIED;
+    }
+    if p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0) {
+        bits |= ae::EE_AREA_EFFECT_AT_WAR;
+    }
+    bits
 }
 
 /// Only immutable owner queries used by area effect calculations. All effect and
 /// template fields have been copied before entering the unit arena.
 struct Owner(Option<crate::ids::AreaOwnerHandle>);
+
+fn owner_scale(world: &crate::World, source: Option<AreaOwnerHandle>) -> Option<f32> {
+    source.map(|owner| {
+        rec::unit_in(world, owner.raw() as u64)
+            .and_then(|u| u.unit.mStats)
+            .and_then(|s| world.upgrade(s.raw_u64()))
+            .map_or(0., |s| s.fields.mAreaEffectScale)
+    })
+}
 
 impl ae::AreaEffectHost for Owner {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
@@ -161,10 +170,29 @@ impl ae::AreaEffectHost for Owner {
     }
 }
 
-/// Immutable inputs for a single coverage check. The unit arena is released
-/// before looking up allegiance or continent information.
+/// The global pass needs only the unit arena. A local continent query can
+/// record a CNTQ event, so its caller must first release the World borrow.
+pub(crate) struct CoverageCheck {
+    target: Coverage,
+    effect: EeAreaEffectFields,
+    template: EeAreaEffectTemplateFields,
+    player: i32,
+    other: i32,
+    point: ee_base::math::types::Ge2DPoint,
+}
+impl CoverageCheck {
+    pub(crate) fn covers(mut self) -> bool {
+        ae::covers(&mut self.target, &self.effect, &self.template, self.player, self.other, self.point)
+    }
+    pub(crate) fn covers_global(self) -> bool {
+        assert!(self.template.mRadius <= 0.);
+        self.covers()
+    }
+}
+
 struct Coverage {
-    owner: Owner,
+    relation: i32,
+    scale: Option<f32>,
     in_set: bool,
     built: bool,
     repairable: bool,
@@ -190,7 +218,13 @@ impl ae::AreaEffectHost for Coverage {
                 r.value = self.planet.unwrap_or_default();
             }
             TargetTechKind4 => r.ok = self.tech_kind4,
-            _ => return self.owner.call(call),
+            Relation => r.value = self.relation,
+            OwnerScale => {
+                r.ok = self.scale.is_some();
+                r.x = self.scale.unwrap_or_default();
+            }
+            Continent => return Owner(None).call(call),
+            _ => unreachable!("not a coverage query"),
         }
         r
     }
@@ -411,65 +445,73 @@ impl AreaRecords {
     }
     /// Coverage with the source player and point provided by the caller.
     pub fn covers(&self, effect: usize, player: i32, unit: u64, point: ee_base::math::types::Ge2DPoint) -> bool {
-        self.coverage(effect, unit, Some((player, point)))
+        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, Some((player, point))))
+            .is_some_and(CoverageCheck::covers)
     }
 
     /// During unit production, the area center comes from the owner's live position.
     pub fn covers_from_owner(&self, effect: usize, unit: u64) -> bool {
-        self.coverage(effect, unit, None)
+        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, None))
+            .is_some_and(CoverageCheck::covers)
     }
 
-    fn coverage(&self, effect: usize, unit: u64, source: Option<(i32, ee_base::math::types::Ge2DPoint)>) -> bool {
+    pub(crate) fn coverage_in(
+        &self,
+        w: &crate::World,
+        effect: usize,
+        unit: u64,
+        source: Option<(i32, ee_base::math::types::Ge2DPoint)>,
+    ) -> Option<CoverageCheck> {
         use crate::world::UnitView;
         let e = self.fields(effect);
         let t = self.template(&e);
-        let Some((mut target, player, other, point)) = crate::scenario::world_views::read_world(|w| {
-            let (player, point) = match source {
-                Some(source) => source,
-                None => {
-                    let owner = UnitView::from_world_handle(w, e.mUnit?.raw() as u64)?;
-                    let [x, y, _] = owner.location_in(w);
-                    (owner.player_in(w)?.id() as i32, ee_base::math::types::Ge2DPoint { x, y })
-                }
-            };
-            let u = UnitView::from_world_handle(w, unit)?;
-            let class = u.class_in(w);
-            let kind = class.map_or(0, |c| c.unit_type());
-            let built = u.is_complex() && u.is_built();
-            let repairable = e.mKind == ae::EE_AREA_EFFECT_HEALING && built && {
-                let hp = u.hit_points() as i32;
-                hp > 0 && hp < u.stats().map_or(0, |s| s.max_hit_points() as i32)
-            };
-            let planet = match kind {
-                // Only a space dock or turret can use its carrier's planet.
-                0x2d8 | 0x302 => u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32),
-                _ => None,
-            };
-            let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
-                && crate::world::WorldView::from_world(w)
-                    .and_then(|world| world.player(player as usize))
-                    .and_then(|p| p.tech_tree())
-                    .and_then(|tree| w.tech().tree_get(tree.tree_id(), class.map_or(0, |c| c.technology() as i32)))
-                    .and_then(|id| w.tech().node_data(id))
-                    .is_some_and(|data| data.fields.mKind == 4);
-            Some((
-                Coverage {
-                    owner: Owner(e.mUnit),
-                    in_set: crate::app::unit_sets::contains_in(w, t.mUnitSet as u32 as usize, kind as u32),
-                    built,
-                    repairable,
-                    position: if t.mRadius > 0.0 && u.is_complex() { u.location_in(w) } else { [0.; 3] },
-                    planet,
-                    tech_kind4,
-                },
-                player,
-                u.player_in(w).map_or(0, |p| p.id() as i32),
-                point,
-            ))
-        }) else {
-            return false;
+
+        let (player, point) = match source {
+            Some(source) => source,
+            None => {
+                let owner = UnitView::from_world_handle(w, e.mUnit?.raw() as u64)?;
+                let [x, y, _] = owner.location_in(w);
+                (owner.player_in(w)?.id() as i32, ee_base::math::types::Ge2DPoint { x, y })
+            }
         };
-        ae::covers(&mut target, &e, &t, player, other, point)
+        let u = UnitView::from_world_handle(w, unit)?;
+        let class = u.class_in(w);
+        let kind = class.map_or(0, |c| c.unit_type());
+        let built = u.is_complex() && u.is_built();
+        let repairable = e.mKind == ae::EE_AREA_EFFECT_HEALING && built && {
+            let hp = u.hit_points() as i32;
+            hp > 0 && hp < u.stats().map_or(0, |s| s.max_hit_points() as i32)
+        };
+        let planet = match kind {
+            // Only a space dock or turret can use its carrier's planet.
+            0x2d8 | 0x302 => u.complex_unit_in(w).map(|c| c.complex_fields().mPlanetID as i32),
+            _ => None,
+        };
+        let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
+            && crate::world::WorldView::from_world(w)
+                .and_then(|world| world.player(player as usize))
+                .and_then(|p| p.tech_tree())
+                .and_then(|tree| w.tech().tree_get(tree.tree_id(), class.map_or(0, |c| c.technology() as i32)))
+                .and_then(|id| w.tech().node_data(id))
+                .is_some_and(|data| data.fields.mKind == 4);
+        let other = u.player_in(w).map_or(0, |p| p.id() as i32);
+        Some(CoverageCheck {
+            target: Coverage {
+                relation: relation_in(w, player, other),
+                scale: owner_scale(w, e.mUnit),
+                in_set: crate::app::unit_sets::contains_in(w, t.mUnitSet as u32 as usize, kind as u32),
+                built,
+                repairable,
+                position: if t.mRadius > 0.0 && u.is_complex() { u.location_in(w) } else { [0.; 3] },
+                planet,
+                tech_kind4,
+            },
+            player,
+            other,
+            point,
+            effect: e,
+            template: t,
+        })
     }
 
     /// Match the kind even if the live template has no graphic.
@@ -490,12 +532,7 @@ impl AreaRecords {
     /// but an owner without stats has scale zero.
     pub(crate) fn radius_in(&self, world: &crate::World, effect: AreaEffectHandle) -> f32 {
         let fields = self.fields(effect.raw());
-        let scale = fields.mUnit.map_or(1., |owner| {
-            rec::unit_in(world, owner.raw() as u64)
-                .and_then(|u| u.unit.mStats)
-                .and_then(|s| world.upgrade(s.raw_u64()))
-                .map_or(0., |s| s.fields.mAreaEffectScale)
-        });
+        let scale = owner_scale(world, fields.mUnit).unwrap_or(1.);
         self.template(&fields).mRadius * scale
     }
 

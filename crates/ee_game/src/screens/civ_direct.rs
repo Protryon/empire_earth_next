@@ -502,11 +502,6 @@ fn class_upgrade(player: usize, kind: i64) -> usize {
     ee_sim::units::player_upgrades::at(player as u64, kind as i32 as usize) as usize
 }
 
-/// `gWorld.mPlayers[player]->mUnitClassUpgrades[kind]`.
-pub(crate) fn civh_upgrade(player: i32, kind: i64) -> usize {
-    class_upgrade(player_handle(player as i64), kind)
-}
-
 /// `player->mUnitClassUpgrades[kind]` (the civilization capture's).
 pub(crate) fn civc_class_upgrade(player: usize, kind: i64) -> usize {
     class_upgrade(player, kind)
@@ -522,7 +517,7 @@ fn player_tree(player: i32) -> usize {
 pub(crate) fn civh_research(player: i32, kind: i64) {
     use ee_sim::tech::nodes::EeTechTreeOp;
     // SAFETY: the player's live tree
-    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, 0);
+    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, None);
 }
 
 /// `tree->Get(id)` (its handle; 0: none).

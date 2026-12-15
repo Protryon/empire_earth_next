@@ -140,8 +140,46 @@ pub struct Purchases {
     points: u32,
 }
 impl Purchases {
+    fn copy_from(civ: &crate::units::player_civ::EeGameCivFields) -> Self {
+        Self {
+            upgrades: civ.mPurchasedUpgrades.as_slice().to_vec(),
+            points: civ.mAvailablePoints,
+            ..Default::default()
+        }
+    }
+
     fn has(&self, power: i64) -> bool {
         self.powers.contains(&(power as i32))
+    }
+}
+
+/// The player comes from the published roster. Resolve that exact handle
+/// even when a staged game still shares the old game's numbered slots.
+struct ConversionSource(u64);
+impl crate::units::player::PlayerQuery for ConversionSource {
+    type Output = (u64, Option<Purchases>, ClassSummary);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let purchases = world.player_by_handle(player).map(|p| Purchases::copy_from(&p.civilization));
+        let class = crate::units::rec::unit_in(world, self.0)
+            .and_then(|u| world.class(u.unit.mUnitClass?))
+            .map(ClassSummary::read)
+            .unwrap_or_default();
+        (player, purchases, class)
+    }
+}
+
+/// Copy the producing classes in tree order before any queue callbacks.
+struct Producers(u64);
+impl crate::units::player::PlayerQuery for Producers {
+    type Output = (i32, Vec<u32>);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let technology = world.unit_classes().by_handle(self.0).map_or(0, |c| c.fields.mTechnology);
+        let classes = crate::tech::nodes::PlayerTechnology(technology)
+            .read(world, player)
+            .and_then(|node| world.tech().node_data(node))
+            .map(|d| d.unit_classes().to_vec())
+            .unwrap_or_default();
+        (technology, classes)
     }
 }
 
@@ -181,6 +219,7 @@ impl AdaptationGrant {
 /// Construction and ownership changes may submit local input or grant an
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
     fn purchases(&self, player: u64) -> Purchases;
     fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32);
     fn shuffle(&mut self, upgrades: &mut [u32]);
@@ -462,7 +501,6 @@ pub trait UbHost {
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
     fn placement(&self, unit: u64) -> Placement;
-    fn player_at(&self, index: i64) -> u64;
     fn player_id(&self, player: u64) -> u32;
     fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
@@ -472,7 +510,7 @@ pub trait UbHost {
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)>;
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
-    fn production_classes(&self, player: u64, technology: i32) -> Vec<u32>;
+    fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
     fn tech_available(&self, player: u64, technology: i64) -> bool;
@@ -528,10 +566,8 @@ fn upgrade_text(
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
     let note = Note::begin(86);
     note.u(unit).i(player_index).b(conversion);
-    let player = h.player_at(player_index);
-    let mut purchases = h.purchases(player);
+    let (player, mut purchases, mut class) = h.conversion_source(unit, player_index);
     let mut old = 0u64;
-    let mut class = h.unit_class(unit);
     let class_type = class.kind;
     if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
         && purchases.has(CIV_POWER_ADAPTATION)
@@ -797,11 +833,11 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
 /// `EEReplaceQueuedTechnology(player, class, new)`: every living unit of the player whose class makes the class's
 /// technology replaces it in its queue.
 pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u64, new_technology: i64) {
-    let id = h.class(class).technology;
+    let (id, producers) = h.production_classes(player, class);
     // Each successful search visits the entire accumulated list. Keep it
     // local so nested production callbacks cannot clobber this walk.
     let mut units = Vec::new();
-    for unit_type in h.production_classes(player, id) {
+    for unit_type in producers {
         if h.append_units(player, unit_type, &mut units) {
             for &unit in &units {
                 h.replace_research(unit, [id, new_technology as i32]);
@@ -1105,14 +1141,6 @@ pub mod game {
     }
 
     impl Purchases {
-        fn copy_from(civ: &crate::units::player_civ::EeGameCivFields) -> Self {
-            Self {
-                upgrades: civ.mPurchasedUpgrades.as_slice().to_vec(),
-                points: civ.mAvailablePoints,
-                ..Default::default()
-            }
-        }
-
         fn resolve_powers(mut self) -> Self {
             use crate::tech::civ;
             let rules = civ::rules();
@@ -1123,6 +1151,12 @@ pub mod game {
     }
 
     impl<C: FnMut(UnitAction)> ConstructionHost for Game<&mut C> {
+        fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+            use crate::units::player::PlayerQuery;
+            let (player, purchases, class) =
+                ConversionSource(unit).query(crate::units::player_units::Roster::Slot(index as usize));
+            (player, purchases.map(Purchases::resolve_powers).unwrap_or_default(), class)
+        }
         fn purchases(&self, player: u64) -> Purchases {
             crate::units::player_objects::with_player_civ(player, |_, civ| Purchases::copy_from(civ))
                 .map(Purchases::resolve_powers)
@@ -1452,17 +1486,6 @@ pub mod game {
         fn placement(&self, unit: u64) -> Placement {
             crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
         }
-        fn player_at(&self, index: i64) -> u64 {
-            struct Slot(usize);
-            use crate::units::player::PlayerQuery;
-            impl PlayerQuery for Slot {
-                type Output = u64;
-                fn read(self, w: &crate::World, _player: u64) -> u64 {
-                    crate::world::WorldView::from_world(w).and_then(|v| v.player(self.0)).map_or(0, |p| p.handle())
-                }
-            }
-            Slot(index as usize).query(0)
-        }
         fn player_id(&self, player: u64) -> u32 {
             crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
         }
@@ -1529,8 +1552,9 @@ pub mod game {
             })?
         }
 
-        fn production_classes(&self, player: u64, technology: i32) -> Vec<u32> {
-            crate::units::tech_cases::production_classes(player, technology)
+        fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
+            use crate::units::player::PlayerQuery;
+            Producers(class).query(player)
         }
 
         fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {

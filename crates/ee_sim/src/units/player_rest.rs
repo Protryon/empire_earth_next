@@ -647,12 +647,14 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
 
 /// One chain change, also used in pairs to reset camouflage without releasing the arena.
 pub enum CloakChange {
+    Opacity(f32),
     Cloakable(bool),
     Cloaked(bool),
 }
 impl CloakChange {
     pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
+            Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
             Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
         }
@@ -901,7 +903,7 @@ pub mod game {
             });
         }
         fn tech_checksum(&mut self, player: u64) -> u32 {
-            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, 0) as u32
+            to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
         }
         fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
             if let Some((tb, tree)) = tree_for(player) {
@@ -999,7 +1001,7 @@ pub mod game {
             crate::units::uck_dispatch::game::region_membership(class, unit, false);
         }
         fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence(unit, None);
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
             crate::units::cu_view::current_player() == Some(player)
@@ -1058,12 +1060,12 @@ pub mod game {
         }
         fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
             if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, 0);
+                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, None);
             }
         }
         fn apply_saved_tech(&mut self, player: u64, research: bool) {
             if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), 0);
+                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
             }
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {

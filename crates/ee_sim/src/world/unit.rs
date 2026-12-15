@@ -28,6 +28,8 @@ pub enum UnitKey {
     Handle(u64),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
+    /// A building image points to its source unit through the image arena.
+    Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
     SavedOrLegacy(SavedUnitId),
 }
@@ -56,6 +58,7 @@ impl UnitKey {
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
                 if let Some(id) = units.id_by_saved(saved) {
@@ -878,6 +881,24 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn image_selection_checks_the_image_generation_and_the_source_unit() {
+        use crate::units::obj_fields::DoppelgangerObj;
+        use crate::units::player_objects::UnitPtrHandle;
+        let mut world = crate::World::new();
+        let (unit, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut image = DoppelgangerObj::default();
+        image.base.mUnit = UnitPtrHandle::from_raw(handle as usize);
+        let id = world.register_doppelganger(image);
+        let key = UnitKey::Doppelganger(id);
+        assert_eq!(key.resolve(&world).unwrap().0, unit);
+        let old = world.remove_doppelganger(id).unwrap();
+        let replacement = world.register_doppelganger(old);
+        assert!(key.resolve(&world).is_none());
+        world.units_mut().remove(unit);
+        assert!(UnitKey::Doppelganger(replacement).resolve(&world).is_none());
+    }
 
     #[test]
     fn resource_users_count_as_the_cpp_map_did() {

@@ -332,3 +332,34 @@ fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count()
     assert!(scan.finished());
     assert!(scan.next_in(&world, handle).is_none());
 }
+
+#[test]
+fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state() {
+    use crate::ids::ClassId;
+    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::world::{Unit, UnitClass};
+    let mut w = crate::World::new();
+    let mut host = UnitClass::new();
+    host.fields.mMaxVelocity = 8.;
+    let dispatch = w.unit_classes_mut().insert(ClassId::new(7), host);
+    let mut farm = UnitClass::new();
+    farm.fields.mUnitType = 0x33a;
+    w.unit_classes_mut().insert(ClassId::new(6), farm);
+    let mut fallow = UnitClass::new();
+    fallow.links.mModel = GraphicObjectHandle::from_raw(81);
+    w.unit_classes_mut().insert(ClassId::new(0x33b), fallow);
+    let mut u = Unit::new(true);
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mUnitClass = Some(ClassId::new(6));
+    u.complex.mIsFoundation = true;
+    u.complex.mAnimation = 3;
+    let snapshot = AnimationSnapshot::read(&w, Some(&u), dispatch, Some(10));
+    assert_eq!(snapshot.model, None);
+    assert_eq!(snapshot.fallback_model, 81);
+    let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
+    u.complex.mAnimation = 4;
+    u.complex.mAnimationTime = 92;
+    AnimationSnapshot::read(&w, Some(&u), dispatch, Some(21)).complete_late(&mut input);
+    assert!(input.foundation);
+    assert_eq!((input.state, input.time, input.tick_ms, input.max_velocity), (3, 92, 21, 8.));
+}

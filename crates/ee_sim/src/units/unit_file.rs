@@ -8,7 +8,7 @@ use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
 use crate::units::player_save::SaveCtx;
-use crate::units::rec::{with_unit, with_unit_mut};
+use crate::units::rec::with_unit;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
@@ -188,7 +188,7 @@ impl Writer for Context {
 }
 impl Restore for Context {
     fn edit(&mut self, edit: UnitEdit) {
-        self.update(|u| edit.apply(u))
+        RecordEdit::Unit(edit).commit(self.unit);
     }
     fn turrets(&self) -> Vec<f32> {
         with_unit(self.unit, |u| {
@@ -203,9 +203,6 @@ impl Restore for Context {
 }
 
 impl Loader for Context {
-    fn update(&mut self, f: impl FnOnce(&mut crate::world::Unit)) {
-        with_unit_mut(self.unit, f);
-    }
     fn launcher_class(&mut self, index: u32) {
         RecordEdit::LauncherClass(index).commit(self.unit);
     }
@@ -295,19 +292,7 @@ impl Loader for Context {
         let mut r = load_queues(self, |ctx, index| {
             let unit = ctx.unit;
             let file = ctx.file.as_ptr();
-            // Take the owned queue before the first file callback. A save may
-            // contain more queues than the unit's class supplies.
-            let mut queued = None;
-            ctx.update(|u| {
-                if (index as usize) < u.goal_queues().len() {
-                    let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };
-                    queued = Some(match u.owned_goal_queue_mut(index as usize) {
-                        Some(slot) => std::mem::replace(slot, empty),
-                        None => empty,
-                    });
-                }
-            });
-            let Some(mut q) = queued else {
+            let Some(mut q) = TakeSavedQueue(index as usize).commit(unit) else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
                 return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
             };

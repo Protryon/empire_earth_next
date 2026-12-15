@@ -155,11 +155,6 @@ pub enum UnitEdit {
     Height(f32),
     /// Aircraft assign height unconditionally, including the sign of zero.
     FlightHeight(f32),
-    GateDirection(u32),
-    GateAppearance {
-        tinted: bool,
-        direction: u32,
-    },
     ExitingUnit(i32),
     Facing(u32),
     Tinted(bool),
@@ -394,16 +389,6 @@ impl UnitEdit {
             Self::Height(height) if c.mHeight != height => c.mHeight = height,
             Self::Height(_) => {}
             Self::FlightHeight(height) => c.mHeight = height,
-            Self::GateDirection(direction) => c.mGateDirection = direction,
-            Self::GateAppearance { tinted, direction } => {
-                if tinted && c.mIsTinted {
-                    return Some(());
-                }
-                let component = if tinted { 0. } else { 1. };
-                c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
-                c.mIsTinted = tinted;
-                c.mGateDirection = direction;
-            }
             Self::ExitingUnit(id) => c.mExitingUnitID = id,
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
@@ -525,9 +510,7 @@ impl GarrisonScan {
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
-        // Graphics lookups can re-enter the simulation. Copy the clock inputs first.
-        let snapshot = crate::units::uc_anim::AnimationSnapshot::sample(class, unit);
-        crate::units::rec::with_graphic_fields(snapshot.model?, |g| snapshot.input(g))
+        crate::units::uc_anim::AnimationSnapshot::for_tick(class, unit)
     }
     fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
@@ -750,6 +733,10 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected turret read for unit {unit}")
+    }
+    fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
+        let frame = self.animation_frame(unit);
+        (self.animation_state(unit) == index && advanced && !self.animation_paused(unit)).then_some(frame)
     }
     fn attack_frame_set(&mut self, unit: u64) -> u32 {
         #[cfg(not(test))]
@@ -1724,6 +1711,13 @@ pub(crate) mod game {
     }
 
     impl UcHost for Game {
+        fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
+            let (frame, state, paused) = crate::units::rec::with_unit(unit, |u| {
+                (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused)
+            })
+            .unwrap_or_default();
+            (state == index && advanced && !paused).then_some(frame)
+        }
         fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
             crate::units::uc_rest::inverse_max_velocity(self, unit)
         }

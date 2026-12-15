@@ -325,6 +325,7 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 
 #[test]
 fn health_is_resolved_only_for_phases_that_consume_it() {
+    let token = &ee_sim::world::WorldRead::begin();
     use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
@@ -343,9 +344,9 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
         (kind::TRACER_BEAM, 0, 0),
     ] {
         rec(e).kind = k;
-        assert_eq!(facts(e, EeGfxEffect3DOp::SetUp).unit_hit_points, setup_hp);
-        assert_eq!(facts(e, EeGfxEffect3DOp::Queue).unit_hit_points, queue_hp);
-        assert_eq!(facts(e, EeGfxEffect3DOp::Step).unit_hit_points, 37);
+        assert_eq!(facts(token, e, EeGfxEffect3DOp::SetUp).unit_hit_points, setup_hp);
+        assert_eq!(facts(token, e, EeGfxEffect3DOp::Queue).unit_hit_points, queue_hp);
+        assert_eq!(facts(token, e, EeGfxEffect3DOp::Step).unit_hit_points, 37);
     }
     head(e).unit = 0;
     head(e).unit_id = None;
@@ -358,26 +359,27 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
 
 #[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
+    let token = &ee_sim::world::WorldRead::begin();
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
     rec(e).local_only = true;
     rec(e).player = 1;
-    assert_eq!(ee_gfx_effect_base_queue(e, false), 10, "a different viewer");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, false), 10, "a different viewer");
     rec(e).player = 0;
-    assert_eq!(ee_gfx_effect_base_queue(e, false), 0);
+    assert_eq!(ee_gfx_effect_base_queue(token, e, false), 0);
     rec(e).local_only = false;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     rec(e).transformation = t;
-    assert_eq!(ee_gfx_effect_base_queue(e, true), 0);
+    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 0);
     *TILES.lock().unwrap() = 0;
-    assert_eq!(ee_gfx_effect_base_queue(e, true), 10, "an unseen tile without a free camera");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "an unseen tile without a free camera");
     *TILES.lock().unwrap() = 1;
     rec(e).bounding_radius = 200.0;
-    assert_eq!(ee_gfx_effect_base_queue(e, true), 10, "out of view");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "out of view");
     rec(e).transformation.m[0][3] = -3.0;
-    assert_eq!(ee_gfx_effect_base_queue(e, true), 10, "off the map");
+    assert_eq!(ee_gfx_effect_base_queue(token, e, true), 10, "off the map");
     // SAFETY: the last reference
     unsafe { ee_gfx_effect_release(e) };
 }
@@ -405,13 +407,14 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 
 #[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
+    let token = &ee_sim::world::WorldRead::begin();
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, kind::TRACER_BEAM);
     head(e).unit = 3;
     head(e).unit_is_saved_id = true;
     head(e).target = 5;
-    assert_eq!(ee_gfx_effect_repair(e), 0);
+    assert_eq!(ee_gfx_effect_repair(token, e), 0);
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
     assert_eq!(head(e).unit_id, Some(UnitId::from_parts(0x1003, 3)));
     assert_eq!(head(e).target_id, Some(UnitId::from_parts(0x1005, 3)));
@@ -420,7 +423,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     ee_gfx_effect_begin(f, kind::TRACER_BEAM);
     head(f).unit = 7;
     head(f).target = NO_TARGET_SAVED;
-    assert_eq!(ee_gfx_effect_repair(f), REMOVE, "its unit is gone");
+    assert_eq!(ee_gfx_effect_repair(token, f), REMOVE, "its unit is gone");
     assert_eq!(head(f).target, 0);
     for x in [e, f] {
         // SAFETY: the last reference
@@ -503,6 +506,7 @@ fn file(b: &mut Bytes) -> EeGfxEffectFile {
 
 #[test]
 fn a_2d_effect_saves_and_loads_its_parts() {
+    let token = &ee_sim::world::WorldRead::begin();
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);
@@ -521,10 +525,10 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let mut bytes = Bytes { data: Vec::new(), at: 0 };
     let f = file(&mut bytes);
     // SAFETY: a live effect; the test's file
-    assert_eq!(unsafe { ee_gfx_effect_save(e, &f, 0, 0x100) }, 0);
+    assert_eq!(unsafe { ee_gfx_effect_save(token, e, &f, 0, 0x100) }, 0);
     let copy = crate::gfx::ffi_manager::ee_gfx_effect_new_loaded(kind::EXPLOSION as u32);
     // SAFETY: the copy; the test's file
-    assert_eq!(unsafe { ee_gfx_effect_load(copy, &f, 0, 0x100) }, 0);
+    assert_eq!(unsafe { ee_gfx_effect_load(token, copy, &f, 0, 0x100) }, 0);
     assert!(!bytes.data.is_empty() && bytes.at == bytes.data.len(), "every byte read back");
     assert_eq!(rec(copy).handle, 12);
     assert!(head(copy).unit_is_saved_id);
@@ -546,15 +550,16 @@ fn a_2d_effect_saves_and_loads_its_parts() {
 
 #[test]
 fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_their_references() {
+    let token = &ee_sim::world::WorldRead::begin();
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     let f = ee_gfx_effect_new();
     for x in [e, f] {
         ee_gfx_effect_begin(x, 0x24);
     }
-    queue_push(1, 0x300, e);
-    queue_push(1, 0x100, f);
-    queue_push(1, 0x300, f);
+    queue_push(token, 1, 0x300, e);
+    queue_push(token, 1, 0x100, f);
+    queue_push(token, 1, 0x300, f);
     ee_gfx_effect_reference(e);
     ee_gfx_effect_reference(f);
     ee_gfx_effect_reference(f);
@@ -580,6 +585,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
 
 #[test]
 fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
+    let token = &ee_sim::world::WorldRead::begin();
     let (_l, g, o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_attach(e, 0, g.0 as u64, kind::EXPLOSION, false);
@@ -593,7 +599,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
         time: 0.25,
         done: false,
     });
-    queue_push(4, 0x500, e);
+    queue_push(token, 4, 0x500, e);
     ee_gfx_effect_reference(e);
 
     // Mutate live effect state as physics `Step` does concurrently with Pass 2/3 draw.

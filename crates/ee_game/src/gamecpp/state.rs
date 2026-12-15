@@ -304,7 +304,9 @@ pub fn ee_gamecpp_state_repair_restorables(_st: *mut c_void) {
                 // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
                 let rust =
                     *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(m as usize, 0);
-                ee_render::gfx::ffi_manager::ee_gfx_manager_repair(rust);
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::ffi_manager::ee_gfx_manager_repair(scope.token(), rust)
+                });
             }
             Restorable::Environment(m) => {
                 super::weather::ee_gamecpp_env_repair(m as *mut c_void);

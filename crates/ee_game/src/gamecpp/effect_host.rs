@@ -67,11 +67,6 @@ const FX_SURFACE_SYSTEM_MEMORY: u32 = 4;
 
 // ---- reads
 
-/// The effect of an answer's context (the call's `EeGfxEffectAsk`).
-fn eff(ask: *mut c_void) -> EffectPtr {
-    super::records::at_head_mut::<EeGfxEffectAsk>(ask as P, 0).effect
-}
-
 /// The effect's head, read or written in place (no C++ call while it is held).
 fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     super::records::at_head_mut(e as P, 0)
@@ -246,8 +241,8 @@ fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 // ---- the 3D kinds' answers (EeGfxEffectAnswers3D)
 
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
-pub fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool) {
-    let e = eff(ask);
+pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool) {
+    let e = ask.effect;
     let cx = unit_complex(head(e).unit as P);
     let at = position(&cx_location(cx));
     let (object, sound) = (head(e).graphic_object as P, head(e).sound);
@@ -256,8 +251,8 @@ pub fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool
 }
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
-pub fn ee_gamecpp_fx_wall_gate_posts(ask: *mut c_void, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool {
-    let cx = unit_complex(head(eff(ask)).unit as P);
+pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool {
+    let cx = unit_complex(head(ask.effect).unit as P);
     let class = super::records::unit_class(cx);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return false;
@@ -272,8 +267,8 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: *mut c_void, first: *mut Ge3DPoint, se
 }
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
-pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -> bool {
-    let cx = unit_complex(head(eff(ask)).unit as P);
+pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool {
+    let cx = unit_complex(head(ask.effect).unit as P);
     let owner = player_id(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize);
     let mut found = false;
     let (_, units) = ee_sim::units::uu_ffi::units_on_tile(x, y);
@@ -300,8 +295,12 @@ pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -
 /// 3x3, following the terrain, coloured by terrain and lighting and blended into textures\Volcano.png near the centre,
 /// and the cone heights from the image's alpha (ee_gfx volcano.rs); the model made and referenced, placed at its
 /// centre, the bounding radius to the cone's top, the texture. The model is built in Rust (the renderer's table).
-pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points_slice: &mut [Ge3DPoint], heights_slice: &mut [f32]) -> i32 {
-    let e = eff(ask);
+pub fn ee_gamecpp_fx_volcano_build(
+    ask: &EeGfxEffectAsk,
+    points_slice: &mut [Ge3DPoint],
+    heights_slice: &mut [f32],
+) -> i32 {
+    let e = ask.effect;
     let record = head(e).record;
     let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
     // SAFETY: the effect's record
@@ -402,8 +401,8 @@ pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
 }
 
 /// The farm's drop site: the first drop site's tile.
-pub fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) -> bool {
-    let cx = unit_complex(head(eff(ask)).unit as P);
+pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool {
+    let cx = unit_complex(head(ask.effect).unit as P);
     let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites(cx as u64);
     if !found {
         return false;
@@ -417,34 +416,16 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) 
 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
 /// everything).
-pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
-    let unit = head(eff(ask)).unit as P;
-    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let mut d: P = 0;
-    let tile = super::records::unit_tile(unit);
-    if tile != 0 {
-        d = ee_sim::units::dm_body::get_doppelganger(
-            &mut ee_sim::units::dm_body::game::Game::default(),
-            super::records::unit_tile(unit) as u64,
-            unit as u64,
-            player_id(current) as i64,
-        ) as P;
-    }
-    // SAFETY: the current player's record
-    let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
-    // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
-    if let Some(d) = ee_sim::units::obj_fields::doppelganger_id(d as u64) {
-        if !crate::sim_world::shared().camera.free() && !sees_all {
-            return if crate::gamecpp::records::dop::is_built(d) { 1 } else { 0 };
-        }
-    }
-    -1
+pub fn ee_gamecpp_fx_farm_doppelganger(ask: &EeGfxEffectAsk) -> i32 {
+    let unit = head(ask.effect).unit as P;
+    super::records::read_unit(super::records::UnitKey::Handle(unit), ee_sim::units::dm_body::remembered_built)
+        .map_or(-1, i32::from)
 }
 
 /// The farm's draw opacity (Fn23CEE2).
-pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
+pub fn ee_gamecpp_fx_farm_opacity(ask: &EeGfxEffectAsk, opacity: f32) -> f32 {
     let mut o = opacity;
-    let key = super::records::UnitKey::Handle(head(eff(ask)).unit as P);
+    let key = super::records::UnitKey::Handle(head(ask.effect).unit as P);
     let appearance = super::records::read_unit(key, |world, unit| {
         let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
         Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
@@ -462,8 +443,8 @@ pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
 /// (1 or 2), both levels.
-pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
-    let e = eff(ask);
+pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32) {
+    let e = ask.effect;
     // SAFETY: the effect's record
     let ids = rec(e).storm.sounds;
     if start {
@@ -511,8 +492,8 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
 }
 
 /// The emitter's animation sound at its place (its graphic effect's object, if any).
-pub fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const Ge3DPoint, first: bool) {
-    let e = eff(ask);
+pub fn ee_gamecpp_fx_emitter_sound(ask: &EeGfxEffectAsk, location: *const Ge3DPoint, first: bool) {
+    let e = ask.effect;
     let object = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
     if object != 0 {
         let at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
@@ -526,8 +507,8 @@ pub fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const Ge3DPoint,
 /// The goal a state-0 confirmation shows: the last goal of the unit's goal queue as a location goal (on the tile at
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
-pub fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
-    let unit = head(eff(ask)).unit as P;
+pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
+    let unit = head(ask.effect).unit as P;
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
@@ -565,22 +546,22 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i32, ty: i32
 
 /// The kept object's (`part0`: the first part's) animation sound for the frame at the location, kept as the effect's
 /// (EEE2DImpact::Step and SetSound, 0xe166b / 0xe17ed).
-pub fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
-    let e = eff(ask);
+pub fn ee_gamecpp_fx_part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32, changed: bool, part0: bool) {
+    let e = ask.effect;
     let object = if part0 { ee_gfx_effect_part_object(e, 0) as P } else { head(e).graphic_object as P };
     let node = play_animation_sound(&at, object, head(e).sound, frame, changed);
     keep_sound(e, node);
 }
 
 /// The unit's area effects count set (`FnE123D` at 0).
-pub fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
-    let cx = unit_complex(head(eff(ask)).unit as P);
+pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
+    let cx = unit_complex(head(ask.effect).unit as P);
     with_unit_mut(cx, |unit| unit.complex.mNumAreaEffects = count as u32);
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
-pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
-    let cx = unit_complex(head(eff(ask)).unit as P);
+pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
+    let cx = unit_complex(head(ask.effect).unit as P);
     let kind = class_fields(unit_class(cx)).mUnitType;
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup.raw();
     let has = |kind: i64| {
@@ -606,10 +587,10 @@ pub fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint {
 }
 
 /// The glow's area: the visible terrain's bottom left and size, the unit's tile.
-pub fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
+pub fn ee_gamecpp_fx_glow_area(ask: &EeGfxEffectAsk) -> EeGfxGlowArea {
     let (x, y) = super::gfxops_direct::visible_rect(false);
     let (w, ht) = super::gfxops_direct::visible_rect(true);
-    let unit = head(eff(ask)).unit as P;
+    let unit = head(ask.effect).unit as P;
     let (tile_x, tile_y) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
     EeGfxGlowArea { x: x as u32, y: y as u32, width: w as u32, height: ht as u32, tile_x, tile_y }
 }

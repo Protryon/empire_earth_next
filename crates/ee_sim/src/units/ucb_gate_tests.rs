@@ -88,9 +88,11 @@ impl GateHost for Mock {
     fn command(&mut self, _: u64) -> u32 {
         15002
     }
-    fn built_alive(&mut self, u: u64) -> bool {
-        self.checked.push(u);
-        self.dead != Some(u)
+    fn all_built_alive(&mut self, units: &[u64]) -> bool {
+        units.iter().all(|&u| {
+            self.checked.push(u);
+            self.dead != Some(u)
+        })
     }
     fn tile(&mut self, _: u64) -> [i32; 2] {
         self.at
@@ -106,8 +108,8 @@ impl GateHost for Mock {
     fn occupants(&mut self, _: [i32; 2]) -> Vec<u64> {
         self.occupants.clone()
     }
-    fn highlighted(&mut self, u: u64) -> Option<u32> {
-        (u == 8).then_some(3)
+    fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
+        self.occupants(tile).into_iter().find_map(|u| (u == 8).then_some(3))
     }
     fn targetable(&mut self, u: u64) -> bool {
         u == 8
@@ -307,4 +309,26 @@ fn a_space_building_arrives_on_its_waypoint_tile() {
     h.at = [0, 0];
     assert!(space_arrived(&mut h, 1, 2, 0.05));
     assert!(!space_arrived(&mut h, 1, 2, 1.0));
+}
+
+#[test]
+fn highlighting_follows_the_link_but_turning_updates_the_addressed_piece() {
+    use crate::units::step::UnitStep;
+    let mut w = crate::World::new();
+    let (child, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut source = Box::new(crate::world::Unit::new(false));
+    source.unit.mComplexUnit = Some(child);
+    let (parent, handle) = w.units_mut().insert(source, false);
+    for edit in [WallFacing::Highlight(3), WallFacing::Highlight(2), WallFacing::Turned(4)] {
+        edit.apply(UnitStep::new(&mut w, handle, false)).unwrap();
+    }
+    assert_eq!(w.units().get(parent).unwrap().complex.mGateDirection, 4);
+    assert_eq!(w.units().get(child).unwrap().complex.mGateDirection, 3);
+    WallFacing::Clear.apply(UnitStep::new(&mut w, handle, false)).unwrap();
+    assert!(!w.units().get(child).unwrap().complex.mIsTinted);
+    assert_eq!(w.units().get(child).unwrap().complex.mGateDirection, 0);
+    w.units_mut().remove(child).unwrap();
+    let (next, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    assert_eq!(WallFacing::Highlight(3).apply(UnitStep::new(&mut w, handle, false)), None);
+    assert!(!w.units().get(next).unwrap().complex.mIsTinted);
 }

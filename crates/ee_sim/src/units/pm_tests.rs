@@ -196,12 +196,15 @@ impl PmHost for World {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         self.u(obj).location = *t;
     }
-    fn set_scale(&mut self, _obj: u64, _s: f32) {}
+    fn carrier_scale(&mut self, _obj: u64, _z: f32, _animal: bool) {}
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
         self.u(obj).angular
     }
-    fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        self.u(obj).angular = o;
+    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
+        self.u(obj).angular = rate;
+        if let Some(o) = facing {
+            self.u(obj).orientation = o;
+        }
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         self.u(obj).orientation
@@ -1026,4 +1029,31 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
     assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
+}
+
+#[test]
+fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_resetting_bank() {
+    use crate::units::step::UnitStep;
+    let mut w = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut c = crate::world::UnitClass::new();
+    c.fields.mAirTrafficType = 2;
+    c.fields.mCruiseAltitude = 10.;
+    w.unit_classes_mut().insert(class, c);
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mScale = 4.;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+    u.unit.mUnitClass = Some(class);
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, obj) = w.units_mut().insert(u, true);
+    for (z, animal, expected) in [(5., true, 3.), (-5., false, 2.), (-5., true, 1.), (20., false, 4.)] {
+        UnitStep::new(&mut w, obj, false).scale_on_carrier(z, animal);
+        assert_eq!(w.units().get(id).unwrap().physical_model.scale, expected);
+    }
+    let facing = GeOrientation { yaw: 1., pitch: 2., roll: 3. };
+    UnitStep::new(&mut w, obj, false).steer(GeOrientation::default(), Some(facing));
+    UnitStep::new(&mut w, obj, false).steer(facing, None);
+    let cx = &w.units().get(id).unwrap().complex;
+    assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 2.));
 }

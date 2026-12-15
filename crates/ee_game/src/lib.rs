@@ -110,7 +110,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
-        effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
+        effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
         after_load: physics::after_load_sim,
         after_load_world: physics::after_load_world_rust,
         msg_group_command: |group, target, player_id, command, queue| {

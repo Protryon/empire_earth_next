@@ -391,10 +391,7 @@ fn base(u: &mut ActionReads<'_>) {
                 u.next_part_action(ACTION_UNIT_ROTTING);
             }
         }
-        ACTION_FADING_OUT_IN_SPACE => {
-            u.cloak_chain();
-            u.opaque_chain();
-        }
+        ACTION_FADING_OUT_IN_SPACE => u.begin_space_fade(),
         ACTION_KILL_SILENTLY => {
             u.kill(false);
         }

@@ -104,28 +104,10 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u64 {
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
 /// looks up `player->mUnitClassUpgrades[unit_type]` (if in bounds) and calls `EEUnitClassUpgrade::Media`.
 pub fn player_class_media(player: u64, unit_type: i32, media_op: crate::units::upgrade_media::Request) {
-    let idx = unit_type as u32 as usize;
-    let upg = crate::units::player_upgrades::at(player, idx);
-    if upg != 0 {
-        crate::units::upgrade_media::game::player_media(upg, player, media_op);
-    }
+    crate::units::upgrade_media::game::player_slot(player, unit_type as u32 as usize, media_op);
 }
 
-/// Resolve the player, class and corresponding upgrade before calling the media host.
-fn unit_class_media(unit: u64, media_op: crate::units::upgrade_media::Request) {
-    let Some((player, upgrade)) = with_unit_and_class(unit, |w, u, cls| {
-        let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-        let ty = cls.map_or(0, |c| c.fields.mUnitType as usize);
-        let upgrade = w.player_by_handle(player)?.objects.upgrades.get(ty).copied()?;
-        Some((player, upgrade))
-    })
-    .flatten() else {
-        return;
-    };
-    if upgrade != 0 {
-        crate::units::upgrade_media::game::player_media(upgrade, player, media_op);
-    }
-}
+use crate::units::upgrade_media::game::unit_class_media;
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
 pub(crate) fn is_space_map() -> bool {
@@ -475,20 +457,12 @@ fn affecting_item(unit: u64, index: usize) -> crate::ids::AreaEffectHandle {
     with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[index]).expect("live effect owner")
 }
 
-/// Place or remove one unit in the active influence table. The table belongs
-/// to the simulation thread and no World borrow spans the influence lookup.
-pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
+/// Mutate only after the influence lookup releases the World and table view.
+pub(super) fn update_influence(unit: u64, change: crate::cp::influence::InfluenceChange) {
     use crate::world::unit_arrays::mut_at;
-    let pending = crate::world::game_hooks::try_with_world(|world| {
-        let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;
-        let tile = position.unwrap_or_else(|| {
-            crate::units::rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
-        });
-        Some((std::ptr::from_ref(table) as usize, tile))
-    });
-    if let Some((table, (x, y))) = pending.flatten() {
+    if let Some((table, movement)) = change.prepare(unit) {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
-        crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table) }, position.is_some(), unit, x, y);
+        movement.apply(unsafe { mut_at(table) });
     }
 }
 

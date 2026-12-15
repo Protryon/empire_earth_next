@@ -226,25 +226,39 @@ fn host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
     crate::world::game_hooks::tech_host()
 }
 
+fn walk_inputs(node: TechNodeId, research: bool, raw: usize) -> Option<(TechTreeId, crate::tech::nodes::WalkActor)> {
+    store::with(|store, world| {
+        let tree = store.fields(node).mTree?;
+        let researcher = if research { crate::units::rec::unit_id_in(world, raw as u64) } else { None };
+        Some((tree, crate::tech::nodes::WalkActor { researcher, player: if research { 0 } else { raw } }))
+    })
+}
+
 /// `node->Walk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let Some(tid) = with_node(n, |nf| nf.mTree) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_node(f, op, tid, n, a, b, unit)
+    let Some((tid, actor)) = walk_inputs(n, op == crate::tech::nodes::EeTechNodeOp::Research, unit) else { return 0 };
+    crate::tech::nodes::ee_tech_walk_node(f, op, tid, n, a, b, actor)
 }
 
 /// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let Some(tid) = with_node(e, |nf| nf.mTree) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_epoch(f, op, tid, e, a, b, unit)
+    let Some((tid, actor)) = walk_inputs(e, op == crate::tech::nodes::EeTechEpochOp::Research, unit) else { return 0 };
+    crate::tech::nodes::ee_tech_walk_epoch(f, op, tid, e, a, b, actor)
 }
 
 /// `tree->Walk(op, a, b, unit)`.
-pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: usize) -> i32 {
+pub fn walk_tree(
+    t: usize,
+    op: crate::tech::nodes::EeTechTreeOp,
+    a: i32,
+    b: i32,
+    unit: Option<crate::ids::UnitId>,
+) -> i32 {
     let Some(f) = host() else { return 0 };
     let Some(tid) = TechTreeId::from_raw(t as u64) else { return 0 };
-    crate::tech::nodes::ee_tech_walk_tree(f, op, tid, a, b, crate::units::rec::unit_id(unit as u64))
+    crate::tech::nodes::ee_tech_walk_tree(f, op, tid, a, b, unit)
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.

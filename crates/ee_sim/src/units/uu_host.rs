@@ -59,7 +59,7 @@ pub struct Game;
 
 impl UuHost for Game {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
-        crate::world::game_hooks::with_world(|mut world| read(&mut world))
+        super::uu_cases::read_records(|view| read(view))
     }
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
@@ -330,9 +330,6 @@ impl UuHost for Game {
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
         uu_world_ops::path_area_id(&mut Ops, x, y)
-    }
-    fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2] {
-        uu_world_ops::gate_ends(&mut Ops, gate)
     }
     fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
         with_unit_mut(unit, |u| u.complex.mLaunchYaw = yaw);

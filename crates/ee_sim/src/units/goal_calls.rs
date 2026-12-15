@@ -217,7 +217,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -
         11 => GoalKind::Calamity(calamity::EMPTY),
         10 => GoalKind::Explore(Default::default()),
         6 => GoalKind::Gather(gather::Gather::empty()),
-        7 | 12 => GoalKind::Load(load::Load::empty(kind)),
+        7 | 12 => GoalKind::Load(load::Load::empty(kind).into()),
         1 => GoalKind::Location(Default::default()),
         9 if registered => {
             GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut())))

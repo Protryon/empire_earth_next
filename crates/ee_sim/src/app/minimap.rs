@@ -619,7 +619,16 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn read(world: &crate::World, unit: &crate::world::Unit, dot: Dot) -> Option<Self> {
-        let class = &world.class(unit.unit.mUnitClass?)?.fields;
+        Self::from_class(world, unit, world.class(unit.unit.mUnitClass?)?, dot)
+    }
+
+    fn from_class(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+        dot: Dot,
+    ) -> Option<Self> {
+        let class = &class.fields;
         let complex = unit.unit.mComplexUnit.and_then(|id| world.units().get(id));
         let mut item = EeAppMiniMapItem {
             shown: class.mMiniMapColor != MM_NO_COLOR,
@@ -727,25 +736,27 @@ pub mod live {
         RemoveAt([i32; 2]),
     }
 
-    /// Read the dot, the owner and its position under one World borrow.
-    /// A building may be added at a different unit's tile.
+    /// A building may be drawn at a different unit's tile. Resolve its
+    /// image, source class and placement together before entering the renderer.
     fn item(handle: u64, building: Option<(Building, bool)>) -> Option<(EeAppMiniMapItem, [i32; 2])> {
-        let (snapshot, at) = crate::world::game_hooks::with_world(|world| {
-            let (unit, dot, at) = if let Some((change, wall)) = building {
-                let id = crate::units::obj_fields::doppelganger_id(handle)?;
-                let at = match change {
-                    Building::AddAt(source) => {
-                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
-                    }
-                    Building::RemoveAt(at) => at,
-                };
-                (world.doppelganger(id)?.base.mUnit.raw() as u64, Dot::Building(Some(wall)), at)
-            } else {
-                (handle, Dot::Unit, [0, 0])
+        use crate::units::rec::{with_unit_and_class, UnitKey};
+        let (key, dot, site) = match building {
+            Some((change, wall)) => {
+                let image = crate::units::obj_fields::doppelganger_id(handle)?;
+                (UnitKey::Doppelganger(image), Dot::Building(Some(wall)), Some(change))
+            }
+            None => (UnitKey::Handle(handle), Dot::Unit, None),
+        };
+        let (snapshot, at) = with_unit_and_class(key, |world, unit, class| {
+            let at = match site {
+                Some(Building::AddAt(source)) => {
+                    world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                }
+                Some(Building::RemoveAt(at)) => at,
+                None => [0, 0],
             };
-            let snapshot = Snapshot::read(world, world.units().get_by_handle(unit)?, dot)?;
-            Some((snapshot, at))
-        })?;
+            Some((Snapshot::from_class(world, unit, class?, dot)?, at))
+        })??;
         Some((snapshot.finish(), at))
     }
 

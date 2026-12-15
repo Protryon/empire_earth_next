@@ -308,14 +308,28 @@ fn the_class_table_releases() {
 
 #[test]
 fn only_the_final_unit_sets_the_time() {
-    let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
-        mNumUnits: 2,
-        mLastUnitGoneTime: 5,
-        ..Default::default()
-    };
-    record_removal(&mut fields, || panic!("another unit is still alive"));
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(3);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(id);
+    let (first, handle) = world.units_mut().insert(unit, false);
+    unit_removed(&mut world, handle, || panic!("class slot missing"));
+
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mNumUnits = 2;
+    class.fields.mLastUnitGoneTime = 5;
+    world.unit_classes_mut().insert(id, class);
+    unit_removed(&mut world, handle, || panic!("another unit is still alive"));
+    let fields = &world.class(id).unwrap().fields;
     assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (1, 5));
-    record_removal(&mut fields, || 1234);
+
+    let mut last = Box::new(crate::world::Unit::new(true));
+    last.unit.mUnitClass = Some(id);
+    let (_, second) = world.units_mut().insert(last, false);
+    world.units_mut().remove(first);
+    unit_removed(&mut world, handle, || panic!("removed unit"));
+    unit_removed(&mut world, second, || 1234);
+    let fields = &world.class(id).unwrap().fields;
     assert_eq!((fields.mNumUnits, fields.mLastUnitGoneTime), (0, 1234));
 }
 
@@ -471,11 +485,11 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         (w.register_unplaced_player(p), handle, fields)
     });
     let mut h = Mock::default();
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, _| {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let u = world.upgrade_mut(upgrade).unwrap();
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
-    })
-    .unwrap();
+    });
     let mut cursor = UpgradeCursor::default();
     let (before, after) = refresh_upgrade(&mut h, player, &mut cursor).unwrap();
     assert_eq!(before.hit_points, 42);

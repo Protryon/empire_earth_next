@@ -3,6 +3,7 @@
 //! its goal or its command, so no script or World borrow survives a callback.
 //! Trigger times use wrapping 32-bit arithmetic.
 
+use crate::ids::ActionHandle;
 use crate::units::step::UnitStep;
 use crate::units::store::EeUnitRecord;
 
@@ -118,9 +119,9 @@ impl UnitStep<'_> {
     /// Keep the command handle together with its recorded state. The latter
     /// can disagree with the current unit, so the script always follows the
     /// live handle while the decision uses the reconciled command type.
-    fn read_ai(self, previous_id: Option<u32>, time: i64) -> StepRead {
+    fn read_ai(&mut self, previous_id: Option<u32>, time: i64) -> StepRead {
         let object = self.handle;
-        let world = self.world;
+        let world = &mut *self.world;
         let (mut unit, command, class, goal) = self
             .key
             .and_then(|key| crate::world::UnitView::from_world_id(world, key))
@@ -197,7 +198,8 @@ impl UnitStep<'_> {
 /// Unit-level operations used around trigger evaluation. Reads returning an
 /// owned snapshot release the world before any action or class callback.
 trait StepSource {
-    fn live_unit(&self) -> Option<u64>;
+    fn next_trigger(&mut self, id: u32, action: ActionHandle, index: u32) -> TriggerRead;
+    fn resume_step(&mut self, object: u64, id: u32) -> StepRead;
     fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead;
     fn note(&mut self, note: AiNote);
     fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64;
@@ -205,7 +207,7 @@ trait StepSource {
     fn action_changed(&mut self);
     fn drop_finished_goals(&mut self);
     fn update_camouflage(&mut self, action: u64);
-    fn set_command(&mut self, action: u64);
+    fn change_command(&mut self, action: u64);
     fn set_next_trigger_time(&mut self, time: u32);
 }
 
@@ -228,6 +230,12 @@ pub trait AIHost {
     /// the unit's state now (the record's, re-read; the store's lock not held after it returns)
     fn state(&mut self) -> (EeUnitsAIState, u64);
     fn gather_inactive(&mut self) -> Option<u32>;
+    /// The replacement command and its first trigger can be read together
+    /// after dropping finished goals. A mock may supply them separately.
+    fn resume(&mut self) -> (EeUnitsAIState, u64, Option<TriggerRead>) {
+        let (state, command) = self.state();
+        (state, command, None)
+    }
     /// the trigger's view and its conditions (copied)
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead;
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64;
@@ -373,9 +381,9 @@ fn ai_step_with_state(
     if result != 0 {
         if result == 2 {
             host.drop_finished_goals();
-            let (remaining, command) = host.state();
+            let (remaining, command, first) = host.resume();
             if remaining.goal_kind >= 0 {
-                (result, next, final_state) = evaluate_from(host, command, None);
+                (result, next, final_state) = evaluate_from(host, command, first);
                 out.second = result as u32;
             } else {
                 host.start_action(EEUnitActionID::kActionIdle as u32);
@@ -403,23 +411,34 @@ struct StoreHost<'a, O: StepSource + ?Sized> {
     object: u64,
 }
 
-impl<O: StepSource + ?Sized> StoreHost<'_, O> {
-    fn next_trigger_in(&self, world: &mut crate::World, action: u64, index: u32, live: bool) -> TriggerRead {
-        if let Some((view, ids)) = crate::units::script::trigger_view(world, action, index) {
-            let class = live.then(|| {
-                crate::units::rec::unit_in(world, self.object)
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| world.class(id))
-                    .map_or(0, |c| c.as_handle())
-            });
-            TriggerRead::Ready { view, ids, class }
-        } else if live {
+impl UnitStep<'_> {
+    fn script_class(&self) -> u64 {
+        self.key
+            .and_then(|id| self.world.units().get(id))
+            .and_then(|u| self.world.class(u.unit.mUnitClass?))
+            .map_or(0, |c| c.as_handle())
+    }
+    fn next_trigger(mut self, id: u32, action: ActionHandle, index: u32) -> TriggerRead {
+        if let Some((view, ids)) = crate::units::script::trigger_view(self.world, action.raw_u64(), index) {
+            TriggerRead::Ready { view, ids, class: Some(self.script_class()) }
+        } else {
             // No callback lies between the end of the script and the final
             // idle check. Record that check here, including its diagnostics.
-            TriggerRead::End(Some(UnitStep::new(world, self.object, false).read_ai(Some(self.id), 0).unit.state))
-        } else {
-            TriggerRead::End(None)
+            TriggerRead::End(Some(self.read_ai(Some(id), 0).unit.state))
         }
+    }
+
+    fn resume_step(mut self, id: u32) -> StepRead {
+        let mut read = self.read_ai(Some(id), 0);
+        if read.unit.state.goal_kind >= 0 {
+            read.action = ActionHandle::from_u64(read.command).map(|action| self.next_trigger(id, action, 0));
+        }
+        read
+    }
+
+    fn change_command(self, action: u64) -> u64 {
+        crate::units::eu_more::record::UnitEdit::Command(action).apply_in(self.world, self.handle);
+        self.script_class()
     }
 }
 
@@ -432,11 +451,12 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
         self.gather_action.take()
     }
     fn trigger(&mut self, action: u64, index: u32) -> TriggerRead {
-        if action == 0 {
-            return TriggerRead::End(None);
-        }
-        let live = self.ops.live_unit() == Some(self.object);
-        crate::world::game_hooks::with_world_mut(|world| self.next_trigger_in(world, action, index, live))
+        let Some(action) = ActionHandle::from_u64(action) else { return TriggerRead::End(None) };
+        self.ops.next_trigger(self.id, action, index)
+    }
+    fn resume(&mut self) -> (EeUnitsAIState, u64, Option<TriggerRead>) {
+        let read = self.ops.resume_step(self.object, self.id);
+        (read.unit.state, read.command, read.action)
     }
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64 {
         let event = self.ops.condition_for(trigger, class);
@@ -455,8 +475,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
     }
     fn set_command(&mut self, action: u64) {
         self.ops.update_camouflage(action);
-        self.ops.set_command(action);
-        self.ops.action_changed();
+        self.ops.change_command(action);
     }
     fn set_next_trigger_time(&mut self, value: u32) {
         self.ops.set_next_trigger_time(value);
@@ -492,11 +511,14 @@ pub mod game {
     struct Game(u64);
 
     impl StepSource for Game {
-        fn live_unit(&self) -> Option<u64> {
-            Some(self.0)
+        fn next_trigger(&mut self, id: u32, action: ActionHandle, index: u32) -> TriggerRead {
+            UnitStep::live(self.0, |step| step.next_trigger(id, action, index))
+        }
+        fn resume_step(&mut self, object: u64, id: u32) -> StepRead {
+            UnitStep::live(object, |step| step.resume_step(id))
         }
         fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead {
-            UnitStep::live(object, |step| {
+            UnitStep::live(object, |mut step| {
                 let time = if previous_id.is_none() {
                     crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time())
                 } else {
@@ -528,8 +550,9 @@ pub mod game {
                 crate::units::cu_misc::CamouflageCommand::Script(action),
             );
         }
-        fn set_command(&mut self, action: u64) {
-            UnitEdit::Command(action).apply(self.0);
+        fn change_command(&mut self, action: u64) {
+            let class = UnitStep::live(self.0, |step| step.change_command(action));
+            uai_fwd_view::action_changed(class, self.0);
         }
         fn set_next_trigger_time(&mut self, time: u32) {
             UnitEdit::NextTriggerTime(time).apply(self.0);
@@ -878,8 +901,12 @@ mod ops_tests {
         time: i64,
     }
     impl StepSource for Rec {
-        fn live_unit(&self) -> Option<u64> {
-            None
+        fn next_trigger(&mut self, _id: u32, action: ActionHandle, index: u32) -> TriggerRead {
+            crate::world::game_hooks::with_world(|w| crate::units::script::trigger_view(w, action.raw_u64(), index))
+                .map_or(TriggerRead::End(None), |(view, ids)| TriggerRead::Ready { view, ids, class: None })
+        }
+        fn resume_step(&mut self, object: u64, id: u32) -> StepRead {
+            self.read_step(object, Some(id))
         }
         fn read_step(&mut self, _object: u64, previous_id: Option<u32>) -> StepRead {
             self.log.push(Event::Read(previous_id));
@@ -912,8 +939,9 @@ mod ops_tests {
         fn update_camouflage(&mut self, a: u64) {
             self.log.push(Event::Camouflage(a))
         }
-        fn set_command(&mut self, a: u64) {
-            self.log.push(Event::Command(a))
+        fn change_command(&mut self, a: u64) {
+            self.log.push(Event::Command(a));
+            self.action_changed();
         }
         fn set_next_trigger_time(&mut self, t: u32) {
             self.log.push(Event::Next(t))
@@ -971,13 +999,47 @@ mod ops_tests {
     }
 
     #[test]
+    fn resumed_command_uses_the_live_class_and_preserves_final_read_counts() {
+        use crate::units::script::{Action, Script, Trigger};
+        let mut w = crate::World::new();
+        let mut script = Script::default();
+        let mut action = Box::new(Action::new(7));
+        action.triggers.push(Trigger { conditions: vec![12], all_of: true, ..Default::default() });
+        let command = std::ptr::from_ref(action.as_ref()) as u64;
+        script.actions.insert(7, action);
+        w.scripts.get_or_publish(b"resume", Some(Box::new(script))).unwrap();
+        let key = crate::ids::ClassId::new(2);
+        let class = w.unit_classes_mut().insert(key, crate::world::UnitClass::new());
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(key);
+        u.complex.mGoalState = Some(w.goals_mut().alloc(6, false, 0));
+        let (_, handle) = w.units_mut().insert(u, true);
+        assert_eq!(UnitStep::new(&mut w, handle, false).change_command(command), class);
+        let read = UnitStep::new(&mut w, handle, false).resume_step(55);
+        assert_eq!(read.command, command);
+        let Some(TriggerRead::Ready { ids, class: resolved, .. }) = read.action else {
+            panic!("missing resumed trigger")
+        };
+        assert_eq!((ids, resolved), (vec![12], Some(class)));
+        assert_eq!(w.unit_diagnostics.reads.unrecorded, 1);
+        assert!(matches!(
+            UnitStep::new(&mut w, handle, false).next_trigger(55, ActionHandle::from_u64(command).unwrap(), 1),
+            TriggerRead::End(Some(_))
+        ));
+        assert_eq!(w.unit_diagnostics.reads.unrecorded, 2);
+    }
+
+    #[test]
     fn missing_trigger_uses_the_matching_record_and_counts_once() {
         let mut world = crate::World::new();
         let mut r = Rec::default();
         let h = host(&mut r);
         let record = EeUnitRecord { id: h.id, object: h.object, goal_kind: -1, command: 5000, ..Default::default() };
         world.with_unit_store_ctx(|store, _| store.insert(record));
-        let TriggerRead::End(Some(state)) = h.next_trigger_in(&mut world, 0x9000, 1, true) else {
+        let TriggerRead::End(Some(state)) =
+            UnitStep::new(&mut world, h.object, false).next_trigger(h.id, ActionHandle::from_u64(0x9000).unwrap(), 1)
+        else {
             panic!("expected terminal state")
         };
         assert_eq!(state.command, 5000);

@@ -1,7 +1,6 @@
 //! More of the civilization builder's and the civilization manager's host calls Rust answers itself (player/tech
 //! lane, round 8): the calls of [`Cpp`](crate::screens::game_cpp::Cpp) marked `= civ_direct2::x` in game_cpp.rs,
-//! which were one-statement C++ shims of EECivilizationBuilder.cpp: the class upgrades' range and speed (ee_sim's
-//! own exports on their records), the game variant's factor, a player's selection areas, a unit's sight, and the
+//! which were one-statement C++ shims of EECivilizationBuilder.cpp: the game variant's factor, a player's selection areas, a unit's sight, and the
 //! civilization manager's reads of its db file (any C++ file through ee_base's cppfile.rs).
 
 use core::ffi::c_void;
@@ -19,31 +18,6 @@ use crate::screens::game_cpp::{
 
 fn player_handle(index: i64) -> u64 {
     crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
-}
-
-/// Each upgrade and its class tables belong to the same world. Resolve
-/// both sides in one edit, including the optional projectile class.
-pub(crate) fn civh_put_range(up: usize, v: f32) {
-    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade, table| {
-        let (class, projectile) = upgrade.linked_classes(table);
-        if let Some(class) = class {
-            ee_sim::units::improve::ee_units_upgrade_set_range(
-                &mut upgrade.fields,
-                &class.fields,
-                projectile.map(|c| &c.fields),
-                v,
-            );
-        }
-    });
-}
-
-pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
-    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade, table| {
-        let class = upgrade.class_id().and_then(|id| table.get(id));
-        if let Some(class) = class {
-            ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class.fields, v);
-        }
-    });
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
@@ -532,7 +506,7 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
     if p == 0 {
         return;
     }
-    let up = crate::screens::civ_direct::civh_upgrade(player, kind);
+    let up = crate::screens::civ_direct::civc_class_upgrade(p, kind);
     crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
 }
 

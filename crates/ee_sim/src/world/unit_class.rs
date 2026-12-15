@@ -38,8 +38,6 @@ pub struct UnitClass {
     research_begin: usize,
     research_end: usize,
     research_cap: usize,
-    /// Whether this class's media is currently loaded.
-    pub is_media_loaded: bool,
     // ---- Pure-Rust owned fields ----
     /// Typed table id (`ClassId(mUnitType)`).
     pub id: ClassId,
@@ -63,16 +61,12 @@ const _: () = {
     );
     assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<EeUStringObj>());
     assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<EeUStringObj>());
-    assert!(offset_of!(UnitClass, is_media_loaded) == offset_of!(UnitClass, research_begin) + 3 * size_of::<usize>());
+    assert!(offset_of!(UnitClass, research_cap) == offset_of!(UnitClass, research_begin) + 2 * size_of::<usize>());
 };
 
 impl std::fmt::Debug for UnitClass {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UnitClass")
-            .field("id", &self.id)
-            .field("name", &self.name_text)
-            .field("is_media_loaded", &self.is_media_loaded)
-            .finish_non_exhaustive()
+        f.debug_struct("UnitClass").field("id", &self.id).field("name", &self.name_text).finish_non_exhaustive()
     }
 }
 
@@ -88,7 +82,6 @@ impl UnitClass {
             research_begin: 0,
             research_end: 0,
             research_cap: 0,
-            is_media_loaded: false,
             id: ClassId::new(0),
             research_technologies: Vec::new(),
             ai_script_name_text: String::new(),

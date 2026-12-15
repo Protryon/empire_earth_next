@@ -22,9 +22,41 @@ pub(crate) struct Footprint {
     pub single_tile: u64,
 }
 
+/// Copy both the carrier parameters and the current placement from one
+/// owner. A missing launcher leaves the placement intact.
+struct LaunchSnapshot {
+    transform: GeTransformation,
+    launcher: crate::units::player_upgrades::Launcher,
+}
+
+impl LaunchSnapshot {
+    fn read(world: &crate::World, unit: u64) -> Self {
+        let transform =
+            crate::units::rec::unit_in(world, unit).map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
+        let launcher = crate::units::player_upgrades::launcher_in(world, unit).unwrap_or_default();
+        Self { transform, launcher }
+    }
+}
+
 pub(crate) trait ShotHost: UcHost {
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
     fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
+    fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
+        let mut t = GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut t.m);
+        (t, self.launcher(unit))
+    }
+    fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
+        let pitch = self.launcher(unit).pitch;
+        let mut t = GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut t.m);
+        (pitch, t)
+    }
+    fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
+        for edit in edits {
+            self.edit_unit(unit, edit);
+        }
+    }
     fn trail(&mut self, class: u64) -> u64;
     fn ripple(&mut self, class: u64) -> u64;
     fn detailed(&mut self, effect: u64) -> bool;
@@ -95,10 +127,15 @@ fn launch<H: ShotHost + ?Sized>(
 ) {
     let unit = s.unit;
     let start = position(t);
-    s.h.edit_unit(unit, UnitEdit::FlightTime(0));
-    s.h.edit_unit(unit, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 }));
-    s.h.edit_unit(unit, UnitEdit::ProjectileStart(start));
-    s.h.edit_unit(unit, UnitEdit::Velocity(velocity));
+    s.h.launch_edits(
+        unit,
+        [
+            UnitEdit::FlightTime(0),
+            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 }),
+            UnitEdit::ProjectileStart(start),
+            UnitEdit::Velocity(velocity),
+        ],
+    );
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
     s.h.update_unit_tile(unit, &t.m);
 }
@@ -126,9 +163,7 @@ pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, uni
 /// launcher's tilt (0 to -90 degrees), with the launch speed's horizontal part; true.
 pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
-    let mut t = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut t.m);
-    let launcher = s.h.launcher(unit);
+    let (mut t, launcher) = s.h.launch_input(unit);
     let speed = launcher.speed.unwrap_or_default();
     let (direction, yaw) = forward(&t);
     let tilt = launcher.pitch;
@@ -142,14 +177,11 @@ pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 /// a 300 s lifetime started; true.
 pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let mut rotation = GeTransformation::IDENTITY;
-    let pitch = h.launcher(unit).pitch;
+    let (pitch, here) = h.missile_input(unit);
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
-    let mut here = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut here.m);
     let t = here.compose(&rotation);
     h.update_unit_tile(unit, &t.m);
-    h.edit_unit(unit, UnitEdit::LaunchTimers);
-    h.edit_unit(unit, UnitEdit::Velocity(0.));
+    h.launch_edits(unit, [UnitEdit::LaunchTimers, UnitEdit::Velocity(0.)]);
     true
 }
 
@@ -257,8 +289,24 @@ mod game {
             (ok, pitch)
         }
         fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
-            crate::world::game_hooks::with_world(|w| crate::units::player_upgrades::launcher_in(w, unit))
-                .unwrap_or_default()
+            self.launch_input(unit).1
+        }
+        fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
+            let state = crate::units::player_units::UnitQuery::Unit(unit)
+                .read(LaunchSnapshot::read)
+                .expect("live launch world");
+            (state.transform, state.launcher)
+        }
+        fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
+            let (transform, launcher) = self.launch_input(unit);
+            (launcher.pitch, transform)
+        }
+        fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
+            crate::units::step::UnitStep::live(unit, |step| {
+                for edit in edits {
+                    edit.apply_in(step.world, unit);
+                }
+            });
         }
         fn trail(&mut self, class: u64) -> u64 {
             rec::with_class(class, |c| c.links().mTrailEffect.raw() as u64).unwrap_or_default()

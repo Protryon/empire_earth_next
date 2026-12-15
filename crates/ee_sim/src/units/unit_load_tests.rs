@@ -65,10 +65,12 @@ impl crate::units::dop_load::Restore for File {
     }
 }
 
-impl Loader for File {
+impl File {
     fn update(&mut self, f: impl FnOnce(&mut Unit)) {
         f(self.loaded.get_or_insert_with(|| Box::new(Unit::new(true))))
     }
+}
+impl Loader for File {
     fn launcher_class(&mut self, _: u32) {}
     fn scale(&mut self, v: f32) {
         self.update(|u| u.physical_model.scale = v)
@@ -503,4 +505,20 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
     );
+}
+
+#[test]
+fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
+    use crate::units::goals::EeUnitsGoalQueue;
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![57, 91], ..Default::default() }));
+    let old = TakeSavedQueue(0).apply(&mut world, unit).unwrap();
+    assert_eq!(old.goals, [57, 91]);
+    let current = world.units().get_by_handle(unit).unwrap().owned_goal_queue(0).unwrap();
+    assert!(current.goals.is_empty());
+    assert_eq!(current.unit, unit);
+    assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
+    assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
 }

@@ -368,12 +368,6 @@ pub fn unit_goal_done(p: u64, unit: u64) {
     }
 }
 
-/// `AvoidsEnemies(unit)`: a computer player's only (else false).
-#[cfg(not(test))]
-pub fn avoids_enemies(p: u64, unit: u64) -> bool {
-    is_computer(p) && cp::ee_cp_pl_avoids_enemies(p, unit)
-}
-
 /// `Clear()`.
 ///
 /// # Safety

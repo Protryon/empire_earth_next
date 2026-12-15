@@ -13,6 +13,10 @@ use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 
 pub(super) enum UnitEdit {
+    SavedLink(crate::units::unit_load::Link, u32),
+    Frame(u32),
+    CollisionX(i32),
+    CollisionY(i32),
     Location(GeTransformation),
     Scale(f32),
     ClearWaypoints,
@@ -62,6 +66,10 @@ impl UnitEdit {
     pub(super) fn apply(self, u: &mut Unit) {
         let x = &mut u.complex;
         match self {
+            Self::SavedLink(link, id) => link.save_id(u, id),
+            Self::Frame(frame) => u.physical_model.frame = frame,
+            Self::CollisionX(xpos) => x.mCollisionTile.mX = xpos,
+            Self::CollisionY(ypos) => x.mCollisionTile.mY = ypos,
             Self::Location(t) => u.physical_model.location = t,
             Self::Scale(v) => u.physical_model.scale = v,
             Self::ClearWaypoints => {
