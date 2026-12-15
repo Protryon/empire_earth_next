@@ -341,7 +341,7 @@ impl super::player_native::PlayerMutation for Record {
         // No UI callback runs inside the player mutation.
         let editor = world.shared.editor.in_editor();
         let state = crate::world::WorldView::from_world(world);
-        let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+        let flags = if world.shared.shutting_down() {
             EE_UNITS_STATS_SHUTDOWN
         } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
             EE_UNITS_STATS_LOADING

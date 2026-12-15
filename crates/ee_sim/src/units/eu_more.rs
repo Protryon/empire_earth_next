@@ -28,7 +28,6 @@ pub(super) trait Lifecycle: UnitRecords {
     fn free_node(&mut self, unit: u64);
     fn retire(&mut self, id: crate::ids::UnitId);
     fn removed(&mut self, unit: u64);
-    fn shutting_down(&self) -> bool;
     fn media(&mut self, unit: u64, load: bool, background: bool);
     fn deactivate(&mut self, unit: u64);
     fn invalidate(&mut self, unit: u64);
@@ -242,8 +241,9 @@ pub(super) fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
 pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, background: bool) {
     h.removed(unit);
     let deferred = background
-        && !h.shutting_down()
-        && !h.records(|w| crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing()));
+        && !h.records(|w| {
+            w.shared.shutting_down() || crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing())
+        });
     h.media(unit, false, deferred);
     let complex = h.records(|w| {
         UnitEdit::HitPoints(0).apply_in(w, unit);
@@ -429,9 +429,6 @@ pub mod game {
             self.records(|world| {
                 crate::units::uc_rest::unit_removed(world, unit, || ee_base::time::ee_time_get() as i32)
             });
-        }
-        fn shutting_down(&self) -> bool {
-            ee_base::util::system::ee_util_shutdown_in_progress()
         }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
             host_fwd::unit_media(unit, load, background)

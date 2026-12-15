@@ -364,9 +364,7 @@ impl RecordQuery for DeathSwap {
     type Value = Option<i32>;
 
     fn resolve(self, world: &World, unit: u64) -> Self::Value {
-        if Query::PreviousPart.get(world, self.0.unwrap_or(unit)) != 0
-            || ee_base::util::system::ee_util_shutdown_in_progress()
-        {
+        if Query::PreviousPart.get(world, self.0.unwrap_or(unit)) != 0 || world.shared.shutting_down() {
             return None;
         }
         Some(crate::app::active::swap_kind(world, unit))

@@ -220,7 +220,7 @@ pub fn clear(world: &dyn GameWorld) {
         (MediaStep::DestroyNext { finished: destroyed.take() }).begin(world)
     {
         #[cfg(not(test))]
-        crate::units::ghost_more::destroy(placement, &owner.preload);
+        crate::units::ghost_more::destroy(placement, &owner);
         #[cfg(test)]
         let _ = (placement, owner);
         destroyed = Some(id);

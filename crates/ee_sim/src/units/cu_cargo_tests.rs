@@ -310,10 +310,12 @@ fn production_tail_reads_the_current_entry_and_handles_a_retired_unit() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.mBuildQueue.push(production_entry(-77, 0));
     let (_, handle) = world.units_mut().insert(u, false);
-    assert!(matches!(QueueTail.resolve(&world, handle), Tail::Technology(-77)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Technology(-77)));
     Change::Field(Field::PopQueue).apply(&mut world, handle);
-    assert!(matches!(QueueTail.resolve(&world, handle), Tail::Empty(_)));
-    assert!(matches!(QueueTail.resolve(&world, 0), Tail::Empty(_)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Empty(Some(_))));
+    world.shared.begin_shutdown();
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Empty(None)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, 0), Tail::Empty(_)));
 }
 
 #[test]

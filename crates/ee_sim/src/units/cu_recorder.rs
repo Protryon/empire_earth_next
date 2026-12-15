@@ -600,9 +600,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn unit_free_node(&mut self, unit: u64) {
         self.record(Trace::UnitFreeNode, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn shutting_down(&mut self, unit: u64) -> bool {
-        self.record(Trace::ShuttingDown, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32 {
         self.record(Trace::FloorCoordinate, unit, 0, i64::from(value.to_bits()), 0, &mut [0.0; 4]) as i32
     }

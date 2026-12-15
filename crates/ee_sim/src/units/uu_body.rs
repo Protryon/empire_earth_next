@@ -1591,12 +1591,11 @@ pub mod game {
         }
 
         fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)> {
-            if ee_base::util::system::ee_util_shutdown_in_progress() {
+            let mut tiles = Vec::new();
+            if !crate::units::uu_ffi::resource_spots_if(unit, &mut tiles, |world| !world.shared.shutting_down()) {
                 return None;
             }
-            let mut tiles = Vec::new();
             let mut units = Vec::new();
-            crate::units::uu_ffi::resource_spots(unit, &mut tiles);
             let stream = crate::units::uu_ffi::units_on(&tiles, &mut units);
             // The random draw is required even when the list is empty.
             let random = stream.generate();

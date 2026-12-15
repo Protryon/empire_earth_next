@@ -326,13 +326,21 @@ pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
 }
 
 pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
-    let (map, record, recording) = super::uu_cases::read_records(|reader| {
-        (reader.map_handle(), reader.record(unit), Session::from_world(reader.0))
-    });
+    resource_spots_if(unit, tiles, |_| true);
+}
+
+/// A cancelled search emits no capture and consumes no random draw.
+pub(super) fn resource_spots_if(unit: u64, tiles: &mut Vec<Tile>, enabled: impl FnOnce(&crate::World) -> bool) -> bool {
+    let Some((map, record, recording)) = super::uu_cases::read_records(|reader| {
+        enabled(reader.0).then(|| (reader.map_handle(), reader.record(unit), Session::from_world(reader.0)))
+    }) else {
+        return false;
+    };
     let n = Note::for_session(44, Some(recording));
     n.i(recorded_id(&record)).t(tiles);
     uu::resource_spots(&mut Game, record, map, tiles);
     n.t(tiles);
+    true
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.

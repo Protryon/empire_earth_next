@@ -1077,7 +1077,7 @@ impl PlayerQuery for CurrentPlay {
             loading: view.as_ref().is_some_and(|w| w.loading_saved_game()),
             game_screen: view.as_ref().is_some_and(|w| w.game_screen_active()),
             clearing: view.as_ref().is_some_and(|w| w.clearing()),
-            shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
+            shutdown: world.shared.shutting_down(),
             interface: world.shared.ui.current().is_some(),
         }
     }

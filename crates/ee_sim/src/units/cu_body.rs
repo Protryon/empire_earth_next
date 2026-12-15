@@ -268,7 +268,6 @@ pub trait UnitServices {
     fn dereference(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
-    fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
     fn float_to_long(&mut self, unit: u64, value: f32) -> i32;
 }
@@ -1059,12 +1058,31 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.unit_remove(unit);
     if !h.is_land_building(unit)
         || h.read_record(unit, Query::Built) != 0
-        || ((h.read_record(unit, Query::WorldClearing) != 0 || h.shutting_down(unit))
-            && h.read_record(unit, Query::Foundation) != 0)
+        || (h.read_record(unit, RemovingWorld) && h.read_record(unit, Query::Foundation) != 0)
     {
         h.unload_buttons(unit);
     }
     h.write_record(unit, Change::Field(Field::Foundation(false)));
+}
+
+#[derive(Clone, Copy)]
+struct RemovingWorld;
+
+impl RecordQuery for RemovingWorld {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        Query::WorldClearing.resolve(world, unit) != 0 || world.shared.shutting_down()
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> bool {
+        Query::WorldClearing.recorded(peer, &mut read) != 0
+            || read(crate::units::cu_records::Trace::ShuttingDown, 0, 0) != 0
+    }
 }
 
 #[derive(Clone, Copy)]

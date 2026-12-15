@@ -71,9 +71,9 @@ pub(crate) fn construct(
 }
 
 #[cfg(not(test))]
-pub(crate) fn destroy(p: super::ghost_body::Placement, preload: &crate::world::preload::PreloadQueue) {
+pub(crate) fn destroy(p: super::ghost_body::Placement, owner: &crate::world::game_hooks::SharedWorld) {
     use super::upgrade_media;
-    let shutdown = !p.no_media && !p.free_camera && ee_base::util::system::ee_util_shutdown_in_progress();
+    let shutdown = owner.shutting_down();
     match Media::unload(p.free_camera, p.no_media, shutdown) {
         Media::Immediate => {
             if let Some(upgrade) = p.upgrade {
@@ -81,7 +81,7 @@ pub(crate) fn destroy(p: super::ghost_body::Placement, preload: &crate::world::p
             }
         }
         Media::Queued => {
-            preload.post_media(
+            owner.preload.post_media(
                 crate::world::preload::MediaPost::UnloadClass,
                 p.player_id.unwrap_or(0) as i32,
                 p.class.kind as i32,

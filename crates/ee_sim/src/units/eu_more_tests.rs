@@ -23,13 +23,12 @@ use Event::*;
 struct Fixture {
     world: crate::World,
     log: Vec<Event>,
-    shutdown: bool,
     rock: bool,
     due: bool,
 }
 impl Fixture {
     fn new() -> Self {
-        Self { world: crate::World::new(), log: vec![], shutdown: false, rock: false, due: true }
+        Self { world: crate::World::new(), log: vec![], rock: false, due: true }
     }
     fn add(&mut self) -> (UnitId, u64) {
         self.world.units_mut().insert(Box::new(Unit::new(true)), false)
@@ -65,9 +64,6 @@ impl Lifecycle for Fixture {
     }
     fn removed(&mut self, _: u64) {
         self.log.push(Removed)
-    }
-    fn shutting_down(&self) -> bool {
-        self.shutdown
     }
     fn media(&mut self, _: u64, load: bool, bg: bool) {
         self.log.push(Media(load, bg))
@@ -124,13 +120,12 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     remove(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
     h.log.clear();
-    h.shutdown = true;
+    h.world.shared.begin_shutdown();
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     UnitEdit::HitPoints(5).apply_in(&mut h.world, u);
     remove(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
     h.log.clear();
-    h.shutdown = false;
     remove(&mut h, u, false);
     load_media(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);

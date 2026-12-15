@@ -169,11 +169,13 @@ fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
 /// The last entry must be read again after each refund. When the queue
 /// empties, retain its owner instead of acquiring it again to notify the UI.
 #[derive(Clone, Copy)]
-struct QueueTail;
+struct QueueTail {
+    changed: bool,
+}
 
 enum Tail {
     Technology(i64),
-    Empty(ProductionNotice),
+    Empty(Option<ProductionNotice>),
 }
 
 impl crate::units::cu_records::RecordQuery for QueueTail {
@@ -181,7 +183,9 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
     fn resolve(self, world: &crate::World, unit: u64) -> Tail {
         match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.mBuildQueue.last()) {
             Some(entry) => Tail::Technology(i64::from(entry.mTechnology)),
-            None => Tail::Empty(ProductionNotice::for_world(world)),
+            None => {
+                Tail::Empty((self.changed && !world.shared.shutting_down()).then(|| ProductionNotice::for_world(world)))
+            }
         }
     }
     #[cfg(test)]
@@ -191,7 +195,10 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> Tail {
         if Query::QueueSize.recorded(peer, &mut read) == 0 {
-            Tail::Empty(ProductionNotice::recorded())
+            Tail::Empty(
+                (self.changed && read(crate::units::cu_records::Trace::ShuttingDown, 0, 0) == 0)
+                    .then(ProductionNotice::recorded),
+            )
         } else {
             Tail::Technology(Query::BackTech.recorded(peer, read))
         }
@@ -207,7 +214,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         changed = true;
     }
     let notice = loop {
-        let technology = match h.read_record(unit, QueueTail) {
+        let technology = match h.read_record(unit, QueueTail { changed }) {
             Tail::Technology(id) => id,
             Tail::Empty(notice) => break notice,
         };
@@ -218,7 +225,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.refund_technology(unit, node, 1.0);
         h.write_record(unit, Change::Field(Field::PopQueue));
     };
-    if changed && !h.shutting_down(unit) {
+    if let Some(notice) = notice {
         h.post_jit(notice);
     }
 }

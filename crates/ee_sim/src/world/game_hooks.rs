@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
+    pub(crate) shutdown: std::sync::atomic::AtomicBool,
     /// The physics stream also supplies pathing, unit and scenario draws.
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
@@ -43,6 +44,18 @@ pub struct SharedWorld {
     pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
+impl SharedWorld {
+    /// Signal the end of this session before running teardown callbacks.
+    /// Clearing the current map for another game leaves this flag alone.
+    pub fn begin_shutdown(&self) {
+        self.shutdown.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn shutting_down(&self) -> bool {
+        self.shutdown.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 impl Default for SharedWorld {
     fn default() -> Self {
         // Templates may release their media while the world's unit arena is
@@ -50,6 +63,7 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
+            shutdown: Default::default(),
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
             stepping_unit: Default::default(),

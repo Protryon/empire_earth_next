@@ -114,3 +114,14 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     assert_eq!(other.shared().clock.saved().mGameTime, 1250);
     assert!(!game_hooks::is_installed());
 }
+
+#[test]
+fn shutdown_only_reaches_the_owners_session() {
+    let first = World::new();
+    let second = World::new();
+    let observer = first.shared.clone();
+    assert!(!observer.shutting_down());
+    first.shared.begin_shutdown();
+    assert!(observer.shutting_down());
+    assert!(!second.shared.shutting_down());
+}

@@ -458,9 +458,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn dereference(&mut self, _unit: u64, other: u64) {
         unit_dereference(other);
     }
-    fn shutting_down(&mut self, _unit: u64) -> bool {
-        ee_base::util::system::ee_util_shutdown_in_progress()
-    }
     fn floor_coordinate(&mut self, _unit: u64, value: f32) -> i32 {
         ee_base::math::um::floor(value)
     }

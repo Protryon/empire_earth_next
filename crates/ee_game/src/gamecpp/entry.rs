@@ -636,10 +636,12 @@ pub fn run(command_line: &str) -> i32 {
                         initialized = false;
                     }
                     super::startup::ee_gamecpp_startup_clear_game(world);
+                    shared.begin_shutdown();
                     ee_base::util::system::ee_util_shutdown(initialized, false);
                     super::startup::release_data_path();
                 }
             } else {
+                session.shared.begin_shutdown();
                 ee_base::util::system::ee_util_shutdown(initialized, false);
                 super::startup::release_data_path();
             }
