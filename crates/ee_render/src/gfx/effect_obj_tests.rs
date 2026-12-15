@@ -159,7 +159,6 @@ fn world_once() {
                 animation_sound: unused(),
                 effect_visibility: unused(),
                 tile_blocked: unused(),
-                area_effect: unused(),
                 area_effects: unused(),
                 set_area_effects: unused(),
                 icons_selected: unused(),
