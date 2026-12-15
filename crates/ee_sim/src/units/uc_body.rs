@@ -536,11 +536,11 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected horse weather check {unit}")
     }
-    fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
+    fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            model
+            if model
                 .assets
                 .graphics
                 .part(
@@ -549,24 +549,24 @@ pub trait UcHost {
                     crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
                 )
                 .tag_count
-                .is_some()
-        }
-        #[cfg(test)]
-        panic!("unexpected breath tag read {unit} {state}")
-    }
-    fn horse_breath(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            let graphic_effect = crate::units::host_fwd::graphic_effect(
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32,
-            );
+                .is_none()
+                || !self.cold_enough_for_breath(unit)
+                || !self.seen_by_current(unit)
+            {
+                return;
+            }
+            let graphic_effect = model
+                .assets
+                .graphic_effects
+                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
+                as u64;
             self.create_effect_at(EffectRequest {
                 graphic_effect,
                 place: EffectPlace::BetweenUnits { from: unit, to: unit },
             });
         }
         #[cfg(test)]
-        panic!("unexpected horse breath {unit}")
+        panic!("unexpected horse breath {unit} {state}")
     }
     fn animation_state(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
