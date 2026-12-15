@@ -75,18 +75,22 @@ impl CitizenHost for Citizen {
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
-    fn removal_media(&mut self, _: u64) -> ee_data::generated::rules_gen::EpochMedia {
-        ee_data::generated::rules_gen::EpochMedia {
-            removal_effects: vec![8, 9],
-            removal_pitch_offset: -3.,
-            removal_thunder_every: 2,
-            ..Default::default()
+    fn removal_media(&mut self, _: u64) -> RemovalMedia {
+        RemovalMedia {
+            media: ee_data::generated::rules_gen::EpochMedia {
+                removal_effects: vec![8, 9],
+                removal_pitch_offset: -3.,
+                removal_thunder_every: 2,
+                ..Default::default()
+            },
+            sound: crate::units::audio::Cue::mock(5),
+            effects: Default::default(),
         }
     }
-    fn epoch_sound(&self, _: u64, thunder: bool) -> crate::units::audio::Cue {
-        crate::units::audio::Cue::mock(if thunder { 6 } else { 5 })
+    fn thunder_sound(&self, _: u64) -> crate::units::audio::Cue {
+        crate::units::audio::Cue::mock(6)
     }
-    fn place_effect(&mut self, id: u32, _: [f32; 3]) {
+    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
         self.placed.push(id);
     }
     fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
@@ -278,10 +282,10 @@ impl ConversionHost for Priest {
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
     }
-    fn indicator(&self, _: u64) -> u32 {
-        self.indicator
+    fn conversion_effects(&self, _: u64) -> ConversionEffects {
+        ConversionEffects { indicator: self.indicator, swirl: self.swirl, catalog: Default::default() }
     }
-    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
+    fn create_effect(&mut self, _: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
         self.events.push(Effect(unit, effect));
         *handle = effect + 1;
         true
@@ -338,9 +342,6 @@ impl ConversionHost for Priest {
     }
     fn temple(&self, _: u64) -> bool {
         self.temple
-    }
-    fn swirl(&self, _: u64) -> u32 {
-        self.swirl
     }
     fn smoke(&self, _: u64) -> u32 {
         self.smoke

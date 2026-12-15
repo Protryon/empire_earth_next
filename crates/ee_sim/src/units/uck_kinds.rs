@@ -284,42 +284,41 @@ pub mod game {
 
     pub(crate) fn update_effects(class: u64, unit: u64) {
         use crate::units::rec;
-        use crate::units::uc_view::effect_detailed;
-        // Read unit state only after the class has a relevant effect.
-        let effect = crate::units::uu_host::read(|token| {
-            let cls = rec::class_view(token, class)?;
-            let effect = effect_for(class_kinds_of(cls.category() as u32));
-            let links = cls.links();
+        use crate::units::uc_view::ClassEffect;
+        // Release the arena before consulting detail settings or emitting anything.
+        let effect = rec::ClassUnit::inspect(class, unit, |ctx| {
+            let cls = &ctx.class.fields;
+            let effect = effect_for(class_kinds_of(cls.mCategory));
+            let links = &ctx.class.links;
             match effect {
                 Effect::None => return None,
-                Effect::Projectile => return Some(effect),
+                Effect::Projectile => return Some((effect, None)),
                 Effect::Trail => {
                     let trail = links.mTrailEffect;
                     if trail.is_null() {
                         return None;
                     }
-                    let u = rec::unit_view(token, unit)?;
-                    return (u.hit_points() > 0
-                        && u.complex_fields().mVelocity != 0.0
-                        && effect_detailed(trail.raw() as u64))
-                    .then_some(effect);
+                    let u = ctx.unit?;
+                    return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
+                        .then(|| (effect, Some(ClassEffect::new(ctx.world, trail.raw() as u64))));
                 }
-                Effect::Dock if !matches!(cls.unit_type(), 36 | 65) => return None,
+                Effect::Dock if !matches!(cls.mUnitType, 36 | 65) => return None,
                 _ => {}
             }
             let ripple = links.mRippleEffect;
             if ripple.is_null() {
                 return None;
             }
-            let u = rec::unit_view(token, unit)?;
-            let hp = u.hit_points();
+            let u = ctx.unit?;
+            let hp = u.unit.mHitPoints;
             let due = match effect {
-                Effect::Catalina => u.class()?.unit_type() == 731 && hp != 0,
+                Effect::Catalina => ctx.world.class(u.unit.mUnitClass?)?.fields.mUnitType == 731 && hp != 0,
                 Effect::Land => hp > 0,
                 _ => hp != 0,
             };
-            (due && effect_detailed(ripple.raw() as u64)).then_some(effect)
-        });
+            due.then(|| (effect, Some(ClassEffect::new(ctx.world, ripple.raw() as u64))))
+        })
+        .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
         match effect {
             Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::default(), class, unit),
             Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),
