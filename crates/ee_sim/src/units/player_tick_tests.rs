@@ -70,7 +70,10 @@ impl PlayerTickHost for Mock {
     fn queued_remove(&mut self, key: u32) {
         self.queue.map.remove(&key);
     }
-    fn viewed_alone(&self) -> (bool, bool) {
+    fn selected_view_alone(&self) -> bool {
+        self.viewed[1]
+    }
+    fn begin_tick(&self) -> (bool, bool) {
         self.viewed.into()
     }
     fn unview(&mut self) {
