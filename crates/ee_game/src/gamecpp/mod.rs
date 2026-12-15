@@ -1058,16 +1058,6 @@ pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields
     records::uc(records::unit_class(unit))
 }
 
-/// `cx->mPhysicalModel.frame`.
-pub(crate) fn physical_frame(cx: P) -> u32 {
-    records::with_unit(cx, |u| u.physical_model.frame)
-}
-
-/// `cx->mPhysicalModel.scale`.
-pub(crate) fn physical_scale(cx: P) -> f32 {
-    records::with_unit(cx, |u| u.physical_model.scale)
-}
-
 /// `group->GetUnit(i)`.
 pub(crate) fn group_unit(g: P, i: i32) -> P {
     ee_sim::units::group_host::ee_units_group_unit(g as *mut ee_sim::units::group_obj::EeUnitsGroup, i) as P
