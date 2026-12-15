@@ -620,6 +620,13 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert_eq!(TileView::from_world_handle(&world, tile_handle).map(|t| t.terrain_type()), Some(5));
     // Follow links across multiple hops with no global world installed.
     assert_eq!(uv.next().map(|u| u.handle()), Some(next_handle));
+    assert_eq!(uv.next_in(&world).and_then(|u| u.class()).map(|c| c.family()), Some(7));
+    // Generations can coincide in different worlds. The linked view belongs to the first arena.
+    let mut other = crate::World::new();
+    other.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (same_id, _) = other.units_mut().insert(Box::new(Unit::new(true)), false);
+    assert_eq!(same_id, next_id);
+    assert!(uv.next_in(&other).is_none());
     assert_eq!(uv.next().and_then(|u| u.class()).map(|c| c.family()), Some(7));
     assert_eq!(uv.player().map(|p| p.id()), Some(2));
     assert_eq!(uv.tile().map(|t| t.terrain_type()), Some(5));

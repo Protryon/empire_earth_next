@@ -21,6 +21,7 @@ struct Path {
 
 #[derive(Default)]
 struct World {
+    areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
@@ -90,6 +91,10 @@ impl PathLayout for TestLayout {
 }
 
 impl GroupRecords for World {
+    fn fill_members(&self, _player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+        let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
+        crate::units::ffi::SelectedMembers::unrecorded(members)
+    }
     type Layout<'a> = TestLayout;
     fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
         TestLayout(units.len())
@@ -253,14 +258,14 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn fill_members(&mut self, _player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect()
-    }
-    fn clear_area_outlines(&mut self) {
-        self.log.push("clear outlines".into());
+    fn clear_area_outlines_if_shown(&mut self) {
+        if std::mem::take(&mut self.areas_shown) {
+            self.log.push("clear outlines".into());
+        }
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
+        self.areas_shown = true;
     }
     fn area_effect_radius(&mut self, _template: i64) -> f32 {
         2.0

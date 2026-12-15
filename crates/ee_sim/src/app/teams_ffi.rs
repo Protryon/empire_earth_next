@@ -28,10 +28,6 @@ impl TeamSnapshot {
     }
 }
 
-pub fn snapshot() -> TeamSnapshot {
-    snapshot_with_wonders(0)
-}
-
 /// Capture all countdown inputs under the same borrow as the team list.
 /// Zero disables the wonder rule and skips all player and unit lookups.
 pub fn snapshot_with_wonders(needed: u32) -> TeamSnapshot {
@@ -251,16 +247,16 @@ mod tests {
     fn the_store_answers_count_players_and_membership() {
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
-        assert_eq!(snapshot().teams.len(), 2);
-        assert_eq!(snapshot().sole_team(), None);
-        assert!(snapshot().standings.is_empty());
+        assert_eq!(snapshot_with_wonders(0).teams.len(), 2);
+        assert_eq!(snapshot_with_wonders(0).sole_team(), None);
+        assert!(snapshot_with_wonders(0).standings.is_empty());
         with_world(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
-        let saved = snapshot();
+        let saved = snapshot_with_wonders(0);
         change(TeamChange::Clear);
-        assert!(snapshot().teams.is_empty());
+        assert!(snapshot_with_wonders(0).teams.is_empty());
         assert_eq!(*saved.teams, vec![vec![1, 3], vec![2]]);
         change(TeamChange::Append(vec![vec![]]));
-        assert_eq!(snapshot().sole_team(), Some([].as_slice()));
+        assert_eq!(snapshot_with_wonders(0).sole_team(), Some([].as_slice()));
         change(TeamChange::Clear);
     }
 

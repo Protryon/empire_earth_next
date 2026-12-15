@@ -1,7 +1,7 @@
 //! The game's random map whole (world lane, round 1): the generator state (`EERandomMapData`, the Default generator
 //! PIMs' struct), the try (`EERandomMap`: its set-up, the generator's steps, the game's passes, the start location)
-//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The C++ keeps the generator list (its
-//! names are `UWideString`s the lobby reads) and answers the world's calls: one operation per C++ call
+//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The UI owns the immutable generator
+//! list used by the lobby and the editor. The game answers the world's calls: one operation per C++ call
 //! ([`EeRmapCpp`], one-statement cases of `ee_rmap_cpp` / `ee_rmap_cpp_f` in `EERandomMap.cpp`).
 //!
 //! The state moved from the C++ struct field for field: the grids, the players, the teams, the lists a script builds,
@@ -512,12 +512,8 @@ impl GameHost for PassHost<'_> {
         let complex = u.complex;
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
-            // Re-resolve after SetBuilt, which can perform other unit operations.
-            crate::units::rec::with_unit_mut(complex as u64, |u| {
-                if !u.complex.mIsPaidFor {
-                    u.complex.mIsPaidFor = true;
-                }
-            });
+            // SetBuilt marks every part paid after completion callbacks,
+            // including units already built when they were placed.
             return -1;
         }
         let resource = u.resource_type;
@@ -1037,7 +1033,7 @@ impl RandomMap {
 
     /// `Generate`: the generator's steps in order with the load progress and the game's passes between them; false
     /// when the players end up cut off (the C++'s 9).
-    pub fn generate(&mut self, world: World) -> bool {
+    fn generate(&mut self, world: World) -> bool {
         let c = world.context;
         if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
@@ -1098,11 +1094,6 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(m) = w.map_mut() {
-                m.fields.mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as u32;
-            }
-        });
         true
     }
 
@@ -1111,12 +1102,13 @@ impl RandomMap {
     pub fn create(&mut self, world: World, player: u32, script: &[u8], seed: u32) -> [f32; 3] {
         let start = ee_base::time::ee_time_get();
         self.set_up(world, script, seed);
-        self.generate(world);
+        let complete = self.generate(world);
         let position = (player > 0).then(|| {
             let p = self.players[player as usize - 1].position;
             [p.x, p.y]
         });
-        let location = views::start_location(world.map, position);
+        let characteristics = complete.then_some(self.sc.map_characteristics as u32);
+        let location = views::start_location(world.map, position, characteristics);
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
@@ -1178,7 +1170,7 @@ pub fn discover_generators() -> GeneratorCatalog {
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    GeneratorCatalog(list.into())
+    list.into()
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1214,19 +1206,17 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 }
 
 /// An immutable list in script-index order. Readers retain the whole list for
-/// one operation even if the world installs another list or shuts down.
+/// one operation even if the UI installs another list or shuts down.
 #[derive(Debug, Clone, Default)]
 pub struct GeneratorCatalog(std::sync::Arc<[Generator]>);
 
-impl GeneratorCatalog {
-    /// Publish the discovered list or an empty shutdown catalog. Retire old
-    /// scripts only after releasing the world, once their last reader leaves.
-    pub fn install(self) {
-        let previous =
-            crate::world::game_hooks::with_world_mut(|world| std::mem::replace(&mut world.rmap_generators, self));
-        drop(previous);
+impl From<Vec<Generator>> for GeneratorCatalog {
+    fn from(scripts: Vec<Generator>) -> Self {
+        Self(scripts.into())
     }
+}
 
+impl GeneratorCatalog {
     pub fn count(&self) -> u32 {
         self.0.len() as u32
     }
@@ -1253,22 +1243,23 @@ impl GeneratorCatalog {
         self.find_index(name).map(|i| self.text(i, true))
     }
 
+    /// The editor selects by index and the generator resolves the resulting
+    /// script name case-insensitively. Keep that first-match behavior even for
+    /// differently cased duplicates, using the same immutable catalog.
+    pub fn script_at(&self, index: u32) -> Option<&Generator> {
+        self.script(self.0.get(index as usize).map_or(&[], |g| Generator::text(&g.name)))
+    }
+
     /// Creating a map uses case-insensitive comparison, unlike option assignment.
-    fn script(&self, name: &[u8]) -> Option<&Generator> {
+    pub fn script(&self, name: &[u8]) -> Option<&Generator> {
         self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name) == 0)
     }
 }
 
-pub fn generator_catalog() -> GeneratorCatalog {
-    crate::world::game_hooks::with_world(|w| w.rmap_generators.clone())
-}
-
-/// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
-/// names another generator, else the map made and its start location in `out` -> 0.
-pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
-    // Keep the immutable catalog snapshot alive through creation. Host calls can replace the world catalog.
-    let catalog = generator_catalog();
-    let found = catalog.script(generator);
+/// The selected script borrows its immutable catalog for the entire retry
+/// loop, even if a host call replaces the world's catalog. Return 7 for a
+/// missing script or an unsupported module.
+pub fn create_selected_map(world: World, player: u32, found: Option<&Generator>, seed: u32, out: &mut [f32; 3]) -> i32 {
     h(O::Verify, 0, &[found.is_some() as i64, 1340]);
     let Some(found) = found else { return 7 };
     // `PlatStrICmp(mModuleName, "Default") == 0`
@@ -1315,7 +1306,10 @@ mod tests {
         let other = with_world_mut(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
-        with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(views::start_location(fixture.map_addr, None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(views::start_location(fixture.map_addr, None, None), [1.5, 1.5, 1.0]);
+        let removed = with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(removed.fields.mMapCharacteristics, 17);
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
         assert!(host.tile(u32::MAX, 0).is_none());
@@ -1405,9 +1399,18 @@ mod generator_tests {
     }
 
     #[test]
-    fn owned_generator_queries_on_world_never_return_borrowed_pointers() {
-        GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into()).install();
-        let catalog = generator_catalog();
+    fn editor_uses_the_first_case_insensitive_match_from_one_catalog() {
+        let catalog = GeneratorCatalog(
+            [Generator::new(b"First", b"Original", b"Default"), Generator::new(b"FIRST", b"Second", b"Default")].into(),
+        );
+        assert_eq!(catalog.script_at(1).unwrap().display, b"Original\0");
+        assert!(catalog.script_at(u32::MAX).is_none());
+    }
+
+    #[test]
+    fn owned_generator_queries_survive_replacing_the_source_catalog() {
+        let mut source = GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into());
+        let catalog = source.clone();
         assert_eq!(catalog.count(), 1);
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
@@ -1415,8 +1418,8 @@ mod generator_tests {
         let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
-        GeneratorCatalog::default().install();
-        assert_eq!(generator_catalog().count(), 0);
+        source = GeneratorCatalog::default();
+        assert_eq!(source.count(), 0);
         assert_eq!(catalog.find_index(b"continental"), None);
         assert_eq!(catalog.script(b"continental").unwrap().name, b"Continental\0");
         assert_eq!(name.as_bytes(), b"Continental");
