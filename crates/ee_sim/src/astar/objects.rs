@@ -668,18 +668,6 @@ pub(super) fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle
     towns.get(handle).map(|o| &o.area)
 }
 
-pub(crate) fn with_two_areas<R>(
-    a: u64,
-    b: u64,
-    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray, &EeAStarAreaRecord, &EeSparseArray) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let oa = area_ref_in(w.areas(), w.towns(), a)?;
-        let ob = area_ref_in(w.areas(), w.towns(), b)?;
-        Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
-    })
-}
-
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
     with_payload(handle, |p| match p {
         AreaPayload::Continent(o) => Some(f(&mut o.rec)),
