@@ -16,12 +16,12 @@ use crate::screens::editor_seax_ffi::Seax;
 use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
 #[derive(Default)]
-struct Host(Option<Arc<ee_base::ts::safe::OwnedSection>>);
+struct Host(Option<Arc<ee_sim::app::ghosts::GhostPreview>>);
 
 impl SepHost for Host {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-        let Some(section) = &self.0 else { return R::default() };
-        let _placement = section.lock();
+        let Some(preview) = &self.0 else { return R::default() };
+        let _placement = preview.section.lock();
         work(self)
     }
 
@@ -30,11 +30,11 @@ impl SepHost for Host {
     }
     fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
         if op == super::editor_place::EE_SCREENS_SEP_GHOST_FOR {
-            let Some(section) = &self.0 else { return 0 };
+            let Some(preview) = &self.0 else { return 0 };
             let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32);
             if let Some((player, kind)) = crate::gamecpp::records::owner_and_type(unit) {
                 ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(section),
+                    &mut crate::gamecpp::ghost_preview::footprint(preview),
                     i64::from(kind),
                     player as u64,
                     f[0],

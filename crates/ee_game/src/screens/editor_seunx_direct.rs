@@ -135,10 +135,10 @@ pub(crate) fn seunx(
             slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
         }
         EE_SCREENS_SEUNX_LOCK_ENTER => {
-            session.ghost_units.enter();
+            session.ghost_units.section.enter();
         }
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
-            session.ghost_units.leave();
+            session.ghost_units.section.leave();
         }
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(session, mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(session, mouse(), &mut i[2]),

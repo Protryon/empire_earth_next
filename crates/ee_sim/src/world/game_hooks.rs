@@ -37,7 +37,7 @@ pub struct SharedWorld {
     pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
-    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
 }
 

@@ -105,8 +105,6 @@ pub struct World {
     pub(crate) active_lists: crate::app::active::ActiveLists,
     /// Placement ghost units (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
     pub(crate) app_ghosts: Vec<GhostId>,
-    /// Whether the placement ghosts should be emitted by the next render pass.
-    pub(crate) ghost_units_changed: bool,
     /// Paused during load and when entering the scenario editor.
     pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
@@ -210,7 +208,6 @@ impl World {
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
             app_ghosts: Vec::new(),
-            ghost_units_changed: false,
             sight_updates_enabled: true,
             teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),

@@ -8,7 +8,26 @@ use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
 use crate::world::game_hooks::{with_world, with_world_mut, SharedWorld};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+/// UI visibility is independent of placement membership. Retaining a queued
+/// preview must not retain the world or affect the next session's draw flag.
+#[derive(Default, Debug)]
+pub struct GhostPreview {
+    pub section: Arc<ee_base::ts::safe::OwnedSection>,
+    visible: AtomicBool,
+}
+
+impl GhostPreview {
+    pub fn set_visible(&self, on: bool) {
+        self.visible.store(on, Ordering::Release);
+    }
+
+    fn visible(&self) -> bool {
+        self.visible.load(Ordering::Acquire)
+    }
+}
 
 /// [`count`] operating directly on `w`.
 pub fn count_in(w: &crate::World) -> usize {
@@ -17,19 +36,15 @@ pub fn count_in(w: &crate::World) -> usize {
 
 /// The number of ghosts (`EEWorld::GetNumGhostUnits`).
 pub fn count() -> usize {
-    status().0
+    inspect(GhostKey::Index(0), |list| list.count)
 }
 
 /// The draw pass fixes the upper bound before any media callbacks. Resolve
 /// the first slot with that bound, then sample subsequent slots lazily as
 /// a callback may have replaced or removed a pending placement.
-pub fn draw_records() -> impl Iterator<Item = GhostSnapshot> {
-    let (end, first) = inspect(GhostKey::Index(0), |list| {
-        if !list.changed {
-            return (0, None);
-        }
-        (list.count, list.snapshot())
-    });
+pub fn draw_records(preview: &GhostPreview) -> impl Iterator<Item = GhostSnapshot> {
+    let (end, first) =
+        if preview.visible() { inspect(GhostKey::Index(0), |list| (list.count, list.snapshot())) } else { (0, None) };
     first.into_iter().chain((1..end).filter_map(|index| GhostKey::Index(index).snapshot()))
 }
 
@@ -38,7 +53,6 @@ pub fn draw_records() -> impl Iterator<Item = GhostSnapshot> {
 pub(crate) struct Window<'w> {
     world: &'w crate::World,
     count: usize,
-    changed: bool,
     slots: &'w [GhostId],
 }
 
@@ -97,22 +111,13 @@ pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R
                 handle.as_slice()
             }
         };
-        read(Window { world, count: count_in(world), changed: world.ghost_units_changed, slots })
+        read(Window { world, count: count_in(world), slots })
     })
 }
 
 /// A gate needs three parts, ordinary placements need one.
 pub(crate) fn parts<const N: usize>(index: usize) -> (usize, [Option<GhostId>; N]) {
     inspect(GhostKey::Index(index), |list| (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied())))
-}
-
-pub fn status() -> (usize, bool) {
-    inspect(GhostKey::Index(0), |list| (list.count, list.changed))
-}
-
-/// Updates the draw flag separately from list membership, as in ghost placement.
-pub fn set_changed(changed: bool) {
-    with_world_mut(|w| w.ghost_units_changed = changed);
 }
 
 /// [`at`] operating directly on `w`.
@@ -198,7 +203,7 @@ pub fn clear() {
     else {
         return;
     };
-    let _guard = owner.ghost_units.lock();
+    let _guard = owner.ghost_units.section.lock();
     let mut destroyed = None;
     while let Some(GhostMedia { id, placement, owner }) =
         (MediaStep::DestroyNext { finished: destroyed.take() }).begin()
@@ -220,6 +225,7 @@ mod tests {
 
     #[test]
     fn draw_freezes_bounds_but_resolves_each_remaining_record_after_callbacks() {
+        let preview = GhostPreview::default();
         let add = |x| {
             let id = with_world_mut(|w| w.register_ghost(Default::default()));
             with_ghost_mut(GhostEdit::Publish(id.to_raw()), |g| g.fields.mTileX = x).unwrap();
@@ -227,9 +233,9 @@ mod tests {
         };
         add(1);
         let b = add(2);
-        assert!(draw_records().next().is_none());
-        set_changed(true);
-        let mut records = draw_records();
+        assert!(draw_records(&preview).next().is_none());
+        preview.set_visible(true);
+        let mut records = draw_records(&preview);
         assert_eq!(records.next().unwrap().fields.mTileX, 1);
         with_ghost_mut(b.to_raw(), |g| {
             g.fields.mTileX = 7;
@@ -244,8 +250,8 @@ mod tests {
             let first = at_in(w, 0).unwrap();
             w.remove_ghost(first).unwrap();
         });
-        assert_eq!(draw_records().map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
-        set_changed(false);
+        assert_eq!(draw_records(&preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        preview.set_visible(false);
         clear();
     }
 
@@ -272,8 +278,11 @@ mod tests {
         use crate::world::game_hooks::WorldAccess;
         let first = with_world(|w| Arc::clone(&w.shared));
         let other = WorldAccess::new(crate::World::new());
-        let _guard = first.ghost_units.lock();
+        let _guard = first.ghost_units.section.lock();
         assert!(with_world(|w| Arc::ptr_eq(&first.ghost_units, &w.shared.ghost_units)));
+        first.ghost_units.set_visible(true);
+        assert!(!other.shared().ghost_units.visible());
+        first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
         clear();
@@ -333,6 +342,7 @@ mod tests {
 
     #[test]
     fn the_ghosts_keep_their_order_and_pop_from_the_back() {
+        let preview = GhostPreview::default();
         let (a, b) = (GhostId::from_parts(0, 1), GhostId::from_parts(1, 1));
         assert_eq!(ee_app_ghost_count(), 0);
         let mut w = crate::World::new();
@@ -344,16 +354,16 @@ mod tests {
         push_in(&mut w, b);
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
-        set_changed(true);
+        preview.set_visible(true);
         let (count_at_gate, gate) = parts::<3>(0);
         assert_eq!(count_at_gate, 2);
         assert_eq!(gate, [Some(a), Some(b), None]);
         assert_eq!(parts::<3>(1).1, [Some(b), None, None]);
         assert_eq!(parts::<3>(usize::MAX).1, [None; 3]);
-        assert_eq!(status(), (2, true));
+        assert_eq!((count(), preview.visible()), (2, true));
         clear();
-        assert_eq!(status(), (0, true));
-        set_changed(false);
+        assert_eq!((count(), preview.visible()), (0, true));
+        preview.set_visible(false);
         assert_eq!(count(), 0);
     }
 }

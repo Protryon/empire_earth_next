@@ -252,9 +252,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         EE_SCREENS_MF_OP_GHOST_LOCK => {
             if let Some(session) = &rec.session {
                 if a != 0 {
-                    session.ghost_units.enter()
+                    session.ghost_units.section.enter()
                 } else {
-                    session.ghost_units.leave()
+                    session.ghost_units.section.leave()
                 }
             }
             0
