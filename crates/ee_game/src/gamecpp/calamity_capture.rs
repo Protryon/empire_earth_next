@@ -835,10 +835,10 @@ pub fn ee_gamecpp_capture_calamity_start(
 }
 
 /// `EEContagionHelperUpdate`: the helper's update, blocked by immunity as its calamity's class says.
-pub(crate) fn helper_update(helper: &mut EeContagionHelper, elapsed: f32) {
+pub(crate) fn helper_update(random: &ee_base::random::RandomStream, helper: &mut EeContagionHelper, elapsed: f32) {
     let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass as P).mIsBlockedByImmunity;
     let params = super::calamity_objects::functor(helper.functor as P).params(blocked);
-    helper.update(&mut GameContagion, &params, elapsed);
+    helper.update(&mut GameContagion, &params, elapsed, random);
 }
 
 fn helper_calamity(helper: &EeContagionHelper) -> P {
@@ -879,11 +879,11 @@ pub fn ee_gamecpp_capture_contagion_event(op: i32, a: i32, b: i32, c: f32, d: f3
 
 /// EECalamityCaptureContagion: the helper's Update and, capturing (and not inside another one's record), its CONT
 /// record.
-pub fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
+pub fn ee_gamecpp_capture_contagion(random: &ee_base::random::RandomStream, helper: *mut c_void, elapsed: f32) {
     // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
     let hl = super::records::at_head_mut::<EeContagionHelper>(helper as usize, 0);
     if !active() || events(&CONTAGION_EVENTS).collecting != 0 {
-        helper_update(hl, elapsed);
+        helper_update(random, hl, elapsed);
         return;
     }
     let mut r = Record::default();
@@ -896,7 +896,7 @@ pub fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
         e.clear();
         e.collecting += 1;
     }
-    helper_update(hl, elapsed);
+    helper_update(random, hl, elapsed);
     events(&CONTAGION_EVENTS).collecting -= 1;
     helper_state(&mut r, hl);
     events(&CONTAGION_EVENTS).drain_into(&mut r);

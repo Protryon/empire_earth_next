@@ -148,7 +148,6 @@ mod live {
         world_views::{mutate_complex, read_complex, ScenarioUnit::PlayerBucket},
     };
     use crate::units::{cu_body::game::Game, cu_misc};
-    use crate::world::game_hooks::world_unit;
 
     use crate::scenario::{
         group_orders::{clear_group_goal, plan_group, GroupOrders},
@@ -168,17 +167,12 @@ mod live {
         host.group_keep_mobile();
     }
 
-    fn rename<G: ScenarioGame>(
-        host: &mut EeScenarioHost<'_, G>,
-        stats: impl FnOnce(&crate::World, u64) -> Option<u64>,
-        target: impl FnOnce() -> u64,
-    ) {
+    fn rename<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, stats: impl FnOnce(&crate::World) -> Option<u64>) {
         let Some(head) = host.ctx.run_mut() else { return };
         let Some(eid) = crate::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) else { return };
         let Some(name) = store::with_effect(eid, |e| e.mNewName.clone()) else { return };
-        let handle = target();
         write_world(|world| {
-            if let Some(upgrade) = stats(world, handle).and_then(|s| world.upgrade_mut(s)) {
+            if let Some(upgrade) = stats(world).and_then(|s| world.upgrade_mut(s)) {
                 upgrade.name_mut().assign(&name);
             }
         });
@@ -219,7 +213,7 @@ mod live {
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
             super::kill_and_remove(
-                world_unit(id),
+                world_views::read_saved_unit(id as i32, |_, unit| unit),
                 |unit| crate::units::unit_calls::game::kill(unit, kill, false, false),
                 |unit| read_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false),
                 |unit| {
@@ -235,7 +229,12 @@ mod live {
         }
         fn convert_unit(&mut self, id: u32, player: i32) {
             if self.ctx.run_mut().is_some() {
-                crate::units::uu_body::game::convert(world_unit(id), player.into(), false, G::unit_action);
+                crate::units::uu_body::game::convert(
+                    world_views::read_saved_unit(id as i32, |_, unit| unit),
+                    player.into(),
+                    false,
+                    G::unit_action,
+                );
             }
         }
         fn needs_turn(&mut self, id: u32, yaw: f32) -> bool {
@@ -272,23 +271,19 @@ mod live {
             self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
         }
         fn rename_unit(&mut self, id: u32) {
-            rename(
-                self,
-                |world, unit| rec::unit_in(world, unit).map(|u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)),
-                || world_unit(id),
-            );
+            rename(self, |world| {
+                let (_, u) = rec::UnitKey::PlayerBucket(id).resolve(world)?;
+                Some(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+            });
         }
         fn rename_class(&mut self, player: i32, class: u32) {
             let scene = self.scene;
-            rename(
-                self,
-                |world, owner| {
-                    let id = crate::ids::ClassId::new(u16::try_from(class).ok()?);
-                    let kind = world.class(id)?.fields.mUnitType;
-                    world.player_by_handle(owner)?.objects.upgrades.get(kind as usize).copied()
-                },
-                || scene.player(player as usize).unwrap_or_default(),
-            );
+            rename(self, |world| {
+                let owner = scene.player(player as usize)?;
+                let id = crate::ids::ClassId::new(u16::try_from(class).ok()?);
+                let kind = world.class(id)?.fields.mUnitType;
+                world.player_by_handle(owner)?.objects.upgrades.get(kind as usize).copied()
+            });
         }
         fn refresh_panel(&mut self) {
             if G::has_main_form() {
@@ -358,7 +353,7 @@ mod live {
             }
             crate::scenario::entry::ee_scenario_en_change_unit::<G>(
                 self.scene,
-                id.map_or(0, world_unit),
+                id.map_or(0, |id| world_views::read_saved_unit(id as i32, |_, unit| unit)),
                 change,
                 0,
                 false,

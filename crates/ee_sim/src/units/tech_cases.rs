@@ -89,7 +89,7 @@ impl ResearchOwner {
     }
 
     fn bind(&self, world: &crate::World) -> Option<BoundTree> {
-        BoundTree::resolve(world.tech(), self.tree?)
+        BoundTree::resolve(world, self.tree?)
     }
 }
 

@@ -1,5 +1,5 @@
 //! Operations on generational goal keys. Zero represents an absent goal.
-use crate::units::goal_obj::{allocate, construct_goal, GoalSeed};
+use crate::units::goal_obj::{construct_goal, GoalMutation, GoalSeed};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::rust_goal::GoalAction;
@@ -23,7 +23,7 @@ pub fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> u64 {
     )
 }
 pub fn attack_ground(arg: bool, point: [f32; 3]) -> u64 {
-    allocate(|_| Some((GoalSeed::Ground(point), arg, ()))).expect("a ground point needs no targets").0
+    GoalSeed::Ground(point).allocate(arg).expect("a ground point needs no targets")
 }
 pub fn calamity(arg: bool, caster: u64, target: u64, tile: [i32; 2], technology: i32) -> u64 {
     construct_goal(
@@ -74,10 +74,10 @@ pub fn patrol(arg: bool, group: u64, target: u64) -> u64 {
     )
 }
 pub fn empty_patrol(arg: bool) -> u64 {
-    allocate(|_| Some((GoalSeed::Patrol, arg, ()))).expect("an empty patrol needs no targets").0
+    GoalSeed::Patrol.allocate(arg).expect("an empty patrol needs no targets")
 }
 pub fn explore(arg: bool) -> u64 {
-    allocate(|_| Some((GoalSeed::Explore, arg, ()))).expect("exploration needs no targets").0
+    GoalSeed::Explore.allocate(arg).expect("exploration needs no targets")
 }
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
@@ -86,16 +86,25 @@ fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>)
     handles.dedup();
 }
 
+struct LoadOrder<'a> {
+    kind: u8,
+    arg: bool,
+    handles: &'a mut Vec<u64>,
+}
+impl GoalMutation for LoadOrder<'_> {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World, registered: bool) -> u64 {
+        if self.handles.len() > 1 {
+            sort_load_units_in(world.units(), self.handles);
+        }
+        GoalSeed::Bare(self.kind).insert_in(world, self.arg, registered).expect("load goals allow an empty unit list")
+    }
+}
+
 /// Sort and de-duplicate the caller's list before allocating. Keep all host
 /// callbacks outside the borrow, including references taken by NewLoad.
 pub fn new_load(kind: u8, arg: bool, container: u64, handles: &mut Vec<u64>) -> u64 {
-    let (goal, service) = crate::units::goal_obj::allocate(|world| {
-        if handles.len() > 1 {
-            sort_load_units_in(world.units(), handles);
-        }
-        Some((GoalSeed::Bare(kind), arg, world.goals().service))
-    })
-    .expect("load goals allow an empty unit list");
+    let (service, goal) = LoadOrder { kind, arg, handles }.commit();
     let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
     crate::units::goal_obj::initialize(service, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
     goal
@@ -164,7 +173,7 @@ pub fn ee_units_goal_new_location(
         group_path_state,
         group_movement: false,
     };
-    allocate(|_| Some((GoalSeed::Location(record), arg, ()))).expect("a location needs no targets").0
+    GoalSeed::Location(record).allocate(arg).expect("a location needs no targets")
 }
 
 /// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
@@ -231,7 +240,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -
 
 /// A load record gives its provisional number back. The saved ID is read later.
 pub fn ee_units_goal_create(kind: u8) -> u64 {
-    allocate(|_| Some((GoalSeed::Saved(kind), false, ()))).map_or(0, |(goal, ())| goal)
+    GoalSeed::Saved(kind).allocate(false).unwrap_or(0)
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports

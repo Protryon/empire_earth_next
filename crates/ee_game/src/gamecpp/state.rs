@@ -268,7 +268,11 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mCalamityHelper = core::ptr::null_mut();
     super::delete_environment(tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
-    crate::sim_world::shared().restorables.clear();
+    // Clear abandons the loaded state. Reset alone hands it to the world
+    // and must retain the work scheduled for the first physics tick.
+    let session = crate::sim_world::shared();
+    session.restorables.clear();
+    session.fixups.discard();
     let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(player_at(st, i));

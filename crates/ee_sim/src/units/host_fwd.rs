@@ -202,7 +202,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
-    crate::world::game_hooks::is_world_units_head(link)
+    link == crate::units::placement::HEAD as u64
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.
@@ -999,9 +999,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready(unit) != 0
-    }
-    fn gate_is_side_part(&mut self, unit: u64) -> bool {
-        super::uu_cases::gate_side_part(unit) != 0
     }
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;

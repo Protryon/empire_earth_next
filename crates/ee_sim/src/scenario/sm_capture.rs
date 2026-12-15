@@ -116,8 +116,8 @@ pub trait CaptureWorld {
     fn checksum(&mut self, flags: u32) -> u32;
     fn restore_checksum(&mut self, sum: u32);
     fn cp_checksum(&mut self) -> u32;
-    fn first_unit(&mut self) -> u64;
-    fn next_unit(&mut self, unit: u64) -> u64;
+    /// Read the head or resume from the previous unit after its checksum callback.
+    fn placed_after(&mut self, previous: Option<u64>) -> u64;
     fn unit_checksum(&mut self, unit: u64) -> u32;
     fn find_unit(&mut self, id: u32) -> u64;
     fn behavior_index(&mut self, behavior: u64) -> i32;
@@ -602,11 +602,11 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     r.u32(sum as u32);
     r.w.restore_checksum(saved);
     let (mut units, mut count) = (0u32, 0u32);
-    let mut u = r.w.first_unit();
+    let mut u = r.w.placed_after(None);
     while u != 0 {
         units = units.wrapping_add(r.w.unit_checksum(u) as u32);
         count = count.wrapping_add(1);
-        u = r.w.next_unit(u);
+        u = r.w.placed_after(Some(u));
     }
     r.u32(count);
     r.u32(units);

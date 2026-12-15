@@ -13,10 +13,14 @@ use crate::screens::editor_actions::{
 use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::{self, Seax};
 
-struct Host;
+struct Host<'a>(Option<&'a ee_sim::world::camera_targets::CameraTargets>);
 
-impl SeaHost for Host {
+impl SeaHost for Host<'_> {
     fn op(&mut self, op: u32, i: &mut [i32; 6], f: &mut [f32; 5]) -> i32 {
+        if op == super::editor_actions::EE_SCREENS_SEA_STOP_FOLLOW {
+            editor_seax::stop_following(&mut Seax, self.0.expect("painting a queued area"));
+            return 0;
+        }
         if let Some(r) = editor_seax::sea(&mut Seax, op, i, f) {
             return r;
         }
@@ -42,12 +46,12 @@ pub fn ee_screens_sea_paint_free(paint: &PaintRef) {
 
 /// The action's `SetArea`: queues the area when the paint changes anything there; 1 when it queued.
 pub fn ee_screens_sea_paint_set_area(paint: &PaintRef, left: i32, top: i32, right: i32, bottom: i32) -> u8 {
-    paint.with(|record| u8::from(record.set_area(&mut Host, left, top, right, bottom))).unwrap_or(0)
+    paint.with(|record| u8::from(record.set_area(&mut Host(None), left, top, right, bottom))).unwrap_or(0)
 }
 
 /// The action's `Virtual4`: every queued area painted (under the UI copy lock and the world's write lock).
-pub fn ee_screens_sea_paint_run(paint: &PaintRef) {
-    paint.with(|record| record.run(&mut Host));
+pub fn ee_screens_sea_paint_run(paint: &PaintRef, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    paint.with(|record| record.run(&mut Host(Some(camera))));
 }
 
 // ---- group 2: the selection's actions (`EESEAMouseClick`, `EESEALasso`, `EESEARotateUnits`, `EESEADeleteUnit`;

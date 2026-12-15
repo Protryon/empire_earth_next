@@ -15,6 +15,7 @@ use std::sync::{Mutex, MutexGuard};
 use ee_base::ts::safe::OwnedSection;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::farm_orders::FarmOrders;
+use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::{Arc, Weak};
 
 use super::net::Net;
@@ -103,20 +104,20 @@ impl FarmOrders for FarmTransport {
 }
 
 fn publish(id: P, transport: FarmTransport) {
-    let shared = crate::sim_world::shared();
     let owner: Arc<dyn FarmOrders> = Arc::new(transport);
     let mut table = sessions();
     let session = table.live.get_mut(&id).expect("new session");
     assert!(!session.closing);
+    let shared = session.world.upgrade().expect("publishing a live game");
     session.farms = Some(owner.clone());
     super::globals::set!(gCommunications, core::ptr::without_provenance_mut::<c_void>(id));
     shared.farms.register(&owner);
 }
 
 fn detach(id: P) {
-    let owner = sessions().live.get_mut(&id).and_then(|session| session.farms.take());
-    if let Some(owner) = owner {
-        crate::sim_world::shared().farms.unregister(&owner);
+    let registration = sessions().live.get_mut(&id).and_then(|s| Some((s.farms.take()?, s.world.upgrade()?)));
+    if let Some((owner, world)) = registration {
+        world.farms.unregister(&owner);
     }
 }
 
@@ -126,6 +127,8 @@ pub(crate) fn clear_communications() {
 }
 
 struct Session {
+    world: Weak<SharedWorld>,
+    random: Arc<ee_base::random::RandomStream>,
     farms: Option<Arc<dyn FarmOrders>>,
     net: Net,
     role: Role,
@@ -146,12 +149,25 @@ fn sessions() -> MutexGuard<'static, Sessions> {
 }
 
 fn create_session(comms: usize, role: Role) -> P {
-    let mut table = sessions();
-    let id = table.next;
-    table.next = id.checked_add(1).expect("session IDs exhausted");
-    let net = Net { comms, server: 0, client: 0 };
-    table.live.insert(id, Session { net, role, closing: false, farms: None });
-    id
+    let shared = crate::sim_world::shared();
+    sessions().insert(comms, role, &shared)
+}
+
+impl Sessions {
+    fn insert(&mut self, comms: usize, role: Role, shared: &Arc<SharedWorld>) -> P {
+        let session = Session {
+            world: Arc::downgrade(shared),
+            random: shared.random.clone(),
+            net: Net { comms, server: 0, client: 0 },
+            role,
+            closing: false,
+            farms: None,
+        };
+        let id = self.next;
+        self.next = id.checked_add(1).expect("session IDs exhausted");
+        self.live.insert(id, session);
+        id
+    }
 }
 
 pub(super) fn handles(id: P) -> Net {
@@ -403,6 +419,15 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    /// Draw only from the game that registered this transport. A trace
+    /// observer may inspect the session table or trigger a disconnect.
+    pub(super) fn start_draw(&self) {
+        let random = sessions().live.get(&self.comms).map(|s| s.random.clone());
+        if let Some(random) = random {
+            random.generate_int(0, i32::MAX);
+        }
+    }
+
     fn session(&mut self) -> logic::Session<'_, Self> {
         let server = self.server;
         logic::Session::new(self, server)
@@ -759,6 +784,24 @@ mod tests {
         sessions().live.remove(&server);
         assert_eq!(with_replies(server, |_| ()), None);
         sessions().live.remove(&client);
+    }
+
+    #[test]
+    fn start_draw_releases_session_table_and_ignores_retired_transports() {
+        let owner = Arc::new(SharedWorld::default());
+        let session = sessions().insert(44, Role::Client(client_record()), &owner);
+        let frame = Frame::new(session, false);
+        let random = &owner.random;
+        let mut expected = ee_base::random::EeURandom { seed: random.seed(), ..Default::default() };
+        random.set_trace(Some(Arc::new(move |_, _| {
+            assert_eq!(handles(session).comms, 44);
+        })));
+        frame.start_draw();
+        random.set_trace(None);
+        assert_eq!(random.seed(), expected.next_in_series());
+        sessions().live.remove(&session);
+        frame.start_draw();
+        assert_eq!(random.seed(), expected.seed);
     }
 
     #[test]

@@ -62,6 +62,7 @@ fn cast_destination(target: TaskTarget, unit: impl FnOnce(u32) -> u64) -> (u64, 
 mod live {
     use super::*;
     use crate::ids::TechNodeId;
+    use crate::scenario::world_views::read_saved_unit;
     use crate::scenario::{
         entry::ScenarioGame,
         host::EeScenarioHost,
@@ -70,7 +71,6 @@ mod live {
     };
     use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
     use crate::units::{goal_calls, rec};
-    use crate::world::game_hooks::world_unit;
 
     fn allowed(state: &EeScenarioRunState, tile: [u32; 2], target: u64) -> bool {
         let p = state.mPoint;
@@ -111,7 +111,7 @@ mod live {
 
         fn can_cast_calamity(&mut self, [x, y]: [i32; 2], target: Option<u32>) -> bool {
             let Some(state) = self.ctx.run_state_mut() else { return false };
-            allowed(state, [x as u32, y as u32], target.map_or(0, world_unit))
+            allowed(state, [x as u32, y as u32], target.map_or(0, |id| read_saved_unit(id as i32, |_, unit| unit)))
         }
 
         fn cast_calamity(&mut self, kind: CalamityIndex, target: CastTarget) {
@@ -182,7 +182,7 @@ mod live {
                 return;
             };
             let unit = complex_unit(caster);
-            let (target, tile) = cast_destination(target, world_unit);
+            let (target, tile) = cast_destination(target, |id| read_saved_unit(id as i32, |_, unit| unit));
             state.mUnitGoal = goal_calls::calamity(true, unit, target, tile, technology);
             activate_cast(self, caster);
         }

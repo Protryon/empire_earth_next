@@ -19,7 +19,7 @@ fn unit_facts_id_in(w: &crate::World, id: crate::ids::UnitId) -> (i64, i32, i32)
 }
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
-fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
+pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
     crate::astar::world_view::unit_id_in(w, unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
 }
 

@@ -52,7 +52,7 @@ pub trait Game: Send + Sync {
     fn physics(&self) -> EeSimDriverPhysics;
     fn editor_up(&self) -> bool;
     fn prepare_human(&self, human_out: bool);
-    fn dump_after_load(&self, path: &str);
+    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>);
     fn checksum_fields(&self) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
     fn first_non_finite(&self) -> Option<String> {
@@ -77,7 +77,7 @@ pub trait Game: Send + Sync {
     fn capture_minute(&self);
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>);
     fn capture_storms(&self);
-    fn end_sweep(&self, arg: i32);
+    fn end_sweep(&self, arg: i32, random: &ee_base::random::RandomStream);
     fn hold_capture(&self);
     fn close_scenario_dialog(&self);
     fn unit_sweep(
@@ -136,11 +136,11 @@ impl Game for CppGame {
     fn prepare_human(&self, human_out: bool) {
         super::sim_host::prepare_human(human_out)
     }
-    fn dump_after_load(&self, path: &str) {
-        super::sim_host::dump_after_load(path)
+    fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
+        super::sim_host::loaded_physics()
     }
     fn checksum_fields(&self) -> String {
-        super::dump::checksum_text()
+        super::dump::checksum().map(|c| c.text).unwrap_or_default()
     }
     fn first_non_finite(&self) -> Option<String> {
         super::finite::first_non_finite()
@@ -233,8 +233,8 @@ impl Game for CppGame {
     fn capture_storms(&self) {
         crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep()
     }
-    fn end_sweep(&self, arg: i32) {
-        super::sim_host::end_sweep(arg)
+    fn end_sweep(&self, arg: i32, random: &ee_base::random::RandomStream) {
+        super::sim_host::end_sweep(arg, random)
     }
     fn hold_capture(&self) {
         ee_sim::app::capture::ee_app_capture_hold(true)

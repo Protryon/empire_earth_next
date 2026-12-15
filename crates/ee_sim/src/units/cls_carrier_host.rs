@@ -3,6 +3,8 @@
 #![cfg(not(test))]
 
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::random::RandomStream;
+use std::sync::Arc;
 
 use crate::units::cls_carrier::{self as cr, CarrierHost};
 use crate::units::cls_host::{self, ClsGame};
@@ -110,14 +112,23 @@ impl CarrierHost for ClsGame {
     fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
         crate::units::cls_air::ConditionHost::next_flight_point(self, unit)
     }
-    fn random(&mut self) -> f32 {
-        crate::units::uc_view::physics_generate()
+    fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
+        super::unit_queries::UnitQueries { unit: home, class: 0 }.inspect_target(|target| {
+            let tile = target.unit().map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+            (tile, target.world.shared.random.clone())
+        })
     }
     fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32 {
         crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, p.x, p.y, p.z)
     }
-    fn is_space_map(&mut self) -> bool {
-        crate::units::host_fwd::is_space_map()
+    fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+            let space =
+                super::rec::MapSource::Published.select(target.world).is_some_and(|map| map.terrain.is_space_map());
+            let turn_rates =
+                space.then(|| target.stats().map_or((0.0, 0.0), |s| (s.mMaxVelocity, s.mMaxAngularVelocity)));
+            cr::CircleInput { turn_rates, random: target.world.shared.random.clone() }
+        })
     }
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
         crate::units::uu_host::can_get_to(unit, x, y)

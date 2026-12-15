@@ -158,7 +158,6 @@ pub struct LoadUnit {
     pub hit_points: i32,
     pub disabled: bool,
     pub no_waypoints: bool,
-    pub animation: i64,
 }
 
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
@@ -205,8 +204,8 @@ pub trait LoadHost: GoalHost {
     fn play_sound(&mut self, unit: u64, sound: i64);
     /// `EEReplaceUnit(container, its player, gUnitClassTable[class])` when that class exists
     fn replace_class(&mut self, container: u64, class: i32);
-    /// `gPhysics->mRandom.Generate()`; the unit's `mStats->mCanFireOverWalls`
-    fn generate(&mut self) -> f32;
+    /// Current animation and the simulation stream for choosing a waiting animation.
+    fn waiting_animation(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
     fn fires_over_walls(&mut self, unit: u64) -> bool;
     /// whether the two units' players are one; `mHitPoints`; `mComplexUnit`
     fn same_player(&mut self, unit: u64, other: u64) -> bool;
@@ -623,9 +622,9 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
         }
         ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT => {
             host.set_physics_action(unit, 3);
-            let animation = host.load_unit(unit).animation;
+            let (animation, random) = host.waiting_animation(unit);
             if animation != 7 && animation != 8 {
-                let eight = host.generate() >= 0.5f32 && !host.fires_over_walls(unit);
+                let eight = random.generate() >= 0.5f32 && !host.fires_over_walls(unit);
                 host.set_animation(unit, if eight { 8 } else { 7 });
             }
         }
@@ -1153,7 +1152,8 @@ mod tests {
         garrison_ok: bool,
         cargo_result: i64,
         upgrade: (bool, i32, bool),
-        random: f32,
+        random: std::sync::Arc<ee_base::random::RandomStream>,
+        animation: i64,
         same_player: bool,
         queued_kind: i64,
         next_goal: u64,
@@ -1341,9 +1341,9 @@ mod tests {
         fn replace_class(&mut self, c: u64, k: i32) {
             self.log.push(format!("replace {c:x} {k}"));
         }
-        fn generate(&mut self) -> f32 {
-            self.log.push("draw".into());
-            self.random
+        fn waiting_animation(&mut self, _unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+            self.log.push("read animation".into());
+            (self.animation, self.random.clone())
         }
         fn fires_over_walls(&mut self, _u: u64) -> bool {
             false
@@ -1371,7 +1371,7 @@ mod tests {
     }
 
     fn world() -> World {
-        let mut w = World { garrison_ok: true, random: 0.25, next_goal: 0x9000, ..Default::default() };
+        let mut w = World { garrison_ok: true, animation: 3, next_goal: 0x9000, ..Default::default() };
         w.classes.insert(
             C,
             LoadClass {
@@ -1387,7 +1387,7 @@ mod tests {
         w.units.insert(C, LoadUnit { hit_points: 100, garrison_count: 1, cargo_room: 4, ..Default::default() });
         for (u, x) in [(U1, 10.0f32), (U2, 11.0), (U3, 40.0)] {
             w.classes.insert(u, LoadClass { weight: 2, inner_sphere: 1.0, can_garrison: true, ..Default::default() });
-            w.units.insert(u, LoadUnit { hit_points: 20, animation: 3, ..Default::default() });
+            w.units.insert(u, LoadUnit { hit_points: 20, ..Default::default() });
             w.locations.insert(u, [x, 10.0, 0.0]);
             w.tiles.insert(u, (x as i64, 10));
         }
@@ -1611,12 +1611,23 @@ mod tests {
         assert!(!has_unit(t, U2));
         w.commands.insert(U3, ACTION_WAIT_FOR_TRANSPORT);
         w.log.clear();
+        w.random.set_seed(1);
         step(t, U3, &mut w);
-        assert_eq!(w.log, ["physics 300 3", "draw", "animation 300 7"]);
-        w.random = 0.75;
+        assert_eq!(w.log, ["physics 300 3", "read animation", "animation 300 7"]);
+        assert_eq!(w.random.seed(), ee_base::random::URandom::new(1).next_in_series());
+        w.random.set_seed(8000);
         w.log.clear();
         step(t, U3, &mut w);
-        assert_eq!(w.log, ["physics 300 3", "draw", "animation 300 8"]);
+        assert_eq!(w.log, ["physics 300 3", "read animation", "animation 300 8"]);
+        let seed = w.random.seed();
+        assert_eq!(seed, ee_base::random::URandom::new(8000).next_in_series());
+        for animation in [7, 8] {
+            w.animation = animation;
+            w.log.clear();
+            step(t, U3, &mut w);
+            assert_eq!(w.log, ["physics 300 3", "read animation"]);
+            assert_eq!(w.random.seed(), seed);
+        }
         // bumped when full
         w.units.get_mut(&C).unwrap().cargo_room = 0;
         w.commands.insert(U3, ACTION_BUMP_EXTRA_LOADABLE_UNITS);

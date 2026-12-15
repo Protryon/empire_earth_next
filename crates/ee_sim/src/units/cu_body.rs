@@ -91,6 +91,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
+    #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
@@ -171,7 +172,6 @@ pub trait UnitProperties {
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);
-    fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
     fn water_level(&mut self, unit: u64) -> Option<i8>;
@@ -262,7 +262,6 @@ pub trait UnitServices {
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
     fn other_is_foundation(&mut self, unit: u64, other: u64) -> bool;
-    fn is_foundation_now(&mut self, unit: u64) -> bool;
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
@@ -380,7 +379,6 @@ pub trait UnitActions {
     fn abandon_goal(&mut self, unit: u64, index: usize);
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
-    fn gate_is_side_part(&mut self, unit: u64) -> bool;
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;

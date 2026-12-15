@@ -10,18 +10,23 @@ use crate::units::rec;
 
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
-fn unit_is_passable_by(unit: u64, other: u64) -> bool {
-    crate::world::RecordRead::scope(|t| {
-        let Some(u) = rec::unit_view(t, unit) else { return false };
-        let Some(c) = u.class() else { return false };
-        let class = &c.unit_class().fields;
-        !class.mBlocksTile
-            || (u.hit_points() == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
-            || (class.mResourceType == EEResourceType::kResourceWood as i32
-                && rec::unit_view(t, other)
-                    .and_then(|o| o.stats())
-                    .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
-    })
+fn unit_is_passable_by(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+    other: u64,
+) -> bool {
+    if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
+        return super::cu_world::is_passable_by(world, unit, class, other);
+    }
+    let Some(class) = class else { return false };
+    let class = &class.fields;
+    !class.mBlocksTile
+        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
+        || (class.mResourceType == EEResourceType::kResourceWood as i32
+            && crate::world::UnitView::from_world_handle(world, other)
+                .and_then(|o| o.stats())
+                .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
 }
 
 pub mod game {
@@ -76,11 +81,8 @@ pub mod game {
         }
     }
     pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
-        if complex(unit) {
-            cu_world::is_passable_by(&mut Complex::default(), unit, other)
-        } else {
-            unit_is_passable_by(unit, other)
-        }
+        rec::with_unit_and_class(unit, |world, unit, class| unit_is_passable_by(world, unit, class, other))
+            .unwrap_or(false)
     }
     pub fn checksum(unit: u64, flags: u32) -> i64 {
         if complex(unit) {

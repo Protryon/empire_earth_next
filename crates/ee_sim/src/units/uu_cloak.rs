@@ -430,10 +430,7 @@ impl super::step::UnitStep<'_> {
         }
         let units = self.world.units();
         let next = |u: &crate::world::Unit| units.id_of_handle(super::us_fill::tile_link(units, u)?.next as u64);
-        let mut member = self.key?;
-        if result.is_some() {
-            member = next(units.get(member)?)?;
-        }
+        let mut member = if result.is_some() { next(units.get(self.key?)?)? } else { units.chain_first? };
         loop {
             let u = units.get(member)?;
             if let Some(target) = PlanetTarget::resolve(self.world, member, u) {
@@ -497,7 +494,7 @@ pub mod game {
     fn assign_planets(mut unit: u64, scope: PlanetScope) -> Option<u16> {
         use std::ops::ControlFlow::{Break, Continue};
         let mut previous = None;
-        while unit != 0 {
+        loop {
             let (target, query) =
                 match crate::units::step::UnitStep::live(unit, |step| step.planet_step(scope, previous)) {
                     Break(result) => return result,
@@ -510,16 +507,21 @@ pub mod game {
             previous = Some((target, planet));
             unit = target.member_handle;
         }
-        None
     }
 
     pub(crate) fn set_land_planet(unit: u64) -> Option<u16> {
+        if unit == 0 {
+            return None;
+        }
         assign_planets(unit, PlanetScope::Single)
     }
 
     /// Update the planet of every air unit, space dock, space turret and orbital station.
     pub fn update_land_continents() {
-        assign_planets(crate::world::game_hooks::world_units_first(), PlanetScope::Sweep);
+        // Resolve the head in the first step's exclusive borrow, before any region callbacks.
+        if crate::world::game_hooks::is_installed() {
+            assign_planets(0, PlanetScope::Sweep);
+        }
     }
 }
 
@@ -547,12 +549,14 @@ mod tests {
             u.unit.mUnitClass = air.then_some(class);
             (id, handle)
         };
-        let (walk, start) = make(false);
+        let (walk, _) = make(false);
         let (first, a) = make(true);
         let (second, b) = make(true);
+        assert!(UnitStep::new(&mut world, 0, false).next_planet_target(None).is_none());
+        world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
         let std::ops::ControlFlow::Continue((job, LandQuery::Fixed(1))) =
-            UnitStep::new(&mut world, start, false).planet_step(PlanetScope::Sweep, None)
+            UnitStep::new(&mut world, 0, false).planet_step(PlanetScope::Sweep, None)
         else {
             panic!("eligible first unit")
         };

@@ -93,11 +93,8 @@ impl CaptureWorld for Table {
     fn cp_checksum(&mut self) -> u32 {
         0
     }
-    fn first_unit(&mut self) -> u64 {
-        self.first
-    }
-    fn next_unit(&mut self, unit: u64) -> u64 {
-        self.links[&unit].1
+    fn placed_after(&mut self, previous: Option<u64>) -> u64 {
+        previous.map_or(self.first, |unit| self.links[&unit].1)
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
         self.links[&unit].0

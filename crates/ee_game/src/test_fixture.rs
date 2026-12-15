@@ -352,29 +352,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             0
         }
-        O::DmPhysLastOos => {
-            let phys = gc::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-            if phys.is_null() {
-                0
-            } else {
-                rec::physics_obj(phys as usize).members.mLastOutOfSynchChecksum as i64
-            }
-        }
-        O::DmPhysSetLastOos => {
-            let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
-            if !phys.is_null() {
-                rec::physics_obj(phys as usize).members.mLastOutOfSynchChecksum = a[0] as u32;
-            }
-            0
-        }
-        O::DmPhysInputs => {
-            let phys = gc::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-            if phys.is_null() {
-                0
-            } else {
-                rec::physics_obj(phys as usize).members.mInputMessagesProcessed as i64
-            }
-        }
         O::DmCxCommand => rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
             ee_sim::units::script::registered_command(world, unit.complex.mCommand)
         })
@@ -857,8 +834,6 @@ mod tests {
         let fzeros = [0.0f32; 4];
         for op in [
             EeSimDriverSim::MiniMapSnapshot,
-            EeSimDriverSim::DmPhysLastOos,
-            EeSimDriverSim::DmPhysInputs,
             EeSimDriverSim::DmCxAffectingUnitId,
             EeSimDriverSim::DmCxAeCount,
             EeSimDriverSim::DmCxWpCount,

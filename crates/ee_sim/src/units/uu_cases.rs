@@ -17,10 +17,6 @@ pub(super) fn read_records<R>(read: impl FnOnce(&mut View<'_>) -> R) -> R {
     crate::world::game_hooks::with_world(|w| read(&mut View(w)))
 }
 
-pub(crate) fn chain_first() -> u64 {
-    read_records(|v| super::placement::first_in(v.0.units()) as u64)
-}
-
 /// Whether visibility updates are permitted during the current phase.
 pub fn sight_updates_enabled() -> bool {
     read_records(|v| v.0.sight_updates_enabled)
@@ -72,10 +68,6 @@ pub(super) fn sight_ready(unit: u64) -> i64 {
     read_records(|v| i64::from(v.sight_ready(unit)))
 }
 
-pub(super) fn gate_side_part(unit: u64) -> i64 {
-    read_records(|v| i64::from(v.gate_side_part(unit)))
-}
-
 /// Resolve the civilization power and its linked unit set before releasing the world.
 pub(super) fn power_set(power: i32, missing: usize) -> u64 {
     read_records(|v| {
@@ -101,26 +93,6 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
     crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64
 }
 
-pub(crate) fn world_unit(id: u32, mask: Option<u32>) -> u64 {
-    if !crate::world::game_hooks::is_installed() {
-        return 0;
-    }
-    read_records(|v| {
-        let handle = world_unit_in(v.0, id);
-        if let Some(bit) = mask {
-            if !v
-                .0
-                .units()
-                .get_by_handle(handle)
-                .is_some_and(|u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue) & bit != 0)
-            {
-                return 0;
-            }
-        }
-        handle
-    })
-}
-
 impl View<'_> {
     fn sight_ready(&self, a: u64) -> bool {
         self.0.sight_updates_enabled
@@ -128,7 +100,7 @@ impl View<'_> {
                 u.player_in(self.0).is_some_and(|p| p.save_vis_map()) && crate::units::unit_geom::line_of_sight(&u) > 0.
             })
     }
-    fn gate_side_part(&self, a: u64) -> bool {
+    pub(super) fn gate_side_part(&self, a: u64) -> bool {
         unit_in(self.0, a).is_some_and(|u| {
             u.complex.mPreviousPart.is_some()
                 && u.complex

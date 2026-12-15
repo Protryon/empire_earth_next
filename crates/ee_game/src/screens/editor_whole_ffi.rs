@@ -19,6 +19,12 @@ use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGat
 struct Host(Option<Arc<ee_base::ts::safe::OwnedSection>>);
 
 impl SepHost for Host {
+    fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+        let Some(section) = &self.0 else { return R::default() };
+        let _placement = section.lock();
+        work(self)
+    }
+
     fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
         editor_seax::parts(&mut Seax, id, out)
     }
@@ -113,14 +119,26 @@ pub fn ee_screens_sew_wall(action: &SewActionRef, x0: f32, y0: f32, x1: f32, y1:
 }
 
 /// `EESEAPlaceGate::Place`: a gate queued and the action posted when every ghost can be placed; 1 when it was.
-pub fn ee_screens_sew_gate(action: &SewActionRef, x: i32, y: i32, player: i32, technology: i32, direction: i32) -> u8 {
+pub fn ee_screens_sew_gate(
+    action: &SewActionRef,
+    x: i32,
+    y: i32,
+    player: i32,
+    technology: i32,
+    direction: i32,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> u8 {
     let gate = SewGate { x, y, player, technology, direction };
-    action.with(|a| u8::from(a.place_gate(&mut Host::default(), gate))).unwrap_or(0)
+    action.with(|a| u8::from(a.place_gate(&mut Host(Some(session.ghost_units.clone())), gate))).unwrap_or(0)
 }
 
 /// `EESEAPlaceUnit::Place(player)`: 1 when any unit was queued (the action posted).
-pub fn ee_screens_sew_place_unit(action: &SewActionRef, player: i32) -> u8 {
-    action.with(|a| u8::from(a.place_unit(&mut Host::default(), player))).unwrap_or(0)
+pub fn ee_screens_sew_place_unit(
+    action: &SewActionRef,
+    player: i32,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> u8 {
+    action.with(|a| u8::from(a.place_unit(&mut Host(Some(session.ghost_units.clone())), player))).unwrap_or(0)
 }
 
 /// `EESEAMoveUnit::PickUp(id)`.
@@ -132,8 +150,11 @@ pub fn ee_screens_sew_pick_up(action: &SewActionRef, id: u32, session: &ee_sim::
 }
 
 /// `EESEAMoveUnit::PutDown`.
-pub fn ee_screens_sew_put_down(action: &SewActionRef) {
-    action.with(|a| a.put_down(&mut Host::default()));
+pub fn ee_screens_sew_put_down(action: &SewActionRef, session: &ee_sim::world::game_hooks::SharedWorld) {
+    action.with(|a| {
+        action.retain_placement(&session.ghost_units);
+        a.put_down(&mut Host(action.placement()));
+    });
 }
 
 /// `EESEAMoveUnit::Cancel`.

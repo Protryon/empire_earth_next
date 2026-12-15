@@ -11,7 +11,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use crate::cp::Selection;
+use crate::cp::{Change, Selection};
 use std::ffi::c_void;
 
 use super::fields::EeCpFields;
@@ -1032,7 +1032,7 @@ impl PlayerMutation for ReachEpoch {
         if !tech.node(id)?.is_epoch() {
             return None;
         }
-        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(tech, id)?, node: id })
+        Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
     }
 }
 
@@ -1084,7 +1084,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
                 let id = world.player_by_handle(player)?.objects.mTechnologies?;
                 let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
                 let owner = crate::tech::tree_objects::TreeOwner(id).read(world, 0);
-                let tree = crate::tech::nodes::BoundTree::of_node(world.tech(), node)?;
+                let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
                 Some((EpochWalk { tree, node }, owner as usize))
             }
         }
@@ -1520,45 +1520,7 @@ pub fn ee_cp_pl_load(
     // the world across them, and retain their changes even on a partial load.
     let mut snapshot = c.cp.ctx.read_fields(Clone::clone);
     let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
-    c.cp.ctx.edit_fields(|f| f.apply_load(snapshot));
-    // the id the base Load read (the context was made before it)
-    let cp = Cp::of(player);
-    let id = cp.ctx.player_id;
-    if loaded.favorites_ok && save::has_live_state(major as u32, minor as u32) {
-        let (favorites, history) = cp.ctx.read_fields(|f| {
-            (
-                (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType),
-                f.lists().history.clone(),
-            )
-        });
-        world_after_load(Box::new(move |w| {
-            let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
-            let Some(p) = w.player_mut(pid) else { return };
-            if (std::ptr::from_ref(p) as usize as u64) != player {
-                return;
-            }
-            let Some(cp) = p.computer_mut() else { return };
-            let f = &mut cp.fields;
-            (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType) = favorites;
-            f.lists_mut().history = history;
-        }));
-    }
-    if loaded.running {
-        world_after_load(Box::new(move |w| {
-            let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
-            let Some(p) = w.player_mut(pid) else { return };
-            if (std::ptr::from_ref(p) as usize as u64) != player {
-                return;
-            }
-            let Some(cp) = p.computer_mut() else { return };
-            let f = &mut cp.fields;
-            f.mPopulationCap = loaded.population_cap as _;
-            f.mIsEnableTimeSet = loaded.enable_time_set;
-            f.mRegroupPending = loaded.regroup_pending;
-            f.mNextPopulationTime = loaded.next_population_time as _;
-            f.mLastDamagedTime = loaded.last_damaged_time as _;
-        }));
-    }
+    save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) }.apply().enqueue();
     r
 }
 
@@ -1618,11 +1580,6 @@ pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, 
 /// The runtime RTS player count, which may differ from occupied simulation slots during load.
 pub(super) fn player_count(world: &crate::World) -> u32 {
     WorldView::from_world(world).map_or(0, |w| w.num_players() as u32)
-}
-
-/// `EEAfterLoad(f)` with `&mut World`: the game's first after-load list (ee_game physics.rs)
-fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
-    crate::world::game_hooks::after_load_world(f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

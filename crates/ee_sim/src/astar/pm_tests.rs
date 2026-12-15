@@ -359,7 +359,14 @@ fn loaded_searches_go_first() {
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     install(test_services());
-    call(PathCall::AddPending { unit: 3, tile: (1, 2) });
+    let fixups = read_world(|world| world.shared.fixups.clone());
+    request::queue_resolve(None);
+    fixups.after_load(
+        crate::world::game_hooks::LoadPhase::Restore,
+        Box::new(|| {
+            call(PathCall::AddPending { unit: 3, tile: (1, 2) });
+        }),
+    );
     crate::astar::request::await_request(
         27,
         Box::new(|handle| {
@@ -367,11 +374,24 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
             let before = with_manager(|m, _| m.pending.len());
             assert_eq!(before, Some(1));
             call(PathCall::AddPending { unit: 4, tile: (5, 6) });
+            request::await_request(
+                28,
+                Box::new(|handle| {
+                    assert_eq!(handle, 0);
+                    call(PathCall::AddPending { unit: 5, tile: (7, 8) });
+                }),
+            );
         }),
     );
-    crate::astar::request::ee_path_resolve_graph_searches();
+    crate::World::new().shared.fixups.run(|_| unreachable!());
+    assert_eq!(with_manager(|m, _| m.pending.len()), Some(0));
+    fixups.run(|_| unreachable!());
     let pending = with_manager(|m, _| m.pending.iter().map(|p| (p.unit, p.x, p.y)).collect::<Vec<_>>()).unwrap();
     assert_eq!(pending, vec![(3, 1, 2), (4, 5, 6)]);
+    // Both the graph reader and its owner scheduled the first resolution.
+    // The request registered from inside it must wait for the next tick.
+    fixups.run(|_| unreachable!());
+    assert_eq!(with_manager(|m, _| m.pending.last().copied()), Some(Some(Pending { unit: 5, x: 7, y: 8 })));
 }
 
 #[test]

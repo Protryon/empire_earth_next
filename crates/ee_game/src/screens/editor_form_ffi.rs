@@ -126,6 +126,18 @@ pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
 }
 
+/// Capture the placement owner alongside the model edit. Rotation itself can reenter the editor.
+pub(super) fn rotate_units(
+    shell: usize,
+    input: super::editor_unit::RotationInput,
+) -> Option<(f32, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>)> {
+    read_editor(shell, |form| {
+        let angle = form.model.lock().unit_rotation.input(input)?;
+        Some((angle, form.session.clone()))
+    })
+    .flatten()
+}
+
 /// Resolve localized slider text outside the model lock and retain it for Store.
 pub(crate) fn update_effect_slider(
     shell: usize,

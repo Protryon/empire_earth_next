@@ -418,15 +418,15 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
-        let names =
-            [crate::gamecpp::player_name(self.player), self.name.to_vec(), crate::gamecpp::player_name(current())];
+        let refusal = ee_sim::units::player_objects::CivRefusal::snapshot(self.player as u64, current() as u64);
+        let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
         let text = c_format(&format, &args);
         super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
         Ffi.civf_chat_type();
         Ffi.civf_chat();
-        Ffi.civf_random();
+        refusal.random.generate_int(0, 1);
     }
 }
 
