@@ -576,11 +576,11 @@ pub fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: bool) {
     let (w, file) = (w as P, file as P);
-    for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::game::write_media(player(w, i) as u64, |bytes| {
-                crate::preload_media::print(file, bytes)
-            });
+    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
+    let report = ee_sim::units::player_rest::MediaReport::capture(&players, leaks);
+    for player in report.players {
+        if let Some(row) = player {
+            row.write(|bytes| crate::preload_media::print(file, bytes));
         }
         dump_file_bytes(file, b"\n\n");
     }
@@ -590,8 +590,8 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     super::app_direct::dump_textures_and_models(file);
-    if leaks == true {
-        super::unit_complex_host::dump_unit_leaks(file as *mut _);
+    if leaks {
+        super::unit_complex_host::dump_unit_leaks(file as *mut _, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
