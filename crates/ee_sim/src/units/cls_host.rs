@@ -32,11 +32,16 @@ pub(super) fn has_location(goal: u64) -> bool {
     goal != 0 && (kind == K::kGoalLocation as u8 || kind == K::kGoalHealUnit as u8)
 }
 pub(super) fn air_control(unit: u64) -> Option<crate::ids::AtcId> {
-    rec::with_unit_and_class(unit, |world, u, class| {
-        let index = usize::try_from(i64::from(class?.fields.mAirTrafficType) - 1).ok()?;
-        world.player(u.rts.mPlayer?)?.objects.mAirTraffic.get(index).copied().flatten()
-    })
-    .flatten()
+    rec::with_unit_and_class(unit, air_control_in).flatten()
+}
+
+pub(super) fn air_control_in(
+    world: &crate::World,
+    u: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+) -> Option<crate::ids::AtcId> {
+    let index = usize::try_from(i64::from(class?.fields.mAirTrafficType) - 1).ok()?;
+    world.player(u.rts.mPlayer?)?.objects.mAirTraffic.get(index).copied().flatten()
 }
 pub(super) fn set_flight_goal(unit: u64, point: Ge3DPoint, keep_exploration: bool) {
     let goal = crate::units::goal_calls::ee_units_goal_new_location(

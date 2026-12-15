@@ -98,9 +98,11 @@ impl CarrierHost for ClsGame {
         crate::units::goal_calls::ee_units_goal_location_point_any(cls_host::current_goal(unit))
     }
     fn home_first_slot(&mut self, unit: u64) -> u64 {
-        let airport = cls_host::air_control(unit).and_then(|id| {
-            crate::units::atc::AtcRef::new(id).with(|a| (a.slot_count() as u32 > 0).then(|| a.slot_airport(0)))
-        });
+        let airport = crate::units::rec::with_unit_and_class(unit, |world, u, class| {
+            let id = cls_host::air_control_in(world, u, class)?;
+            world.atcs().get(id).expect("live AtcId").slots.first().map(|slot| slot.airport_ptr())
+        })
+        .flatten();
         let mut host = crate::units::cu_body::game::Game::default();
         if let Some(airport) = airport {
             crate::units::cu_world::set_home_base(&mut host, unit, airport as usize as u64);

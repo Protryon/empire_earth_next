@@ -51,6 +51,27 @@ impl World {
 }
 
 impl PlaneRecords for World {
+    fn capacity(&self, _: &crate::World, unit: Unit) -> i32 {
+        self.units[&(unit as usize)].capacity as i32
+    }
+    fn tile(&self, _: &crate::World, unit: Unit) -> (i64, i64) {
+        self.units[&(unit as usize)].tile
+    }
+    fn home_base(&self, _: &crate::World, unit: Unit) -> Unit {
+        self.units[&(unit as usize)].home
+    }
+    fn in_container(&self, _: &crate::World, unit: Unit) -> bool {
+        self.units[&(unit as usize)].container
+    }
+    fn position(&self, _: &crate::World, unit: Unit) -> [f32; 3] {
+        self.units[&(unit as usize)].loc
+    }
+    fn traffic_type(&self, _: &crate::World, unit: Unit) -> i64 {
+        self.units[&(unit as usize)].traffic
+    }
+    fn cruise_altitude(&self, _: &crate::World, unit: Unit) -> f32 {
+        self.units[&(unit as usize)].cruise
+    }
     fn weight(&self, _: &crate::World, unit: Unit) -> i32 {
         self.units[&(unit as usize)].weight as i32
     }
@@ -73,9 +94,6 @@ impl PlaneRecords for World {
 }
 
 impl AtcHost for World {
-    fn capacity(&mut self, unit: Unit) -> i32 {
-        self.unit(unit).capacity as i32
-    }
     fn reference(&mut self, unit: Unit) {
         self.unit(unit).refs += 1;
     }
@@ -101,21 +119,6 @@ impl AtcHost for World {
             self.unit(airport).exiting = None;
         }
     }
-    fn tile(&mut self, unit: Unit) -> (i64, i64) {
-        self.unit(unit).tile
-    }
-    fn position(&mut self, unit: Unit) -> [f32; 3] {
-        self.unit(unit).loc
-    }
-    fn traffic_type(&mut self, unit: Unit) -> i64 {
-        self.unit(unit).traffic
-    }
-    fn cruise_altitude(&mut self, unit: Unit) -> f32 {
-        self.unit(unit).cruise
-    }
-    fn in_container(&mut self, unit: Unit) -> bool {
-        self.unit(unit).container
-    }
     fn kill(&mut self, unit: Unit) {
         self.unit(unit).killed = true;
         self.unit(unit).hp = 0;
@@ -132,9 +135,6 @@ impl AtcHost for World {
     }
     fn is_aircraft(&mut self, unit: Unit) -> bool {
         self.unit(unit).aircraft
-    }
-    fn home_base(&mut self, unit: Unit) -> Unit {
-        self.unit(unit).home
     }
     fn unit_id(&mut self, unit: Unit) -> u32 {
         unit as usize as u32 + 0x1000
@@ -171,6 +171,18 @@ fn world() -> (World, AtcRef) {
         add_airport(p, &mut w, u(n));
     }
     (w, p)
+}
+
+#[test]
+fn restore_replaces_the_saved_control_without_touching_another_players_airports() {
+    let (_, p) = world();
+    let (_, other) = world();
+    let mut loaded = EeUnitsAtc { used_cargo: -2, max_cargo: 12, slots: vec![Slot::new(u(7))] };
+    loaded.slots[0].takeoff.push_back(Item::new(u(31), 2));
+    RestoreControl(p.id(), loaded.clone()).apply();
+    assert_eq!(with_atc(p.id(), Clone::clone), Some(loaded));
+    assert_eq!(other.slot_count(), 3);
+    assert_eq!(other.airport(0), u(1));
 }
 
 #[test]
@@ -212,7 +224,7 @@ fn room_counts_landings_outside_and_departures_inside() {
     w.unit(u(2)).cargo = vec![u(11), u(12)];
     queue_request(p, &mut w, u(2), u(12), 0);
     // 10 - 2 (plane 10 not inside) + 2 (plane 12 inside, leaving)
-    assert_eq!(room(p, &mut w, 1), 10);
+    assert_eq!(with_atc(p.id(), |a| a.slots[1].room(10, |x| x == u(11) || x == u(12), |_| 2)), Some(10));
     assert_eq!(free_cargo_weight(p, &mut w, u(2)), 10);
     assert_eq!(free_cargo_weight(p, &mut w, u(7)), -1);
 }
@@ -270,8 +282,8 @@ fn queue_position_and_length_read_the_home_airport() {
     assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Takeoff), 1);
     assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Landing), -1);
     assert_eq!(queue_position(p, &mut w, u(12), AirportQueue::Landing), 0);
-    assert_eq!(queue_length(p, u(2)), 2);
-    assert_eq!(queue_length(p, u(1)), 0);
+    assert_eq!(p.with(|a| a.queue_length(2)), 2);
+    assert_eq!(p.with(|a| a.queue_length(1)), 0);
     assert!(remove_from_takeoff_queues(p, &mut w, u(10)));
     assert!(!remove_from_takeoff_queues(p, &mut w, u(10)));
     remove_plane(p, &mut w, u(2), u(12));
