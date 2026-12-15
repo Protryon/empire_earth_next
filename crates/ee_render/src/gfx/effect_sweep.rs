@@ -16,7 +16,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::world::{UnitView, WorldView};
+use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
+use ee_sim::world::{UnitView, WorldRead};
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
@@ -134,9 +135,37 @@ struct Endpoint {
     location: GeTransformation,
 }
 
+#[derive(Default)]
+struct SweepUnits {
+    units: [Option<Endpoint>; 2],
+    candidates: Vec<(Endpoint, usize, u32)>,
+}
+
+impl PlayerUnitScan for SweepUnits {
+    fn player<'a>(&mut self, sim_world: &'a ee_sim::World, _slot: usize, chain: impl Iterator<Item = UnitView<'a>>) {
+        let mut newest = None;
+        for u in chain {
+            if !placed(sim_world, &u) {
+                continue;
+            }
+            let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
+            let source = Endpoint {
+                handle: u.handle(),
+                position: effect_reads::try_unit_position_in(sim_world, &u),
+                location: effect_reads::physical(&c).location,
+            };
+            newest = Some(source);
+            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
+        }
+        if let Some(slot) = self.units.iter_mut().find(|slot| slot.is_none()) {
+            *slot = newest;
+        }
+    }
+}
+
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep() {
+pub fn ee_gfx_effects_sweep(token: &WorldRead) {
     let w = mgr::mworld();
     let m = (w.current)();
     if m.is_null() {
@@ -146,32 +175,9 @@ pub fn ee_gfx_effects_sweep() {
     (w.capture)(EeGfxCaptureOp::Only(&tags));
     (w.capture)(EeGfxCaptureOp::Exclusive(true));
     let graphic = obj::world().unit_graphic;
-    let (units, candidates) = ee_sim::world::game_hooks::with_world(|sim_world| {
-        let world = WorldView::from_world(sim_world).expect("the world");
-        let mut units = [None; 2];
-        let mut candidates = Vec::new();
-        for p in 1..world.num_players() as usize {
-            let Some(pl) = world.player_in(sim_world, p) else { continue };
-            let mut newest = None;
-            for u in pl.units_in(sim_world) {
-                if !placed(sim_world, &u) {
-                    continue;
-                }
-                let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
-                let source = Endpoint {
-                    handle: u.handle(),
-                    position: effect_reads::try_unit_position_in(sim_world, &u),
-                    location: effect_reads::physical(&c).location,
-                };
-                newest = Some(source);
-                candidates.push((source, effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
-            }
-            if let Some(slot) = units.iter_mut().find(|slot| slot.is_none()) {
-                *slot = newest;
-            }
-        }
-        (units, candidates)
-    });
+    let mut scan = SweepUnits::default();
+    assert!(token.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
+    let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
         let model = graphic(std::ptr::null_mut(), source.handle);
