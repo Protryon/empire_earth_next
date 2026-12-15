@@ -5,8 +5,8 @@
 //! the same writer to preserve their position relative to the samples.
 
 use crate::gamecpp::pobj;
+pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
-pub use ee_sim::world::game_log::{text_mode, Kind};
 use ee_sim::world::game_log::{GameLog, Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
 #[cfg(test)]
 use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
@@ -14,6 +14,51 @@ use ee_sim::world::{PlayerView, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::P;
+use std::io::{self, Write};
+
+/// The headless driver writes its own diagnostics even when game logs are
+/// disabled. Keep the prefix and payload under the same stderr lock.
+#[cfg(not(test))]
+pub(crate) struct SimulatorDiagnostics(pub(crate) io::Stderr);
+
+#[cfg(not(test))]
+impl ee_sim::world::game_log::Diagnostics for SimulatorDiagnostics {
+    fn write(&self, parts: &[&[u8]]) {
+        let mut stream = self.0.lock();
+        for part in parts {
+            let _ = stream.write_all(part);
+        }
+        let _ = stream.flush();
+    }
+}
+
+/// Match C text mode for the game file only. On Windows every LF is
+/// expanded, including an LF preceded by an explicit CR.
+struct GameText<W> {
+    output: W,
+    crlf: bool,
+}
+
+impl<W: Write> Write for GameText<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if !self.crlf || !bytes.contains(&b'\n') {
+            return self.output.write(bytes);
+        }
+        let mut encoded = Vec::with_capacity(bytes.len() + 1);
+        for &byte in bytes {
+            if byte == b'\n' {
+                encoded.push(b'\r');
+            }
+            encoded.push(byte);
+        }
+        self.output.write_all(&encoded)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
@@ -117,7 +162,7 @@ fn open(l: &mut Writer<'_>) {
         }
     };
     crate::fixture::host::stderr(&format!("EE-GAME: the game log is {path}\n"));
-    l.open(file);
+    l.open(GameText { output: file, crlf: cfg!(windows) });
 }
 
 fn write_header(l: &mut Writer<'_>, world: &WorldView) {
@@ -374,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_name_and_text_mode() {
+    fn the_file_name_uses_local_time() {
         let t = ee_base::plat_core::time::PlatDateTime {
             year: 2026,
             month: 3,
@@ -385,8 +430,21 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(file_name(&t), "/game-20260309-070504.log");
-        let line = text_mode("a\nb\n");
-        assert_eq!(line, if cfg!(windows) { "a\r\nb\r\n" } else { "a\nb\n" });
+    }
+
+    #[test]
+    fn game_files_expand_each_lf_only_in_windows_text_mode() {
+        let raw = b"a\nb\r\nc\0d\n";
+        for crlf in [false, true] {
+            let mut writer = GameText { output: Vec::new(), crlf };
+            writer.write_all(raw).unwrap();
+            writer.flush().unwrap();
+            if crlf {
+                assert_eq!(writer.output.as_slice(), b"a\r\nb\r\r\nc\0d\r\n");
+            } else {
+                assert_eq!(writer.output.as_slice(), raw);
+            }
+        }
     }
 
     #[test]
