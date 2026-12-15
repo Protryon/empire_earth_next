@@ -693,8 +693,8 @@ impl CondHost for ClsGame {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self, unit)
     }
-    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
-        uai_cond::herd_behavior(self, unit)
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
+        ee_data::db_tables::animals().fields(animal).unwrap_or_default()
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)

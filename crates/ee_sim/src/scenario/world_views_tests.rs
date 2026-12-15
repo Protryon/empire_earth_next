@@ -124,13 +124,15 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let owner = world.player(1).unwrap();
     assert_eq!(owner.handle(), f.player_addr as u64);
     assert_eq!(owner.id(), 1);
-    let tree = owner.first_unit().unwrap();
-    assert_eq!(tree.handle(), f.tree_addr as u64);
-    assert_eq!(tree.complex_unit_handle(), 0);
-    let soldier = tree.next().unwrap();
-    assert_eq!(soldier.handle(), f.soldier_addr as u64);
-    assert_eq!(read_world(|world| soldier.class_in(world).unwrap().handle()), f.class_addr as u64);
-    assert_eq!(soldier.id() as i64, SOLDIER);
+    read_world(|w| {
+        let tree = owner.first_unit_in(w).unwrap();
+        assert_eq!(tree.handle(), f.tree_addr as u64);
+        assert_eq!(tree.complex_unit_handle_in(w), 0);
+        let soldier = tree.next_in(w).unwrap();
+        assert_eq!(soldier.handle(), f.soldier_addr as u64);
+        assert_eq!(soldier.class_in(w).unwrap().handle(), f.class_addr as u64);
+        assert_eq!(soldier.id() as i64, SOLDIER);
+    });
     assert_eq!(world.map().unwrap().size(), 2);
 }
 
@@ -163,8 +165,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let owner = WorldView::fixture(&f.world).player(1).unwrap();
     assert_eq!(owner.handle(), player);
     assert_eq!(owner.id(), 1);
-    assert_eq!(owner.first_unit().unwrap().handle(), tree);
     read_world(|w| {
+        assert_eq!(owner.first_unit_in(w).unwrap().handle(), tree);
         let first = crate::scenario::event::EventUnit::read(w, tree);
         assert_eq!(first.next, soldier);
         assert_eq!(first.complex, 0);

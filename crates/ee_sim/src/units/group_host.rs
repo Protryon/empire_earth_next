@@ -337,8 +337,10 @@ impl GroupHost for GameGroups {
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // Resolve the RTS map once. The continent lookup may re-enter the world,
         // so detach the output buffer until the last edge has been visited.
-        let map = crate::units::rec::MapSource::terrain(0);
-        let Some((space, mut runs)) = map.edit(|m| (m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs))) else {
+        use crate::units::rec::MapSource;
+        let Some((handle, space, mut runs)) =
+            MapSource::Published.edit(|m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
+        else {
             return;
         };
         crate::terrain::raise::selection_runs(
@@ -348,7 +350,7 @@ impl GroupHost for GameGroups {
             &mut |x, y| crate::astar::world_view::registered().region_id(x, y, 4),
             &mut runs,
         );
-        map.edit(|m| m.tile_runs = runs);
+        MapSource::Installed(handle).edit(|m| m.tile_runs = runs);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         crate::world::game_hooks::area_records().template_radius(template as u32)

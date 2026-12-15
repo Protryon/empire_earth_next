@@ -94,6 +94,7 @@ pub enum Focus {
     CurrentGoal,
     ActiveGoal,
     Evaluate,
+    Herd,
     Unit,
     Terrain,
     Orders,
@@ -106,6 +107,7 @@ pub enum Focus {
 pub struct TriggerState {
     pub(super) goal: Option<Goal>,
     pub(super) evaluation: Option<crate::units::goal_obj::GoalCall>,
+    pub herd: Option<HerdTrigger>,
     pub state_goal: u64,
     pub last_attacker: u64,
     pub cargo: usize,
@@ -120,6 +122,11 @@ pub struct TriggerState {
     pub location_queued: bool,
     pub fighter_goal: bool,
     pub secondary_target: bool,
+}
+
+pub struct HerdTrigger {
+    pub animal: u64,
+    pub can_attack: bool,
 }
 
 /// A secondary target only counts for a live attack goal with a surviving target.
@@ -159,6 +166,22 @@ impl TriggerState {
     /// Capture related values before a trigger can call back into the game.
     pub(crate) fn read(world: &crate::World, unit: u64, focus: Focus) -> Self {
         use crate::world::UnitView;
+        // A herd and the member's attack capability must describe the
+        // same generation. Read the animal table after releasing the world.
+        if matches!(focus, Focus::Herd) {
+            let herd = world.units().get_by_handle(unit).and_then(|u| {
+                let handle = crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64;
+                (handle != 0).then(|| HerdTrigger {
+                    animal: world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal),
+                    can_attack: u
+                        .unit
+                        .mUnitClass
+                        .and_then(|id| world.class(id))
+                        .is_some_and(|class| class.fields.mAttack > 0),
+                })
+            });
+            return TriggerState { herd, ..Default::default() };
+        }
         // Orders are also available for simple units.
         if matches!(focus, Focus::Orders) {
             let Some(u) = world.units().get_by_handle(unit) else { return TriggerState::default() };
@@ -218,7 +241,7 @@ impl TriggerState {
                     state.distance_squared = crate::units::unit_geom::distance_squared_to(&view, &other);
                 }
             }
-            Focus::Unit | Focus::Orders => {}
+            Focus::Unit | Focus::Orders | Focus::Herd => {}
         }
         state
     }
@@ -275,7 +298,7 @@ pub trait CondHost {
     fn owner(&mut self, unit: u64) -> Owner;
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
-    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields>;
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields;
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool;
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn has_build_target(&mut self, unit: u64) -> bool;
@@ -984,7 +1007,16 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_IS_BABY => rec(h, u).cx().mGrowth < 1.0,
         TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && rec(h, u).cx().mHealSearchTimer == 0.0,
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
-        TRIGGER_HAS_GROUP_ATTACK => h.herd_behavior(u).is_some_and(|a| a.mHasGroupAttack),
+        TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
+            h.trigger_state(u, Focus::Herd).herd.is_some_and(|herd| {
+                let animal = h.animal_fields(herd.animal);
+                match event {
+                    TRIGGER_HAS_GROUP_ATTACK => animal.mHasGroupAttack,
+                    TRIGGER_HAS_GROUP_FLEE => animal.mHasGroupFlee,
+                    _ => animal.mHasParentalVengeance && herd.can_attack,
+                }
+            })
+        }
         TRIGGER_CAN_I_SEE_ENEMY => {
             if !h.unit_behavior(u).mCanTargetEnemies && !queued(h, u) {
                 false
@@ -1002,10 +1034,6 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 && !b1c
         }
         TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
-        TRIGGER_HAS_PARENTAL_VENGANCE => {
-            h.herd_behavior(u).is_some_and(|a| a.mHasParentalVengeance) && rec(h, u).class().mAttack > 0
-        }
-        TRIGGER_HAS_GROUP_FLEE => h.herd_behavior(u).is_some_and(|a| a.mHasGroupFlee),
         TRIGGER_ALWAYS_TRUE => true,
         _ => false,
     };

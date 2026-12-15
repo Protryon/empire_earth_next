@@ -80,20 +80,6 @@ impl Session {
     }
 }
 
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
-}
-
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
-}
-
 /// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {

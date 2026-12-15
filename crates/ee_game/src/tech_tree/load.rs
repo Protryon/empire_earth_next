@@ -57,7 +57,7 @@ pub(crate) fn node_record(node: TechNodeId) -> EeTechNodeFields {
 
 /// The node's unit classes (its data's; none without data).
 fn unit_classes(node: TechNodeId) -> Vec<u32> {
-    store::with(|s| s.node_data(node).map_or_else(Vec::new, |d| d.unit_classes().to_vec()))
+    store::with(|s, _| s.node_data(node).map_or_else(Vec::new, |d| d.unit_classes().to_vec()))
 }
 
 /// The record and the unit classes of a node or an epoch, after `mData` is made: the record read, the unit class
@@ -218,16 +218,6 @@ pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_voi
     }
     ob::with_tree_mut(t, |tf| tf.mIsLoaded = false);
     tree
-}
-
-/// EETechTree::SetPlayer: the tree's player and, for a player, its index.
-pub(crate) fn ee_gamecpp_tech_set_player(tree: *mut c_void, player: *mut c_void) {
-    let handle = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(player.cast());
-    ob::with_tree_mut(tree as P, |t| t.mPlayer = handle);
-    if !player.is_null() {
-        let index = ob::player_id(player as P) as i32;
-        ob::with_tree_mut(tree as P, |t| t.mPlayerIndex = index);
-    }
 }
 
 /// The node's destructor (`destroy`: its unit media unloaded when loaded and its unit classes given their default

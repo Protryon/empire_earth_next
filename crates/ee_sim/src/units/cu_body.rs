@@ -215,6 +215,7 @@ pub trait UnitServices {
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
@@ -227,6 +228,7 @@ pub trait UnitActions {
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    #[cfg(test)]
     fn clear_model(&mut self, unit: u64);
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn affecting_removed_from(&mut self, unit: u64, index: usize);
@@ -417,14 +419,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
             Default::default()
         }
-    }
-
-    #[cfg(not(test))]
-    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
-        if handles[0] == handles[1] || handles.contains(&0) {
-            return;
-        }
-        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
@@ -685,7 +679,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let power = world.civ_tables.power(Self::POWER)?;
+        let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
 

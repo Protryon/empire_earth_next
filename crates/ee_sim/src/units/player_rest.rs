@@ -136,9 +136,6 @@ pub trait RestHost {
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`, `EEIsUnitMovable`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
     fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>);
-    /// herd `herd`'s units (`EEHerd::GetUnits`: its unit handles resolved, in order)
-    fn herd_units(&mut self, herd: u64) -> Vec<u64>;
-
     fn movable(&mut self, unit: u64) -> bool;
     /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
     /// epoch range
@@ -688,8 +685,8 @@ pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, herd: u64, killed: bool) {
-    for u in h.herd_units(herd).into_iter().rev() {
+pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool) {
+    for &u in members.iter().rev() {
         h.kill_herd_unit(u, killed);
     }
 }
@@ -1110,11 +1107,6 @@ pub mod game {
         fn block_ring(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<[i32; 2]>) {
             let (x, y, size) = (x as i32, y as i32, size as i32);
             crate::units::uu_ffi::block_ring(0, x, y, size, size, tiles, false, true);
-        }
-        fn herd_units(&mut self, herd: u64) -> Vec<u64> {
-            let ids: Vec<u32> =
-                crate::astar::objects::with_herd_fields(herd, |f| f.mLists.units.clone()).unwrap_or_default();
-            ids.into_iter().map(crate::units::goal_spec::resolve).collect()
         }
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0

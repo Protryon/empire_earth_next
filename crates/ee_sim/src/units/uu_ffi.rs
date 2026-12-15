@@ -873,14 +873,6 @@ pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     }))
 }
 
-/// `EEGetResourceIndex`.
-pub fn ee_units_uu_resource_index(unit: u64) -> i32 {
-    with_unit(unit, |u| {
-        let land = u.class().is_some_and(|c| land_building(c.category()));
-        uu_reads::resource_index(u.resource_type(), u.has_tile_node(), land)
-    })
-}
-
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
 pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
     let a = with_unit(unit, |u| u.location());

@@ -3,17 +3,15 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rec::write_complex;
 use crate::units::rust_goal::*;
-fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option<i64> {
-    crate::units::rec::with_unit_mut(unit, |u| {
-        f(u);
-        0
-    })
-}
 use crate::world::{UnitView, WorldView};
 
-/// `kResourceAny`
-pub(super) const RESOURCE_ANY: u64 = 1;
+pub(super) use super::goal_split::RESOURCE_ANY;
+use crate::units::{
+    cu_records::RecordQuery,
+    goal_split::{Deposit, GatherTime},
+};
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
@@ -36,37 +34,34 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
         }
         let i0 = io.i[0];
         Some(match op {
-            GoalOp::FindAction => Query::FindAction(i0 as i32).read(a).unwrap_or(0),
-            GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).read(a).unwrap_or(0),
+            GoalOp::FindAction => Query::FindAction(i0 as i32).live(a).unwrap_or(0),
+            GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live(a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
-            GoalOp::SetWorkTimer => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
-            GoalOp::SetFireEffect => edit_unit(a, |u| u.complex.mFireEffect.mValue = b as u32)?,
-            GoalOp::AddResourceAmount => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
-            GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).read(a).unwrap_or(0),
-            GoalOp::UnitPlayerId => Query::PlayerId.read(a)?,
-            GoalOp::ClassDomains => Query::Domains.read(a)?,
-            GoalOp::ClassUnitType => Query::UnitType.read(a)?,
-            GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).read(a)?,
-            GoalOp::UnitPlayer => Query::Player.read(a)?,
-            GoalOp::CurrentPlayer => Query::CurrentPlayer.read(a)?,
-            GoalOp::CreationSound => Query::CreationSound.read(a)?,
-            GoalOp::NextPart => Query::NextPart.read(a)?,
-            GoalOp::ComputerPlayer => Query::ComputerPlayer.read(a)?,
-            GoalOp::GatherTime => Query::GatherTime(i0 as usize).read(a)?,
-            GoalOp::HasCargo => Query::HasCargo(b).read(a)?,
-            GoalOp::CanTake => Query::CanTake(i0 as u32 as u64).read(b)?,
+            GoalOp::SetWorkTimer => write_complex(a, |u| u.mWorkTimer = i0 as i32).then_some(0)?,
+            GoalOp::SetFireEffect => write_complex(a, |u| u.mFireEffect.mValue = b as u32).then_some(0)?,
+            GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).live(a).unwrap_or(0),
+            GoalOp::UnitPlayerId => Query::PlayerId.live(a)?,
+            GoalOp::ClassDomains => Query::Domains.live(a)?,
+            GoalOp::ClassUnitType => Query::UnitType.live(a)?,
+            GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).live(a)?,
+            GoalOp::UnitPlayer => Query::Player.live(a)?,
+            GoalOp::CurrentPlayer => Query::CurrentPlayer.live(a)?,
+            GoalOp::CreationSound => Query::CreationSound.live(a)?,
+            GoalOp::NextPart => Query::NextPart.live(a)?,
+            GoalOp::ComputerPlayer => Query::ComputerPlayer.live(a)?,
+            GoalOp::HasCargo => Query::HasCargo(b).live(a)?,
             GoalOp::FireCargo => {
-                let class = Query::Class.read(a)? as u64;
+                let class = Query::Class.live(a)? as u64;
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, a);
                 0
             }
             GoalOp::ActionChanged => {
-                let class = Query::Class.read(a)? as u64;
+                let class = Query::Class.live(a)? as u64;
                 crate::units::uck_kinds::game::action_changed(class, a);
                 0
             }
-            GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.read(a)?),
+            GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.live(a)?),
             // the one-call members
             GoalOp::BeginAction => {
                 let action = i0 as u32 as i32 as i64;
@@ -126,12 +121,9 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
-            GoalOp::SetLastResource => {
-                crate::units::cu_world::set_last_resource(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b as u64,
-                );
+            GoalOp::CreditGatherer => {
+                let change = crate::units::step::UnitStep::live(a, |step| step.credit_gatherer(b));
+                change.apply(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             GoalOp::DepleteOne => {
@@ -154,10 +146,11 @@ fn set_hit_points(unit: u64, value: i64) -> i64 {
 }
 
 pub(super) fn class_has_action(class: u64, action: i32) -> bool {
-    Query::ClassAction(class, action).read(0).unwrap_or(0) != 0
+    Query::ClassAction(class, action).live(0).unwrap_or(0) != 0
 }
 
 /// Read-only questions for the goal host.
+#[derive(Clone, Copy)]
 enum Query {
     ClassAction(u64, i32),
     FindAction(i32),
@@ -172,68 +165,76 @@ enum Query {
     CreationSound,
     NextPart,
     ComputerPlayer,
-    GatherTime(usize),
     HasCargo(u64),
-    CanTake(u64),
     Class,
     MaxHitPoints,
 }
 
-impl Query {
-    /// Resolve linked records in the unit's world. Only scalar answers cross the
-    /// borrow boundary, so the caller can safely dispatch a follow-up action.
-    fn read(self, unit: u64) -> Option<i64> {
-        crate::world::game_hooks::with_world(|world| {
-            let u = || UnitView::from_world_handle(world, unit);
-            Some(match self {
-                Self::ClassAction(class, id) => {
-                    crate::units::script::class_action(world, world.unit_classes().by_handle(class)?, id) as i64
+impl RecordQuery for Query {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = || UnitView::from_world_handle(world, unit);
+        Some(match self {
+            Self::ClassAction(class, id) => {
+                crate::units::script::class_action(world, world.unit_classes().by_handle(class)?, id) as i64
+            }
+            Self::FindAction(id) => {
+                crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
+            }
+            Self::InteriorTile(x, y) => {
+                let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;
+                if world.map().is_some_and(|map| {
+                    let m = &map.rts;
+                    let h = m.mL195610;
+                    x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
+                }) {
+                    0
+                } else {
+                    tile.handle() as i64
                 }
-                Self::FindAction(id) => {
-                    crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
-                }
-                Self::InteriorTile(x, y) => {
-                    let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;
-                    if world.map().is_some_and(|map| {
-                        let m = &map.rts;
-                        let h = m.mL195610;
-                        x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
-                    }) {
-                        0
-                    } else {
-                        tile.handle() as i64
-                    }
-                }
-                Self::CanMoveOnTerrain(terrain) => {
-                    let u = u()?;
-                    let class = u.class_in(world)?;
-                    i64::from(crate::units::cls_answers::can_move_on_terrain(
-                        &class.unit_class().fields,
-                        u.stats().map(|s| &s.upgrade().fields),
-                        terrain,
-                    ))
-                }
-                Self::PlayerId => i64::from(u()?.player_in(world)?.id()),
-                Self::Domains => i64::from(u()?.class_in(world)?.domains()),
-                Self::UnitType => u()?.class_in(world)?.unit_type() as i64,
-                Self::ClassAt(index) => world.unit_classes().handle_at(index).unwrap_or(0) as i64,
-                Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
-                Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
-                Self::CreationSound => u()?.stats()?.links().mCreationSound.raw() as i64,
-                Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
-                Self::ComputerPlayer => u()?.player_in(world)?.computer_player_handle() as i64,
-                Self::GatherTime(index) => *u()?.stats()?.upgrade().fields.mGatherTimes.get(index)? as i64,
-                Self::HasCargo(handle) => {
-                    let u = u()?;
-                    i64::from((0..u.cargo_len()).any(|i| world.units().handle_of_opt(u.cargo_id(i)) == handle))
-                }
-                Self::CanTake(resource) => {
-                    let kind = u()?.resource_type();
-                    i64::from(kind == RESOURCE_ANY || kind == resource)
-                }
-                Self::Class => u()?.class_in(world)?.handle() as i64,
-                Self::MaxHitPoints => u()?.stats()?.max_hit_points(),
-            })
+            }
+            Self::CanMoveOnTerrain(terrain) => {
+                let u = u()?;
+                let class = u.class_in(world)?;
+                i64::from(crate::units::cls_answers::can_move_on_terrain(
+                    &class.unit_class().fields,
+                    u.stats().map(|s| &s.upgrade().fields),
+                    terrain,
+                ))
+            }
+            Self::PlayerId => i64::from(u()?.player_in(world)?.id()),
+            Self::Domains => i64::from(u()?.class_in(world)?.domains()),
+            Self::UnitType => u()?.class_in(world)?.unit_type() as i64,
+            Self::ClassAt(index) => world.unit_classes().handle_at(index).unwrap_or(0) as i64,
+            Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
+            Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
+            Self::CreationSound => u()?.stats()?.links().mCreationSound.raw() as i64,
+            Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
+            Self::ComputerPlayer => u()?.player_in(world)?.computer_player_handle() as i64,
+            Self::HasCargo(handle) => {
+                let u = u()?;
+                i64::from((0..u.cargo_len()).any(|i| world.units().handle_of_opt(u.cargo_id(i)) == handle))
+            }
+            Self::Class => u()?.class_in(world)?.handle() as i64,
+            Self::MaxHitPoints => u()?.stats()?.max_hit_points(),
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DepositAt(pub u64);
+impl RecordQuery for DepositAt {
+    type Value = Option<Deposit>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        Deposit::read(world, unit, self.0)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct GatherFrom(pub u64);
+impl RecordQuery for GatherFrom {
+    type Value = GatherTime;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        GatherTime::read(world, unit, self.0)
     }
 }

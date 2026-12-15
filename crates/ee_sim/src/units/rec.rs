@@ -100,8 +100,11 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 
 /// Update the complex fields of this exact record. This does not follow
 /// the mComplexUnit link to a different part of a multi-part unit.
-pub(crate) fn write_complex(unit: u64, edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    with_unit_mut(unit, |u| edit(&mut u.complex));
+pub(crate) fn write_complex(
+    unit: u64,
+    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
+) -> bool {
+    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read
@@ -179,10 +182,6 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
-pub(crate) fn with_published_map<R>(f: impl FnOnce(crate::world::MapView<'_>) -> R) -> Option<R> {
-    with_read(|token| published_map(token).map(f))
-}
-
 pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
     WorldView::global(token)?.map()
 }
@@ -234,6 +233,30 @@ pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>)
     with_read(|t| tile_view(t, tile).map(f))
 }
 
+/// A tile supplied by the caller can belong to an editor map. Coordinates,
+/// in contrast, always refer to the published RTS map.
+pub(super) enum TileSource {
+    Handle(u64),
+    Published(i64, i64),
+}
+
+impl TileSource {
+    /// Preserve one position per entry, including null and stale handles.
+    pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
+        crate::world::game_hooks::with_world(|world| {
+            let collect =
+                |tile: crate::world::TileView<'_>| tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            match self {
+                Self::Handle(tile) => with_tile(tile, collect),
+                Self::Published(x, y) => {
+                    let tile = MapSource::Published.select(world)?.tile(x, y)?;
+                    Some(collect(crate::world::TileView::from_tile(tile)))
+                }
+            }
+        })
+    }
+}
+
 /// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
     with_read(|t| player_view(t, player).map(f))
@@ -265,18 +288,29 @@ pub(crate) fn with_node<R>(node: u64, f: impl FnOnce(crate::world::tech_view::No
 #[derive(Clone, Copy)]
 pub(crate) enum MapSource {
     Active(u64),
+    /// RTS publication can lag behind terrain installation, or select a
+    /// different map while the editor is testing a game.
+    Published,
     Installed(u64),
 }
 
 impl MapSource {
-    #[cfg(not(test))]
     pub(crate) fn terrain(handle: u64) -> Self {
-        use crate::units::uu::UuHost;
-        Self::Installed(if handle == 0 { crate::units::uu_host::Game.map() } else { handle })
+        if handle == 0 {
+            Self::Published
+        } else {
+            Self::Installed(handle)
+        }
     }
 
-    fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+    fn published_handle(world: &crate::World) -> Option<u64> {
+        // Only take the address. The arena validates it before any map read.
+        Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
+    }
+
+    pub(super) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
+            Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
             Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
         }
@@ -289,6 +323,7 @@ impl MapSource {
     pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         crate::world::game_hooks::with_world_mut(|world| {
             let map = match self {
+                Self::Published => world.map_by_handle_mut(Self::published_handle(world)?),
                 Self::Installed(handle) => world.map_by_handle_mut(handle),
                 Self::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
             }?;
@@ -432,7 +467,10 @@ mod terrain_tests {
         let mut w = crate::World::new();
         let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
-        let named = MapSource::Installed(first);
+        // No RTS world has been published. A terrain request without a
+        // specific handle must not silently use the last installed map.
+        assert!(MapSource::terrain(0).select(&w).is_none());
+        let named = MapSource::terrain(first);
         assert_eq!(named.select(&w).unwrap().as_handle(), first);
         assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
         assert!(MapSource::Active(first).select(&w).is_none());

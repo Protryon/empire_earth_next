@@ -365,8 +365,6 @@ pub enum GoalOp {
     ClassTechnology,
     /// node `a`'s `GetIsAvailable()`
     NodeAvailable,
-    /// `b->CanTake(a, i[0])`
-    CanTake,
     /// `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
     ReplaceUnit,
     /// node `a`'s `mData->mID`
@@ -441,12 +439,8 @@ pub enum GoalOp {
     FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
-    /// `a->AddResourceAmount(1)`
-    AddResourceAmount,
-    /// `a->SetLastResource(b)`
-    SetLastResource,
-    /// `a->mStats->mGatherTimes[i[0]]`
-    GatherTime,
+    /// Credit one unit to the gatherer and replace its last resource.
+    CreditGatherer,
     /// the game variant's `mWorkTimeFactor` into `f[0]`
     WorkTimeFactor,
     /// `a->SetWorkTimer(i[0])`
@@ -668,11 +662,6 @@ fn with_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
 /// Runs `f` on a live `PlayerView` (returns default when `player == 0`).
 fn read_player<R: Default>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> R {
     crate::units::rec::with_player(player, f).unwrap_or_default()
-}
-
-/// Runs `f` on a live `TileView` (returns default when `tile == 0`).
-fn read_tile<R: Default>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> R {
-    crate::units::rec::with_tile(tile, f).unwrap_or_default()
 }
 
 fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> R {
@@ -1316,8 +1305,21 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn mining_beam(&mut self, unit: u64, resource: u64) {
         self.op(GoalOp::MiningBeam, unit, resource);
     }
-    fn set_resource_type(&mut self, unit: u64, resource_type: i32) {
-        crate::units::rec::with_unit_mut(unit, |u| u.unit.mResourceType = resource_type as u32);
+    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
+        use crate::units::{dop_records::RecordUpdate, world::AdoptResource};
+        let facing = AdoptResource { kind: resource_type, face }.commit(unit);
+        #[cfg(not(test))]
+        {
+            use crate::units::{cu_more, world::Facing};
+            let game = &mut crate::units::cu_body::game::Game::default();
+            match facing {
+                None => {}
+                Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),
+                Some(Facing::Square { x, y, size }) => cu_more::face_toward_square(game, unit, x, y, size),
+            }
+        }
+        #[cfg(test)]
+        let _ = facing;
     }
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
         // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type
@@ -1878,10 +1880,16 @@ impl GatherHost for OpHost<'_> {
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (x, y) = read_unit(unit, |_, u| u.tile_xy());
-        let tile = crate::units::uu_direct::map_tile(x as i32, y as i32);
-        let on_tile = read_tile(tile, |v| v.units().any(|u| u.is_some_and(|u| u.handle() == resource)));
-        let farm = read_unit(resource, |world, r| r.class_in(world).map_or(0, |c| c.unit_type())) == UNIT_TYPE_FARM;
+        let (on_tile, farm) = read_unit(unit, |world, u| {
+            let (x, y) = u.tile_xy();
+            let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
+            let farm = resource.class().map_or(0, |c| c.unit_type()) == UNIT_TYPE_FARM;
+            let on_tile = crate::units::rec::MapSource::Published
+                .select(world)
+                .and_then(|map| map.tile(x, y))
+                .is_some_and(|tile| tile.units().contains(&resource.handle()));
+            (on_tile, farm)
+        });
         let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(unit, resource) };
         let naval = read_unit(unit, |world, u| u.class_in(world).map_or(0, |c| c.category())) == CATEGORY_NAVAL_CITIZEN;
         if result && !naval {
@@ -2217,11 +2225,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::ring_corners(0, x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-        let tile = crate::units::uu_direct::map_tile(x, y);
-        if tile == 0 {
-            return None;
-        }
-        read_tile(tile, |v| Some(v.units().map(|u| u.map_or(0, |u| u.handle())).collect()))
+        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles()
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))

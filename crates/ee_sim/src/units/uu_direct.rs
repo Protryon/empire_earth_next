@@ -190,7 +190,8 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 
 /// The world map's tile (x, y) (`GetTile`, 0 off the map).
 pub fn map_tile(x: i32, y: i32) -> u64 {
-    game!(crate::units::rec::with_published_map(|map| { map.tile(x.into(), y.into()).map_or(0, |tile| tile.handle()) })
+    game!(crate::units::rec::MapSource::Published
+        .read(|map| map.tile(x.into(), y.into()).map_or(0, |tile| tile.as_handle()))
         .unwrap_or(0))
 }
 

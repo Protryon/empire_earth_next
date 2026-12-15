@@ -186,21 +186,38 @@ pub fn clone(goal: u64) -> u64 {
     crate::units::goal_obj::clone_goal(goal)
 }
 
-/// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
-#[cfg(not(test))]
-pub fn set_transport(goal: u64, unit: u32) {
-    let action = GoalAction::UnloadSetTransport;
+/// The cargo test follows the saved ID index and its store fallback.
+pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
     if unit == EE_UNIT_ID_NONE {
-        crate::units::goal_obj::invoke(goal, action, (0, 0));
-        return;
+        return false;
     }
-    let (call, complex) = crate::units::ffi::with_resolved_id(unit, false, |world, handle| {
-        let units = world.units();
-        let complex = units.get_by_handle(handle as u64).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
-        let call = crate::units::goal_obj::GoalCall::from_record(goal, action, world.goals().get_raw(goal));
-        (call, complex)
+    let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(unit));
+    let Some((_, source)) = key.resolve(world) else {
+        return false;
+    };
+    let carries = source.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+        matches!(c.fields.mCategory, 0x10 | 0x11 | 0x12 | 0x21 | 0x1d) || c.fields.mIsParatrooperBomber
     });
-    call.invoke((complex, 0));
+    carries
+        && source.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| !u.complex.mCargo.is_empty())
+}
+
+/// SetTransport follows the live registry, which may still refer to an
+/// older generation during reload. Invoke only after releasing the arena.
+pub(super) fn transport_assignment(
+    world: &crate::World,
+    goal: u64,
+    unit: u32,
+) -> (crate::units::goal_obj::GoalCall, u64) {
+    let units = world.units();
+    let complex =
+        crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
+    let call = crate::units::goal_obj::GoalCall::from_record(
+        goal,
+        GoalAction::UnloadSetTransport,
+        world.goals().get_raw(goal),
+    );
+    (call, complex)
 }
 
 /// The unload goal's `CanUnloadAtDestination()`.

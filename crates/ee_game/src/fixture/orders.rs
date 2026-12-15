@@ -666,16 +666,19 @@ impl Default for OrderPlan {
     }
 }
 
-fn player_units<'t>(p: &PlayerView<'t>) -> impl Iterator<Item = UnitView<'t>> {
-    std::iter::successors(p.first_unit(), |u| u.next())
+// Order probes can call back into the simulation. Release the list borrow first.
+fn player_unit_ids(p: &PlayerView) -> Vec<i64> {
+    let mut ids = Vec::new();
+    crate::gamecpp::records::visit_player_units(p, |_, u| ids.push(i64::from(u.id())));
+    ids
 }
 
 /// Repair: a building the repair could target were it in view, into `plan.home`: the town centre first, else the
 /// capitol, else the first one in the player's list.
 fn home_building(t: &WorldRead, player: &PlayerView, plan: &mut OrderPlan) {
     let mut rank = 3;
-    for node in player_units(player) {
-        let Some(u) = own_complex(t, i64::from(node.id())) else { continue };
+    for id in player_unit_ids(player) {
+        let Some(u) = own_complex(t, id) else { continue };
         if !u.class().is_some_and(|c| c.land_building())
             || !u.is_built()
             || !is_living(&u)
@@ -708,11 +711,14 @@ fn seen_by(unit: &UnitView, player: &PlayerView) -> bool {
 
 /// Gather: the world player's resource nearest `worker` that it could gather were its tile in view and that it can
 /// reach, into `plan.scout`.
-fn scout_target(world: &WorldView, worker: &UnitView, plan: &mut OrderPlan) {
+fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut OrderPlan) {
     let mut best = -1i64;
     let Some(nature) = world.player(0) else { return };
     let (wx, wy) = worker.tile_xy();
-    for u in player_units(&nature) {
+    let mut targets = Vec::new();
+    crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()));
+    for id in targets {
+        let Some(u) = UnitView::of_id(t, id) else { continue };
         let (x, y) = u.tile_xy();
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP
@@ -743,8 +749,8 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
         return;
     };
     let (mut citizens, mut mobile, mut others, mut ground) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for node in player_units(&player) {
-        let Some(u) = own_complex(t, i64::from(node.id())) else { continue };
+    for id in player_unit_ids(&player) {
+        let Some(u) = own_complex(t, id) else { continue };
         if !is_living(&u)
             || !u.is_built()
             || !u.commandable()
@@ -808,7 +814,7 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
         }
         if plan.target < 0 {
             plan.refusal = Some("no-target");
-            scout_target(&world, &worker, plan);
+            scout_target(t, &world, &worker, plan);
         }
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {

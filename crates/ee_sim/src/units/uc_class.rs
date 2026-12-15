@@ -248,27 +248,58 @@ fn retained_effects(
     })
 }
 
+/// A cache miss retains this row's inputs across script I/O. No World
+/// reference escapes and we retain each effect exactly once per row.
+struct Pending<'a> {
+    row: &'a ClassRow,
+    name: std::borrow::Cow<'a, str>,
+    links: crate::world::unit_class_fields::EeUnitsUnitClassLinks,
+    tree: crate::ids::TechTreeId,
+    animal: Option<i32>,
+    epoch: Option<i32>,
+    complex: bool,
+}
+
+impl Pending<'_> {
+    /// Return the pending row only when it needs an external script.
+    fn publish(mut self, world: &mut crate::World, loaded: Option<Box<crate::units::script::Script>>) -> Option<Self> {
+        self.links.mBehavior =
+            crate::world::unit_fields::behavior_id_from_index(self.row.integer(offset_of!(D, mBehavior)) as usize);
+        let mut has_patrol_action = false;
+        if !self.name.is_empty() {
+            let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
+                return Some(self);
+            };
+            self.links.mAIScript =
+                crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+            has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
+        }
+        let tech = world.tech();
+        let mut input = self.row.fill_input(self.complex, self.animal, self.epoch, |id| {
+            tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
+        });
+        input.has_patrol_action = has_patrol_action;
+        let fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
+        let table = world.unit_classes_mut();
+        let handle = table.alloc_pending();
+        let class = table.by_handle_mut(handle).expect("pending class");
+        self.row.initialize(class);
+        class.fields = fields;
+        class.links = self.links;
+        table.register_pending(handle);
+        None
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::script::{prepare_script, ScriptSource};
     use crate::world::game_hooks::with_world_mut;
     use crate::world::unit_class_fields::{
-        AiScriptHandle, ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
+        ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
         UpgradeDataHandle,
     };
-
-    /// A cache miss retains this row's inputs across script I/O. No World
-    /// reference escapes and we retain each effect exactly once per row.
-    struct Pending<'a> {
-        row: &'a ClassRow,
-        name: std::borrow::Cow<'a, str>,
-        links: crate::world::unit_class_fields::EeUnitsUnitClassLinks,
-        tree: crate::ids::TechTreeId,
-        animal: Option<i32>,
-        epoch: Option<i32>,
-        complex: bool,
-    }
 
     impl<'a> Pending<'a> {
         fn prepare(world: &mut crate::World, spec: &'a ClassSpec, model_id: i8) -> Self {
@@ -302,38 +333,6 @@ pub mod game {
                 *links.effect_slot(i) = GraphicEffectHandle::from_raw(effect);
             }
             Self { row, name: row.script_name(), links, tree, animal, epoch, complex: model_id >= 0 }
-        }
-
-        /// Return the pending row only when it needs an external script.
-        fn publish(
-            mut self,
-            world: &mut crate::World,
-            loaded: Option<Box<crate::units::script::Script>>,
-        ) -> Option<Self> {
-            self.links.mBehavior =
-                crate::world::unit_fields::behavior_id_from_index(self.row.integer(offset_of!(D, mBehavior)) as usize);
-            let mut has_patrol_action = false;
-            if !self.name.is_empty() {
-                let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
-                    return Some(self);
-                };
-                self.links.mAIScript = AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
-                has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
-            }
-            let tech = world.tech();
-            let mut input = self.row.fill_input(self.complex, self.animal, self.epoch, |id| {
-                tech.tree_get(self.tree, id).and_then(|node| tech.node_data(node)).is_some_and(|d| d.fields.mKind == 5)
-            });
-            input.has_patrol_action = has_patrol_action;
-            let fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
-            let table = world.unit_classes_mut();
-            let handle = table.alloc_pending();
-            let class = table.by_handle_mut(handle).expect("pending class");
-            self.row.initialize(class);
-            class.fields = fields;
-            class.links = self.links;
-            table.register_pending(handle);
-            None
         }
     }
 

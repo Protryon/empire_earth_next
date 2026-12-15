@@ -115,7 +115,7 @@ struct ExplorationPulse(u64);
 impl super::player::PlayerQuery for ExplorationPulse {
     type Output = (f32, i32);
     fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        let amount = world.civ_tables.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
+        let amount = world.tech().civ.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
         let id = super::rec::unit_in(world, self.0).map_or(0, |u| u.rts.mUnitID as i32);
         (amount, id)
     }

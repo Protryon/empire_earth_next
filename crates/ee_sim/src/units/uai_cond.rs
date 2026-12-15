@@ -172,8 +172,6 @@ pub trait UaiHost {
     fn random(&mut self, low: f32, high: f32) -> f32;
     fn motion(&mut self, unit: u64) -> Motion;
     fn clear_collision_count(&mut self, unit: u64);
-    fn herd(&mut self, unit: u64) -> u64;
-    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields;
     fn ground_point(&mut self, point: [f32; 3]) -> f32;
     fn has_queued_build(&mut self, unit: u64) -> bool;
     fn pop_build_target(&mut self, unit: u64) -> u64;
@@ -313,11 +311,6 @@ pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck
             !h.valid_tile(floor_unsigned(x), floor_unsigned(y))
         }
     }
-}
-
-pub(super) fn herd_behavior<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
-    let herd = h.herd(unit);
-    (herd != 0).then(|| h.animal_fields(herd))
 }
 
 pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {

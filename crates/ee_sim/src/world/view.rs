@@ -790,11 +790,6 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`; its record `EeHerdFields`'s).
-pub fn herd_id(herd: u64) -> u16 {
-    crate::astar::objects::with_herd_fields(herd, |f| f.mID).unwrap_or(0)
-}
-
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
 fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
@@ -1137,16 +1132,7 @@ impl<'t> PlayerView<'t> {
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
-        std::iter::successors(self.first_unit_in(world), move |u| u.next_in(world))
-    }
-    /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
-    pub fn first_unit(&self) -> Option<UnitView<'t>> {
-        // a live player's list head is a live unit or 0
-        UnitView::from_published_unit(UnitKey::Handle(self.player().objects.mFirstUnit.raw() as u64))
-    }
-    /// Its units in list order (`mFirstUnit`, then each unit's `mNext`).
-    pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
-        std::iter::successors(self.first_unit(), |u| u.next())
+        std::iter::successors(self.first_unit_in(world), UnitView::next)
     }
     /// `mSharedLOS` (the saved record's)
     pub fn shared_los(&self) -> bool {
@@ -1549,9 +1535,5 @@ impl<'t> TileView<'t> {
     /// The units on the tile resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
         self.tile.units().iter().copied().map(move |unit| UnitView::from_world_handle(world, unit))
-    }
-    /// The units on the tile, in H5 prepend order (a 0 entry yields `None`).
-    pub fn units(&self) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
-        self.tile.units().iter().copied().map(move |unit| UnitView::from_published_unit(UnitKey::Handle(unit)))
     }
 }

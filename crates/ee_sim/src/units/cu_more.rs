@@ -144,6 +144,10 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
         face_toward_square(h, unit, x, y, size);
         return;
     }
+    face_point_target(h, unit, target);
+}
+
+pub(super) fn face_point_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     let point = match h.target_point(target) {
         TargetPoint::ModelTop(top) => {
             let scale = h.read_peer(unit, target, FloatField::ComplexScale);
