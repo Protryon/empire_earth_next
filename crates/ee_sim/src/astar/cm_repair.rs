@@ -95,8 +95,15 @@ fn create(h: u64, tiles: &[EeHullPoint]) {
 
 /// The area goes: its continent's and sectors' lists, the sub sectors that named it take `new_id`, the serial table,
 /// the table (its id freed), the object.
-fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16], from_sector_table_index: bool) {
-    crate::astar::world_view::write_world(|world| {
+fn drop_area(
+    session: super::cm_passes::RegionOwner<'_>,
+    r: &mut EeAStarCmRecord,
+    old: u64,
+    new_id: u16,
+    sector_ids: &[u16],
+    from_sector_table_index: bool,
+) {
+    session.update(|world| {
         let store = world.areas_mut();
         let Some(key) = store.id_of(old) else { return };
         let Some(area) = store.path_area_mut(key) else { return };
@@ -129,7 +136,7 @@ fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16],
 }
 
 /// `RepairPathArea(tile)`.
-pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
+pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let sub = match r.sub_sector_id_at(x, y) {
         0 => 0,
         id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
@@ -181,7 +188,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
             r.last_serial = r.last_serial.wrapping_add(1);
             let serial = r.last_serial;
             path.base.area.serial = serial;
-            let single = objects::publish(objects::AreaPayload::PathArea(path));
+            let single = objects::publish(session, objects::AreaPayload::PathArea(path));
             let wall = if kind == TILE_UNIT_OBSTACLE { Some(crate::astar::cm_host::wall_id(x, y)) } else { None };
             let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
                 let found = adjacent_area_id(r, which as i32, x, y, kind);
@@ -254,14 +261,14 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
     for &old in merged.iter().rev() {
         let ids = objects::with_path_area(old, |p| p.sector_ids().to_vec()).unwrap_or_default();
         sector_ids.extend_from_slice(&ids);
-        drop_area(r, old, new_id, &ids, true);
+        drop_area(session, r, old, new_id, &ids, true);
     }
     // the tile leaves its old area; an emptied area goes
     crate::astar::cm_host::remove_tile(area, x, y);
     let empty_ids = (cm_io::area_tile_count(area) == 0)
         .then(|| objects::with_path_area(area, |p| p.sector_ids().to_vec()).unwrap_or_default());
     if let Some(ids) = empty_ids {
-        drop_area(r, area, new_id, &ids, false);
+        drop_area(session, r, area, new_id, &ids, false);
     }
     // the new area joins the tile's sector and the merged areas' sectors
     let new_area = r.table_at(EeAStarCmTable::PathAreas, new_id as usize);
@@ -305,7 +312,7 @@ mod tests {
     #[test]
     fn no_area_no_change() {
         let r = &mut EeAStarCmRecord::new();
-        repair_path_area(r, 3, 4);
+        repair_path_area(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), r, 3, 4);
         assert_eq!(r.last_serial, 0);
         assert_eq!(adjacent_area_id(r, 1, 3, 4, 2), 0);
     }

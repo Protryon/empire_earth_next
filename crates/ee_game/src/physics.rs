@@ -1180,7 +1180,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     }
     update_weather(p);
     // `gPathManager.Update()`
-    ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::Update);
+    ee_sim::astar::pm::update(object(p).owner);
     update_area_effects_clock(p);
     check_shift_mode(p, view);
     update_units(

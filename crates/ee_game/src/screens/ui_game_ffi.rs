@@ -55,6 +55,14 @@ impl ui_game::UiQueue for GameHost<'_> {
 
 impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+        if op == ui_game::EE_SCREENS_UG_OP_CONTINENTS {
+            crate::gamecpp::app_direct::continents_clear(self.0.owner, crate::gamecpp::records::g_rts().mMap as usize);
+            crate::gamecpp::app_direct::continents_build_regions(
+                self.0.owner,
+                crate::gamecpp::records::g_rts().mMap as usize,
+            );
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_LAND_CONTINENTS {
             crate::gamecpp::world::update_land_continents(self.0.owner);
             return 0;

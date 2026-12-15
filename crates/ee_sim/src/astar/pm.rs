@@ -709,7 +709,7 @@ impl PathManager {
     // ---- the updates
 
     /// `Update`
-    pub fn update(&mut self, host: &mut dyn PathHost) {
+    pub fn update(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         if !self.auto_paths.is_empty() {
             self.update_auto_paths(host);
         }
@@ -717,7 +717,7 @@ impl PathManager {
             self.update_paths(host);
         }
         if self.updating_regions {
-            self.update_regions(host);
+            self.update_regions(host, owner);
         }
     }
 
@@ -829,12 +829,12 @@ impl PathManager {
     }
 
     /// `UpdateRegions`: when due and no graph search is queued, the regions rebuilt (again in 0.1 s until done).
-    fn update_regions(&mut self, host: &mut dyn PathHost) {
+    fn update_regions(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         let time = host.clock().time;
         if self.next_region_time > time || !self.auto_paths.is_empty() {
             return;
         }
-        if !self.during_callback(|| host.rebuild_regions()) {
+        if !self.during_callback(|| host.rebuild_regions(owner)) {
             self.next_region_time = time.wrapping_add(100);
             return;
         }
@@ -1809,7 +1809,27 @@ impl PathManager {
 
 /// Run a manager operation without holding a world borrow across host calls.
 pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut PathServices) -> R) -> Option<R> {
-    let mut installed = read_world(|world| world.path_manager.clone())?;
+    let installed = read_world(|world| world.path_manager.clone())?;
+    run_installed(installed, body)
+}
+
+/// The physics tick supplies its own world. Take only the manager and
+/// services, releasing the borrow before running nested path callbacks.
+pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
+    let Some(installed) = super::cm_passes::RegionOwner(owner).inspect(|w| w.path_manager.clone()) else { return };
+    run_installed(installed, |m, host| {
+        let capture = super::pm_capture::open_update(m, host);
+        m.update(host, owner);
+        if let Some(scope) = capture {
+            super::pm_capture::close(scope, m, host);
+        }
+    });
+}
+
+fn run_installed<R>(
+    mut installed: Installed,
+    body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
+) -> Option<R> {
     let manager = installed.slot.lock().unwrap().take()?;
     let mut running = Running { slot: &installed.slot, manager };
     Some(body(&mut running.manager, &mut installed.services))
@@ -1831,7 +1851,6 @@ fn bounded() -> u64 {
 /// requests, flags and modifiers as their handles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathCall {
-    Update,
     Reset,
     Clear,
     FreePaths,
@@ -1929,7 +1948,6 @@ impl PathManager {
     fn run(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
         use PathCall as C;
         match c {
-            C::Update => self.update(host),
             C::Reset => self.reset(host),
             C::Clear => self.clear(host),
             C::FreePaths => self.free_paths(host),

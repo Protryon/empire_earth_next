@@ -90,8 +90,8 @@ pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
 /// # Safety
 /// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
 #[cfg(not(test))]
-pub fn clear_world(map: u64) {
-    crate::astar::cm_passes::clear(map);
+pub fn clear_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
+    crate::astar::cm_passes::clear(owner, map);
 }
 
 /// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
@@ -101,9 +101,9 @@ pub fn clear_world(map: u64) {
 /// # Safety
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
-pub fn build_regions_world(map: u64) {
+pub fn build_regions_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
     let (inputs, ids) = crate::scenario::entry::region_inputs();
-    crate::astar::cm_passes::build_regions(map, &inputs, &ids);
+    crate::astar::cm_passes::build_regions(owner, map, &inputs, &ids);
 }
 
 /// A virtual area query can choose a specialized CP implementation. A

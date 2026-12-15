@@ -87,14 +87,6 @@ pub(crate) fn seax(
     let iv = |idx: usize| i[idx];
     let fv = |idx: usize| f[idx];
     match op {
-        x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_CLEAR => {
-            ee_sim::astar::cm_inline::clear_world(rec::g_rts().mMap as usize as u64);
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_BUILD => {
-            ee_sim::astar::cm_inline::build_regions_world(rec::g_rts().mMap as usize as u64);
-            0
-        }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
             crate::gamecpp::app_direct_ops::w_create_influence_table(rec::g_world(), rec::g_rts().mMap as usize);
             0
