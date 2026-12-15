@@ -787,7 +787,10 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     });
     let class = ship + 1;
     let mut t = GeTransformation::IDENTITY;
-    assert!(dock_ship_placement(&mut m, [0.0; 3], class, dock, false, true, &mut t));
+    let site = crate::units::uu_place::DockSite::read(&mut m, class, dock);
+    assert_eq!(site.class.unit_type(), 95);
+    assert_eq!(site.actor.obj(), dock);
+    assert!(dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t));
     // the step from the class's radius: half 1, inner 1, distance 2.5, step 0.2; the first yaw is the last launch
     // yaw (0) plus the step; the unit's next launch yaw one step on
     assert!((m.u(dock).cx.mLaunchYaw - 0.4).abs() < 1e-6);

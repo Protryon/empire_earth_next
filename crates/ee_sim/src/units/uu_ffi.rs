@@ -594,7 +594,10 @@ pub(crate) struct PlaceTileCheck {
 
 /// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
 pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>) {
-    let n = Note::begin(49);
+    let (site, session) = super::uu_cases::read_records(|reader| {
+        (uu_place::PlacementSite::read(reader, req.unit_type, req.tile), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(49, Some(session));
     n.pl(req.player)
         .u(req.unit)
         .i(req.unit_type.into())
@@ -603,17 +606,8 @@ pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>
         .i(u8::from(req.skip_player_checks).into());
     n.i(i64::from(req.ignore_owner));
     let mut f = None;
-    let ok = uu_place::can_place_unit_on_tile(
-        &mut Game,
-        req.player,
-        req.unit,
-        req.unit_type,
-        req.tile[0],
-        req.tile[1],
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-    );
+    let ok =
+        uu_place::check_site(&mut Game, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
     n.b(ok);
     (ok, f)
 }
@@ -711,10 +705,14 @@ pub fn dock_ship_placement(
     facing_only: bool,
     m: &mut [[f32; 4]; 4],
 ) -> bool {
-    let n = Note::begin(9);
-    n.p(point).c(unit_class).u(unit).i(i64::from(face_point)).i(i64::from(facing_only));
+    let (site, session) = super::uu_cases::read_records(|reader| {
+        (uu_place::DockSite::read(reader, unit_class, unit), Session::from_world(reader.0))
+    });
+    let n = Note::for_session(9, Some(session));
+    let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
+    n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
-    let found = uu_place::dock_ship_placement(&mut Game, point, unit_class, unit, face_point, facing_only, &mut t);
+    let found = uu_place::dock_ship_placement(&mut Game, point, site, face_point, facing_only, &mut t);
     *m = t.m;
     if n.on() {
         let yaw: f32 = with_unit(unit, |u| u.complex_unit().map_or(0.0, |c| c.complex_fields().mLaunchYaw));
@@ -1018,7 +1016,7 @@ pub fn doppler_pitch_unnoted(volume: f32, velocity: f32, location: &[[f32; 4]; 4
 /// `EEEditorCanPlace` (72).
 pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
     let (site, session) = super::uu_cases::read_records(|reader| {
-        (uu_world::EditorSite::read(reader, unit_type, [x, y]), Session::from_world(reader.0))
+        (uu_place::PlacementSite::read(reader, unit_type, [x, y]), Session::from_world(reader.0))
     });
     let n = Note::for_session(72, Some(session));
     n.pl(player).i(unit_type.into()).p(at).i(x.into()).i(y.into());
