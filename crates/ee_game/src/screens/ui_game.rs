@@ -117,6 +117,7 @@ pub const EE_SCREENS_UG_OP_HANDLE: u32 = 50;
 /// `mIsUpdating != 0`.
 pub const EE_SCREENS_UG_OP_UPDATING: u32 = 51;
 /// `UpdateInterface()`.
+#[cfg(test)]
 pub const EE_SCREENS_UG_OP_UPDATE_INTERFACE: u32 = 52;
 /// `gFreeCamera`.
 pub const EE_SCREENS_UG_OP_FREE_CAMERA: u32 = 53;
@@ -281,6 +282,7 @@ fn fpu_check(h: &mut impl UiHost) {
 
 /// Receive a message and both parameters while the loop owns the queue lock.
 pub trait UiQueue: UiHost {
+    fn update_interface(&mut self);
     fn receive(&mut self) -> Option<[i64; 3]>;
 }
 
@@ -317,7 +319,7 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
         messages.clear();
         fpu_check(h);
         if op(h, EE_SCREENS_UG_OP_UPDATING, 0) != 0 && op(h, EE_SCREENS_UG_OP_QUITTING, 0) == 0 {
-            op(h, EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0);
+            h.update_interface();
         }
         if op(h, EE_SCREENS_UG_OP_FREE_CAMERA, 0) == 0 {
             last = op(h, EE_SCREENS_UG_OP_TIME, 0) as u32;

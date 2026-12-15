@@ -15,6 +15,9 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
+    fn update_interface(&mut self) {
+        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
+    }
     fn receive(&mut self) -> Option<[i64; 3]> {
         self.ops.push((EE_SCREENS_UG_OP_RECEIVE, 0, 0));
         self.queue.pop_front()
@@ -80,6 +83,9 @@ impl UiHost for Replay {
 }
 
 impl UiQueue for Replay {
+    fn update_interface(&mut self) {
+        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0);
+    }
     fn receive(&mut self) -> Option<[i64; 3]> {
         let want = &self.ops[self.at];
         assert_eq!(want[..3], [i64::from(EE_SCREENS_UG_OP_RECEIVE), 0, 0], "line {}: op {}", self.line, self.at);
