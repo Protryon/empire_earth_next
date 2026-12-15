@@ -297,8 +297,6 @@ pub fn ee_cp_pl_destroy(player: u64) {
     let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
     crate::ai::next_game::retire_scripts(handle, crate::ai::units_state::Retirement::Destroy);
-    // Drop owned state outside the World borrow, after the release callbacks.
-    let _ = crate::units::player::with_player_mut(player, |pl| pl.computer.take());
 }
 
 /// Attach computer state to the registered player before invoking its initialization callbacks.

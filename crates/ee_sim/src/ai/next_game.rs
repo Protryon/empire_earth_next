@@ -455,14 +455,15 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
 pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
-    let s = crate::ai::ai_world_mut(|world| reason.detach(me, world));
+    use crate::units::player_native::PlayerMutation;
+    let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
+    let (s, released) = crate::ai::units_state::DetachInterpreter(&retire).apply();
     if !s.is_null() {
-        // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
+        // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+        drop(retire.apply());
     }
-    if reason == Retirement::Reset {
-        crate::ai::ai_world_mut(|world| me.remove_units(world));
-    }
+    drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
