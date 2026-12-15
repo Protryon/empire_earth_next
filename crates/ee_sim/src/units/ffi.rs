@@ -83,16 +83,17 @@ pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
 /// borrowing the unit arena, including clearing placement ghosts.
 /// The database stays installed through teardown, so its slot count also
 /// bounds the hacked class media released after player units are removed.
-pub fn ee_units_world_clearing(on: bool) -> (std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if !on {
-            // All outgoing unit callbacks, including the active queues' final
-            // releases, have finished. Publish both changes together.
-            w.patrol_groups_mut().reset_ids();
-        }
-        w.unit_ids.clearing = on;
-        (w.shared.clone(), w.class_count())
-    })
+pub fn set_clearing_in(
+    w: &mut crate::World,
+    on: bool,
+) -> (std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize) {
+    if !on {
+        // All outgoing unit callbacks, including the active queues' final
+        // releases, have finished. Publish both changes together.
+        w.patrol_groups_mut().reset_ids();
+    }
+    w.unit_ids.clearing = on;
+    (w.shared.clone(), w.class_count())
 }
 
 /// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
@@ -374,12 +375,12 @@ mod tests {
         ee_units_register(id, old);
         ee_units_register(id, new); // a loaded unit takes the id while the old one lives
         assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        let (outgoing, slots) = ee_units_world_clearing(true);
+        let (outgoing, slots) = with_world_mut(|w| set_clearing_in(w, true));
         assert_eq!(UnitLookup::Live.resolve(id), old as usize);
         ee_units_register(id, new); // the same unit again: nothing new shadowed
         assert!(!ee_units_unregister(id, old)); // the old one freed: the entry stays the new one's
         assert_eq!(UnitLookup::Live.resolve(id), new as usize);
-        let (current, after) = ee_units_world_clearing(false);
+        let (current, after) = with_world_mut(|w| set_clearing_in(w, false));
         assert_eq!(slots, after);
         assert!(std::sync::Arc::ptr_eq(&outgoing, &current));
         assert!(ee_units_unregister(id, new));
