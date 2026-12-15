@@ -117,25 +117,48 @@ pub(crate) struct Part {
     pub done: bool,
 }
 
+/// Holds the catalog and library used when the effect was attached, including
+/// during teardown after the active world has changed.
+struct EffectMedia {
+    table: std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
+    graphics: std::sync::Arc<ee_sim::geom::graphic_store::GraphicLibrary>,
+    handle: usize,
+}
+
+impl EffectMedia {
+    fn retain(token: EffectScope<'_>, handle: usize) -> Self {
+        let table = token.session.graphic_effects.clone();
+        table.retain(handle);
+        Self { table, graphics: token.session.graphics.clone(), handle }
+    }
+}
+
+impl Drop for EffectMedia {
+    fn drop(&mut self) {
+        self.table.load(&self.graphics, self.handle, false, false);
+        self.table.release(self.handle);
+    }
+}
+
 /// An effect: its head (first: an `EEEffect*` is a `*mut Effect`), its 2D parts and the marching line's regions.
 #[repr(C)]
 pub(crate) struct Effect {
     pub head: EeGfxEffectHead,
     pub parts: Vec<Part>,
+    media: Option<EffectMedia>,
     pub regions: Vec<(i64, i64)>,
 }
 
 /// An `EEEffect*`.
 pub type EffectPtr = *mut EeGfxEffectHead;
 
-/// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
+/// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxEffectTick {
     pub tick_seconds: f32,
     pub tick_time: f32,
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
-    pub free_camera: bool,
     /// The local viewer at this phase of queue construction.
     pub viewer: i32,
     /// `gPhysics->mSpeed`
@@ -169,10 +192,6 @@ pub struct EeGfxEffectWorld {
     pub unit_by_id: fn(id: u32) -> u64,
     /// a graphic effect's `Reference`, `Dereference`, `Load(on_demand)`, `Unload` and `GetMedia` (the graphic object,
     /// or a random one of its kind: the simulation's random stream)
-    pub graphic_effect_reference: fn(effect: u64),
-    pub graphic_effect_release: fn(effect: u64),
-    pub graphic_effect_load: fn(effect: u64, on_demand: bool),
-    pub graphic_effect_unload: fn(effect: u64),
     pub graphic_effect_media: fn(table: &ee_sim::world::graphic_effects::GraphicEffects, effect: u64) -> u64,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
@@ -334,6 +353,7 @@ pub fn ee_gfx_effect_new() -> EffectPtr {
             is_2d: false,
         },
         parts: Vec::new(),
+        media: None,
         regions: Vec::new(),
     });
     Box::into_raw(e) as EffectPtr
@@ -375,19 +395,31 @@ fn release_model(m: EeGfxModel) {
 
 /// The original base constructor's part (`EEEffect` 0x10258e: `Init`, both pointers referenced, the kind, the
 /// keeps-unit flag, the media load on demand unless a save is loading), then the kind's class.
-pub fn ee_gfx_effect_attach(e: EffectPtr, unit: u64, graphic_effect: u64, kind: i32, keeps_unit: bool) {
+pub fn ee_gfx_effect_attach(
+    token: EffectScope<'_>,
+    e: EffectPtr,
+    unit: u64,
+    graphic_effect: u64,
+    kind: i32,
+    keeps_unit: bool,
+) {
     let w = world();
     rec(e).init();
     head(e).unit = unit;
     head(e).unit_id = if unit == 0 { None } else { (w.unit_reference)(unit) };
     head(e).graphic_effect = graphic_effect;
     if graphic_effect != 0 {
-        (w.graphic_effect_reference)(graphic_effect);
+        obj(e).media = Some(EffectMedia::retain(token, graphic_effect as usize));
     }
     rec(e).kind = kind;
     rec(e).keeps_unit = keeps_unit;
     if graphic_effect != 0 {
-        (w.graphic_effect_load)(graphic_effect, !(w.loading_saved_game)());
+        token.session.graphic_effects.load(
+            &token.session.graphics,
+            graphic_effect as usize,
+            true,
+            !(w.loading_saved_game)(),
+        );
     }
     ee_gfx_effect_begin(e, kind);
 }
@@ -487,8 +519,7 @@ fn release_base(e: EffectPtr) {
     let w = world();
     let g = head(e).graphic_effect;
     if g != 0 {
-        (w.graphic_effect_unload)(g);
-        (w.graphic_effect_release)(g);
+        drop(obj(e).media.take());
         head(e).graphic_effect = 0;
     }
     let (x, y) = (rec(e).tile_x, rec(e).tile_y);
@@ -602,7 +633,7 @@ pub fn ee_gfx_effect_base_queue(token: EffectScope<'_>, e: EffectPtr, in_view: b
         return 10;
     }
     let seen = if head(e).is_2d { seen == 1 } else { tile_visible(token, e, x, y) };
-    if !seen && !(w.tick)().free_camera {
+    if !seen && !token.session.camera.free() {
         return 10;
     }
     let radius = rec(e).bounding_radius;
@@ -901,7 +932,6 @@ pub unsafe fn ee_gfx_effect_load(
     major: u32,
     minor: u32,
 ) -> i32 {
-    let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
         return crate::gfx::effect_obj::ee_gfx_effect_call_arg(token, e, EeGfxEffect3DOp::Load, std::ptr::null_mut());
@@ -913,8 +943,10 @@ pub unsafe fn ee_gfx_effect_load(
     if loaded.has_graphic_effect {
         let g = token.session.graphic_effects.get(loaded.graphic_effect_id) as u64;
         head(e).graphic_effect = g;
-        (w.graphic_effect_reference)(g);
-        (w.graphic_effect_load)(g, false);
+        if g != 0 {
+            obj(e).media = Some(EffectMedia::retain(token, g as usize));
+            token.session.graphic_effects.load(&token.session.graphics, g as usize, true, false);
+        }
     }
     if loaded.has_unit {
         head(e).unit = u64::from(loaded.unit_id);
@@ -1180,7 +1212,7 @@ fn facts(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp) -> EeGfxGrap
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
-        free_camera: tick.free_camera,
+        free_camera: token.session.camera.free(),
         speed: tick.speed,
         world_speed: tick.world_speed,
         has_unit: unit.handle != 0,
