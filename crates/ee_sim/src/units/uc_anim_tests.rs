@@ -244,3 +244,31 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     world.remove_upgrade(stats);
     assert!(AnimationSnapshot::read(&world, Some(&u), class, Some(100)).model.is_none());
 }
+
+#[test]
+fn regeneration_checks_healing_and_cargo_before_reading_passengers() {
+    use crate::ids::StatsHandle;
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mHealingPoints = 3;
+    stats.fields.mRegeneration = 4;
+    stats.fields.mMaxHitPoints = 9;
+    let mut u = Unit::new(true);
+    u.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    u.unit.mHitPoints = 7;
+    u.complex.mRegenerationTimer = 13;
+    let (key, handle) = world.units_mut().insert(Box::new(u), true);
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_none());
+    let state = UnitStep::new(&mut world, handle, false).regeneration(false, Some(5)).unwrap();
+    assert_eq!(
+        (state.timer, state.tick_ms, state.hit_points, state.regeneration, state.max_hit_points),
+        (13, 5, 7, 4, 9)
+    );
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.push(None);
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_some());
+    world.units_mut().get_mut(key).unwrap().unit.mStats = None;
+    assert!(UnitStep::new(&mut world, handle, false).regeneration(true, Some(5)).is_none());
+    assert_eq!(UnitStep::new(&mut world, handle, false).regeneration(false, Some(5)).unwrap().tick_ms, 0);
+}
