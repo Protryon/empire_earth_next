@@ -48,20 +48,9 @@ impl Record {
     pub(crate) fn bytes(&mut self, b: &[u8]) {
         self.0.extend_from_slice(b);
     }
-    pub(crate) fn commit(self, tag: &[u8; 4]) {
-        self.commit_tag(u32::from_le_bytes(*tag));
-    }
     pub(crate) fn commit_to(self, recording: &ee_sim::app::capture::Recording, tag: u32) {
         recording.commit(tag, &self.0);
     }
-    /// The record under a tag's number (EECaptureTag's value).
-    pub(crate) fn commit_tag(self, tag: u32) {
-        ee_sim::app::capture::commit(tag, &self.0);
-    }
-}
-
-fn active() -> bool {
-    ee_sim::app::capture::ee_app_capture_active()
 }
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
@@ -285,7 +274,7 @@ fn class_record(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut 
 
 /// CALI: every calamity class's members (EECalamityCaptureClasses).
 pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Environment) {
-    if !active() {
+    if !env.calamities.recording.active() {
         return;
     }
     let db = &env.calamities;
@@ -315,7 +304,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
             r.u32((klass(kl).mFunctor as P != 0) as u32);
             class_record(env.graphic_effects(), &mut r, kl);
         }
-        r.commit(b"CALI");
+        r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALI"));
     }
 }
 
@@ -384,7 +373,7 @@ fn loaded_state(r: &mut Record, k: P) {
 /// (EECalamityCaptureSave).
 pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Calamities, k: *mut c_void, index: u32) {
     let k = k as P;
-    if !active() {
+    if !db.recording.active() {
         return;
     }
     let mut r = Record::default();
@@ -405,13 +394,13 @@ pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Cala
     // SAFETY: the copy's record
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(copy);
-    r.commit(b"CALK");
+    r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
     super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
 pub fn ee_gamecpp_capture_contagion_save(db: &ee_sim::tech::calamity_record::Calamities) {
-    if !active() {
+    if !db.recording.active() {
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
@@ -457,13 +446,13 @@ pub fn ee_gamecpp_capture_contagion_save(db: &ee_sim::tech::calamity_record::Cal
         super::persistent::MemFile::free_handle(helper_file);
     }
     copy.delete_helpers(&mut GameContagion);
-    r.commit(b"CALK");
+    r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
     super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
 pub fn ee_gamecpp_capture_calamity_saves(db: &ee_sim::tech::calamity_record::Calamities) {
-    if !active() {
+    if !db.recording.active() {
         return;
     }
     if !db.loaded() {
@@ -485,7 +474,7 @@ pub fn ee_gamecpp_capture_calamity_aged(
 ) {
     // SAFETY: the live calamity's record
     let alive = crate::gamecpp::records::cal_mut(k as P).mTimeAlive;
-    if !active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
+    if !db.recording.active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
     ee_gamecpp_capture_calamity_save(db, k, index);
@@ -602,7 +591,7 @@ pub fn ee_gamecpp_capture_calamity_update(
     elapsed: f32,
 ) -> i32 {
     let (kl, k) = (kl as P, k as P);
-    if !active() {
+    if !env.calamities.recording.active() {
         return super::calamity_objects::run_class(env, kl, k, cc::Phase::Update { elapsed });
     }
     let mut r = Record::default();
@@ -619,14 +608,24 @@ pub fn ee_gamecpp_capture_calamity_update(
     calamity_state(&mut r, k);
     r.i32(result as i32);
     events(&UPDATE_EVENTS).drain_into(&mut r);
-    r.commit(b"CALW");
+    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALW"));
     result
 }
 
 #[allow(clippy::too_many_arguments)]
-fn can_cast_record(kind: i32, kl: P, cx: P, at: Ge3DPoint, x: u32, y: u32, check: bool, target: P, result: i32) {
+fn can_cast_record(
+    recording: &ee_sim::app::capture::Recording,
+    kl: P,
+    cx: P,
+    at: Ge3DPoint,
+    x: u32,
+    y: u32,
+    check: bool,
+    target: P,
+    result: i32,
+) {
     let mut r = Record::default();
-    r.i32(kind);
+    r.i32(1); // CCAS sweep
     r.i32(klass(kl).mClassEnum as i32);
     r.u32(unit_id(cx));
     for v in [at.x, at.y, at.z] {
@@ -637,7 +636,7 @@ fn can_cast_record(kind: i32, kl: P, cx: P, at: Ge3DPoint, x: u32, y: u32, check
     r.u32(check as u32);
     r.u32(unit_id(target));
     r.i32(result as i32);
-    r.commit(b"CCAS");
+    r.commit_to(recording, u32::from_le_bytes(*b"CCAS"));
 }
 
 /// The player's `skip`-th living unit with a complex unit.
@@ -711,15 +710,15 @@ pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Cal
                         )
                     };
                     let result = cast(unit, true, target);
-                    can_cast_record(1, kl, unit, at, x, y, true, target, result);
+                    can_cast_record(&db.recording, kl, unit, at, x, y, true, target, result);
                     if t == 1 && i < 2 {
                         let result = cast(unit, false, target);
-                        can_cast_record(1, kl, unit, at, x, y, false, target, result);
+                        can_cast_record(&db.recording, kl, unit, at, x, y, false, target, result);
                     }
                     // nature's cast (no caster): only the classes cast at no location or unit read no caster
                     if t == 0 && cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) == 1 {
                         let result = cast(0, true, 0);
-                        can_cast_record(1, kl, 0, at, x, y, true, 0, result);
+                        can_cast_record(&db.recording, kl, 0, at, x, y, true, 0, result);
                     }
                 }
             }
@@ -816,7 +815,7 @@ pub fn ee_gamecpp_capture_calamity_start(
             super::calamity_objects::run_class(env, kl, k, cc::Phase::Start) != 0
         }
     };
-    if !active() || events(&START_EVENTS).collecting != 0 {
+    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
         return run(kl, k);
     }
     let mut r = Record::default();
@@ -833,7 +832,7 @@ pub fn ee_gamecpp_capture_calamity_start(
     start_state(&mut r, k);
     r.i32(result as i32);
     events(&START_EVENTS).drain_into(&mut r);
-    r.commit(b"CALT");
+    r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
     result
 }
 
@@ -882,10 +881,15 @@ pub fn ee_gamecpp_capture_contagion_event(op: i32, a: i32, b: i32, c: f32, d: f3
 
 /// EECalamityCaptureContagion: the helper's Update and, capturing (and not inside another one's record), its CONT
 /// record.
-pub fn ee_gamecpp_capture_contagion(random: &ee_base::random::RandomStream, helper: *mut c_void, elapsed: f32) {
+pub fn ee_gamecpp_capture_contagion(
+    recording: &ee_sim::app::capture::Recording,
+    random: &ee_base::random::RandomStream,
+    helper: *mut c_void,
+    elapsed: f32,
+) {
     // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
     let hl = super::records::at_head_mut::<EeContagionHelper>(helper as usize, 0);
-    if !active() || events(&CONTAGION_EVENTS).collecting != 0 {
+    if !recording.active() || events(&CONTAGION_EVENTS).collecting != 0 {
         helper_update(random, hl, elapsed);
         return;
     }
@@ -903,7 +907,7 @@ pub fn ee_gamecpp_capture_contagion(random: &ee_base::random::RandomStream, help
     events(&CONTAGION_EVENTS).collecting -= 1;
     helper_state(&mut r, hl);
     events(&CONTAGION_EVENTS).drain_into(&mut r);
-    r.commit(b"CONT");
+    r.commit_to(recording, u32::from_le_bytes(*b"CONT"));
 }
 
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by

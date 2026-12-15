@@ -973,6 +973,7 @@ fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
 
 /// The run's objects.
 struct Run<'a> {
+    recording: &'a ee_sim::app::capture::Recording,
     random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
     areas: &'a AreaRecords,
@@ -1188,7 +1189,12 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let helper = super::calamity_objects::contagion_helper(call.index as i32);
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
             if helper != 0 {
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(r.random, helper as *mut c_void, call.x);
+                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
+                    r.recording,
+                    r.random,
+                    helper as *mut c_void,
+                    call.x,
+                );
             }
         }
         C::Sound => {
@@ -1550,6 +1556,7 @@ pub fn calamity_call(
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
     let r = Run {
+        recording: &env.calamities.recording,
         random: &env.random,
         table: env.graphic_effects(),
         areas: &env.areas,

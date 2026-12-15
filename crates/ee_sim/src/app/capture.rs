@@ -247,6 +247,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn staged_calamities_record_only_to_their_session_and_release_it_on_teardown() {
+        use crate::world::game_hooks::SharedWorld;
+        let live = SharedWorld::default();
+        let staged = SharedWorld::default();
+        let writer = Arc::downgrade(&staged.recording);
+        let tag = u32::from_le_bytes(*b"CALK");
+        let live_bytes = recorded_on("live", live.recording.clone(), |_| {
+            let staged_bytes = recorded_on("staged", staged.recording.clone(), |_| {
+                staged.environment.calamities.recording.commit(tag, b"staged");
+                live.environment.calamities.recording.commit(tag, b"live");
+            });
+            assert_eq!(staged_bytes, record_bytes(tag, b"staged"));
+        });
+        assert_eq!(live_bytes, record_bytes(tag, b"live"));
+        drop(staged);
+        assert!(writer.upgrade().is_none());
+    }
+
+    #[test]
     fn records_keep_their_session_and_apply_filters_at_commit() {
         use crate::app::capture_record::Record;
         let bytes = recorded(move |owner| {
