@@ -73,6 +73,17 @@ pub(super) fn movement(goal: u64) -> EeUnitsLocationGoal {
     read_order(goal, OrderKind::Movement).1
 }
 
+pub(super) fn movement_of(record: &crate::world::Goal) -> Option<EeUnitsLocationGoal> {
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION, GoalKind::Location(l)) => Some(*l),
+        (crate::combat::goal_heal::GOAL_HEAL_UNIT, GoalKind::Heal(h)) => {
+            Some(EeUnitsLocationGoal { location: h.location.map(f32::from_bits), ..Default::default() })
+        }
+        (GOAL_LOCATION | crate::combat::goal_heal::GOAL_HEAL_UNIT, _) => Some(EeUnitsLocationGoal::default()),
+        _ => None,
+    }
+}
+
 enum OrderKind {
     Location,
     Movement,
@@ -81,13 +92,12 @@ enum OrderKind {
 fn read_order(goal: u64, order: OrderKind) -> (bool, EeUnitsLocationGoal) {
     with_goals(|goals| {
         if let Some(record) = goals.get_raw(goal) {
-            let location = match (order, record.kind, &record.state) {
-                (OrderKind::Location, _, GoalKind::Location(l))
-                | (OrderKind::Movement, GOAL_LOCATION, GoalKind::Location(l)) => *l,
-                (OrderKind::Movement, crate::combat::goal_heal::GOAL_HEAL_UNIT, GoalKind::Heal(h)) => {
-                    EeUnitsLocationGoal { location: h.location.map(f32::from_bits), ..Default::default() }
-                }
-                _ => EeUnitsLocationGoal::default(),
+            let location = match order {
+                OrderKind::Location => match &record.state {
+                    GoalKind::Location(l) => *l,
+                    _ => EeUnitsLocationGoal::default(),
+                },
+                OrderKind::Movement => movement_of(record).unwrap_or_default(),
             };
             return (record.b1c, location);
         }
@@ -115,7 +125,7 @@ impl PathEdit {
         with_goals_mut(|goals| self.apply_in(goals, goal));
     }
 
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
         let Some(record) = goals.get_raw_mut(goal) else {
             // Synthetic handles in unit tests keep their kind state outside the arena.
             #[cfg(test)]
