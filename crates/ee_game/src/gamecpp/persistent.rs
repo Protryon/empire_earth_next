@@ -234,8 +234,14 @@ fn new_object_for_tag(tag: i64) -> P {
     match tag {
         PS_TAG_MAP => super::map_more::map_new_empty() as P,
         PS_TAG_SCENARIO => super::new_scenario_manager(),
-        PS_TAG_EFFECTS => new_effect_manager(crate::sim_world::shared()) as P,
-        PS_TAG_ENVIRONMENT => super::app_direct_ops::st_new_environment_manager(),
+        PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
+            let session = crate::sim_world::shared();
+            if tag == PS_TAG_EFFECTS {
+                new_effect_manager(session) as P
+            } else {
+                super::weather::new_manager(session.environment.clone())
+            }
+        }
         _ => 0,
     }
 }

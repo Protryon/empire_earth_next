@@ -783,13 +783,7 @@ pub(crate) fn world_set_map(w: P, map: P) {
     rts.mMap = core::ptr::with_exposed_provenance_mut(map);
 }
 
-/// Deletes an `EEEnvironmentManager` handle.
-pub(crate) fn delete_environment(p: P) {
-    if p != 0 {
-        weather::ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(p));
-        drop(take_boxed::<ee_sim::records::EeEnvironmentFields>(p));
-    }
-}
+pub(crate) use weather::delete_manager as delete_environment;
 
 /// Allocates a new `EEScenarioManager` handle.
 pub(crate) fn new_scenario_manager() -> P {
