@@ -595,7 +595,7 @@ pub fn run(command_line: &str) -> i32 {
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
-            let loaded = super::preferences::load_g_prefs() as i64;
+            let loaded = super::preferences::load_g_prefs(&session.shared.graphic_effects) as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {
                 sim_preferences();

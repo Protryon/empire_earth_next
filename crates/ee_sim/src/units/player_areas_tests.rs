@@ -82,12 +82,16 @@ impl Areas for World {
     fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
         self.log.push(format!("remove {kind:?} {area} {unit}"));
     }
-    fn holder(&self, _: u64) -> u64 {
-        self.holder
-    }
-    fn random(&mut self, hi: i32) -> i32 {
-        self.log.push(format!("random 0 {hi}"));
-        self.random
+    fn choose_herd(&mut self, _: u64, candidates: &[u64]) -> u64 {
+        select_herd(
+            candidates,
+            self.holder,
+            |herd, unit| self.holds.contains(&(herd, unit)),
+            |hi| {
+                self.log.push(format!("random 0 {hi}"));
+                self.random
+            },
+        )
     }
     fn tiles(&self, area: u64) -> i32 {
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
@@ -233,7 +237,7 @@ fn an_animal_joins_a_herd_by_its_holder_or_at_random() {
         animals: vec![1],
         takes: vec![(200, 1), (201, 1), (202, 1)],
         holder: 9,
-        holds: vec![(201, 9)],
+        holds: vec![(201, 9), (202, 9)],
         ..Default::default()
     };
     assert!(run(&mut w, |p| p.add_unit_to_herd(1)));

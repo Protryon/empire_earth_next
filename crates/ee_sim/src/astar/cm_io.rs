@@ -126,23 +126,54 @@ impl EeAStarCmRecord {
         self.table(EeAStarCmTable::PathSectors).get(index).copied().filter(|&s| s != 0)
     }
 
-    /// `FindContinent`: the continent among the tile's sector's neighbours (from the last) that contains it, 0 if
-    /// none.
+    /// Find the last matching neighbor, preserving the hull capture for
+    /// every candidate visited before the first successful sparse lookup.
+    fn sector_continent(world: &crate::World, sector: u64, point: EePoint) -> u64 {
+        let Some(sector) = world.areas().sector(sector) else { return 0 };
+        sector
+            .lists
+            .neighbors
+            .iter()
+            .rev()
+            .copied()
+            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, point))
+            .unwrap_or_default()
+    }
+
     pub fn find_continent(&self, x: i32, y: i32) -> u64 {
-        let Some(s) = self.listed_sector(x, y) else { return 0 };
-        let neighbors = crate::astar::objects::with_sector(s, |sec| sec.lists.neighbors.clone()).unwrap_or_default();
-        neighbors.iter().rev().copied().find(|&c| c != 0 && contains(c, x, y)).unwrap_or(0)
+        let Some(sector) = self.listed_sector(x, y) else { return 0 };
+        super::world_view::read_world(|world| Self::sector_continent(world, sector, EePoint { x, y }))
+    }
+
+    fn listed_continent_id(world: &crate::World, sector: u64, point: EePoint) -> u16 {
+        let h = Self::sector_continent(world, sector, point);
+        match world.areas().payload(h) {
+            Some(AreaPayload::Continent(c)) => c.rec.id,
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn category_at(&self, world: &crate::World, x: i32, y: i32) -> Option<u8> {
+        let id = self.grid_continent_id(x, y).unwrap_or_else(|| {
+            self.listed_sector(x, y).map_or(0, |sector| Self::listed_continent_id(world, sector, EePoint { x, y }))
+        });
+        let h = self.continent_of_id(id);
+        if h == 0 {
+            return None;
+        }
+        // The old getter returned zero for a missing nonzero object.
+        Some(match world.areas().payload(h) {
+            Some(AreaPayload::Continent(c)) => c.rec.category,
+            _ => 0,
+        })
     }
 
     /// The inline `GetContinentID(x, y)`: the grid's id, or `FindContinentID` without the grid; 0 off the map.
     pub fn continent_id_at(&self, x: i32, y: i32) -> u16 {
-        match self.grid_continent_id(x, y) {
-            Some(id) => id,
-            None => match self.find_continent(x, y) {
-                0 => 0,
-                c => crate::astar::objects::with_continent(c, |rec| rec.id).unwrap_or(0),
-            },
-        }
+        self.grid_continent_id(x, y).unwrap_or_else(|| {
+            let Some(sector) = self.listed_sector(x, y) else { return 0 };
+            super::world_view::read_world(|world| Self::listed_continent_id(world, sector, EePoint { x, y }))
+        })
     }
 
     /// `FindPathSubSector`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
@@ -1490,6 +1521,38 @@ mod tests {
         write_serials(&mut o, &r, &world);
         let expected = [2, 7, 1, 1, -1, 42, 8, 0, -1, -1, 0].map(i32::to_le_bytes);
         assert_eq!(o.bytes, expected.as_flattened());
+    }
+
+    #[test]
+    fn category_lookup_prefers_grid_then_visits_sparse_neighbors_in_reverse_order() {
+        use EeAStarCmTable as T;
+        let mut world = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 4;
+        cm.height = 4;
+        cm.sector_size = 4;
+        cm.sectors_x = 1;
+        let sector = world.areas_mut().alloc(T::PathSectors).1;
+        cm.tables_mut().tables[T::PathSectors as usize] = vec![0, sector];
+        let mut add = |id, category| {
+            let handle = world.areas_mut().alloc(T::Continents).1;
+            let c = world.areas_mut().continent_mut(handle).unwrap();
+            c.rec.id = id;
+            c.rec.category = category;
+            let p = EeHullPoint::new;
+            c.base.area.set_hull(&[p(0, 0), p(3, 0), p(3, 3), p(0, 3)]);
+            c.base.tiles.set.insert(EePoint { x: 1, y: 1 });
+            handle
+        };
+        let first = add(1, 1);
+        let second = add(2, 0);
+        cm.tables_mut().tables[T::Continents as usize] = vec![0, first, second];
+        world.areas_mut().sector_mut(sector).unwrap().lists.neighbors.extend([first, second, 0]);
+        assert_eq!(cm.category_at(&world, 1, 1), Some(0));
+        assert_eq!(cm.category_at(&world, 2, 1), None);
+        assert_eq!(cm.category_at(&world, -1, 1), None);
+        cm.continent_ids = Some(vec![1; 16].into_boxed_slice());
+        assert_eq!(cm.category_at(&world, 1, 1), Some(1));
     }
 
     #[test]

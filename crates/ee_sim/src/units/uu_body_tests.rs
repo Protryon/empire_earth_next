@@ -32,7 +32,6 @@ struct Mock {
     heights: Vec<(u64, f32)>,
     hp_upgrade: (i32, i32),
     links: BTreeMap<u64, (u64, u64)>,
-    marked: Vec<u64>,
     pending: Vec<u64>,
     pending_reads: usize,
     walked: Vec<u64>,
@@ -129,10 +128,15 @@ impl ConstructionHost for Mock {
             self.source.clone()
         }
     }
-    fn adaptation_source(&self, unit: u64) -> (Purchases, u32, u32) {
-        (self.purchases(self.placement(unit).player), 3, 5)
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        Some(AdaptationSource {
+            purchases: self.purchases(self.placement(unit).player),
+            power_count: 3,
+            category: 5,
+            random: Default::default(),
+        })
     }
-    fn shuffle(&mut self, upgrades: &mut [u32]) {
+    fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
     }
@@ -273,9 +277,6 @@ impl UbHost for Mock {
     fn pending_complex(&mut self, _player: u64, index: usize) -> Option<u64> {
         self.pending_reads += 1;
         self.pending.get(index).copied()
-    }
-    fn mark_area_effects(&mut self, unit: u64) {
-        self.marked.push(unit);
     }
     fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
         assert_eq!(upgrade, 60);
@@ -587,11 +588,23 @@ fn update_unit_tile_moves_a_unit_on_the_map() {
 }
 
 #[test]
-fn recompute_area_effects_marks_each_complex_unit_but_not_the_pending_ones() {
-    let mut h = Mock { links: BTreeMap::from([(0, (1, 1)), (1, (2, 0))]), pending: vec![7], ..Default::default() };
-    recompute_area_effects(&mut h, PLAYER);
-    assert_eq!(h.marked, [1]);
-    assert_eq!(h.pending_reads, 0);
+fn recompute_area_effects_skips_the_pending_list() {
+    use crate::units::player::PlayerQuery;
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    let mut world = crate::World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let pending = world.units_mut().get_mut(id).unwrap();
+    pending.unit.mComplexUnit = Some(id);
+    // An unresolved template cannot be visited until the unit joins the active list.
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(11).unwrap())
+        .apply_in(&mut world, handle)
+        .unwrap();
+    let mut owner = Box::new(crate::world::Player::new());
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Pending].push(handle);
+    owner.lists = Some(lists);
+    let player = world.register_unplaced_player(owner);
+    GeneratedEffects.read(&world, player);
 }
 
 #[test]
@@ -629,7 +642,7 @@ fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
     .with_health(1, |v| v.current = 8);
     upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
     assert_eq!(h.hits, [(1, 10), (7, 5)]);
-    assert!(h.marked.is_empty());
+    assert_eq!(h.pending_reads, 3);
 }
 
 #[test]

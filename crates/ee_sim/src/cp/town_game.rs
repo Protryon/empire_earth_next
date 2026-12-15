@@ -108,8 +108,8 @@ impl TownHost for Game {
     }
 }
 
-fn town_random_point(town: u64) -> EeHerdPoint {
-    super::herd::random_area_point(&mut super::herd_world::Game { assets: (), herd: town, runtime: Default::default() })
+fn town_random_point(town: u64, assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> EeHerdPoint {
+    super::herd::random_area_point(&mut super::herd_world::Game { assets, herd: town, runtime: Default::default() })
 }
 
 fn edit_town<R>(edit: AreaEdit<EeTownFields>, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> (u64, R) {
@@ -167,10 +167,10 @@ pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::cm_inline::{area_sample, AreaSample};
     let h = area as u64;
     match area_sample(h, false) {
-        AreaSample::Town => town_random_point(h),
+        AreaSample::Town(assets) => town_random_point(h, assets),
         AreaSample::Herd => super::herd_game::herd_random_point(h),
-        AreaSample::Tiles { set, on_map } => {
-            let p = crate::astar::cm_world::ee_astar_area_random_point(h, set, on_map);
+        AreaSample::Tiles { set, on_map, random } => {
+            let p = crate::astar::cm_world::ee_astar_area_random_point(h, set, on_map, &random);
             EeHerdPoint { mX: p.x, mY: p.y }
         }
     }

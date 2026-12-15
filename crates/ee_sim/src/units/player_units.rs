@@ -177,7 +177,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
         crate::astar::cm_unit::update_wall_unit(unit, remove);
     }
     fn recompute(&mut self) {
-        super::uu_body::recompute_area_effects(&mut super::uu_body::game::Game::new(()), self.player as u64);
+        super::uu_body::recompute_area_effects(self.player as u64);
     }
     fn remove_tree(&mut self, unit: u64) {
         super::player_native::PlayerEdit::DepleteTree { unit }.apply();
@@ -1485,8 +1485,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         for producer in [TYPE_CAPITOL, TYPE_TOWN_CENTER] {
             let mut x = self.h.next_unit(0);
             while x != 0 && !created {
-                if self.unit(x).unit_type == producer {
-                    let class = if self.h.generate() >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
+                if let Some(draw) = self.h.producer_draw(x, producer) {
+                    let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
                     created = self.h.produce(x, class as usize);
                 }
                 x = self.h.next_unit(x);

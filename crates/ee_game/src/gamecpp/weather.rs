@@ -146,24 +146,16 @@ fn largest_continent(continent_type: i32) -> P {
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
-fn random_terrain_area(hill: bool) -> P {
+fn random_terrain_area(env: &Environment, hill: bool) -> P {
     let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
         super::global_objects::gContinentManager.as_mut_ptr() as P,
         0,
     );
     if hill {
-        cm.random_area(7, 0) as P
+        cm.random_area(7, 0, &env.random) as P
     } else {
-        cm.random_continent(3) as P
+        cm.random_continent(3, &env.random) as P
     }
-}
-
-fn random_cliff() -> P {
-    random_terrain_area(false)
-}
-
-fn random_hill() -> P {
-    random_terrain_area(true)
 }
 
 fn effect_reference(eff: P) {
@@ -196,10 +188,10 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
 /// effect over the tiles it visited, the route request; state 2.
 fn storm_begin(env: &Environment, s: P) {
-    let pl = super::app_direct::random_player();
+    let pl = super::app_direct::random_player(&env.random);
     let mut a: P = 0;
     let town = pl != 0 && player_op(pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
-        a = super::app_direct::random_town(pl);
+        a = super::app_direct::random_town(pl, &env.random);
         a != 0
     };
     if !town {
@@ -214,10 +206,10 @@ fn storm_begin(env: &Environment, s: P) {
     if is_rain(kind) {
         a = largest_continent(2);
     } else if is_snow(kind) {
-        if (crate::gamecpp::gameops_direct::phys_get_random_f(0, &[], &[]) as f32) <= 0.5 {
-            a = random_cliff();
+        if env.random.generate() <= 0.5 {
+            a = random_terrain_area(env, false);
         } else {
-            a = random_hill();
+            a = random_terrain_area(env, true);
         }
     }
     if a == 0 {
@@ -229,7 +221,7 @@ fn storm_begin(env: &Environment, s: P) {
     let size = super::records::world_map_rts().mSize;
     let inner = StormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
-    let steps = super::app_direct::random_long(0x2d, 0x87);
+    let steps = env.random.generate_int(0x2d, 0x87);
     let shaper = new_storm_shaper(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let bounds = StormRect::at(start).grown(30, size);
     let map = super::records::g_rts().mMap as usize as u64;
@@ -252,9 +244,9 @@ fn storm_begin(env: &Environment, s: P) {
     );
     let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
     let graphic = if is_rain(kind) {
-        env.graphic_effects.get(EFFECT_RAIN as u32)
+        env.graphic_effects().get(EFFECT_RAIN as u32)
     } else if is_snow(kind) {
-        env.graphic_effects.get(EFFECT_SNOW as u32)
+        env.graphic_effects().get(EFFECT_SNOW as u32)
     } else {
         0
     };
@@ -430,9 +422,9 @@ fn storm_save(s: P, f: Pf) -> i32 {
 }
 
 /// The step's host (ee_sim app storm.rs): each fact one case.
-struct Host(P);
+struct Host<'a>(P, &'a ee_base::random::RandomStream);
 
-impl StormHost for Host {
+impl StormHost for Host<'_> {
     fn request(&mut self) -> Option<bool> {
         let r = *request(self.0);
         if r == 0 {
@@ -481,10 +473,10 @@ impl StormHost for Host {
         super::records::g_rts().mGameSpeed
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[min, max]) as f32
+        self.1.generate() * (max - min) + min
     }
     fn random(&mut self) -> f32 {
-        crate::gamecpp::physics_random()
+        self.1.generate()
     }
     fn reset_color(&mut self) {
         // `mManager->mC18 = gStormColor` (a default GEColor: white)
@@ -517,10 +509,10 @@ fn effect_bounds(s: P) {
 }
 
 /// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).
-fn storm_step(s: P, time: u32) {
+fn storm_step(s: P, time: u32, env: &Environment) {
     // the record copied in and back, as ee_app_storm_step did (no host operation touches it)
     let mut k = *fields(s);
-    st::step(&mut k, &mut Host(s), time);
+    st::step(&mut k, &mut Host(s, &env.random), time);
     *fields(s) = k;
     capture_storm(s, 1, time);
 }
@@ -635,8 +627,9 @@ pub(crate) fn delete_manager(m: P) {
 /// C++ read for them is unused).
 pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
     let m = manager as P;
-    update_storms(m, time);
-    update_wind(m);
+    let env = owner(m).expect("live weather manager");
+    update_storms(m, time, &env);
+    update_wind(m, &env);
     let state = &mut ef(m).mState;
     if *state == 2 {
         *state = 0;
@@ -648,12 +641,11 @@ pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
 
 /// `UpdateStorms`: each storm stepped, the ones over released and deleted; then a roll for a new storm below the
 /// limit that never makes one (the roll, its extra draw and the rain effect's lookup are all it does).
-fn update_storms(m: P, time: u32) {
-    let env = owner(m).expect("live weather manager");
+fn update_storms(m: P, time: u32, env: &Environment) {
     let storms = env.storm_handles(m);
     let mut remaining = storms.len();
     for (i, s) in storms.into_iter().enumerate().rev() {
-        storm_step(s, time);
+        storm_step(s, time, env);
         if storm_is_over(s) {
             storm_release(s);
             env.remove_storm(m, i);
@@ -662,11 +654,9 @@ fn update_storms(m: P, time: u32) {
         }
     }
     let max = ef(m).mMaxStorms as u32;
-    if (remaining as u64) < max as u64
-        && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
-    {
-        crate::gamecpp::physics_random();
-        env.graphic_effects.get(EFFECT_RAIN as u32);
+    if (remaining as u64) < max as u64 && (env.random.generate() * (1.0 - 0.0001) + 0.0001) <= 0.2 {
+        env.random.generate();
+        env.graphic_effects().get(EFFECT_RAIN as u32);
     }
 }
 
@@ -702,14 +692,14 @@ pub fn wind_rate(wind: f32, target: f32) -> f32 {
 }
 
 /// `UpdateWind`: one step toward the target; there, a new random target and its rate.
-fn update_wind(m: P) {
+fn update_wind(m: P, env: &Environment) {
     let wind = ef(m).mWind;
     let target = ef(m).mWindTarget;
     if wind != target {
         let rate = ef(m).mWindRate;
         ef(m).mWind = wind_toward(wind, target, rate);
     } else {
-        let target = crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]) as f32;
+        let target = env.random.generate() * (WIND_MAXIMUM - WIND_MINIMUM) + WIND_MINIMUM;
         ef(m).mWindTarget = target;
         if wind != target {
             ef(m).mWindRate = wind_rate(wind, target);

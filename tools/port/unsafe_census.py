@@ -416,6 +416,9 @@ def main():
     if a.ratchet:
         p = pathlib.Path(a.ratchet)
         base = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else census_of(revision_files(a.ratchet))
+        # Keep the simulation resource lookup at zero even when checking
+        # against a pre-migration branch or a snapshot without shared counts.
+        base.setdefault("ee_sim", {}).update(shared_direct=0, shared_wrapped=0)
         # a base without a key (written before the key existed) has no baseline for it
         worse = [(cr, k, base.get(cr, {}).get(k, 0), v) for cr, cs in now.items() for k, v in cs.items()
                  if k != "test_unsafe" and (cr not in base or k in base[cr]) and v > base.get(cr, {}).get(k, 0)]

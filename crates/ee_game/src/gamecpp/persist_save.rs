@@ -832,7 +832,11 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
             PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,
             PS_TAG_EFFECTS => {
                 let manager = super::persistent::chunk_object(c);
-                super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
+                let old = tail(st).mEffectManager as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Effects(old));
+                    super::app_direct_ops::st_delete_effects(old);
+                }
                 tail(st).mEffectManager = manager as *mut _;
                 session.restorables.push(Restorable::Effects(manager));
                 super::persistent::chunk_unown(c);
@@ -858,12 +862,20 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CALAMITIES => {
+                let old = tail(st).mCalamityHelper as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Calamities(old));
+                }
                 super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
                 session.restorables.push(Restorable::Calamities(c));
                 item = 0;
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
+                let old = tail(st).mEnvironmentManager as P;
+                if old != 0 {
+                    session.restorables.unregister(Restorable::Environment(old));
+                }
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
                 session.restorables.push(Restorable::Environment(manager));
                 super::persistent::chunk_unown(c);

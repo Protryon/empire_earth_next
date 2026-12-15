@@ -368,6 +368,7 @@ impl<G> DryHost<G> {
 }
 
 impl<G: Host> Host for DryHost<G> {
+    type Draw = ();
     fn unit(&mut self, id: u32) -> Option<crate::units::store::EeUnitRecord> {
         self.game.unit(id)
     }
@@ -449,7 +450,7 @@ impl<G: Host> Host for DryHost<G> {
     fn group_plan(&mut self, group: HostRef) {
         self.log(&[PLAN, tag(group) as u32]);
     }
-    fn random(&mut self, low: i32, high: i32) -> i32 {
+    fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
         // no draw: the answers walk the range
         let answer = if high >= low {
             let draw = self.draws;

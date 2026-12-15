@@ -75,9 +75,9 @@ pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
         }
         host.group_set_action(group, EE_ACTION_FIND_UNEXPLORED_AREA);
         host.group_plan(group);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
     }
@@ -203,11 +203,11 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         }
         host.pending_push(player, group);
         host.group_keep_ground_attackers(group);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if ids.is_empty() {
             continue;
         }
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         let unit = ids[index as usize];
         host.group_clear_goal(group);
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
@@ -265,9 +265,9 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
         host.group_set_action(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         host.group_plan(group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
     }
@@ -311,9 +311,9 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     host.group_set_action(group, EE_ACTION_GATHER_RESOURCE);
     host.group_plan(group);
     host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0);
-    host.group_ids(group, &mut ids);
+    let draw = host.group_ids(group, &mut ids);
     if !ids.is_empty() {
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         host.play_acknowledgement(player, group, index);
     }
 }
@@ -351,9 +351,9 @@ pub fn repair(host: &mut impl Host, player: HostRef, selection: HostRef, target_
             host.group_add_member(group, unit);
         }
     }
-    host.group_ids(group, &mut ids);
+    let draw = host.group_ids(group, &mut ids);
     if !ids.is_empty() {
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         host.play_acknowledgement(player, group, index);
     }
 }
@@ -416,9 +416,9 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
         }
         host.group_set_action(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         host.group_plan(group);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
     }
@@ -462,11 +462,11 @@ pub fn attack_unit(
         }
         host.pending_push(player, group);
         host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if ids.is_empty() {
             continue;
         }
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         let unit = ids[index as usize];
         host.group_clear_goal(group);
         host.group_ids(selection, &mut ids);
@@ -516,9 +516,9 @@ pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, targ
         }
         host.group_set_action(group, EE_ACTION_HEAL_UNIT);
         host.group_plan(group);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
     }
@@ -583,9 +583,9 @@ pub fn path_to(
         }
         host.group_set_action(group, EE_ACTION_PREPARE_TO_MOVE);
         host.group_plan(group);
-        host.group_ids(group, &mut ids);
+        let draw = host.group_ids(group, &mut ids);
         if !ids.is_empty() {
-            let index = host.random(0, ids.len() as i32 - 1);
+            let index = host.random(draw, 0, ids.len() as i32 - 1);
             host.play_acknowledgement(player, group, index);
         }
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
@@ -625,9 +625,9 @@ pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRe
     }
     host.group_set_action(group, EE_ACTION_DROPOFF_RESOURCE);
     host.group_plan(group);
-    host.group_ids(group, &mut ids);
+    let draw = host.group_ids(group, &mut ids);
     if !ids.is_empty() {
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         host.play_acknowledgement(player, group, index);
     }
 }
@@ -669,9 +669,9 @@ pub fn build_wall(
         return;
     }
     let pieces = host.wall_plan(player, technology, start, end);
-    host.group_ids(group, &mut ids);
+    let draw = host.group_ids(group, &mut ids);
     if !ids.is_empty() {
-        let index = host.random(0, ids.len() as i32 - 1);
+        let index = host.random(draw, 0, ids.len() as i32 - 1);
         host.play_acknowledgement(player, group, index);
     }
     if !pieces.is_empty() {

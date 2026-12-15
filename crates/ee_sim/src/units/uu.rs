@@ -552,9 +552,6 @@ pub trait UuHost {
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
     /// Inspect a tile occupant and the farm it links to under the same owner.
     fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
-    /// `gPhysics->GetRandom(min, max)` (the `long` and the `float` forms)
-    fn random_long(&mut self, min: i32, max: i32) -> i32;
-    fn random_float(&mut self, min: f32, max: f32) -> f32;
     /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
     /// true)`
     fn location(&mut self, complex: u64) -> GeTransformation;
@@ -788,21 +785,23 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
 
 /// `EEGetUnitsOn` (0x24c433): appends the units of the tiles' lists (in tile order, node order); their number.
 pub fn units_on<H: UuHost + ?Sized>(h: &mut H, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
-    h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let mut count = 0;
-        if map != 0 {
-            for &[x, y] in tiles {
-                for u in reader.occupants(map, [x, y]) {
-                    if u != 0 {
-                        out.push(u);
-                        count += 1;
-                    }
+    h.read_placement(|reader| units_on_in(reader, tiles, out))
+}
+
+pub(super) fn units_on_in(reader: &mut dyn PlacementReader, tiles: &[Tile], out: &mut Vec<u64>) -> i32 {
+    let map = reader.map_handle();
+    let mut count = 0;
+    if map != 0 {
+        for &[x, y] in tiles {
+            for u in reader.occupants(map, [x, y]) {
+                if u != 0 {
+                    out.push(u);
+                    count += 1;
                 }
             }
         }
-        count
-    })
+    }
+    count
 }
 
 /// `EEGetUnitsOnTiles` (0x24b7e9): appends the units of the tiles' lists, the tiles from the last; when a unit
@@ -1943,10 +1942,10 @@ pub fn find_placement<H: UuHost + ?Sized>(
 
 /// `EETurnAway` (0x248f86): the direction turned by a random amount within the spread (two draws: the turn, then the
 /// side).
-pub fn turn_away<H: UuHost + ?Sized>(h: &mut H, direction: i32, spread: i32) -> i32 {
-    let turn = h.random_long(0, spread * 2 + 1) + (4 - spread);
+pub fn turn_away(random: &ee_base::random::RandomStream, direction: i32, spread: i32) -> i32 {
+    let turn = random.generate_int(0, spread * 2 + 1) + (4 - spread);
     let mut result = direction;
-    let side = h.random_long(0, 1) != 0;
+    let side = random.generate_int(0, 1) != 0;
     if turn != 0 {
         result = turn_direction(result, turn % 8, side);
     }
@@ -1954,8 +1953,8 @@ pub fn turn_away<H: UuHost + ?Sized>(h: &mut H, direction: i32, spread: i32) -> 
 }
 
 /// `EEJitterHeading` (0x24db3f): the angle turned by a random share of a full turn (no draw when the bounds meet).
-pub fn jitter<H: UuHost + ?Sized>(h: &mut H, angle: f32, min: f32, max: f32) -> f32 {
-    let turn = if min == max { min } else { h.random_float(min, max) };
+pub fn jitter(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
+    let turn = if min == max { min } else { random.generate() * (max - min) + min };
     jitter_heading(angle, turn)
 }
 

@@ -84,29 +84,14 @@ impl<'a> FormCallHead<'a> {
     }
     /// The first operation on a live form retains its placement session across
     /// reentry. Stale forms cannot start a new placement in another session.
-    pub(super) fn field_operation(&mut self, op: u32, a: i64, b: i64) -> Option<i64> {
-        use super::main_form::*;
-        use super::mouse_modes::{EE_SCREENS_MF_OP_MD_GATE_PREVIEW, EE_SCREENS_MF_OP_MD_PREVIEW};
-        let field = super::main_form_fields::with_registered_fields(self.o.mForm as usize, |fields, session| {
+    pub(super) fn with_fields<R>(
+        &mut self,
+        read: impl FnOnce(&mut super::main_form_fields::EeScreensMainFormFields) -> R,
+    ) -> Option<R> {
+        super::main_form_fields::with_registered_fields(self.o.mForm as usize, |fields, session| {
             self.session.get_or_insert_with(|| session.clone());
-            super::main_form_fields::op(fields, op, a, b)
+            read(fields)
         })
-        .flatten();
-        if self.session.is_none()
-            && matches!(
-                op,
-                EE_SCREENS_MF_OP_PREVIEW_PLACEMENT
-                    | EE_SCREENS_MF_OP_MD_PREVIEW
-                    | EE_SCREENS_MF_OP_MD_GATE_PREVIEW
-                    | EE_SCREENS_MF_OP_PREVIEW_GATE
-                    | EE_SCREENS_MF_OP_GHOST
-                    | EE_SCREENS_MF_OP_GHOST_LOCK
-                    | EE_SCREENS_MF_OP_CLEAR_GHOSTS
-            )
-        {
-            return Some(0);
-        }
-        field
     }
 }
 

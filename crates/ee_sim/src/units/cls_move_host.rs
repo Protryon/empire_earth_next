@@ -36,6 +36,12 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 }
 
 impl MoveHost for ClsGame {
+    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<ee_base::random::RandomStream>) {
+        use super::uu::PlacementReader;
+        super::uu_cases::read_records(|records| {
+            (records.placed(unit, None).0.player_id, records.0.shared.random.clone())
+        })
+    }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
     }
@@ -114,8 +120,8 @@ impl MoveHost for ClsGame {
     fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
         uu_ffi::move_in_direction(x, y, direction, distance)
     }
-    fn turn_away(&mut self, direction: i32, spread: bool) -> i32 {
-        uu_ffi::ee_units_uu_turn_away(direction, i32::from(spread))
+    fn turn_away(&mut self, random: &ee_base::random::RandomStream, direction: i32, spread: bool) -> i32 {
+        uu_ffi::ee_units_uu_turn_away(random, direction, i32::from(spread))
     }
     fn pursuer_of(&mut self, unit: u64) -> u64 {
         crate::units::uu_search::game::ee_units_sr_pursuer_of(unit)
@@ -136,8 +142,8 @@ impl MoveHost for ClsGame {
         })
         .unwrap_or_else(|| mv::PathStride::new(0.0, 0.0, 0.0))
     }
-    fn random_1_2(&mut self) -> i32 {
-        crate::units::uu_direct::with_game(|g| g.random_long(1, 2))
+    fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32 {
+        random.generate_int(1, 2)
     }
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::cls_host::current_goal(unit)

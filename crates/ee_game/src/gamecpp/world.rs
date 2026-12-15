@@ -387,7 +387,7 @@ fn world_clear(w: P) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
     if session.environment.calamities.loaded() {
-        super::calamity_objects::calamity_destroy_all(&session.environment.calamities);
+        super::calamity_objects::calamity_destroy_all(&session.environment);
     }
     let n = num_players(w);
     for i in 1..n {
@@ -770,10 +770,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, environment) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, environment, random) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.environment.clone())
+        (regions, world.ai_session().clone(), world.shared.environment.clone(), world.shared.random.clone())
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -912,7 +912,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     if let Some(list) = helper.calamities() {
         let v = super::records::state_mut(st);
         let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
-        super::calamity_objects::calamity_restore(&environment.calamities, major, minor, list);
+        super::calamity_objects::calamity_restore(&environment, major, minor, list);
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
@@ -988,7 +988,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    direct::prepare_and_apply_pending();
+    direct::prepare_and_apply_pending(&random);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
@@ -1251,7 +1251,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     let owner = super::persist_parts::calamity_owner(wf(w).mCalamityHelper as P);
     if let Some(env) = &owner {
         if env.calamities.loaded() {
-            super::calamity_objects::calamity_destroy_all(&env.calamities);
+            super::calamity_objects::calamity_destroy_all(env);
         }
     }
     let helper = super::persist_parts::new_calamities();
@@ -1498,20 +1498,22 @@ mod tests {
 /// the host's cases: a call there is a bug of the test).
 /// cbindgen:ignore
 pub(crate) mod direct {
-    pub fn prepare_and_apply_pending() {
+    pub fn prepare_and_apply_pending(random: &ee_base::random::RandomStream) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
-            if !crate::screens::ui_objects::in_scenario_editor() {
-                ee_sim::scenario::entry::prepare_manager::<Game>(view);
-            }
-            ee_sim::scenario::entry::with_current_round::<Game>(view, |host| {
-                ee_sim::scenario::cinematic::apply_pending(host)
-            });
+            ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
+                view,
+                random,
+                !crate::screens::ui_objects::in_scenario_editor(),
+            );
         });
         #[cfg(test)]
-        panic!("no scenario manager in the tests")
+        {
+            let _ = random;
+            panic!("no scenario manager in the tests")
+        }
     }
     pub fn end_cinematic() {
         #[cfg(not(test))]

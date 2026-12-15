@@ -220,9 +220,9 @@ fn the_nearest_footprint_tile_walks_the_edge() {
 
 #[test]
 fn the_area_tile_of_a_large_unit_is_found_around_it() {
-    assert_eq!(find_area_tile((5, 5), 2, 1, (50, 50), |x, y| (x, y) == (4, 5) || x == 6), (4, 5));
+    assert_eq!(find_area_tile((5, 5), None, 2, 1, (50, 50), |x, y| (x, y) == (4, 5) || x == 6), (4, 5));
     assert_eq!(
-        find_area_tile((0, 0), 2, 1, (2, 2), |x, y| {
+        find_area_tile((0, 0), None, 2, 1, (2, 2), |x, y| {
             assert!((0..2).contains(&x) && (0..2).contains(&y));
             false
         }),
@@ -288,4 +288,39 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     assert_eq!(unit.hidden_flags.load(Ordering::Relaxed) & EE_UNITS_HIDDEN_HIDDEN, 0);
     world.units_mut().remove(key);
     assert_eq!(write_position(&mut world, handle, (4, 5)), None);
+}
+
+#[test]
+fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(7);
+    let mut carrier_class = crate::world::UnitClass::new();
+    carrier_class.fields.mTileSize = 2;
+    world.unit_classes_mut().insert(class, carrier_class);
+    let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.rts.mTileX = 1;
+    carrier.rts.mTileY = 1;
+    carrier.unit.mUnitClass = Some(class);
+    let (carrier, _) = world.units_mut().insert(carrier, true);
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.complex.mContainer = Some(carrier);
+    passenger.rts.mTileX = 5;
+    passenger.rts.mTileY = 5;
+    let (_, handle) = world.units_mut().insert(passenger, true);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 8;
+    cm.height = 8;
+    let land = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
+    world.areas_mut().continent_mut(land).unwrap().rec.category = 1;
+    cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, land];
+    let mut grid = vec![0u16; 64];
+    grid[4 * 8 + 5] = 1;
+    grid[5 * 8 + 4] = 1;
+    cm.continent_ids = Some(grid.into_boxed_slice());
+    assert_eq!(area_tile_in(&world, &cm, handle, true, 1, false), (5, 5));
+    assert_eq!(area_tile_in(&world, &cm, handle, true, 1, true), (4, 5));
+    assert_eq!(area_tile_in(&world, &cm, handle, false, 1, true), (1, 1));
+    cm.continent_ids.as_mut().unwrap()[9] = 1;
+    assert_eq!(area_tile_in(&world, &cm, handle, true, 1, true), (1, 1));
 }

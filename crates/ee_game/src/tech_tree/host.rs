@@ -12,9 +12,8 @@ use ee_sim::ids::TechNodeId;
 use ee_sim::ids::TechTreeId;
 use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::Media;
-use ee_sim::tech::nodes::{EeTechNodeDataFields, TechGame};
+use ee_sim::tech::nodes::TechGame;
 use ee_sim::tech::pricing::PreparedCost;
-use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
 use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 
 use super::load;
@@ -29,10 +28,6 @@ use ee_sim::tech::store;
 const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i32 = 0x13;
-
-fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
-    ob::nd(node)
-}
 
 fn media(areas: &ee_sim::tech::area_records::AreaRecords, player: P, what: Media, id: i32, load: bool) {
     let id = id as i64;
@@ -191,9 +186,6 @@ impl TechGame for Game {
     fn verify_failed(&self, line: i32) {
         verify_failed(line.into());
     }
-    fn needs_unit_media(&self, node: TechNodeId) -> bool {
-        load::ee_gamecpp_tech_needs_unit_media(node, true)
-    }
     fn media(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: P, kind: Media, id: i32, load: bool) {
         media(areas, player, kind, id, load)
     }
@@ -201,39 +193,32 @@ impl TechGame for Game {
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
 /// epoch range reset to all epochs.
-pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
-    let (tree, file) = (tree as P, file as P);
+pub(crate) fn load_database(tree: ee_sim::ids::TechTreeId, file: P) -> i32 {
     let mut result = TK_OK;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut length: u32 = 0;
     crate::gamecpp::db_text::file_length(file, &mut length);
     let mut position: i32 = 0;
-    let mut count: i64 = 0;
-    ee_tech_clear_node_epochs();
+    let mut count = 0;
+    store::with_mut(store::TechStore::begin_database);
     while result == TK_OK
         && ee_base::fs::CppFile(file as *mut _).position(&mut position) as i64 == TK_OK
         && (position as u32) < length
     {
-        ob::epochs_resize(tree, count + 1);
-        result = load::ee_gamecpp_tech_epoch_load(ob::epoch_at(tree, count), file as *mut c_void, tree as *mut c_void)
-            as i64;
+        result = load::load_epoch(tree, count, crate::gamecpp::persistent::Pf(file));
         count += 1;
     }
-    ee_tech_set_epoch_count(count as i32);
-    ob::with_tree_mut(tree, |t| {
-        t.mStartEpoch = 0;
-        t.mIsLoaded = false;
-        t.mEndEpoch = (count - 1) as i32;
-    });
+    store::with_mut(|s| s.finish_database(tree, count as i32));
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as i32
 }
 
 /// EETechTree::UnloadAll: every epoch unloaded.
-pub fn ee_gamecpp_tech_unload_all(tree: *mut c_void) {
-    let tree = tree as P;
-    for i in 0..ob::epoch_count(tree) {
-        unload_epoch(ob::epoch_at(tree, i));
+pub(crate) fn unload_database(tree: ee_sim::ids::TechTreeId) {
+    let count = store::with_tree(tree, |t| t.epochs().len());
+    for i in 0..count {
+        let epoch = store::with_tree(tree, |t| t.epochs()[i]);
+        unload_epoch(epoch);
     }
 }
 
@@ -323,14 +308,6 @@ fn with_lists<R>(epoch: TechNodeId, f: impl FnOnce(&mut store::EpochLists) -> R)
     store::with_mut(|s| f(s.lists_mut(epoch).expect("an epoch's lists")))
 }
 
-/// A node into its epoch by its id (a node already there under the id is kept: std::map::insert).
-pub(crate) fn epoch_insert(epoch: TechNodeId, node: TechNodeId) {
-    let id = node_data(node).mID;
-    with_lists(epoch, |l| {
-        l.nodes.entry(id).or_insert(node);
-    });
-}
-
 /// The epoch's nodes, in their map's order.
 pub(crate) fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
     store::epoch_nodes(epoch)
@@ -356,8 +333,7 @@ pub fn node_ids(tree: P) -> Vec<i32> {
 pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) {
     let player = player as P;
     for node in epoch_nodes(epoch) {
-        if load::ee_gamecpp_tech_needs_unit_media(node, true) {
-            let unit_class = node_data(node).mUnitClass;
+        if let Some(unit_class) = store::with(|_, world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
             crate::preload::set_unit_class_media(player, unit_class as i64);
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }

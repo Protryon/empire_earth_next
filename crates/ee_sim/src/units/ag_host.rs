@@ -93,10 +93,14 @@ impl AgHost for AgGame {
         GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
-        let n = go::len(ng as go::G) as i64;
-        if n > 0 {
-            let i = crate::units::uc_view::physics_random_range(0, (n - 1) as i32) as i64;
-            let unit = go::unit_at(ng as go::G, i as i32 as usize);
+        let (count, random) = GameGroups.inspect(|world, _| {
+            let count = world.groups().get_raw(ng).map_or(0, |group| group.units.len());
+            (count, world.shared.random.clone())
+        });
+        if count > 0 {
+            // A draw can invoke the trace observer. Read the member again afterwards.
+            let i = random.generate_int(0, (count - 1) as i32);
+            let unit = go::unit_at(ng as go::G, i as usize);
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
     }

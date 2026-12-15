@@ -1541,14 +1541,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 /// The host of the classes' Rust runs (`EeCalamityHostFfi::call`, set by EECalamityUpdate.cpp's runs): the calamity
 /// as the Rust update has it for the world step, and back after it.
 pub fn calamity_call(
-    session: &ee_sim::world::game_hooks::SharedWorld,
+    env: &ee_sim::world::environment::Environment,
     host: &mut super::calamity_io::CalHost,
     state: &mut EeCalamityState,
     call: &EeCalamityCall,
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
-    let r =
-        Run { table: &session.graphic_effects, areas: &session.areas, host: host_p, kl: host.class, c: host.calamity };
+    let r = Run { table: env.graphic_effects(), areas: &env.areas, host: host_p, kl: host.class, c: host.calamity };
     state_to(state, r.c);
     let mut out = EeCalamityReply::default();
     let answered = answer(&r, call, &mut out);

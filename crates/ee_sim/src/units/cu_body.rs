@@ -10,6 +10,7 @@ use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField,
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_FARM: i64 = 0x2a;
 const UNIT_TYPE_CITIZEN: i64 = 0x20;
+
 const UNIT_TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
 const UNIT_TYPE_GRANARY: i64 = 0x34;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
@@ -154,7 +155,6 @@ pub trait UnitProperties {
     fn approach_attach(&mut self, unit: u64);
     fn model_frame(&mut self, unit: u64) -> u32;
     fn unit_player(&mut self, unit: u64) -> u64;
-    fn has_player(&mut self, unit: u64) -> bool;
     fn location_x(&mut self, unit: u64) -> f32;
     fn location_y(&mut self, unit: u64) -> f32;
     #[cfg(test)]
@@ -249,7 +249,6 @@ pub trait UnitServices {
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
     fn affecting_count(&mut self, unit: u64) -> usize;
     fn scenario_game(&mut self, unit: u64) -> bool;
-    fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
@@ -289,13 +288,13 @@ pub trait UnitActions {
     fn unit_stats_reset(&mut self, other: u64, series: i64);
     fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
-    fn random_between(&mut self, min: f32, max: f32) -> f32;
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
+    #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
@@ -347,14 +346,18 @@ pub trait UnitActions {
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
+    #[cfg(test)]
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
+    #[cfg(test)]
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
     fn continent_non_space(&mut self, unit: u64) -> u16;
+    #[cfg(test)]
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
+    #[cfg(test)]
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn add_event(&mut self, unit: u64, event: i32);
@@ -451,7 +454,16 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     fn cancel_paths(&mut self, _unit: u64) {}
 
     fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
-        crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
+        let list = crate::tech::area_effect::UnitEffectList::Affecting;
+        #[cfg(not(test))]
+        {
+            self.read_record(unit, list)
+        }
+        #[cfg(test)]
+        {
+            super::player_units::UnitQuery::Unit(unit)
+                .read(|w, handle| crate::tech::area_records::AreaLinks::capture(w, handle, list))?
+        }
     }
 
     #[cfg(test)]
@@ -614,9 +626,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         Vec::new()
     }
 
-    /// Test recorders only need the length. The game shuffles the borrowed slice directly.
-    #[cfg(not(test))]
-    fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]);
     #[cfg(test)]
     fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]) {
         self.record(
@@ -1058,6 +1067,31 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.write_record(unit, Change::Field(Field::Foundation(false)));
 }
 
+#[derive(Clone, Copy)]
+struct CitizenChoice(i32);
+
+impl RecordQuery for CitizenChoice {
+    type Value = Option<super::cu_records::PendingDraw>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let class = Query::LookupClass(self.0).get(world, unit) as u64;
+        (Query::SelectedClass(class, ClassField::UnsignedType).get(world, unit) == UNIT_TYPE_CITIZEN)
+            .then(|| super::cu_records::PendingDraw::Stream(world.shared.random.clone()))
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::{PendingDraw, Trace};
+        let class = Query::LookupClass(self.0).recorded(peer, &mut read) as u64;
+        let kind = Query::SelectedClass(class, ClassField::UnsignedType).recorded(peer, &mut read);
+        (kind == UNIT_TYPE_CITIZEN).then(|| PendingDraw::Recorded(f32::from_bits(read(Trace::Random, 0, 0) as u32)))
+    }
+}
+
 /// `StartProduction()`: the build queue's first available entry started (its effect, the production time, the
 /// JIT notice); unavailable entries are dropped and refunded.
 pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
@@ -1088,10 +1122,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             if h.node_makes_unit(unit, node) {
                 let kind = h.node_unit_class(unit, node);
-                let class = h.read_record(unit, Query::LookupClass(kind as i32)) as u64;
-                if h.read_record(unit, Query::SelectedClass(class, ClassField::UnsignedType)) == UNIT_TYPE_CITIZEN
-                    && h.random(unit) >= 0.5
-                {
+                if h.read_record(unit, CitizenChoice(kind as i32)).is_some_and(|draw| draw.generate() >= 0.5) {
                     let other = h.read_record(unit, Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32)) as u64;
                     if other != 0 {
                         let female = h.read_record(unit, Query::SelectedClass(other, ClassField::Technology));
@@ -1485,10 +1516,6 @@ pub mod game {
     impl CuHost for Game {
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
-
-        fn shuffle_tiles(&mut self, _unit: u64, tiles: &mut [[i32; 2]]) {
-            crate::units::uu_direct::ai_random_shuffle(tiles, crate::units::uc_view::physics_random_range);
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {

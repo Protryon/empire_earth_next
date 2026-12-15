@@ -62,8 +62,10 @@ pub trait Host {
     /// A unit's record in the store (a copy: no store lock is held across a host call), None when the unit is in no
     /// player's list.
     fn unit(&mut self, id: u32) -> Option<EeUnitRecord>;
-    /// The group's units as ids, in the group's order.
-    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>);
+    /// A live group snapshot retains its simulation stream. Dry and recording hosts
+    /// supply their own deterministic draws and need no shared state.
+    type Draw;
+    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw;
     /// A new goal, or None when the host builds no goal of that constructor (or a unit it names is gone).
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle>;
     /// The kind of a goal (`EEUnitGoal::mKind`).
@@ -89,7 +91,7 @@ pub trait Host {
     /// `EEActiveGroup::Plan`
     fn group_plan(&mut self, group: HostRef);
     /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
-    fn random(&mut self, low: i32, high: i32) -> i32;
+    fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32;
     /// `player->PlayAcknowledgement(group->GetUnit(index))`
     fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32);
     /// `gWorld.GetMap()->GetHeight(point)` for a point at (x, y)
@@ -439,22 +441,22 @@ pub mod game {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
             GameGroups.inspect(|world, _| world.unit_record(id))
         }
-        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
+        type Draw = std::sync::Arc<ee_base::random::RandomStream>;
+        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw {
             // Freeze all IDs before an order can change membership.
-            *out = GameGroups.inspect(|world, _| {
-                let Some(group) = world.groups().get_raw(grp(group) as u64) else { return Vec::new() };
-                group
-                    .units
-                    .iter()
-                    .map(|&member| {
+            out.clear();
+            GameGroups.inspect(|world, _| {
+                if let Some(group) = world.groups().get_raw(grp(group) as u64) {
+                    out.extend(group.units.iter().map(|&member| {
                         if member == 0 {
                             u32::MAX
                         } else {
                             world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
                         }
-                    })
-                    .collect()
-            });
+                    }));
+                }
+                world.shared.random.clone()
+            })
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
@@ -496,9 +498,8 @@ pub mod game {
         fn group_plan(&mut self, group: HostRef) {
             crate::units::ag::plan(&mut AgGame(self.markers), group.0 as u64)
         }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
-            // `gPhysics->GetRandom((long)low, (long)high)` (units round 20: the C++ shims of this impl went)
-            crate::units::uc_view::physics_random_range(low as _, high as _)
+        fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
+            draw.generate_int(low, high)
         }
         fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
             // SAFETY: a live group the host handed out
@@ -1332,6 +1333,7 @@ pub(crate) mod tests {
     }
 
     impl Host for MockHost {
+        type Draw = ();
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
             self.units.get(&id).copied()
         }
@@ -1411,7 +1413,7 @@ pub(crate) mod tests {
         fn group_plan(&mut self, group: HostRef) {
             self.calls.push(Call::Plan(group));
         }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
+        fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
             self.calls.push(Call::Random(low, high));
             if self.draws.is_empty() {
                 low

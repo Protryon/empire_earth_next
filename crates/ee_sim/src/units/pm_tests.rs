@@ -134,9 +134,14 @@ impl World {
 }
 
 impl PmHost for World {
-    fn random(&mut self) -> f32 {
-        self.draws += 1;
-        self.randoms.remove(0)
+    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
+        let original = self.location(obj);
+        let class = self.class(obj);
+        let pose = crate::units::pm_ground::collapse_pose(original, class.unit_type, step, epsilon, || {
+            self.draws += 1;
+            self.randoms.remove(0)
+        });
+        (pose, class.category == CATEGORY_GATE)
     }
     fn noting(&mut self) -> bool {
         true

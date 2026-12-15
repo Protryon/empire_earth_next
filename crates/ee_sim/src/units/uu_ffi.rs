@@ -171,14 +171,15 @@ pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range
 /// `EEGetUnitsOn` (`which` 0, 42: appended to `io`), `EEGetUnitsOnTiles` (1, not noted); the number found (all of
 /// `io` for 1).
 ///
-/// # Safety
-/// `EEGetUnitsOn` (42): the units of `tiles` appended to `units`; their number.
-pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> i32 {
+/// `EEGetUnitsOn` (42). Record the appended count and return the source
+/// session's stream for callers that permute the result after capture.
+pub fn units_on(tiles: &[Tile], units: &mut Vec<u64>) -> std::sync::Arc<ee_base::random::RandomStream> {
     let n = Note::begin(42);
     n.t(tiles).us(units);
-    let count = uu::units_on(&mut Game, tiles, units);
+    let (count, random) =
+        super::uu_cases::read_records(|reader| (uu::units_on_in(reader, tiles, units), reader.0.shared.random.clone()));
     n.i(count.into()).us(units);
-    count
+    random
 }
 
 /// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
@@ -441,19 +442,19 @@ pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
 }
 
 /// `EETurnAway` (32).
-pub fn ee_units_uu_turn_away(direction: i32, spread: i32) -> i32 {
+pub fn ee_units_uu_turn_away(random: &ee_base::random::RandomStream, direction: i32, spread: i32) -> i32 {
     let n = Note::begin(32);
     n.i(direction.into()).i(spread.into());
-    let r = uu::turn_away(&mut Game, direction, spread);
+    let r = uu::turn_away(random, direction, spread);
     n.i(r.into());
     r
 }
 
 /// `EEJitterHeading` (48).
-pub fn ee_units_uu_jitter_heading(angle: f32, min: f32, max: f32) -> f32 {
+pub fn ee_units_uu_jitter_heading(random: &ee_base::random::RandomStream, angle: f32, min: f32, max: f32) -> f32 {
     let n = Note::begin(48);
     n.f(angle).f(min).f(max);
-    let r = uu::jitter(&mut Game, angle, min, max);
+    let r = uu::jitter(random, angle, min, max);
     n.f(r);
     r
 }

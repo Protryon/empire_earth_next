@@ -112,13 +112,13 @@ pub fn ee_units_find_landing_point(unit: u64, target: &mut [f32; 3]) {
 }
 
 #[cfg(not(test))]
-struct Ahead;
+struct Ahead(std::sync::Arc<ee_base::random::RandomStream>);
 
 #[cfg(not(test))]
 impl AheadWorld for Ahead {
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
-        ee_units_uu_jitter_heading(heading_between(from, to), -20.0, 20.0)
+        ee_units_uu_jitter_heading(&self.0, heading_between(from, to), -20.0, 20.0)
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
         let r = crate::astar::world_view::cm().expect("the continent manager's record");
@@ -128,7 +128,7 @@ impl AheadWorld for Ahead {
         }
     }
     fn radius(&mut self) -> f32 {
-        crate::units::uu_direct::with_game(|g| g.random_float(4.0, 12.0))
+        self.0.generate() * 8.0 + 4.0
     }
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     fn map_size(&mut self) -> (u32, u32) {
@@ -140,10 +140,10 @@ impl AheadWorld for Ahead {
 /// `EEGetRandomPointAhead(unit, outPoint)` (EEWheel.cpp's forwarder) -> found.
 #[cfg(not(test))]
 pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
-    let (goal, position, tile) = crate::units::unit_geom::with_unit(unit, |u| {
+    let (goal, position, tile, random) = crate::units::unit_geom::geometry(unit, |world, u| {
         let goal = u.goal_handle();
         let (x, y) = u.tile_xy();
-        (goal, crate::units::unit_geom::position(u), (x as i32, y as i32))
+        Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.random.clone()))
     })
     .expect("a live unit");
     let location = (goal != 0).then(|| {
@@ -151,7 +151,7 @@ pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
         crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
         [io.f[0], io.f[1], io.f[2]]
     });
-    let (found, p) = point_ahead(&mut Ahead, location, if goal != 0 { position } else { [0.0; 3] }, tile);
+    let (found, p) = point_ahead(&mut Ahead(random), location, if goal != 0 { position } else { [0.0; 3] }, tile);
     *out = p;
     found
 }

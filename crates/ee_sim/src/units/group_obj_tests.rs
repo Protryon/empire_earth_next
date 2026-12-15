@@ -280,7 +280,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_eq!(formation_type(g as u64), 0);
+        assert_eq!(marker_assets(g as u64).0, 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
@@ -601,9 +601,9 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     copy_units(&mut w, copied, source);
     fill(&mut w, active, copied, 1, 1);
     dereference(&mut w, source);
-    assert_eq!(formation_type(copied as u64), 6);
+    assert_eq!(marker_assets(copied as u64).0, 6);
     dereference(&mut w, copied);
-    assert_eq!(formation_type(active as u64), 6);
+    assert_eq!(marker_assets(active as u64).0, 6);
     dereference(&mut w, active);
 }
 
