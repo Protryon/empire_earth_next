@@ -782,7 +782,10 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn GatherHost) -> i32
 
 /// `Load`'s part after the base goal's (the ids resolved by `repair`).
 pub fn load(goal: u64, host: &mut dyn GatherHost) -> i32 {
-    let mut g = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut g: Gather, goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {
