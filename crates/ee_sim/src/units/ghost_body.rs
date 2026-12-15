@@ -70,6 +70,9 @@ pub trait GhostHost {
     fn orient_wall(&mut self, g: u64, corner: i32);
     fn animate(&mut self, g: u64, index: i32);
     fn placement(&self, g: u64) -> Placement;
+    fn placeable_at(&self, index: usize) -> bool {
+        self.placement(self.at(index)).placeable
+    }
     fn edit(&mut self, g: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj));
     fn terrain(&self, x: i64, y: i64) -> Option<i32>;
     fn terrain_height(&self, x: i32, y: i32) -> f32;
@@ -366,7 +369,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
             // Each prior part triggers its own placement test in order.
             for j in 0..i {
                 h.edit(g, |o| o.fields.mCanPlace = true);
-                if !h.placement(h.at(j)).placeable {
+                if !h.placeable_at(j) {
                     h.edit(g, |o| o.fields.mCanPlace = false);
                 }
                 if h.placement(g).placeable {
