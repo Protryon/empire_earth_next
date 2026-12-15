@@ -84,7 +84,7 @@ impl CitizenHost for Citizen {
     fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
         thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
-    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
+    fn place_effect(&mut self, _: &EffectSource, id: u32, _: [f32; 3]) {
         self.placed.push(id);
     }
     fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
@@ -211,6 +211,7 @@ struct Priest {
     temple: bool,
     swirl: u32,
     smoke: u32,
+    replace_smoke: Option<u32>,
     conversion_checks: Vec<u64>,
     events: Vec<Event>,
 }
@@ -292,9 +293,9 @@ impl ConversionHost for Priest {
         self.events.push(Clear);
     }
     fn conversion_effects(&self, _: u64) -> ConversionEffects {
-        ConversionEffects { indicator: self.indicator, swirl: self.swirl, catalog: Default::default() }
+        ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
     }
-    fn create_effect(&mut self, _: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
+    fn create_effect(&mut self, _: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool {
         self.events.push(Effect(unit, effect));
         *handle = effect + 1;
         true
@@ -361,8 +362,11 @@ impl ConversionHost for Priest {
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
-    fn destroy(&mut self, handle: u32) {
-        self.events.push(Destroy(handle))
+    fn destroy(&mut self, _: Provider, handle: u32) {
+        self.events.push(Destroy(handle));
+        if let Some(replacement) = self.replace_smoke.take() {
+            self.smoke = replacement;
+        }
     }
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);
@@ -401,7 +405,12 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     priest.complex.mConversionEffect.mValue = 77;
     let (_, unit) = world.units_mut().insert(priest, true);
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    let read = |world: &World| ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| (t, fx.indicator));
+    let read = |world: &World| {
+        ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| {
+            assert!(Arc::ptr_eq(&fx.effects.catalog, &world.shared.graphic_effects));
+            (t, fx.indicator)
+        })
+    };
     assert_eq!(read(&world), Some((target, 77)));
     world.player_mut(mine).unwrap().saved.mEnemies[5] = 0;
     assert_eq!(read(&world), None);
@@ -513,6 +522,14 @@ fn only_a_temple_shows_and_hides_its_tower_effects() {
     assert_eq!(h.base.position_reads.iter().map(|&(_, u)| u).collect::<Vec<_>>(), [2]);
     hide_conversion(&mut h, 1, 2);
     assert_eq!(&h.events[3..], [Destroy(0xda), Destroy(0xdb)]);
+    assert_eq!((h.swirl, h.smoke), (0, 0));
+}
+
+#[test]
+fn tower_cleanup_rereads_smoke_after_the_first_destroy_callback() {
+    let mut h = Priest { temple: true, swirl: 7, smoke: 8, replace_smoke: Some(11), ..Default::default() };
+    hide_conversion(&mut h, 1, 2);
+    assert_eq!(h.events, [Destroy(7), Destroy(11)]);
     assert_eq!((h.swirl, h.smoke), (0, 0));
 }
 

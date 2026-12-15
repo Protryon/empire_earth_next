@@ -44,7 +44,7 @@ impl ClassProfile {
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         super::rec::with_class_ref(class, Self::from_class)
     }
-    fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
+    pub(super) fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;
         Self {
             handle: record.as_handle(),
@@ -89,13 +89,36 @@ pub enum Placement {
 pub enum CreationEvent {
     SimpleCreated(u64),
     ComplexCreated(u64),
-    Pending { player: u64, unit: u64 },
-    ClassMedia { player: u64, buttons: bool },
-    UnitMedia { unit: u64, foundation: bool },
-    Entry { unit: u64, creator: u64 },
-    Runways { unit: u64, player: u64, foundation: bool },
-    Attach { unit: u64, effect: u64, keep: bool },
-    Count { unlisted: Option<u64> },
+    Pending {
+        player: u64,
+        unit: u64,
+    },
+    ClassMedia {
+        player: u64,
+        buttons: bool,
+    },
+    UnitMedia {
+        unit: u64,
+        foundation: bool,
+    },
+    Entry {
+        unit: u64,
+        creator: u64,
+    },
+    Runways {
+        unit: u64,
+        player: u64,
+        foundation: bool,
+    },
+    #[cfg(test)]
+    Attach {
+        unit: u64,
+        effect: u64,
+        keep: bool,
+    },
+    Count {
+        unlisted: Option<u64>,
+    },
     Release(u64),
 }
 
@@ -161,9 +184,6 @@ impl CreationEvent {
                         u8::from(foundation),
                     );
                 }
-            }
-            Self::Attach { unit, effect, keep } => {
-                uc_host_fwd::unit_effect(unit, effect, keep);
             }
             Self::Count { unlisted } => count_unit(records, class, unlisted),
             Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
@@ -370,9 +390,9 @@ fn add_created<H: UcHost + ?Sized>(
     if h.class_profile(class).unit_type == UNIT_TYPE_AIRPORT {
         h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
     }
-    let effect = h.class_profile(class).attached_effect;
-    if effect != 0 {
-        h.created(class, CreationEvent::Attach { unit, effect, keep });
+    let (provider, profile) = h.attachment_profile(class);
+    if profile.attached_effect != 0 {
+        h.attach_effect(class, unit, provider, profile.attached_effect, keep);
     }
 }
 
@@ -639,9 +659,9 @@ fn arm_shot<H: UcHost + ?Sized>(
     target: u64,
     location: [f32; 3],
 ) {
-    let effect = h.class_profile(class).creation_effect;
-    if effect != 0 {
-        h.created(class, CreationEvent::Attach { unit: shot, effect, keep: false });
+    let (provider, profile) = h.attachment_profile(class);
+    if profile.creation_effect != 0 {
+        h.attach_effect(class, shot, provider, profile.creation_effect, false);
     }
     let complex = h.complex_handle(shot);
     h.edit_unit(complex, UnitEdit::Launcher(class));
@@ -842,9 +862,9 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.place_death_class(class, unit);
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
-        let effect = h.class_profile(class).death_effect;
-        if effect != 0 {
-            h.created(class, CreationEvent::Attach { unit, effect, keep: false });
+        let (provider, profile) = h.attachment_profile(class);
+        if profile.death_effect != 0 {
+            h.attach_effect(class, unit, provider, profile.death_effect, false);
         }
         let cue = h.death_sound(unit);
         let sound = cue.handle;

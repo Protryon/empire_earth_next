@@ -125,9 +125,9 @@ impl UcHost for Mock {
             owner: self.spawn_owner(unit),
         })
     }
-    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+    fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
         assert_eq!(unit, 9);
-        3
+        Some((Provider::default(), 3))
     }
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
@@ -225,10 +225,10 @@ impl UcHost for Mock {
         assert_eq!((unit, target), (1, 9));
         self.in_range
     }
-    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
-        self.graphic
+    fn healing_graphic(&self, _: u64) -> Option<(Provider, u64, u32)> {
+        self.graphic.map(|(handle, kind)| (Provider::default(), handle, kind))
     }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+    fn create_effect_at(&mut self, _: Provider, request: EffectRequest<'static>) -> EffectCreated {
         self.requests.push(request);
         self.created
     }
