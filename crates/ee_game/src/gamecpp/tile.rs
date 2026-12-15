@@ -93,23 +93,23 @@ pub fn tile_dump(t: P, file: P, players: u32) {
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-pub fn tile_save(t: P, file: P, players: u32) -> i32 {
+pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, players: u32) -> i32 {
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
     if result == 0 {
-        let mut kept = images(t);
-        if !kept.is_empty() {
-            dm_body::game::Game::default().read(|world| {
-                kept.retain(|&id| DoppelgangerView::new(world, id).is_some_and(|image| image.saved_on(t as u64)));
-            });
-        }
+        let ids = images(t);
+        let kept = if ids.is_empty() {
+            Vec::new()
+        } else {
+            owner.inspect(std::panic::Location::caller(), |world| {
+                ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
+            })
+        };
         result = CppFile(file as *mut c_void).write_i32(kept.len() as u32 as i32) as i32;
-        if result == 0 {
-            let mut j = 0;
-            while j < kept.len() && result == 0 {
-                result =
-                    dop_calls::save(kept[j].to_raw(), CppFile(core::ptr::with_exposed_provenance_mut(file))) as i32;
-                j += 1;
+        for image in kept {
+            if result != 0 {
+                break;
             }
+            result = image.write(CppFile(core::ptr::with_exposed_provenance_mut(file))) as i32;
         }
     }
     result

@@ -86,9 +86,7 @@ pub fn build_chunks() -> Vec<P> {
     list.push(checksum);
     let ui = super::records::user_interface();
     list.push(super::persistent::new_seed(ui.seed()));
-    let map = super::persistent::new_object_chunk(PS_TAG_MAP, super::map::world_map());
-    super::persistent::chunk_unown(map);
-    list.push(map);
+    list.push(super::persistent::borrowed_map(super::map::world_map(), ui.owner));
     list.push(super::persistent::new_camera(super::camera_io::CameraIoHost(&ui.session.camera).location()));
     let scenario =
         super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);

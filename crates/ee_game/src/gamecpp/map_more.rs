@@ -354,77 +354,94 @@ pub struct EeGamecppMxSaveContext {
     terrain: P,
 }
 
-fn context(map: P, file: P, major: u32, minor: u32) -> EeGamecppMxSaveContext {
-    EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 }
+struct MapTransfer {
+    owner: &'static crate::sim_world::WorldCell,
+    ctx: EeGamecppMxSaveContext,
+}
+
+fn context(owner: &'static crate::sim_world::WorldCell, map: P, file: P, major: u32, minor: u32) -> MapTransfer {
+    MapTransfer { owner, ctx: EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 } }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
-pub fn ee_gamecpp_mx_load(map: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_mx_load(
+    owner: &'static crate::sim_world::WorldCell,
+    map: *mut c_void,
+    file: *mut c_void,
+    major: u32,
+    minor: u32,
+) -> i32 {
     let m = map as P;
-    let mut c = context(m, file as P, major, minor);
+    let mut c = context(owner, m, file as P, major, minor);
     ee_units_map_load(&mut c, m as u64, major as u32, minor as u32) as i32
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
-pub fn ee_gamecpp_mx_save(map: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
+pub fn ee_gamecpp_mx_save(
+    owner: &'static crate::sim_world::WorldCell,
+    map: *mut c_void,
+    file: *mut c_void,
+    major: u32,
+    minor: u32,
+) -> i32 {
     let m = map as P;
-    let mut c = context(m, file as P, major, minor);
+    let mut c = context(owner, m, file as P, major, minor);
     ee_units_map_save(&mut c, m as u64) as i32
 }
 
-impl ee_sim::units::save_prim::SaveIo for EeGamecppMxSaveContext {
+impl ee_sim::units::save_prim::SaveIo for MapTransfer {
     fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
+        ee_sim::units::player_save::SaveCtx(self.ctx.file).transfer(field)
     }
 }
-impl MapIo for EeGamecppMxSaveContext {
+impl MapIo for MapTransfer {
     fn create_map(&mut self) {
-        let r = rts(self.map);
+        let r = rts(self.ctx.map);
         let (width, height, players) = (r.mL195614, r.mL195610, r.mU19561C);
-        super::map::rts_create(self.map, width, height, players, false);
+        super::map::rts_create(self.ctx.map, width, height, players, false);
     }
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {
         let idx = if present {
-            let tile = super::map::map_load_tile(self.map, self.major, self.minor, self.file, x, y);
-            crate::rts::map::map(self.map).array_index_of_handle(tile as u64)
+            let tile = super::map::map_load_tile(self.ctx.map, self.ctx.major, self.ctx.minor, self.ctx.file, x, y);
+            crate::rts::map::map(self.ctx.map).array_index_of_handle(tile as u64)
         } else {
             None
         };
-        crate::rts::map::map_mut(self.map).set_grid_slot(x as usize, y as usize, idx);
+        crate::rts::map::map_mut(self.ctx.map).set_grid_slot(x as usize, y as usize, idx);
     }
     fn save_tile(&mut self, [x, y]: [i32; 2]) -> i32 {
-        map_save_tile(self.map, self.file, x, y)
+        map_save_tile(self.owner, self.ctx.map, self.ctx.file, x, y)
     }
     fn load_mesh(&mut self) -> i32 {
-        let valid = super::rast::render_terrain_of(self.map).valid_texture_sets();
-        terrain_of_mut(self.map).load(&mut CppFileIo(ee_base::fs::CppFile(self.file as *mut c_void)), &valid)
+        let valid = super::rast::render_terrain_of(self.ctx.map).valid_texture_sets();
+        terrain_of_mut(self.ctx.map).load(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)), &valid)
     }
     fn save_mesh(&mut self) -> i32 {
-        terrain_of(self.map).save(&mut CppFileIo(ee_base::fs::CppFile(self.file as *mut c_void)))
+        terrain_of(self.ctx.map).save(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)))
     }
     fn choose_default(&mut self, saved: bool) {
-        self.default = super::map::pick_default_terrain(self.map, saved);
+        self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);
     }
     fn valid_tile(&self, [x, y]: [i32; 2]) -> bool {
-        terrain_of(self.map).is_valid_tile(x as u32, y as u32)
+        terrain_of(self.ctx.map).is_valid_tile(x as u32, y as u32)
     }
     fn select_terrain(&mut self, [x, y]: [i32; 2]) -> Option<i32> {
-        let table = super::map::tile_terrain(self.map, x, y);
-        self.terrain = table.map_or(0, |(id, _)| id);
+        let table = super::map::tile_terrain(self.ctx.map, x, y);
+        self.ctx.terrain = table.map_or(0, |(id, _)| id);
         table.map(|(_, kind)| kind)
     }
     fn space_tile(&self, [x, y]: [i32; 2]) -> bool {
-        terrain_of(self.map).is_space_tile(x as u32, y as u32)
+        terrain_of(self.ctx.map).is_space_tile(x as u32, y as u32)
     }
     fn set_terrain_type(&mut self, [x, y]: [i32; 2], terrain_type: i32) {
-        map_set_terrain_type(self.map, x, y, terrain_type);
+        map_set_terrain_type(self.ctx.map, x, y, terrain_type);
     }
     fn load_selected_terrain(&mut self) {
-        let render = super::rast::render_terrain_of_mut(self.map);
-        super::db_media::ee_gamecpp_db_terrain_mesh(self.terrain as *mut c_void, render, true);
+        let render = super::rast::render_terrain_of_mut(self.ctx.map);
+        super::db_media::ee_gamecpp_db_terrain_mesh(self.ctx.terrain as *mut c_void, render, true);
     }
     fn apply_default(&mut self, [x, y]: [i32; 2]) {
-        map_save_set_default(self.map, self.default, x, y);
+        map_save_set_default(self.ctx.map, self.ctx.default, x, y);
     }
     fn valid_cliff(&self, id: u32) -> bool {
         cliff_valid(id)
@@ -433,7 +450,7 @@ impl MapIo for EeGamecppMxSaveContext {
         super::db_media::first_cliff_terrain() as u32
     }
     fn finish_load(&mut self) {
-        map_save_finish(self.map);
+        map_save_finish(self.ctx.map);
     }
 }
 
