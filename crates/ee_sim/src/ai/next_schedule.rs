@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::cp::player_game::ScheduledPlayer;
+use crate::cp::Change;
 use crate::units::player_native::PlayerMutation;
 use crate::units::world_save::SavedSchedule;
 
@@ -22,29 +23,39 @@ impl Schedule {
     }
 }
 
-/// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
-pub fn ee_ai_collect_computer_players() {
-    crate::world::game_hooks::with_world_mut(|world| {
-        // Read the same external slot order as the old scheduler while
-        // constructing the schedule in its owning World.
-        let players: Vec<u64> = WorldView::from_world(world).map_or(Vec::new(), |w| {
-            (0..w.num_players())
-                .filter_map(|i| w.player(i as usize))
-                .map(|p| computer(&p))
-                .filter(|&c| c != 0)
-                .collect()
-        });
-        let s = &mut world.ai_schedule;
-        if !players.is_empty() {
-            s.interval = 1000 / players.len() as u32;
-        }
-        s.players = players;
-        s.cursor = SavedSchedule::default();
-    });
+/// Setup rebuilds the roster. A saved cursor is validated later, at the
+/// original first-tick position, against that rebuilt roster.
+enum ScheduleChange {
+    Collect,
+    Restore(SavedSchedule),
 }
 
-fn computer(p: &PlayerView<'_>) -> u64 {
-    p.computer_player_handle()
+impl Change for ScheduleChange {
+    type Output = Result<(), &'static str>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        match self {
+            Self::Collect => {
+                let players = crate::ai::next_sync::computer_players(WorldView::from_world(world));
+                let schedule = &mut world.ai_schedule;
+                if !players.is_empty() {
+                    schedule.interval = 1000 / players.len() as u32;
+                }
+                schedule.players = players;
+                schedule.cursor = SavedSchedule::default();
+                Ok(())
+            }
+            Self::Restore(saved) => {
+                let schedule = &mut world.ai_schedule;
+                schedule.cursor.restore(saved, schedule.players.len())
+            }
+        }
+    }
+}
+
+/// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
+pub fn ee_ai_collect_computer_players() {
+    ScheduleChange::Collect.apply().expect("collecting seats always resets the cursor");
 }
 
 enum Work {
@@ -198,8 +209,7 @@ pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
 /// World edit, leaving any diagnostic output until after that edit ends.
 pub fn queue_restore(saved: SavedSchedule) {
     crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
-        let schedule = &mut world.ai_schedule;
-        let warning = schedule.cursor.restore(saved, schedule.players.len()).err()?;
+        let warning = ScheduleChange::Restore(saved).apply_in(world).err()?;
         Some(Box::new(move || {
             ee_base::error::debug_out(warning.as_bytes());
             None

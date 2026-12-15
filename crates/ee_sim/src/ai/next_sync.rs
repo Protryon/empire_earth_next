@@ -1,5 +1,15 @@
 //! Shared AI checksum arithmetic and diagnostic details, over the same World borrow.
 
+/// As with synchronization, schedule slots come from the published RTS
+/// header. A human occupies a slot but does not enter the computer roster.
+pub(super) fn computer_players(view: Option<crate::world::WorldView<'_>>) -> Vec<u64> {
+    view.into_iter()
+        .flat_map(|v| v.published_players())
+        .map(|p| p.computer_player_handle())
+        .filter(|&handle| handle != 0)
+        .collect()
+}
+
 /// The unit checksum, then the physics counters, sampled before player synchronization.
 pub(super) struct TraceHash {
     pub time: u32,
@@ -96,9 +106,18 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     human.saved.mResourceCaps[6] = 5;
     let b = world.register_unplaced_player(human);
     let mut dump = Vec::new();
-    let slots = [a, 0, b];
+    let mut published = crate::world::view_tests::FakeWorld::default();
+    published.rts.mNumPlayers = 3;
+    published.rts.mPlayers[0] = std::ptr::from_ref(world.player_by_handle(a).unwrap()).cast_mut().cast();
+    published.rts.mPlayers[2] = std::ptr::from_ref(world.player_by_handle(b).unwrap()).cast_mut().cast();
+    published.rts.mPlayers[3] = published.rts.mPlayers[0];
+    let view = crate::world::WorldView::fixture(&published);
+    assert_eq!(computer_players(Some(view)), [a]);
+    assert!(computer_players(None).is_empty());
+    let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
+    assert_eq!(slots, [a, b]);
     let expected = ((-31i32 + 12) * 31 * 4 + 5 * 2) as u32;
-    assert_eq!(sync_state_in(&world, slots.into_iter(), Some(&mut dump)), expected);
+    assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");
 }

@@ -14,10 +14,11 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::with_goals;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
 
 /// `kGoalLoadTransport`, `kGoalLoadGarrison`
@@ -134,7 +135,7 @@ fn get_or(goal: u64, kind: u8) -> Load {
 }
 
 fn put(goal: u64, state: Load) {
-    edit_manifest(goal, Some(state.kind), |l| *l = state);
+    GoalUpdate::Manifest(Edit::Replace(state)).apply(goal);
 }
 
 /// What a container's class answers (`mUnitClass`'s fields).
@@ -187,8 +188,10 @@ pub trait LoadHost: GoalHost {
     /// the garrison technology's upgrade: whether its tech node exists, the event's new unit class, whether that
     /// class exists and its node is available
     fn garrison_upgrade(&mut self, container: u64, technology: i32) -> (bool, i32, bool);
-    /// the unit's `GetGoal()` (`goal_state`) or `GetLoadGoal()`: the goal and its kind (-1: none)
-    fn unit_goal(&mut self, unit: u64, goal_state: bool) -> (u64, i64);
+    /// Active load order membership. When boarding, remove from the
+    /// current order of the given kind instead of the active one.
+    fn contains_passenger(&mut self, container: u64, unit: u64) -> bool;
+    fn remove_passenger(&mut self, container: u64, unit: u64, current_kind: Option<u8>);
     /// the kind of the unit's goal queue `index`'s next goal (-1: none); the unit's `ClearGoals(index)`
     fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64;
     fn clear_goals(&mut self, unit: u64, index: i64);
@@ -252,65 +255,114 @@ fn distance_squared_to_tile(p: [f32; 3], t: Tile) -> f32 {
 
 // ---- the unit list (UReferenceContainer: a linear find, each unit referenced once)
 
-/// Edit an existing manifest or initialize one for orders that accept an
-/// empty load goal. The caller owns reference changes after the edit ends.
-fn edit_manifest<T>(goal: u64, kind: Option<u8>, edit: impl FnOnce(&mut Load) -> T) -> Option<T> {
-    with_goals_mut(|goals| {
+pub(super) enum Edit {
+    Replace(Load),
+    Container { kind: u8, value: Held },
+    Destination([f32; 3]),
+    Add { kind: u8, unit: u64 },
+    Remove(u64),
+    Clear,
+}
+
+impl Edit {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         if let Some(GoalKind::Load(l)) = goals.kind_state_mut(goal) {
-            return Some(edit(l));
+            return self.update(l);
         }
-        let mut load = Load::empty(kind?);
-        let result = edit(&mut load);
+        let kind = match self {
+            Self::Replace(ref state) => state.kind,
+            Self::Container { kind, .. } | Self::Add { kind, .. } => kind,
+            _ => return GoalEffect::Done,
+        };
+        let mut load = Load::empty(kind);
+        let effect = self.update(&mut load);
         goals.set_kind_state(goal, GoalKind::Load(load));
-        Some(result)
-    })
-}
-
-/// `AddUnit`: a unit not yet listed, referenced.
-fn add_unit(goal: u64, kind: u8, unit: u64, host: &mut dyn LoadHost) {
-    let added = edit_manifest(goal, Some(kind), |l| {
-        if l.units.contains(&unit) {
-            return false;
+        effect
+    }
+    fn update(self, l: &mut Load) -> GoalEffect {
+        match self {
+            Self::Replace(state) => *l = state,
+            Self::Container { value, .. } => l.container = value,
+            Self::Destination(point) => l.destination = point,
+            Self::Add { unit, .. } => {
+                if !l.units.contains(&unit) {
+                    l.units.push(unit);
+                    return GoalEffect::Reference(unit);
+                }
+            }
+            Self::Remove(unit) => {
+                if let Some(at) = l.units.iter().position(|u| *u == unit) {
+                    l.units.remove(at);
+                    return GoalEffect::Release(unit);
+                }
+            }
+            Self::Clear => return GoalEffect::ReleaseAll(std::mem::take(&mut l.units)),
         }
-        l.units.push(unit);
-        true
-    });
-    if added == Some(true) {
-        host.reference(unit, false);
+        GoalEffect::Done
     }
 }
 
-/// `RemoveUnit`: a listed unit dropped and released.
+pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost) {
+    match effect {
+        GoalEffect::Reference(unit) => host.reference(unit, false),
+        GoalEffect::Release(unit) => host.dereference(unit, false),
+        GoalEffect::ReleaseAll(units) => {
+            for unit in units {
+                host.dereference(unit, false);
+            }
+        }
+        GoalEffect::Done => {}
+        GoalEffect::Restored(_) => unreachable!("passenger edits never restore the base"),
+    }
+}
+
+fn add_unit(goal: u64, kind: u8, unit: u64, host: &mut dyn LoadHost) {
+    apply_references(GoalUpdate::Manifest(Edit::Add { kind, unit }).apply(goal), host);
+}
 fn remove_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) {
-    let removed = edit_manifest(goal, None, |l| {
-        let Some(at) = l.units.iter().position(|u| *u == unit) else { return false };
-        l.units.remove(at);
-        true
-    });
-    if removed == Some(true) {
-        host.dereference(unit, false);
-    }
+    apply_references(GoalUpdate::Manifest(Edit::Remove(unit)).apply(goal), host);
 }
-
-/// `ClearUnits`: every unit released, the list emptied.
 fn clear_units(goal: u64, host: &mut dyn LoadHost) {
-    let units = edit_manifest(goal, None, |l| std::mem::take(&mut l.units));
-    for u in units.unwrap_or_default() {
-        host.dereference(u, false);
-    }
+    apply_references(GoalUpdate::Manifest(Edit::Clear).apply(goal), host);
 }
-
 fn has_unit(goal: u64, unit: u64) -> bool {
     read_load(goal, |l| l.units.contains(&unit))
 }
 
-fn set_container(goal: u64, kind: u8, container: Held) {
-    edit_manifest(goal, Some(kind), |l| l.container = container);
+fn set_container(goal: u64, kind: u8, value: Held) {
+    GoalUpdate::Manifest(Edit::Container { kind, value }).apply(goal);
 }
 
-/// A goal object that is a load goal (by its kind).
-fn is_load(kind: i64) -> bool {
-    kind == i64::from(GOAL_LOAD_TRANSPORT) || kind == i64::from(GOAL_LOAD_GARRISON)
+fn is_load(kind: u8) -> bool {
+    matches!(kind, GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)
+}
+
+pub(super) fn contains_in(world: &crate::World, goal: u64, unit: u64) -> bool {
+    world
+        .goals()
+        .get_raw(goal)
+        .is_some_and(|g| is_load(g.kind) && matches!(&g.state,GoalKind::Load(l) if l.units.contains(&unit)))
+}
+
+/// Resolve the order and remove the passenger in the same generation.
+/// Dereferencing the removed unit happens after the World borrow ends.
+pub(super) struct RemovePassenger {
+    pub unit: u64,
+    pub current_kind: Option<u8>,
+}
+
+impl crate::units::dop_records::RecordUpdate for RemovePassenger {
+    type Output = GoalEffect;
+    fn apply(self, world: &mut crate::World, container: u64) -> Self::Output {
+        let cx = &world.units().get_by_handle(container).expect("a unit handle").complex;
+        let link = if self.current_kind.is_some() { cx.mGoalState } else { cx.mActiveGoal };
+        let Some(record) = link.and_then(|id| world.goals_mut().get_mut(id)) else { return GoalEffect::Done };
+        let matches = self.current_kind.map_or_else(|| is_load(record.kind), |kind| record.kind == kind);
+        match &mut record.state {
+            GoalKind::Load(l) if matches => Edit::Remove(self.unit).update(l),
+            _ => GoalEffect::Done,
+        }
+    }
 }
 
 // ---- the capacities (the classes' virtuals)
@@ -507,7 +559,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn LoadHost
     } else if !host.pick_tile_near(unit, c, out) {
         *out = location;
     }
-    edit_manifest(goal, None, |l| l.destination = *out);
+    GoalUpdate::Manifest(Edit::Destination(*out)).apply(goal);
     host.tell_group(unit, *out);
 }
 
@@ -519,10 +571,7 @@ fn load_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
     if unit == 0 || !l.units.contains(&unit) {
         return false;
     }
-    let (own, own_kind) = host.unit_goal(c, true);
-    if own_kind == i64::from(l.kind) {
-        remove_unit(own, unit, host);
-    }
+    host.remove_passenger(c, unit, Some(l.kind));
     let boarded = if l.garrison() {
         host.deposit(unit, c);
         let refused = l.cost == host.load_unit(c).garrison_count || !host.garrison_unit(c, unit);
@@ -566,10 +615,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
             }
         }
         ACTION_CANNOT_REACH_CONTAINER => {
-            let (other, kind) = host.unit_goal(l.container.object(), false);
-            if is_load(kind) {
-                remove_unit(other, unit, host);
-            }
+            host.remove_passenger(l.container.object(), unit, None);
             remove_unit(goal, unit, host);
         }
         ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT => {
@@ -589,10 +635,7 @@ fn base_evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LoadHost) -> b
     let Some(l) = get(goal) else { return false };
     let c = l.container.object();
     match event {
-        TRIGGER_CONTAINER_HAS_LOST_GOAL => {
-            let (other, kind) = host.unit_goal(c, false);
-            !(is_load(kind) && has_unit(other, unit))
-        }
+        TRIGGER_CONTAINER_HAS_LOST_GOAL => !host.contains_passenger(c, unit),
         TRIGGER_CONTAINER_HAS_NO_MORE_WAYPOINTS => {
             let u = host.load_unit(c);
             u.hit_points > 0 && u.no_waypoints
@@ -699,10 +742,7 @@ fn abandon(goal: u64, unit: u64, host: &mut dyn LoadHost) {
     if unit == c || host.holder(unit) != 0 {
         return;
     }
-    let (other, kind) = host.unit_goal(c, false);
-    if is_load(kind) && has_unit(other, unit) {
-        remove_unit(other, unit, host);
-    }
+    host.remove_passenger(c, unit, None);
 }
 
 /// `Start`: the garrison starts a living unit preparing to move; the transport the base goal's start (its action).
@@ -1026,9 +1066,9 @@ pub fn body(
         GoalAction::AddCreatedUnit | GoalAction::LoadAddUnit => add_unit(goal, kind, a, host),
         GoalAction::Abandon => abandon(goal, a, host),
         GoalAction::LoadHasUnit => return i64::from(has_unit(goal, a)),
-        GoalAction::LoadUnitCount => return get(goal).map_or(0, |l| l.units.len() as i64),
+        GoalAction::LoadUnitCount => return read_load(goal, |l| l.units.len() as i64),
         GoalAction::LoadUnitAt => {
-            return get(goal).and_then(|l| l.units.get(a as usize).copied()).unwrap_or(0) as i64;
+            return read_load(goal, |l| l.units.get(a as usize).copied().unwrap_or(0) as i64);
         }
         GoalAction::LoadFields => {
             let l = get_or(goal, kind);
@@ -1221,9 +1261,17 @@ mod tests {
             self.log.push(format!("upgrade of {t}"));
             self.upgrade
         }
-        fn unit_goal(&mut self, u: u64, state: bool) -> (u64, i64) {
-            self.log.push(format!("goal of {u:x} {state}"));
-            self.goals.get(&u).copied().unwrap_or((0, -1))
+        fn contains_passenger(&mut self, u: u64, unit: u64) -> bool {
+            self.log.push(format!("goal of {u:x} false"));
+            self.goals.get(&u).is_some_and(|&(goal, kind)| is_load(kind as u8) && has_unit(goal, unit))
+        }
+        fn remove_passenger(&mut self, u: u64, unit: u64, current_kind: Option<u8>) {
+            self.log.push(format!("goal of {u:x} {}", current_kind.is_some()));
+            if let Some(&(goal, kind)) = self.goals.get(&u) {
+                if current_kind.map_or_else(|| is_load(kind as u8), |k| i64::from(k) == kind) {
+                    remove_unit(goal, unit, self);
+                }
+            }
         }
         fn queued_goal_kind(&mut self, _u: u64, _i: i64) -> i64 {
             self.queued_kind
@@ -1307,6 +1355,40 @@ mod tests {
         w.locations.insert(C, [12.0, 10.0, 0.0]);
         w.tiles.insert(C, (12, 10));
         w
+    }
+
+    #[test]
+    fn container_departure_matches_the_order_generation_and_detaches_before_release() {
+        use crate::units::dop_records::RecordUpdate;
+        let mut w = crate::World::new();
+        let active = w.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+        let current = w.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
+        for (id, kind) in [(active, GOAL_LOAD_TRANSPORT), (current, GOAL_LOAD_GARRISON)] {
+            let mut state = Load::empty(kind);
+            state.units = vec![U1, U2];
+            w.goals_mut().set_kind_state(id.to_raw(), GoalKind::Load(state));
+        }
+        let mut container = Box::new(crate::world::Unit::new(true));
+        container.complex.mActiveGoal = Some(active);
+        container.complex.mGoalState = Some(current);
+        let (_, handle) = w.units_mut().insert(container, false);
+        let leave =
+            |world: &mut crate::World, current_kind| RemovePassenger { unit: U1, current_kind }.apply(world, handle);
+        assert!(matches!(leave(&mut w, Some(GOAL_LOAD_TRANSPORT)), GoalEffect::Done));
+        assert!(contains_in(&w, current.to_raw(), U1));
+        assert!(matches!(leave(&mut w, Some(GOAL_LOAD_GARRISON)), GoalEffect::Release(U1)));
+        assert!(!contains_in(&w, current.to_raw(), U1));
+        assert!(contains_in(&w, active.to_raw(), U1));
+        assert!(matches!(leave(&mut w, None), GoalEffect::Release(U1)));
+        assert!(matches!(leave(&mut w, None), GoalEffect::Done));
+        assert!(contains_in(&w, active.to_raw(), U2));
+        w.goals_mut().remove(active);
+        let replacement = w.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+        let mut state = Load::empty(GOAL_LOAD_TRANSPORT);
+        state.units.push(U1);
+        w.goals_mut().set_kind_state(replacement.to_raw(), GoalKind::Load(state));
+        assert!(matches!(leave(&mut w, None), GoalEffect::Done));
+        assert!(contains_in(&w, replacement.to_raw(), U1));
     }
 
     #[test]

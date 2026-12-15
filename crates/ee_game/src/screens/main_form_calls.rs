@@ -246,12 +246,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             io.f[1] = c.mf_wall_start_y(rec);
             0
         }
-        EE_SCREENS_MF_OP_COUNTDOWN => {
-            let mut value: u32 = 0;
-            let winner = c.team_wonder_countdown(a as u32, &mut value);
-            io.n[0] = value as i64;
-            winner as i64
-        }
         EE_SCREENS_MF_OP_INFO_SET_TEXT => {
             c.mf_info_set_text(rec);
             crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
@@ -486,7 +480,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_POPULATION => c.mf_population(),
         EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(),
-        EE_SCREENS_MF_OP_NUM_TEAMS => c.mf_num_teams(),
         EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR => {
             c.mf_label_player_color(rec, a, b);
             0

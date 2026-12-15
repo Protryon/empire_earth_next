@@ -412,9 +412,9 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle, session:
         ee_gamecpp_startup_thread_fp();
         ee_gamecpp_startup_database();
         ee_gamecpp_startup_thread_fp();
-        ee_gamecpp_startup_game_objects(session);
+        let generators = ee_gamecpp_startup_game_objects(session);
         ee_gamecpp_startup_thread_fp();
-        super::app_direct_ops::new_user_interface();
+        super::app_direct_ops::new_user_interface(generators);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
@@ -1447,11 +1447,11 @@ pub fn ee_gamecpp_startup_game_pools() {
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
-pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
-    ee_sim::rmap::object::discover_generators().install();
-    super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
+pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) -> ee_sim::rmap::object::GeneratorCatalog {
+    let generators = ee_sim::rmap::object::discover_generators();
+    super::options::set_defaults(super::records::lobby_options_ptr() as *mut c_void, &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
-    super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
+    super::options::set_defaults(world as *mut c_void, &generators);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = mouse_load_current_screen();
@@ -1478,6 +1478,7 @@ pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
     verify(timer != 0, 1876);
     let r = register_shutdown(delete_game_objects);
     verify(r == KESE_OK, 0x51f);
+    generators
 }
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
@@ -1494,7 +1495,6 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
     crate::rts::minimap::remove();
     crate::gamecpp::sim_calls::ae_clear(false);
     crate::gamecpp::sim_calls::game_state_clear();
-    ee_sim::rmap::object::GeneratorCatalog::default().install();
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
