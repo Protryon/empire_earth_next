@@ -8,7 +8,6 @@
 use crate::units::ffi::UnitLookup;
 use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::uh_body::UnitProperties;
-use crate::units::{group_host::GameGroups, group_obj::GroupHost};
 
 /// Resolve a command's unit and its related records before issuing an action.
 /// A missing actor still has a default tile for the town patrol search.
@@ -37,13 +36,6 @@ impl Order<'_> {
             .and_then(|u| self.world.class(u.unit.mUnitClass?))
             .map_or(0, crate::world::UnitClass::as_handle)
     }
-}
-
-pub(super) fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
-    GameGroups.inspect(|world, _| {
-        let handle = world.unit_ids.resolve(id, UnitLookup::Live) as u64;
-        read(Order { world, handle })
-    })
 }
 
 impl crate::units::uh_body::game::UhGame<'_> {

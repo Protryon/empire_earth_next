@@ -546,7 +546,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 }
 
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
-fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl Host>) {
+fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl crate::units::dry::SweepReads>) {
     use crate::units::{boarding, commands, group, hack, rally, research};
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
