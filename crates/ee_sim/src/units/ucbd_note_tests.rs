@@ -131,3 +131,34 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
     n.i(1).c(&mut Notes, 7).u(&mut Notes, 1).s(&mut Notes, 1).ts(&[]).ul(&mut Notes, &[1]);
     assert!(n.words().is_empty() && !n.is_on());
 }
+
+#[test]
+fn note_finishes_on_its_original_clock_and_stream() {
+    use crate::app::capture::tests::recorded_as;
+    use crate::combat::capture::records;
+    use crate::units::physics_save::SessionClock;
+    use std::sync::Arc;
+    let bytes = recorded_as("class-body", |owner| {
+        let mut diagnostics = Default::default();
+        let clock = Arc::new(SessionClock::default());
+        clock.publish();
+        let pending = Note::for_session(1, &mut diagnostics, owner, &clock);
+        let nested = recorded_as("class-body-nested", |other| {
+            let mut other_diagnostics = Default::default();
+            let other_clock = Arc::new(SessionClock::default());
+            other_clock.publish();
+            other_clock.update(|s| s.mNumTicksDone = 55);
+            Note::for_session(7, &mut other_diagnostics, other, &other_clock).commit();
+            clock.update(|s| s.mNumTicksDone = 12);
+            pending.commit();
+        });
+        assert!(nested.is_empty());
+        clock.update(|s| s.mNumTicksDone = 13);
+        Note::for_session(2, &mut diagnostics, owner, &clock).commit();
+    });
+    let rows = records(&bytes).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].tag, UCBD);
+    assert_eq!(&rows[0].payload[..4], &12u32.to_le_bytes());
+    assert_eq!(&rows[0].payload[4..8], &1u32.to_le_bytes());
+}
