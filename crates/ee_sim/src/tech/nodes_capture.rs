@@ -131,6 +131,11 @@ pub fn update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNode
     counter_step(h, t, e, 1);
 }
 
+// The capture distinguishes the absence of a unit from a stale arena key.
+fn research_unit(world: &crate::World, unit: Option<crate::ids::UnitId>) -> i32 {
+    unit.map_or(-1, |id| world.units().get(id).map_or(0, |u| u.rts.mUnitID as i32))
+}
+
 /// `EETechTree::Research(id, unit)` (TTRS): the next epoch's counter before and after.
 pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<crate::ids::UnitId>) {
     let Some(owner) = capture::active_recording() else {
@@ -138,7 +143,9 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<
         return;
     };
     // the next epoch as it was before the research (the C++ computed it once)
-    let next = t.with_ref(|tf| tf.mCurrentEpoch as i32) + 1;
+    let (next, unit_id) = crate::tech::store::with(|store, world| {
+        (store.tree_fields(t.0).mCurrentEpoch as i32 + 1, research_unit(world, unit))
+    });
     let next_sol = |h: &mut H| {
         if next < h.epochs() {
             read_node(h.epoch(next)).mCurrentSOL as i32
@@ -146,10 +153,6 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: Option<
             -1
         }
     };
-    let unit_id = unit.map_or(-1, |id| {
-        crate::units::rec::with_world_unit(crate::units::rec::UnitKey::Id(id), |_, _, u| u.rts.mUnitID as i32)
-            .unwrap_or(0)
-    });
     let player = h.player_index();
     let mut r = Bytes::default();
     r.i32(id as i64).i32(unit_id as i64);
@@ -284,6 +287,22 @@ pub fn ee_tech_capture_node_walk(
 mod tests {
     use super::*;
     use crate::tech::nodes::tests::World;
+    #[test]
+    fn research_keeps_absent_live_and_stale_units_distinct() {
+        let mut world = crate::World::new();
+        let mut unit = crate::world::Unit::new(true);
+        unit.rts.mUnitID = 51;
+        let (id, _) = world.units_mut().insert(Box::new(unit), true);
+        assert_eq!(research_unit(&world, None), -1);
+        assert_eq!(research_unit(&world, Some(id)), 51);
+        world.units_mut().remove(id);
+        let mut next = crate::world::Unit::new(true);
+        next.rts.mUnitID = 52;
+        let (next_id, _) = world.units_mut().insert(Box::new(next), true);
+        assert_eq!(research_unit(&world, Some(id)), 0);
+        assert_eq!(research_unit(&world, Some(next_id)), 52);
+    }
+
     // without a capture (tests never set EE_SIM_CAPTURE) each wrapper is its body alone
     #[test]
     fn uncaptured_is_the_body() {
