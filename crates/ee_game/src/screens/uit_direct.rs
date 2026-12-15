@@ -323,9 +323,6 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
     button_fields(object).map_or(0, |r| r.mID as i64)
 }
 
-pub(crate) fn mf_info_unit_type(rec: &FormCallHead) -> u32 {
-    rec.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32)).unwrap_or(0)
-}
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
     rec.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64)).unwrap_or(0)
