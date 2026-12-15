@@ -25,10 +25,22 @@ impl Price {
             scale: player.computer().expect("computer player").fields.cost_scale(),
         }
     }
-    pub(in crate::ai) fn for_player(me: crate::ai::CpHandle, node: TechNodeId, unit_class: i32) -> Self {
-        crate::cp::Owner::Player(me.0)
-            .read(|world, player| Self::prepare(world, player, node, unit_class))
+    pub(in crate::ai) fn for_player_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        me: crate::ai::CpHandle,
+        node: TechNodeId,
+        unit_class: i32,
+    ) -> Self {
+        owner
+            .inspect(|world| {
+                crate::cp::Owner::Player(me.0)
+                    .select_in(world)
+                    .map(|player| Self::prepare(world, player, node, unit_class))
+            })
             .expect("registered computer player")
+    }
+    pub(in crate::ai) fn for_player(me: crate::ai::CpHandle, node: TechNodeId, unit_class: i32) -> Self {
+        Self::for_player_in(&crate::astar::world_view::RegisteredWorld, me, node, unit_class)
     }
     /// Complete GetCost for all five resources before scaling, outside the
     /// world borrow, so capture callbacks are free to inspect the game.

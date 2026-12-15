@@ -275,9 +275,6 @@ pub mod game {
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
 
-    // Keeps unowned `crate::cp::Change::apply` referenced until `cp/mod.rs` drops it.
-    const _: fn(JoinHerd) -> (bool, u32) = Change::apply;
-
     pub(crate) trait HerdAccess {
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
         fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R;

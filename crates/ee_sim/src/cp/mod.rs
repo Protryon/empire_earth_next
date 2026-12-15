@@ -72,11 +72,6 @@ pub mod town_world;
 pub(crate) trait Change: Sized {
     type Output;
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
-
-    #[cfg(not(test))]
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
 }
 
 /// Loading and save capture resolve slots in the installed roster only.
@@ -245,5 +240,82 @@ mod access_tests {
         assert_eq!(UnitKey::Id(holder).edit_in(&mut world, |_| unreachable!()), 0);
         world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(holder);
         assert_eq!(UnitKey::Id(id).edit_in(&mut world, |u| u.complex.mLastAttacker.take()), 0);
+    }
+
+    #[test]
+    fn change_apply_in_and_selection_select_in_isolate_identical_player_and_unit_slots_across_worlds() {
+        struct BumpSlotAndUnit {
+            slot: u32,
+            unit: crate::ids::UnitId,
+            cap: i32,
+            tile_x: i32,
+        }
+
+        impl Change for BumpSlotAndUnit {
+            type Output = Option<(i32, i32)>;
+
+            fn apply_in(self, world: &mut crate::World) -> Self::Output {
+                let player_id = crate::ids::PlayerId::from_index(self.slot as usize)?;
+                let old_cap = {
+                    let cp = world.computer_player_mut(player_id)?;
+                    let prev = cp.fields.mPopulationCap;
+                    cp.fields.mPopulationCap = self.cap;
+                    cp.fields.mActive = true;
+                    prev
+                };
+                let unit = world.units_mut().get_mut(self.unit)?;
+                let old_x = unit.rts.mTileX;
+                unit.rts.mTileX = self.tile_x;
+                unit.complex.mIsDetachedFromAI = true;
+                Some((old_cap, old_x))
+            }
+        }
+
+        let setup_world = |cap: i32, tile_x: i32| {
+            let mut world = crate::World::new();
+            let mut player = Box::new(Player::new());
+            let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
+            cp.fields.mPopulationCap = cap;
+            player.computer = Some(cp);
+            let player_handle = world.register_unplaced_player(player);
+            let slot = crate::ids::PlayerId::from_index(1).unwrap();
+            world.install_player_from_handle(slot, player_handle);
+
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mTileX = tile_x;
+            let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
+            (world, player_handle, unit_id, unit_handle)
+        };
+
+        let (mut world_a, player_a, unit_id_a, unit_handle_a) = setup_world(50, 12);
+        let (world_b, player_b, unit_id_b, unit_handle_b) = setup_world(200, 77);
+        assert_eq!(unit_id_a, unit_id_b, "fresh worlds allocate identical initial UnitId slots");
+
+        let previous = BumpSlotAndUnit { slot: 1, unit: unit_id_a, cap: 125, tile_x: 34 }.apply_in(&mut world_a);
+        assert_eq!(previous, Some((50, 12)));
+
+        let (selected_a, matched_uid_a) = (Owner::Slot(1), UnitKey::Id(unit_id_a)).select_in(&world_a).unwrap();
+        assert_eq!(selected_a.as_handle(), player_a);
+        assert_eq!(selected_a.computer().unwrap().fields.mPopulationCap, 125);
+        assert!(selected_a.computer().unwrap().fields.mActive);
+        assert_eq!(
+            read_unit_in(&world_a, matched_uid_a, |_, u| (u.rts_fields().mTileX, u.complex_fields().mIsDetachedFromAI)),
+            Some((34, true))
+        );
+
+        let (selected_b, matched_uid_b) = (Owner::Slot(1), UnitKey::Id(unit_id_b)).select_in(&world_b).unwrap();
+        assert_eq!(selected_b.as_handle(), player_b);
+        assert_eq!(selected_b.computer().unwrap().fields.mPopulationCap, 200);
+        assert!(!selected_b.computer().unwrap().fields.mActive);
+        assert_eq!(
+            read_unit_in(&world_b, matched_uid_b, |_, u| (u.rts_fields().mTileX, u.complex_fields().mIsDetachedFromAI)),
+            Some((77, false))
+        );
+
+        // Cross-world handles never resolve in the sibling World.
+        assert!(Owner::Player(player_a).select_in(&world_b).is_none());
+        assert!(Owner::Installed(player_b).select_in(&world_a).is_none());
+        assert!(UnitKey::Handle(unit_handle_a).select_in(&world_b).is_none());
+        assert!(UnitKey::Handle(unit_handle_b).select_in(&world_a).is_none());
     }
 }
