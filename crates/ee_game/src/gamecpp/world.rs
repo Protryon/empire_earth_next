@@ -118,10 +118,22 @@ fn player(w: P, i: u32) -> P {
 }
 
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
-fn set_player(w: P, index: i32, player: P) {
+fn set_player(w: P, index: i32, player: P, binding: pb::TreeBinding) -> P {
     #[cfg(not(test))]
-    crate::rts::world::ffi::set_player_direct(w, index as usize, player);
-    let _ = (w, index, player);
+    {
+        let tree = crate::rts::world::ffi::set_player_direct(w, index as usize, player, binding);
+        ee_sim::tech::tree_objects::tree_raw(tree)
+    }
+    #[cfg(test)]
+    {
+        let _ = (w, index);
+        match binding {
+            pb::TreeBinding::Keep => 0,
+            pb::TreeBinding::Bind => {
+                ee_sim::tech::tree_objects::tree_raw(pb::game::install_player(None, player as u64, binding))
+            }
+        }
+    }
 }
 
 fn current(w: P) -> i32 {
@@ -501,9 +513,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
         unload_foundations(old);
     }
-    set_player(w, index as i32, new);
-    let tech = crate::tech_tree::objects::player_tree(new);
-    crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
+    let tech = set_player(w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
     pending.queue_until_effect(m as u64, false);
     rts_release_pending(new);
@@ -663,7 +673,7 @@ fn world_add_computers(w: P, _st: P) {
             break;
         }
         ee_sim::units::player_rest::set_all_resources(&mut ee_sim::units::player_rest::game::Game, pl as u64, 999999);
-        set_player(w, i as i32, pl);
+        set_player(w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;
             continue;
@@ -1027,9 +1037,7 @@ fn world_create_players(w: P, st: P) {
     let mut i: i64 = 0;
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
-        set_player(w, i as i32, pl);
-        let tree = crate::tech_tree::objects::player_tree(pl);
-        crate::tech_tree::load::ee_gamecpp_tech_set_player(tree as *mut std::ffi::c_void, pl as *mut std::ffi::c_void);
+        let tree = set_player(w, i as i32, pl, pb::TreeBinding::Bind);
         if !crate::tech_tree::objects::is_loaded(tree) {
             let o = state_options(st);
             let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
