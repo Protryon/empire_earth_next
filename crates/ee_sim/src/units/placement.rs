@@ -375,11 +375,6 @@ pub fn queue(unit: u64, creator: u64) {
 }
 
 #[cfg(not(test))]
-pub fn flush() {
-    flush_in(crate::app::active::Lists::world());
-}
-
-#[cfg(not(test))]
 pub fn flush_in(lists: crate::app::active::Lists<'_>) {
     flush_with(lists, |_| {});
 }

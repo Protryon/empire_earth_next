@@ -498,7 +498,6 @@ pub trait UbHost {
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, player: u64, class: u64);
     fn pay_placed_site(&mut self, unit: u64);
-    fn place_pending(&mut self, player: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
     fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool);
@@ -837,7 +836,14 @@ pub fn space_energy_wall<H: UbHost + ?Sized>(h: &mut H, unit: u64, gate: bool) {
 
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
-pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_type: i64, x: i64, y: i64) -> u64 {
+pub fn make_building<H: ConstructionHost + ?Sized>(
+    h: &mut H,
+    player: u64,
+    unit_type: i64,
+    x: i64,
+    y: i64,
+    place_pending: impl FnOnce(&mut H, u64),
+) -> u64 {
     let class = h.class_at(unit_type).handle;
     let unit =
         h.create(Creation { class, tile: [x as i32, y as i32], player: h.player_id(player) as i32, foundation: true });
@@ -862,7 +868,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
         h.pay(player, class);
         h.pay_placed_site(unit);
     }
-    h.place_pending(player);
+    place_pending(h, player);
     let unit_class = h.unit_class(unit);
     let t = unit_class.kind;
     if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
@@ -1168,12 +1174,16 @@ pub mod game {
     /// Place an order's foundation and submit any automatic replant before
     /// the caller resolves its network ID and assigns nearby farmers.
     pub(in crate::units) fn place(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
         unit_type: i32,
         [x, y]: [i32; 2],
         mut commands: impl FnMut(UnitAction),
     ) -> u64 {
-        make_building(&mut Game::new(&mut commands), player, unit_type.into(), x.into(), y.into())
+        make_building(&mut Game::new(&mut commands), player, unit_type.into(), x.into(), y.into(), |_, player| {
+            crate::units::player_units::add_pending_units(player, false, true);
+            crate::units::placement::flush_in(crate::app::active::Lists::Session(owner));
+        })
     }
 
     /// A scenario conversion and all of its passenger conversions submit to
@@ -1471,10 +1481,6 @@ pub mod game {
         }
         fn pay_placed_site(&mut self, unit: u64) {
             crate::units::step::UnitStep::live(unit, |step| step.pay_placed_site());
-        }
-        fn place_pending(&mut self, player: u64) {
-            crate::units::player_units::add_pending_units(player, false, true);
-            crate::units::placement::flush();
         }
 
         fn start_action(&mut self, unit: u64, action: i64) {

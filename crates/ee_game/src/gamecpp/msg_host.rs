@@ -148,7 +148,7 @@ impl MsgHost for Network<'_> {
         msg_player_act(command, player as P, &self.shared.recording);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
-        msg_world_act(message as P, command, self.shared);
+        msg_world_act(message as P, command, self.shared, self.owner);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {
