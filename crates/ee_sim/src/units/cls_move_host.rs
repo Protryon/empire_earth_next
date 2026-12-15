@@ -229,10 +229,10 @@ impl MoveHost for ClsGame {
             let wall = rec::unit_in(world, target)
                 .and_then(|u| world.class(u.unit.mUnitClass?))
                 .is_some_and(|c| c.fields.mIsWall);
-            (crate::world::view::WorldPublication::from_world(world).read(), tile, wall)
+            (crate::units::uu_search::game::SearchSource::read(world), tile, wall)
         });
         find_new_target_screened(
-            Some(&publication),
+            Some(publication),
             &TargetScreen::Melee { unit, range },
             attack,
             unit,

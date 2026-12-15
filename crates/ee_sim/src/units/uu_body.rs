@@ -1498,14 +1498,11 @@ pub mod game {
             use crate::units::{player_units::UnitQuery, uu_search};
             let (publication, (target, [x, y], radius, goal)) = UnitQuery::Unit(unit)
                 .read(|world, handle| {
-                    (
-                        Some(crate::world::view::WorldPublication::from_world(world).read()),
-                        site.search(world, handle, target),
-                    )
+                    (Some(crate::units::uu_search::game::SearchSource::read(world)), site.search(world, handle, target))
                 })
                 .unwrap_or_default();
             uu_search::game::find_new_target_screened(
-                publication.as_ref(),
+                publication,
                 &uu_search::TargetScreen::NearOld { target, range: 25.0 },
                 goal,
                 unit,

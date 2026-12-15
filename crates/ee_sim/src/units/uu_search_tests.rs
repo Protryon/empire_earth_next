@@ -25,7 +25,7 @@ struct Mock {
     kind_six: Option<(u64, u64)>,
     reach: Vec<(u64, [i32; 2])>,
     targetable: Vec<(u64, u64)>,
-    capture: bool,
+    capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     records: Vec<Record>,
 }
 
@@ -133,8 +133,8 @@ impl SrHost for Mock {
     fn targeting_table(&mut self) -> [i32; 30] {
         [7; 30]
     }
-    fn capture(&mut self) -> bool {
-        self.capture
+    fn begin_record(&self, tag: u32) -> Option<Record> {
+        Some(Record::for_recording(tag, self.capture.clone()?))
     }
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
@@ -247,7 +247,7 @@ fn callbacks_marshal_their_outputs() {
 
 #[test]
 fn search_target_records_cbst() {
-    let mut m = Mock { capture: true, ..Default::default() };
+    let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.range = 4.0;
     m.stats.melee = 1;
     m.stats.tick_random = 9;
@@ -284,7 +284,7 @@ fn no_record_and_no_trace_without_the_capture() {
 
 #[test]
 fn along_list_records_the_scaled_range() {
-    let mut m = Mock { capture: true, ..Default::default() };
+    let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.range = 4.0;
     search_along_list(&mut m, UNIT, 1, 2, 0.5, &mut |_i, _r, _calls| EeCombatSearchOut::default());
     let w = words(&m.records[0]);
@@ -294,7 +294,7 @@ fn along_list_records_the_scaled_range() {
 
 #[test]
 fn pursuer_returns_its_complex_unit() {
-    let mut m = Mock { capture: true, ..Default::default() };
+    let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.unit_x = 3;
     m.complex.insert(8, 88);
     let p = pursuer_of(&mut m, UNIT, &mut |u, x, y, calls| {
@@ -309,7 +309,7 @@ fn pursuer_returns_its_complex_unit() {
 
 #[test]
 fn find_new_target_retargets_the_choice() {
-    let mut m = Mock { capture: true, ..Default::default() };
+    let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.candidate.enemy = true;
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
@@ -344,4 +344,30 @@ fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
         assert_eq!(t.check_target(5, false).enemy, expected);
         assert_eq!(m.candidate_reads, 1);
     }
+}
+
+#[test]
+fn nested_search_keeps_each_trace_with_its_source() {
+    use crate::app::capture::tests::recorded_as;
+    use crate::combat::capture::records;
+    let bytes = recorded_as("search-list", |owner| {
+        let mut outer = Mock { capture: Some(owner.clone()), ..Default::default() };
+        search_along_list(&mut outer, UNIT, 1, 2, 1., &mut |_, _, calls| {
+            calls.trace(7, 1, 2);
+            let nested = recorded_as("search-pursuer", |other| {
+                let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
+                pursuer_of(&mut inner, UNIT, &mut |_, _, _, _| 0);
+                inner.records[0].commit();
+            });
+            let rows = records(&nested).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].tag, TAG_CBPU);
+            EeCombatSearchOut::default()
+        });
+        outer.records[0].commit();
+    });
+    let rows = records(&bytes).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].tag, TAG_CBSL);
+    assert_eq!(&rows[0].payload[16..20], &1i32.to_le_bytes());
 }
