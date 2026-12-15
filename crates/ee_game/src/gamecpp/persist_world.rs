@@ -131,6 +131,7 @@ pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
 /// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
 /// counters.
 pub(super) fn ee_gamecpp_pwh_from_world(
+    owner: &crate::sim_world::WorldCell,
     helper: *mut c_void,
     world: *mut c_void,
     camera: &ee_sim::world::camera_targets::CameraTargets,
@@ -144,7 +145,7 @@ pub(super) fn ee_gamecpp_pwh_from_world(
     f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
     f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
     f.mC36 = 0;
-    let ids = super::teams::helper_from_world(helper);
+    let ids = super::teams::helper_from_world(owner, helper);
     let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
     f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;

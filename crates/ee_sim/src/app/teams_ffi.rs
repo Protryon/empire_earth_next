@@ -2,7 +2,7 @@
 //! only store since game core round 16), with stances read from its player slots.
 
 use super::teams::{self, Teams};
-use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::game_hooks::with_world_mut;
 use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).
@@ -30,12 +30,12 @@ impl TeamSnapshot {
 
 /// Capture all countdown inputs under the same borrow as the team list.
 /// Zero disables the wonder rule and skips all player and unit lookups.
-pub fn snapshot_with_wonders(needed: u32) -> TeamSnapshot {
-    with_world(|world| TeamSnapshot {
+pub fn snapshot_with_wonders(world: &crate::World, needed: u32) -> TeamSnapshot {
+    TeamSnapshot {
         teams: Arc::clone(&world.teams),
         area_ids: world.area_ids,
         standings: standings_in(world, needed as usize),
-    })
+    }
 }
 
 /// Player slots for this team, empty when absent.
@@ -244,19 +244,38 @@ mod tests {
     }
 
     #[test]
+    fn team_snapshots_are_bound_to_the_supplied_world() {
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        set_team_in(&mut first, 0, &[1, 3]);
+        set_team_in(&mut second, 0, &[4]);
+        first.area_ids.town = 11;
+        second.area_ids.town = 22;
+        let saved = snapshot_with_wonders(&first, 0);
+        let other = snapshot_with_wonders(&second, 0);
+        clear_in(&mut first);
+        assert_eq!(saved.sole_team(), Some([1, 3].as_slice()));
+        assert_eq!(saved.area_ids.town, 11);
+        assert_eq!(other.sole_team(), Some([4].as_slice()));
+        assert_eq!(other.area_ids.town, 22);
+    }
+
+    #[test]
     fn the_store_answers_count_players_and_membership() {
+        use crate::world::game_hooks::with_world;
+        let snapshot = || with_world(|w| snapshot_with_wonders(w, 0));
         change(TeamChange::Clear);
         change(TeamChange::Append(vec![vec![1, 3], vec![2]]));
-        assert_eq!(snapshot_with_wonders(0).teams.len(), 2);
-        assert_eq!(snapshot_with_wonders(0).sole_team(), None);
-        assert!(snapshot_with_wonders(0).standings.is_empty());
+        assert_eq!(snapshot().teams.len(), 2);
+        assert_eq!(snapshot().sole_team(), None);
+        assert!(snapshot().standings.is_empty());
         with_world(|w| assert!(contains_in(w, 0, 3) && !contains_in(w, 1, 3) && !contains_in(w, 9, 1)));
-        let saved = snapshot_with_wonders(0);
+        let saved = snapshot();
         change(TeamChange::Clear);
-        assert!(snapshot_with_wonders(0).teams.is_empty());
+        assert!(snapshot().teams.is_empty());
         assert_eq!(*saved.teams, vec![vec![1, 3], vec![2]]);
         change(TeamChange::Append(vec![vec![]]));
-        assert_eq!(snapshot_with_wonders(0).sole_team(), Some([].as_slice()));
+        assert_eq!(snapshot().sole_team(), Some([].as_slice()));
         change(TeamChange::Clear);
     }
 
