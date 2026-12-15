@@ -34,6 +34,7 @@ struct World {
     near: Vec<u64>,
     group: Vec<u64>,
     path: Option<Tile>,
+    map_reads: u32,
     sight: f32,
 }
 
@@ -92,8 +93,9 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl UuHost for World {
-    fn map(&mut self) -> u64 {
-        7
+    fn published_map(&mut self) -> PublishedMap {
+        self.map_reads += 1;
+        PublishedMap { handle: 7, size: 16 }
     }
     fn map_tile(&mut self, _map: u64, x: i32, y: i32) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
@@ -399,10 +401,17 @@ impl UuWorld for World {
     fn wall_rise(&mut self, _wall: u64) -> f32 {
         2.0
     }
-    fn map_size(&mut self) -> i32 {
-        16
-    }
-    fn find_path(&mut self, _unit: u64, from: Tile, to: Tile, b: [i32; 4], limit: u32, _walls: bool) -> Option<Tile> {
+    fn find_path(
+        &mut self,
+        _unit: u64,
+        from: Tile,
+        to: Tile,
+        search: SearchWindow,
+        limit: u32,
+        _walls: bool,
+    ) -> Option<Tile> {
+        assert_eq!(search.map, 7);
+        let b = search.bounds;
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
     }
@@ -622,6 +631,7 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut tile = [8, 10];
     w.path = Some([8, 10]);
     assert_eq!(path_length_to(&mut w, unit, &mut tile, 100, false), 10.0);
+    assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
