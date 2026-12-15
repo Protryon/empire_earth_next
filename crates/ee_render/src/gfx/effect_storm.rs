@@ -145,6 +145,9 @@ pub trait StormHost {
     fn ground_z(&mut self, x: i32, y: i32) -> f32;
     /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)`: the tile one step from `from` towards `to`
     fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2];
+}
+
+pub trait RainHost: StormHost {
     /// the land ripple placed where a drop hit the water (`CreatePlacedEffect`)
     fn ripple(&mut self, x: f32, y: f32);
 }
@@ -312,7 +315,7 @@ pub fn rain_rumble(r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
 /// `UpdateDrops` / `UpdateFlakes`: new drops towards a count that ramps up (6.5 s for rain, 0.5 s for snow), then
 /// keeps growing (at most 65 a tick, none above 1400); the drops fall (the snow by the tick over the game speed,
 /// spinning and drifting), and those below the ground go (a rain drop over water ripples one time in 16).
-fn update_drops<H: StormHost>(
+fn update_drops<H: RainHost>(
     r: &mut EeGfxEffectRecord,
     l: &mut EeGfxStormLists,
     tick_time: f32,
@@ -384,7 +387,7 @@ fn update_drops<H: StormHost>(
 
 /// `Step` (after the rain's sounds): the drops, the storm's age; 7 once its duration has passed unless sustained
 /// (the snow also waits for its last flake).
-pub fn storm_step<H: StormHost>(
+pub fn storm_step<H: RainHost>(
     r: &mut EeGfxEffectRecord,
     l: &mut EeGfxStormLists,
     tick_time: f32,
@@ -579,6 +582,8 @@ mod tests {
             self.calls.push('s');
             [from[0] + (to[0] - from[0]).signum(), from[1] + (to[1] - from[1]).signum()]
         }
+    }
+    impl RainHost for World {
         fn ripple(&mut self, x: f32, y: f32) {
             self.ripples.push((x, y));
         }

@@ -19,7 +19,7 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
-    def test_unit_services_and_physics_models_are_declaration_specific(self):
+    def test_trait_services_and_declaration_specific_physics_models(self):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
             static OTHER: std::sync::OnceLock<&'static dyn PlayerServices> = init();
@@ -29,7 +29,7 @@ class CensusTests(unittest.TestCase):
             static LOCK: Mutex<[Kind; 12]> = init();
         """})
         self.assertEqual({s['name']: s['category'] for s in sites}, {
-            'PLAYER_HOST': 'once', 'OTHER': 'ambiguous', 'MODELS': 'immutable',
+            'PLAYER_HOST': 'service', 'OTHER': 'service', 'MODELS': 'immutable',
             'EXTRA': 'ambiguous', 'LOCK': 'mutable',
         })
 
@@ -38,6 +38,8 @@ class CensusTests(unittest.TestCase):
         # Remove the exception once the remaining test callers pass an owner.
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
+            if site['category'] == 'service' and site['scope'] == 'production':
+                self.assertEqual((site['path'], site['name']), (SRC + 'world/game_hooks.rs', 'HOOKS'), site)
             if site['category'] in ('mutable', 'ambiguous'):
                 self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
                                  ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
@@ -169,7 +171,7 @@ class CensusTests(unittest.TestCase):
             static THING: OnceLock<Arc<UnsafeCell<u32>>> = x;
         """)
         self.assertEqual([s['category'] for s in sites],
-                         ['once', 'once', 'ambiguous', 'ambiguous', 'mutable', 'mutable'])
+                         ['service', 'once', 'ambiguous', 'ambiguous', 'mutable', 'mutable'])
         self.assertEqual(sites[-2]['tags'], ['rwlock'])
 
     def test_only_callback_tables_are_immutable(self):
@@ -185,7 +187,7 @@ class CensusTests(unittest.TestCase):
             static B: OnceLock<Mixed> = x;
             static C: OnceLock<Locked> = x;
         """)
-        self.assertEqual([s['category'] for s in sites], ['once', 'ambiguous', 'mutable'])
+        self.assertEqual([s['category'] for s in sites], ['service', 'ambiguous', 'mutable'])
 
     def test_aliases_and_reviewed_wrappers(self):
         sites = rows("""
@@ -215,6 +217,7 @@ class CensusTests(unittest.TestCase):
                 for decl, expected in [
                     ('#[cfg(test)] static A: Mutex<X> = x;', 0),
                     ('static A: OnceLock<u64> = x;', 0),
+                    ('static A: OnceLock<fn()> = x;', 1),
                     ('static A: OnceLock<Unknown> = x;', 1),
                     ('static A: AtomicBool = x;', 1),
                 ]:

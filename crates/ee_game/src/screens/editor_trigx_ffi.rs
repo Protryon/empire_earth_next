@@ -22,7 +22,6 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             .unwrap_or_default()
     };
     let calamity = || crate::gamecpp::calamity_objects::calamity_class_fields(p[0] as u64);
-    let graphic = || ee_render::gfx::effect_reads::GraphicEffect(p[0]).fields();
     Some(match op {
         EE_SCREENS_SETRX_CONDITION_NOT => {
             ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).is_some_and(|c| c.mIsNot) as i32
@@ -37,9 +36,6 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
         // a calamity class's and a graphic effect's records (their casts)
         EE_SCREENS_SEETX_CALAMITY_ID => calamity().map_or(0, |c| c.mID),
         EE_SCREENS_SEETX_CALAMITY_NAME => calamity().map_or(0, |c| c.mNameID),
-        EE_SCREENS_SEETX_GRAPHIC_LISTED => graphic().mIsScenarioListed as i32,
-        EE_SCREENS_SEETX_GRAPHIC_ID => graphic().mID as i32,
-        EE_SCREENS_SEETX_GRAPHIC_NAME => graphic().mNameStringId as i32,
         _ => return None,
     })
 }

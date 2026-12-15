@@ -61,7 +61,7 @@ pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
 pub struct WorldRead {
     // The registered RTS object has a stable address. Capture its identity
     // once per scope, but always read its live fields after a callback.
-    published: u64,
+    published: Option<WorldRecords>,
     _thread: PhantomData<std::rc::Rc<()>>,
     #[cfg(debug_assertions)]
     owner: std::thread::ThreadId,
@@ -72,13 +72,16 @@ pub struct WorldRead {
 pub enum PlayerSlots {
     Published,
     Installed,
+    /// All arena slots, even before a matching RTS roster is published.
+    AllInstalled,
 }
 
 /// A diagnostic projection of ordered player chains. Copy the needed data
 /// here and run model access, game callbacks or save operations afterwards.
 pub trait PlayerUnitScan {
     /// Return false to stop before the first player, e.g. on a missing map.
-    fn begin(&mut self, _world: &WorldView<'_>) -> bool {
+    /// An all-installed scan can run before the RTS world is published.
+    fn begin(&mut self, _arena: &crate::World, _published: Option<&WorldView<'_>>) -> bool {
         true
     }
 
@@ -89,17 +92,24 @@ impl PlayerSlots {
     pub(super) fn scan_in<'a>(
         self,
         arena: &'a crate::World,
-        world: &WorldView<'a>,
+        published: Option<&WorldView<'a>>,
         first: usize,
         scan: &mut impl PlayerUnitScan,
     ) -> bool {
-        if !scan.begin(world) {
+        let end = match (self, published) {
+            (Self::AllInstalled, _) => EE_WORLD_PLAYER_SLOTS,
+            (_, Some(world)) => world.num_players() as usize,
+            (_, None) => return false,
+        };
+        if !scan.begin(arena, published) {
             return false;
         }
-        for slot in first..world.num_players() as usize {
+        for slot in first..end {
             let player = match self {
-                Self::Published => world.player(slot),
-                Self::Installed => world.player_in(arena, slot),
+                Self::Published => published.and_then(|p| p.player(slot)),
+                Self::Installed | Self::AllInstalled => {
+                    crate::ids::PlayerId::from_index(slot).and_then(|id| PlayerView::from_world(arena, id))
+                }
             };
             if let Some(player) = player {
                 scan.player(arena, slot, player.units_in(arena));
@@ -115,8 +125,8 @@ impl WorldRead {
     /// empty unit chains, which delimit players in capture output.
     pub fn scan_player_units(&self, slots: PlayerSlots, first: usize, scan: &mut impl PlayerUnitScan) -> bool {
         self.inspect(|arena| {
-            let world = WorldView::from_world(arena)?;
-            Some(slots.scan_in(arena, &world, first, scan))
+            let world = WorldView::from_world(arena);
+            Some(slots.scan_in(arena, world.as_ref(), first, scan))
         })
         .unwrap_or(false)
     }
@@ -141,7 +151,7 @@ impl WorldRead {
 
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
-        WorldView::of(self, self.published)
+        self.published.map(WorldView::at)
     }
 
     /// Opens a read of the world. It takes no lock: a token is the caller's statement that it holds the world
@@ -157,7 +167,7 @@ impl WorldRead {
     /// freed.
     pub fn begin() -> WorldRead {
         WorldRead {
-            published: crate::world::game_hooks::world_address(),
+            published: crate::world::game_hooks::hooks().map(|h| h.records),
             _thread: PhantomData,
             #[cfg(debug_assertions)]
             owner: std::thread::current().id(),
@@ -1270,52 +1280,52 @@ impl<'t> PlayerView<'t> {
 // Shared / World (`WorldView`)
 // ============================================================================
 
-/// The world (`EEWorld`, the game's one world object).
+/// Stable records of a single live game. The owner supplies all addresses
+/// together at startup and keeps the records alive across game resets.
+#[derive(Debug, Clone, Copy)]
+pub struct WorldRecords {
+    pub object: usize,
+    pub rts: usize,
+    pub fields: usize,
+    pub game_options: usize,
+    pub lobby_options: usize,
+}
+
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
-    object: usize,
-    #[cfg(test)]
-    fixture: Option<&'t super::view_tests::FakeWorld>,
+    records: WorldRecords,
     _t: PhantomData<&'t WorldRead>,
 }
 
 impl<'t> WorldView<'t> {
-    fn at(handle: u64) -> Option<Self> {
-        (handle != 0).then_some(Self {
-            object: handle as usize,
-            #[cfg(test)]
-            fixture: None,
-            _t: PhantomData,
-        })
+    fn at(records: WorldRecords) -> Self {
+        Self { records, _t: PhantomData }
     }
-
     #[cfg(test)]
     pub(crate) fn fixture(world: &'t super::view_tests::FakeWorld) -> Self {
-        Self { object: super::view_tests::addr(world), fixture: Some(world), _t: PhantomData }
-    }
-
-    /// The view of the world `handle` (`&gWorld`; None for 0).
-    pub fn of(_token: &'t WorldRead, handle: u64) -> Option<Self> {
-        Self::at(handle)
+        use super::view_tests::addr;
+        Self::at(WorldRecords {
+            object: addr(world),
+            rts: addr(&world.rts),
+            fields: addr(&world.fields),
+            game_options: addr(&world.options),
+            lobby_options: addr(&world.lobby),
+        })
     }
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.records.object as u64
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture_records(self) -> WorldRecords {
+        self.records
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
-        #[cfg(test)]
-        if let Some(world) = self.fixture {
-            return Record::from_ref(&world.rts);
-        }
-        Record::at(crate::world::game_hooks::world_rts_fields(self.object as u64) as usize, 0)
+        Record::at(self.records.rts, 0)
     }
     /// `EEWorld`'s record (`EeWorldFields`)
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
-        #[cfg(test)]
-        if let Some(world) = self.fixture {
-            return Record::from_ref(&world.fields);
-        }
-        Record::at(crate::world::game_hooks::world_fields(self.object as u64) as usize, 0)
+        Record::at(self.records.fields, 0)
     }
     /// Safe shared reference to `gWorld.mInfluenceTable`'s Rust table and region size (`None` without one).
     pub fn influence_table(&self) -> Option<(&'t crate::cp::influence::EeCpInfluence, i32)> {
@@ -1387,18 +1397,10 @@ impl<'t> WorldView<'t> {
     }
     /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
-        #[cfg(test)]
-        if let Some(world) = self.fixture {
-            return super::view_tests::addr(&world.options) as u64;
-        }
-        crate::world::game_hooks::world_game_options(self.object as u64)
+        self.records.game_options as u64
     }
     /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
     pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
-        #[cfg(test)]
-        if let Some(world) = self.fixture {
-            return Record::from_ref(&world.options);
-        }
         Record::at(
             self.game_options_handle() as usize,
             core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
@@ -1406,11 +1408,7 @@ impl<'t> WorldView<'t> {
     }
     /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
     pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
-        #[cfg(test)]
-        if let Some(world) = self.fixture {
-            return Record::from_ref(&world.lobby);
-        }
-        let base = crate::world::game_hooks::world_lobby_options(self.object as u64) as usize;
+        let base = self.records.lobby_options;
         Record::at(base, core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64)
     }
     /// The ghost units' count: the list is Rust's (ee_sim app ghosts.rs); the ghosts' own lock
@@ -1446,6 +1444,16 @@ impl<'t> WorldView<'t> {
     pub fn clearing(&self) -> bool {
         self.fields().get().mClearing
     }
+    /// Read the manager installed on this world while the view is live.
+    pub fn weather_enabled(&self) -> bool {
+        use super::heads::EnvironmentManagerHead;
+        let manager = self.fields().get().mEnvironmentManager;
+        if manager.is_null() {
+            return false;
+        }
+        let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
+        Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
+    }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
         let p = crate::world::game_hooks::physics_saved() as usize;
@@ -1461,7 +1469,7 @@ impl<'t> WorldView<'t> {
     }
     /// The world (`&gWorld`), borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world(world: &'t crate::World) -> Option<Self> {
-        Self::at(world.published_rts)
+        world.published_rts.map(Self::at)
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {

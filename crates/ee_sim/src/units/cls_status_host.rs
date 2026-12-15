@@ -14,7 +14,14 @@ impl StatusHost for ClsGame {
         crate::units::rec::with_unit(obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
         crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
@@ -59,9 +66,6 @@ impl StatusHost for ClsGame {
     }
     fn enemy(&mut self, player: u64, id: i32) -> bool {
         self.0.enemy(player, id)
-    }
-    fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rates(unit).linear.max
     }
     fn random(&mut self) -> f32 {
         crate::units::uc_view::physics_generate()
@@ -168,6 +172,8 @@ pub fn ee_units_st_cloak_detection(class: u64, unit: u64) {
 }
 
 /// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
-pub fn ee_units_st_unit_damaged(class: u64, unit: u64) {
-    st::unit_damaged(&mut game(), class, unit);
+impl st::DamageRoll {
+    pub fn apply(self) {
+        self.apply_to(&mut game());
+    }
 }

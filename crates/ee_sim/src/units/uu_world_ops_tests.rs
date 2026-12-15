@@ -120,6 +120,9 @@ impl Records for Mock {
     fn complex_built(&mut self, unit: u64) -> bool {
         self.record(ComplexBuilt, unit, 0) != 0
     }
+    fn unit_under_mouse(&mut self) -> i32 {
+        self.record(UnitUnderMouse, 0, 0) as i32
+    }
     fn world_unit(&mut self, id: i32) -> u64 {
         self.record(WorldUnit, 0, id)
     }
@@ -206,9 +209,6 @@ impl UuOps for Mock {
     }
     fn step_aside(&mut self, unit: u64, _player: u64, _class: u64, x: i32, _y: i32, _force: bool) {
         self.record(StepAside, unit, x);
-    }
-    fn unit_under_mouse(&mut self) -> i32 {
-        self.record(UnitUnderMouse, 0, 0) as i32
     }
     fn create_unit(&mut self, class: u64, _player: u64, x: i32, _y: i32, _foundation: bool) -> u64 {
         self.record(CreateUnit, class, x)

@@ -451,10 +451,7 @@ pub mod game {
             NewImage::Saved(complex).commit(0).id
         }
         fn queue_repair(&mut self, image: u64, tile: u64) {
-            if let Some(d) = crate::units::obj_fields::doppelganger_id(image) {
-                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
-                self.update(image, Links { tile: Some(tile), ..Default::default() });
-            }
+            QueueImage { tile }.commit(image);
         }
         fn land_building(&self, unit: u64) -> bool {
             crate::units::cls_dispatch::class_is_land_building(crate::units::rec::unit_class_handle(unit))
@@ -504,13 +501,18 @@ pub mod game {
             }
         }
         fn dispose(&mut self, image: u64) {
-            crate::units::dop_calls::clear(image);
+            let (assets, model) = crate::units::dm_dop::clear(self, image, |w| w.shared.clone());
+            if let Some(model) = model {
+                crate::units::dop_more::release_model(image, model, |model| {
+                    assets.object_media(model.raw(), false);
+                });
+            }
             if image != 0 {
                 // The original manager cleared before returning the image to its pool,
                 // whose destructor cleared again before releasing the slot.
-                crate::units::dm_dop::release_references(self, image);
+                crate::units::dm_dop::release_references(self, image, |_| ());
                 if let Some(model) = RetireImage::Unlink.commit(image) {
-                    crate::units::upgrade_media::object_media(model.raw(), false);
+                    assets.object_media(model.raw(), false);
                     RetireImage::AfterUnload.commit(image);
                 }
             }
@@ -518,7 +520,7 @@ pub mod game {
     }
     use crate::units::{
         dm_dop::{ImageRecord, LinkedImage, Links},
-        dop_records::{NewImage, RecordUpdate, RetireImage},
+        dop_records::{NewImage, QueueImage, RecordUpdate, RetireImage},
     };
     impl ImageRecord for Game {
         fn write_flag(&mut self, flag: bool) -> i64 {
@@ -537,8 +539,14 @@ pub mod game {
             crate::units::cu_fwd_view::release_unit_ref(unit);
         }
         fn media(&mut self, unit: u64, load: bool) {
-            let model = crate::units::host_fwd::unit_stats_model(unit);
-            crate::units::upgrade_media::object_media(model as usize, load);
+            let media = self.read(|w| {
+                let u = crate::units::rec::unit_in(w, unit)?;
+                let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+                Some((w.shared.clone(), stats.model_handle()))
+            });
+            if let Some((assets, model)) = media {
+                assets.object_media(model as usize, load);
+            }
         }
         fn update(&mut self, image: u64, links: Links) -> LinkedImage {
             links.commit(image)

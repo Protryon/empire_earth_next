@@ -8,27 +8,15 @@
 
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
-use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_units_mut};
+use crate::units::rec::with_unit;
+use crate::units::step::UnitStep;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
-}
-
-/// Resolves `unit` to its [`crate::ids::UnitId`] once and runs `f` with mutable unit-table access.
-fn with_unit_id_mut<R>(
-    unit: u64,
-    f: impl FnOnce(&mut crate::world::unit::Units, crate::ids::UnitId) -> R,
-) -> Option<R> {
-    with_units_mut(|units| {
-        let id = units.id_of_handle(unit)?;
-        Some(f(units, id))
-    })
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
@@ -38,7 +26,7 @@ pub(crate) fn add_unit_ref(unit: u64) {
 
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
-    with_unit_id_mut(unit, |units, id| units.add_holder(id).map(|_| id)).flatten()
+    UnitStep::live(unit, |mut step| step.retain())
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -54,14 +42,13 @@ pub(crate) fn release_and_read<R>(
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    use super::cu_records::{release, Release};
-    let (id, released) = with_unit_id_mut(unit, |units, id| (id, release(units, id, inspect)))?;
-    match released? {
+    use super::cu_records::Release;
+    match UnitStep::live(unit, |step| step.release(inspect))? {
         Release::Retained(snapshot) => return Some(snapshot),
-        Release::Last { complex: true } => {
-            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, id);
+        Release::Complex(pending) => {
+            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
         }
-        Release::Last { complex: false } => eu_more::last_dereference(&mut Simple, unit),
+        Release::Simple => eu_more::last_dereference(&mut Simple, unit),
     }
     None
 }
@@ -70,11 +57,6 @@ pub(crate) fn release_and_read<R>(
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
-}
-
-/// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
-fn set_arena_holders(unit: u64, value: u32) -> bool {
-    with_unit_id_mut(unit, |units, id| units.set_holders(id, value)).unwrap_or(false)
 }
 
 pub(crate) fn is_complex(unit: u64) -> bool {
@@ -88,11 +70,12 @@ pub(crate) fn class(unit: u64) -> u64 {
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
-    with_unit_id_mut(unit, |units, id| {
+    UnitStep::live(unit, |step| {
+        let Some(id) = step.key else { return false };
+        let units = step.world.units_mut();
         units.mark_dying(id);
         units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
     })
-    .unwrap_or(false)
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
@@ -383,14 +366,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn reference_other(&mut self, _unit: u64, other: u64) {
         unit_reference(other);
     }
-    fn clear_references(&mut self, unit: u64) {
-        set_arena_holders(unit, 0);
-    }
     fn reset_complex(&mut self, unit: u64) {
         crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
-    }
-    fn free_node(&mut self, unit: u64) {
-        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
     }
     fn reset_rts(&mut self, unit: u64) {
         eu_more::Lifecycle::rts_reset(&mut Simple, unit);
@@ -450,10 +427,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
             0
         }
     }
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool {
-        let group = with_player_objects(owner(unit), |o| o.mActiveGroup.cast()).unwrap_or(null_mut());
-        crate::units::group_host::ee_units_group_contains(group, p(other))
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, owner(unit), part);
     }
@@ -478,13 +451,29 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
-    fn disband_effect(&mut self, unit: u64) {
-        // kGraphicEffectDisbandUnitEmitter, kept by its unit
-        unit_effect(unit, graphic_effect(188), true);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+        })??;
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        Some(owner)
     }
-    fn teleport_in_effect(&mut self, _unit: u64, cargo: u64) {
-        // kGraphicEffectCalamityTeleportIn
-        unit_effect(cargo, graphic_effect(180), false);
+
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use super::cu_records::{ClassField, Query};
+        let arrival = super::player_units::UnitQuery::Unit(unit).read(|world, carrier| {
+            (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
+                .then(|| super::uu_cases::Attachment::capture(world, cargo))
+        });
+        if let Some(Some(target)) = arrival {
+            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
@@ -616,8 +605,25 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
-    pub(super) fn selected(&self) -> bool {
-        crate::units::cu_records::Query::Selected.live(self.0) != 0
+    /// Selection uses the selected group of the complex unit, not the
+    /// active group used by the cargo panel.
+    pub(super) fn selected_owner(
+        &self,
+        require_tile: bool,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        super::player_units::UnitQuery::Unit(self.0)
+            .read(|world, unit| {
+                let record = world.units().get_by_handle(unit)?;
+                if require_tile && record.rts.mTileNode.is_none() {
+                    return None;
+                }
+                let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+                if crate::units::rec::player_handle_in(world, record.rts.mPlayer) != local {
+                    return None;
+                }
+                (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+            })
+            .flatten()
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.0)
@@ -648,8 +654,8 @@ impl UnitLife for LiveUnit {
         if activate != 0 {
             crate::app::active_ffi::queue_unit(activate, true)
         }
-        if with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false) && self.current() && self.selected() {
-            crate::units::host_fwd::post_424();
+        if let Some(owner) = self.selected_owner(true) {
+            crate::units::host_fwd::post_424(&owner);
         }
     }
     fn begin_death(&mut self) {
@@ -700,23 +706,20 @@ impl UnitLife for LiveUnit {
         if effect != 0 {
             unit_effect(unit, effect, false)
         }
-        let sound = || {
-            rec::with_read(|t| rec::unit_view(t, unit).and_then(|u| u.stats()).map(|s| s.links().mDeathSound))
-                .unwrap_or_default()
-        };
-        let link = sound();
-        if !link.is_null() {
+        use crate::units::cu_records::RecordQuery;
+        let link = audio::UnitCue::Death.live(unit).handle;
+        if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 p(class(unit)),
                 p(unit),
-                link.as_ptr().cast(),
+                p(link),
                 &mut volume,
                 &mut pan,
                 &mut pitch,
             );
             // Parameter lookup can invoke class behavior, so read the sound again.
-            audio::play(sound().raw() as u64, Playback::Spatial([volume, pan, pitch]));
+            audio::UnitCue::Death.live(unit).play(Playback::Spatial([volume, pan, pitch]));
         }
     }
     fn class(&self) -> (i64, i64) {
@@ -743,9 +746,13 @@ impl UnitLife for LiveUnit {
     }
     fn release_camera(&mut self) {
         for slot in 0..2 {
-            let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
-                camera.release(slot, |id| {
+            // Recheck the next slot after release, which can retire the unit.
+            let selected = super::player_units::UnitQuery::Unit(self.0).read(|world, unit| {
+                let id = world.shared.camera.unit(slot);
+                (world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64 == unit).then(|| world.shared.clone())
+            });
+            if let Some(Some(owner)) = selected {
+                owner.camera.release(slot, |id| {
                     let held = crate::units::ffi::UnitLookup::Live.resolve(id);
                     if held != 0 {
                         unit_dereference(held as u64);

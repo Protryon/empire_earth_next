@@ -85,7 +85,14 @@ pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
     state.camera.take_target_reset();
     state.camera.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
     state.camera.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
-    ee_sim::scenario::world_views::register_camera(ee_sim::scenario::world_views::ScenarioCamera {
+}
+
+/// The camera is unavailable until its game record has been constructed.
+pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+    if fields().is_null() {
+        return None;
+    }
+    Some(ee_sim::scenario::world_views::ScenarioCamera {
         command: scenario_camera,
         mode: || fields_mut().mMode,
         zoom,
@@ -93,7 +100,7 @@ pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
             let count = keys().len() as u32;
             (count, fields_mut().mPathIndex as u32)
         },
-    });
+    })
 }
 
 /// Copies the world's camera record in, runs `body` with [`CameraIoHost`], and copies it back.

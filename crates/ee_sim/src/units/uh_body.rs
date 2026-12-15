@@ -103,8 +103,7 @@ pub trait UnitOrders {
 
 pub trait PlacementServices {
     /// Complete unit readiness and return any sound for the local player.
-    fn finish_placement(&mut self, source: Creation, player: i64) -> u64;
-    fn play_sound(&mut self, sound: u64);
+    fn finish_placement(&mut self, source: Creation, player: i64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
 
@@ -539,10 +538,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         row[3] = coordinate;
     }
     let unit = h.create_at(unit_type, player_id as i32, transform.m);
-    let sound = h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
 }
 
 /// `ee_units_host_hack_create_building` (the cheat's building): at its lower left corner, built; its creation sound
@@ -559,10 +555,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    let sound = h.finish_placement(Creation::Building(unit), player_id);
-    if sound != 0 {
-        h.play_sound(sound);
-    }
+    h.finish_placement(Creation::Building(unit), player_id);
 }
 
 #[cfg(not(test))]

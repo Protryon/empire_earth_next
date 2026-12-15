@@ -83,6 +83,10 @@ fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCom
 /// far, nose along the arc (a meteor straight at its top speed, without gravity).
 pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
     let input = h.launch_arc(obj);
+    launch_projectile(h, obj, input);
+}
+
+pub(super) fn launch_projectile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatArcIn) {
     let arc = combat_arc(h, &input);
     let (start, yaw) = h.launch_origin(obj);
     let flight =
@@ -181,8 +185,12 @@ impl crate::units::step::UnitStep<'_> {
 /// `EEPMMissile::Step0`: boost straight ahead while the flight timer is
 /// positive, then turn toward the drop point before each tile update.
 pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let (tag, target) =
-        if h.begin_flight(obj) > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
+    let time = h.begin_flight(obj);
+    launch_missile(h, obj, time);
+}
+
+pub(super) fn launch_missile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, time: i32) {
+    let (tag, target) = if time > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
     let (input, out) = h.move_missile(obj, target);
     capture(h, tag, &input, &out);
     h.update_tile(obj, &out.matrix);
@@ -230,15 +238,10 @@ impl MotionRates {
 }
 
 /// Group membership can change between decisions. Resolve it once per decision.
-pub(super) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
+pub(crate) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
     let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return MotionRates::default() };
     let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
     MotionRates::from_stats(group, &stats.fields)
-}
-
-#[cfg(not(test))]
-pub(crate) fn unit_rates(unit: u64) -> MotionRates {
-    crate::units::host_fwd::with_world_unit(unit, |w, _, u| rates_in(w, u)).unwrap_or_default()
 }
 
 pub(super) fn turn_input_in(

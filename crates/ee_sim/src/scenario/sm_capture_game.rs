@@ -25,16 +25,23 @@ enum Physics {
     RestoreChecksum(u32),
 }
 trait CaptureRead {
+    fn camera_progress() -> (u32, u32);
     fn physics(query: Physics) -> i64;
 }
 struct Snapshot;
 impl CaptureRead for Snapshot {
+    fn camera_progress() -> (u32, u32) {
+        (0, 0)
+    }
     fn physics(_: Physics) -> i64 {
         unreachable!("serialized manager records do not sample live physics")
     }
 }
 struct Live<G>(PhantomData<G>);
 impl<G: ScenarioGame> CaptureRead for Live<G> {
+    fn camera_progress() -> (u32, u32) {
+        G::camera().map_or((0, 0), |camera| (camera.path_progress)())
+    }
     fn physics(query: Physics) -> i64 {
         i64::from(match query {
             Physics::Seed => G::seed(),
@@ -171,7 +178,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         index
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
-        super::world_views::capture_clock(self.scene.view)
+        super::world_views::capture_clock(self.scene.view, T::camera_progress)
     }
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};

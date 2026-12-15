@@ -22,6 +22,7 @@ use crate::tech::calamity_record::CastTarget;
 pub struct EffectUnit {
     pub id: u32,
     pub(super) complex_handle: u64,
+    pub(super) turns: bool,
     pub hit_points: i32,
     pub damaged: bool,
     pub tile: (i32, i32),
@@ -55,7 +56,7 @@ impl EffectUnit {
         self.complex() && self.hit_points > 0
     }
     pub fn turns(&self) -> bool {
-        self.complex() && crate::scenario::world_views::max_angular_velocity(self.complex_handle) > 0.
+        self.complex() && self.turns
     }
 }
 

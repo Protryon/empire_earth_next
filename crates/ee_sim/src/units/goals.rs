@@ -172,23 +172,67 @@ pub fn unit_queues(unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
     .unwrap_or_default()
 }
 
-/// Runs `f` on `unit`'s owned goal queue `index` inside a short `with_world_mut` borrow.
-/// Callers must NOT call host callbacks or re-enter `with_world` inside `f`.
-pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&mut EeUnitsGoalQueue) -> R) -> Option<R> {
-    crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(f)).flatten()
+/// Only borrow the selected queue for the read. All callbacks run after it.
+pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&EeUnitsGoalQueue) -> R) -> Option<R> {
+    crate::units::rec::with_unit(unit, |u| u.owned_goal_queue(index).map(f)).flatten()
+}
+
+pub(crate) enum TimerUpdate {
+    Restart { delay: i32, now: u32 },
+    Extend { delay: i32, now: u32 },
+}
+
+/// Queue edits resolve the current owner on every operation. Ownership and
+/// destruction callbacks must run after the queue has been released.
+pub(super) enum QueueChange {
+    Insert { index: usize, at: usize, goal: u64 },
+    Empty(usize),
+    Timer { index: usize, update: TimerUpdate },
+    Restore(usize, EeUnitsGoalQueue),
+}
+
+impl RecordUpdate for QueueChange {
+    type Output = Option<u64>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Option<u64> {
+        let index = match &self {
+            Self::Insert { index, .. } | Self::Empty(index) | Self::Timer { index, .. } | Self::Restore(index, _) => {
+                *index
+            }
+        };
+        let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
+        match self {
+            Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
+            Self::Empty(_) => {
+                queue.goals.clear();
+                queue.timer = GoalTimer::default();
+            }
+            Self::Timer { update, .. } => match update {
+                TimerUpdate::Restart { delay, now } => {
+                    queue.reset_timer();
+                    queue.add_time(delay, now);
+                }
+                TimerUpdate::Extend { delay, now } => queue.add_time(delay, now),
+            },
+            Self::Restore(_, loaded) => *queue = loaded,
+        }
+        Some(queue.unit)
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn change_timer(unit: u64, index: usize, update: TimerUpdate) {
+    QueueChange::Timer { index, update }.commit(unit);
+}
+
+#[cfg(test)]
+pub(super) fn fixture_queue<R>(unit: u64, index: usize, edit: impl FnOnce(&mut EeUnitsGoalQueue) -> R) -> Option<R> {
+    crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(edit)).flatten()
 }
 
 /// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
 #[cfg(not(test))]
 pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
-    let Some(owner) = with_queue(unit, index, |q| {
-        if at < q.goals.len() {
-            q.goals.insert(at, goal);
-        } else {
-            q.goals.push(goal);
-        }
-        q.unit
-    }) else {
+    let Some(owner) = (QueueChange::Insert { index, at, goal }).commit(unit) else {
         return;
     };
     Goals.set_owner(goal, owner);
@@ -224,10 +268,7 @@ fn clear_unit_queue(unit: u64, index: usize, w: &mut dyn GoalWorld) {
             w.delete(goal);
         }
     }
-    with_queue(unit, index, |q| {
-        q.goals.clear();
-        q.timer = GoalTimer::default();
-    });
+    QueueChange::Empty(index).commit(unit);
 }
 
 /// Clears goal queue `index` on `unit` (`Clear()`).
@@ -594,7 +635,7 @@ impl RecordUpdate for QueueVisit {
             Front {
                 goal,
                 automatic: record.is_some_and(automatic_location),
-                suits: goal_obj::GoalCall::from_record(goal, GoalAction::Suits, record),
+                suits: goal_obj::GoalCall::from_record(world.goals().service, goal, GoalAction::Suits, record),
             }
         };
         if let QueueCheck::Relink(links) = check {
@@ -606,7 +647,8 @@ impl RecordUpdate for QueueVisit {
         let Some(&goal) = q.goals.first() else { return Some(None) };
         if matches!(check, QueueCheck::Keep) {
             let action = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), goal_obj::has_host());
+            let bound = world.goals().service.is_some();
+            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), bound);
             return Some(None);
         }
         let mut front = candidate(world, goal);
@@ -686,10 +728,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             front = next;
         }
     }
-    if let Some(owner) = with_queue(unit, index, |q| {
-        q.goals.insert(0, goal);
-        q.unit
-    }) {
+    if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit(unit) {
         w.set_owner(goal, owner);
     }
     update_links(unit, LinkUpdate::Install { goal, main: index == 0 });
@@ -720,10 +759,7 @@ pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
 /// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
 #[cfg(not(test))]
 pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
-    let Some(owner) = with_queue(unit, index as usize, |q| {
-        q.goals.push(goal);
-        q.unit
-    }) else {
+    let Some(owner) = (QueueChange::Insert { index: index as usize, at: usize::MAX, goal }).commit(unit) else {
         return;
     };
     goal_obj::invoke(goal, GoalAction::SetOwner, (owner, 0));
@@ -797,6 +833,27 @@ mod tests {
         fn delete(&mut self, goal: u64) {
             self.log.push(format!("delete {goal}"));
         }
+    }
+
+    #[test]
+    fn queue_changes_retain_owner_and_distinguish_timer_reset_from_extension() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
+        assert_eq!(QueueChange::Restore(0, queue(7, &[8])).apply(&mut world, unit), Some(7));
+        for (at, goal) in [(0, 6), (usize::MAX, 9)] {
+            assert_eq!((QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit), Some(7));
+        }
+        for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
+            let update = if reset { TimerUpdate::Restart { delay, now } } else { TimerUpdate::Extend { delay, now } };
+            QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
+            let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
+            assert_eq!(current.time_left(now), remaining);
+            assert_eq!(current.goals, [6, 8, 9]);
+        }
+        assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);
+        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(7));
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(7, &[])));
     }
 
     fn queue(unit: u64, goals: &[u64]) -> EeUnitsGoalQueue {
@@ -973,7 +1030,7 @@ mod tests {
             fn delete(&mut self, goal: u64) {
                 assert!(crate::units::rec::with_unit(self.unit, |u| u.complex.mActiveGoal.is_none()).unwrap());
                 self.deleted.push(goal);
-                with_queue(self.unit, 0, |q| {
+                fixture_queue(self.unit, 0, |q| {
                     assert_eq!(q.goal(0), Some(goal));
                     if self.deleted.len() == 1 {
                         q.goals.insert(1, 0);
@@ -1007,7 +1064,7 @@ mod tests {
             }
             fn delete(&mut self, goal: u64) {
                 assert_eq!(goal, crate::ids::GoalId::from_parts(17, 1).to_raw());
-                with_queue(self.0, 0, |q| q.goals.clear()).unwrap();
+                fixture_queue(self.0, 0, |q| q.goals.clear()).unwrap();
             }
         }
         let unit = crate::world::game_hooks::with_world_mut(|w| {

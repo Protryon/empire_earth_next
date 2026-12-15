@@ -13,9 +13,7 @@ use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::with_unit_and_class;
-use crate::units::pm::{
-    EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
-};
+use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::with_unit_class;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -56,12 +54,8 @@ fn goal_point(goal: u64, action: GoalAction) -> Ge3DPoint {
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(obj: u64) -> i32 {
-    crate::world::game_hooks::shared().graphics.turret_count(model_of(obj)) as i32
-}
-
-/// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
-fn model_of(obj: u64) -> u64 {
-    crate::units::host_fwd::unit_model(obj)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.turret_count(model.handle) as i32
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
@@ -69,8 +63,8 @@ pub fn has_swim_animation(obj: u64) -> bool {
     if !Game.can_move_on_terrain(obj, 1) {
         return false;
     }
-    let model = model_of(obj);
-    crate::units::rec::with_graphic_fields(model, |g| g.mFrameCounts[2] > 1).unwrap_or(false)
+    let model = crate::units::host_fwd::unit_model_state(obj);
+    model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
 }
 
 /// `kTerrainDeepWater`
@@ -144,40 +138,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// The game's host: the C++ functions.
 pub struct Game;
 
-/// Read the game clock alongside the unit and collision period. The layout
-/// and clock are shared records, independent of the unit arena.
-fn game_tick(world: &crate::World) -> EeUnitsPmTick {
-    let mut out = EeUnitsPmTick::default();
-    if let Some(view) = crate::world::WorldView::from_world(world) {
-        if let Some(p) = view.physics() {
-            let p = p.get();
-            out.tick_seconds = p.mTickSeconds;
-            out.ticks_per_second = p.mTicksPerGameSecond;
-            out.tick_time = p.mTickTime;
-            out.game_time = p.mGameTime;
-        }
-        out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
-    }
-    out.collision_period = world.collision_period;
-    out.height_epsilon = HEIGHT_EPSILON;
-    out
-}
-
-/// Resolve the caller's selected class independently of the unit's own
-/// class. The model, clock and the step inputs belong to one simulation read.
-pub(super) fn tick_snapshot(step: Option<(u64, u64)>) -> (EeUnitsPmTick, Option<(Kind, StepInputs)>) {
-    let (mut out, inputs) = crate::world::game_hooks::with_world(|world| {
-        let inputs = step.and_then(|(class, unit)| StepInputs::for_class(world, class, unit));
-        (game_tick(world), inputs)
-    });
-    out.trample_min = pm_flight::trample_min();
-    (out, inputs)
-}
-
 impl PmHost for Game {
-    fn tick(&mut self) -> EeUnitsPmTick {
-        tick_snapshot(None).0
-    }
     fn random(&mut self) -> f32 {
         physics_random()
     }
@@ -194,7 +155,14 @@ impl PmHost for Game {
         crate::units::rec::with_unit(obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
         read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
@@ -294,26 +262,8 @@ impl PmHost for Game {
             }
         });
     }
-    fn max_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.max
-    }
-    fn acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.accel
-    }
-    fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.inverse_accel
-    }
-    fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.accel
-    }
-    fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.max
-    }
-    fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.inverse_accel
-    }
-    fn turn_rates(&mut self, obj: u64) -> crate::units::pm::Rates {
-        pm_flight::unit_rates(obj).angular
+    fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
+        with_unit_and_class(obj, crate::units::pm::MotionSample::read).unwrap_or_default()
     }
     fn steady_turn_inputs(&mut self, obj: u64) -> crate::units::pm::SteadyTurnInputs {
         with_unit(obj, |u| {
@@ -377,8 +327,8 @@ impl PmHost for Game {
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = model_of(obj);
-        crate::units::rec::with_graphic_fields(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
+        let model = crate::units::host_fwd::unit_model_state(obj);
+        model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
@@ -672,21 +622,30 @@ impl PmHost for Game {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(obj, p)
     }
-    fn land_ripple(&mut self, p: Ge3DPoint) {
-        let graphic_effect = crate::units::host_fwd::graphic_effect(GRAPHIC_EFFECT_LAND_RIPPLE);
-        effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        let (previous, placement) = super::player_units::UnitQuery::Unit(obj)
+            .read(|world, handle| {
+                let flag = crate::units::rec::unit_in(world, handle).is_some_and(|u| u.complex.mHasArrived);
+                (flag, ripple.map(|at| (at, world.shared.graphic_effects.clone())))
+            })
+            .expect("physics step on a registered game");
+        if previous != arrived {
+            super::rec::write_complex(obj, |u| u.mHasArrived = arrived);
+        }
+        if let Some((at, catalog)) = placement {
+            let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+            effects().create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+        }
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.map_or(-1, |n| n as i32)
     }
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
         let m = crate::units::host_fwd::unit_model_state(carrier);
-        let part =
-            crate::world::game_hooks::shared().graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
         let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
         let Some((mut location, scale, frame)) = with_unit_and_class(carrier, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
@@ -696,7 +655,7 @@ impl PmHost for Game {
             return Ge3DPoint::default();
         };
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset())
+        location.apply_point(m.assets.models.tag_chain(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::live(obj, |step| step.orient_on_deck(orientation));
@@ -742,7 +701,7 @@ impl FlightHost for Game {
         with_unit_and_class(obj, |world, u, class| EeCombatFlightIn {
             location: flat(&u.physical_model.location),
             gravity: class.map_or(0., |c| c.fields.mAcceleration),
-            step: game_tick(world).tick_seconds,
+            step: EeUnitsPmTick::from_world(world).tick_seconds,
             speed: u.complex.mVelocity,
             ..Default::default()
         })
@@ -754,7 +713,7 @@ impl FlightHost for Game {
         target: Option<[f32; 3]>,
     ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
         crate::units::step::UnitStep::live(obj, |step| {
-            let seconds = game_tick(step.world).tick_seconds;
+            let seconds = EeUnitsPmTick::from_world(step.world).tick_seconds;
             step.move_missile(seconds, target)
         })
     }
@@ -783,6 +742,3 @@ impl FlightHost for Game {
         r.commit();
     }
 }
-
-/// `kHeightEpsilon` (ee/EEGlobalConstants.h)
-const HEIGHT_EPSILON: f32 = 0.01;

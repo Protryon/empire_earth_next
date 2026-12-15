@@ -343,13 +343,12 @@ pub(crate) mod game {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let Some((tx, ty, pid)) = crate::units::unit_geom::with_unit(created, |u| {
+            let Some((tx, ty, pid, records)) = crate::units::unit_geom::geometry(created, |world, u| {
                 let (x, y) = u.tile_xy();
-                (x, y, u.player().map_or(0, |p| p.id()))
+                Some((x, y, u.player_in(world).map_or(0, |p| p.id()), world.shared.areas.clone()))
             }) else {
                 return;
             };
-            let records = crate::world::game_hooks::area_records();
             let effect = crate::ids::AreaEffectHandle::opt_raw(records.find(
                 crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
                 ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
@@ -364,9 +363,10 @@ pub(crate) mod game {
             use crate::units::audio::{self, Playback};
             let current = crate::units::cu_view::current_player().unwrap_or(0);
             if rec::unit_player_handle(producer) == current {
-                let sound = rec::with_unit_upgrade(created, |up| up.links.mCreationSound.raw()).unwrap_or_default();
-                if sound != 0 {
-                    audio::play(sound as u64, Playback::DefaultVolume);
+                use crate::units::cu_records::RecordQuery;
+                let cue = audio::UnitCue::Creation.live(created);
+                if cue.handle != 0 {
+                    cue.play(Playback::DefaultVolume);
                 }
             }
         }

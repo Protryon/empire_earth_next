@@ -51,6 +51,7 @@ struct World {
     trampled: Vec<(u64, u64)>,
     gate_walk: Option<(u64, Vec<u64>)>,
     routed: Vec<u64>,
+    ripples: Vec<(bool, Ge3DPoint)>,
     tick: EeUnitsPmTick,
 }
 
@@ -133,9 +134,6 @@ impl World {
 }
 
 impl PmHost for World {
-    fn tick(&mut self) -> EeUnitsPmTick {
-        self.tick
-    }
     fn random(&mut self) -> f32 {
         self.draws += 1;
         self.randoms.remove(0)
@@ -212,23 +210,25 @@ impl PmHost for World {
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
         self.u(obj).orientation = o;
     }
-    fn max_velocity(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.max_velocity
-    }
-    fn acceleration(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.acceleration
-    }
-    fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        1.0 / self.u(obj).stats.acceleration
-    }
-    fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.angular_acceleration
-    }
-    fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        self.u(obj).stats.max_angular_velocity
-    }
-    fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        1.0 / self.u(obj).stats.angular_acceleration
+    fn motion(&mut self, obj: u64) -> MotionSample {
+        let u = self.u(obj);
+        MotionSample {
+            speed: u.cx.mVelocity,
+            linear: Rates {
+                max: u.stats.max_velocity,
+                accel: u.stats.acceleration,
+                inverse_accel: 1. / u.stats.acceleration,
+            },
+            angular: Rates {
+                max: u.stats.max_angular_velocity,
+                accel: u.stats.angular_acceleration,
+                inverse_accel: 1. / u.stats.angular_acceleration,
+            },
+            pitches: u.class.pitches_with_terrain != 0,
+            rolls: u.class.rolls_with_terrain != 0,
+            max_roll: u.class.max_roll,
+            slope_penalty: u.class.slope_penalty,
+        }
     }
     fn waypoint_count(&mut self, obj: u64) -> i32 {
         self.u(obj).waypoints.len() as i32
@@ -432,7 +432,12 @@ impl PmHost for World {
     fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn land_ripple(&mut self, _p: Ge3DPoint) {}
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        self.u(obj).cx.mHasArrived = arrived;
+        if let Some(at) = ripple {
+            self.ripples.push((arrived, at));
+        }
+    }
     fn home_base(&mut self, obj: u64) -> HomeBase {
         let carrier = self.u(obj).home;
         if carrier == 0 {
@@ -536,6 +541,29 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
 }
 
 #[test]
+fn only_step_zero_captures_flight_contact_before_dispatch() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.collision_period = 7;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.physical_model.location.m[0][3] = 4.;
+    u.complex.mFlightTime = 123;
+    let (id, handle) = world.units_mut().insert(u, false);
+    let step = UnitStep::new(&mut world, handle, false);
+    let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Projectile, 2) else { panic!("unexpected launch") };
+    assert_eq!(tick.collision_period, 7);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
+    let StepStart::Projectile(arc) = start else { panic!("expected launch") };
+    assert_eq!(arc.flight_time_ms, 123);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 4.);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 5.;
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Missile, 0);
+    assert!(matches!(start, StepStart::Missile(123)));
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 5.);
+}
+
+#[test]
 fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     use crate::units::pm_flight::{speed_input_in, turn_input_in};
     let mut world = crate::World::new();
@@ -552,6 +580,17 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     class.fields.mFacingOffset = 0.5;
     unit.waypoints = Some(Box::default());
     unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
+    let motion = MotionSample::read(&world, &unit, Some(&class));
+    assert_eq!((motion.speed, motion.angular.max, motion.linear.accel), (2., 1.5, 1.25));
+    let group = world.groups_mut().alloc(Default::default());
+    unit.complex.mActiveGroup = Some(group);
+    let fields = &mut world.groups_mut().get_mut(group).unwrap().fields;
+    fields.mMovesTogether = true;
+    fields.mAcceleration = 3.;
+    fields.mInverseAcceleration = 0.33;
+    let grouped = MotionSample::read(&world, &unit, Some(&class));
+    assert_eq!((grouped.linear.accel, grouped.linear.inverse_accel), (3., 0.33));
+    world.groups_mut().remove(group);
     let first = speed_input_in(&world, &unit, Some(&class), false);
     assert_eq!((first.speed, first.accel, first.slope_penalty), (2., 1.25, 0.25));
     assert_eq!((first.waypoints, first.path_length), (1, 0.));
@@ -742,6 +781,23 @@ fn the_bank_follows_the_turn_rate_beyond_a_tenth() {
     // the helicopter rolls only when its class does; the others never
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Helicopter, view, 1.0), 0.0);
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Land, view, 1.0), 0.0);
+}
+
+#[test]
+fn sea_animal_dives_emit_once_at_the_surface_after_arrival() {
+    let mut w = World::new();
+    let obj = w.add(at(3., 3., 0.01, 0.), 1.);
+    let u = w.u(obj);
+    u.arrived_within = 0.1;
+    u.waypoints.push(Ge3DPoint { x: 3., y: 3., z: -0.01 });
+    let view = w.view_of(obj);
+    for _ in 0..2 {
+        step0(&mut w.ctx(), Kind::SeaAnimal, view);
+    }
+    assert_eq!(w.ripples.len(), 1);
+    let (arrived, position) = w.ripples[0];
+    assert!(arrived);
+    assert_eq!(position.z, 0.);
 }
 
 #[test]

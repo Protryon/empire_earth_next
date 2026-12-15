@@ -224,10 +224,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// Recheck the reciprocal stance after sight and selection notifications.
-    fn change_stance(&mut self, ids: [u32; 2], other: u64, stance: u32, map: bool) -> Option<TeamChange> {
+    fn change_stance(
+        &mut self,
+        ids: [u32; 2],
+        other: u64,
+        stance: u32,
+        map: bool,
+        redraw: impl FnOnce(&mut H),
+    ) -> Option<TeamChange> {
         let [a, b] = ids;
         let allied = self.stance(b as usize) == 0;
-        self.set_diplomatic_stance(other, stance, map);
+        self.set_diplomatic_stance(other, stance, map, redraw);
         if allied == (stance == 0) || self.h.diplomacy().view(other, a as usize).stance != 0 {
             return None;
         }
@@ -235,7 +242,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
-    pub fn set_diplomatic_stance(&mut self, other: u64, stance: u32, map: bool) {
+    fn set_diplomatic_stance(&mut self, other: u64, stance: u32, map: bool, redraw: impl FnOnce(&mut H)) {
         let me = self.h.diplomacy().view(0, 0);
         let o = self.h.diplomacy().view(other, me.id);
         if self.stance(o.id) == stance {
@@ -286,7 +293,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.set_stance(o.id, stance);
         self.h.share_bonus(true);
         self.h.share_bonus(false);
-        self.h.redraw_minimap();
+        redraw(self.h);
     }
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
@@ -310,16 +317,28 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 }
 
-/// World diplomacy updates teams only after the player's sight and stance changes finish.
-pub fn set_world_stance(ids: [u32; 2], players: [u64; 2], stance: u32, map: bool) {
-    let refs = crate::units::player::refs_of(players[0]).expect("live player");
-    if let Some(change) = with_ref(&refs, |player| player.change_stance(ids, players[1], stance, map)) {
-        crate::app::teams_ffi::change(change);
+/// A synchronous diplomacy order from the game, a script or a scenario.
+/// The minimap must be redrawn before checking the reciprocal stance.
+pub struct WorldStance {
+    pub ids: [u32; 2],
+    pub players: [u64; 2],
+    pub stance: u32,
+    pub map: bool,
+}
+
+impl WorldStance {
+    pub fn apply(self, redraw: impl FnOnce()) {
+        let Self { ids, players, stance, map } = self;
+        let refs = crate::units::player::refs_of(players[0]).expect("live player");
+        if let Some(change) = with_ref(&refs, |player| player.change_stance(ids, players[1], stance, map, |_| redraw()))
+        {
+            crate::app::teams_ffi::change(change);
+        }
     }
 }
 
-pub fn set_stance(refs: &EeUnitsPlayerRefs, other: u64, stance: u32, map: bool) {
-    with_ref(refs, |p| p.set_diplomatic_stance(other, stance, map))
+pub fn set_stance(refs: &EeUnitsPlayerRefs, other: u64, stance: u32, map: bool, redraw: impl FnOnce()) {
+    with_ref(refs, |p| p.set_diplomatic_stance(other, stance, map, |_| redraw()))
 }
 
 pub fn set_shared_los(refs: &EeUnitsPlayerRefs, enabled: bool) {

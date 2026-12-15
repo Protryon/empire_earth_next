@@ -394,8 +394,8 @@ impl UcHost for Mock {
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }
-    fn unit_sound(&self, _: u64) -> Option<crate::ids::SoundInstanceHandle> {
-        None
+    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+        Default::default()
     }
     fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
         [0; 2]
@@ -638,11 +638,11 @@ impl UcHost for Mock {
     fn place_death_class(&mut self, class: u64, unit: u64) {
         self.death_calls.push((class, unit));
     }
-    fn death_sound(&mut self, _: u64) -> u64 {
-        self.death_audio
+    fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
+        crate::units::audio::Cue::mock(self.death_audio)
     }
-    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
-        self.sounds_played.push((sound, parameters));
+    fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
+        self.sounds_played.push((sound.handle, parameters));
     }
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);

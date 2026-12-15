@@ -33,7 +33,8 @@ impl Rec {
     }
 }
 impl SaveView for Rec {
-    fn save_record(&self, d: u64) -> SaveRecord {
+    type Tail = crate::units::obj_fields::EeUnitsComplexDopFields;
+    fn save_record(&self, d: u64) -> SaveRecord<Self::Tail> {
         let image = self.image(d);
         SaveRecord {
             ids: self.valid_id.map(|id| (id, self.viewer(image.player).id as u32)),
@@ -95,7 +96,7 @@ impl DmHost for Rec {
         self.log.push(Link(t, d))
     }
     fn dispose(&mut self, d: u64) {
-        clear(self, d);
+        clear(self, d, |_| ());
         self.log.push(Dispose(d))
     }
 }
@@ -147,15 +148,16 @@ const RESET: Links = Links { unit: Some(0), player: Some(0), tile: Some(0) };
 fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
     let mut r = Rec::default();
     r.image.unit = 0x200;
-    clear(&mut r, D);
+    let (retained, _) = clear(&mut r, D, |source| (source.image.unit, source.log.len()));
+    assert_eq!(retained, (0x200, 0));
     assert_eq!(r.log, [Media(0x200, false), Release(0x200), Change(RESET)]);
     r.log.clear();
     r.image.unit = 0x200;
     r.image.complex = true;
-    clear(&mut r, D);
+    clear(&mut r, D, |_| ());
     assert_eq!(r.log, [Release(0x200), Change(RESET)]);
     r.log.clear();
-    clear(&mut r, D);
+    clear(&mut r, D, |_| ());
     assert_eq!(r.log, [Change(RESET)]);
 }
 #[test]
@@ -272,7 +274,7 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     assert_eq!(status, 5);
     assert_eq!(after.unit, 17);
     assert!(after.complex.is_some());
-    assert!(clear(&mut r, D).unwrap().is_null());
+    assert!(clear(&mut r, D, |_| ()).1.unwrap().is_null());
     r.image.complex = false;
-    assert!(clear(&mut r, D).is_none());
+    assert!(clear(&mut r, D, |_| ()).1.is_none());
 }

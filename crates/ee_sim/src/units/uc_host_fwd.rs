@@ -118,7 +118,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i32 {
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
     base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
-    let cam = crate::units::uu_host::sound_camera(None).unwrap_or_default();
+    let cam = crate::units::uu_host::sound_camera(None).map(|(position, _)| position).unwrap_or_default();
     use crate::units::rec::{self, UnitKey};
     let (loc, vel) = rec::with_unit(UnitKey::ComplexOf(unit), |u| (u.physical_model.location.m, u.complex.mVelocity))
         .unwrap_or_default();

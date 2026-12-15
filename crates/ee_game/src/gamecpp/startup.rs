@@ -1448,7 +1448,7 @@ pub fn ee_gamecpp_startup_game_pools() {
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
 pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) -> ee_sim::rmap::object::GeneratorCatalog {
-    let generators = ee_sim::rmap::object::discover_generators();
+    let generators = super::rmap_host::discover_generators();
     super::options::set_defaults(super::records::lobby_options_ptr() as *mut c_void, &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::set_defaults(world as *mut c_void, &generators);

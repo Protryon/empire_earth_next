@@ -134,7 +134,10 @@ impl UcHost for Mock {
     fn sound_active(&self, _: u64) -> bool {
         self.playing.is_some()
     }
-    fn playing_sample(&mut self, _: u64) -> u32 {
+    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+        Default::default()
+    }
+    fn playing_sample(&mut self, _: &crate::units::audio::UnitAudio) -> u32 {
         self.audio_samples += 1;
         self.playing.unwrap()
     }
@@ -145,7 +148,7 @@ impl UcHost for Mock {
     fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
         [70, 80]
     }
-    fn sample_id(&self, sound: u64) -> u32 {
+    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: u64) -> u32 {
         if sound == 80 {
             9
         } else {
@@ -535,7 +538,9 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     for edit in [UnitEdit::ResourceFrom(source), UnitEdit::RaiseToCruise(source), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
+    EditTarget::Direct(handle).edit(&mut world, UnitEdit::LaunchYaw(-0.0)).unwrap();
     let u = world.units().get(id).unwrap();
+    assert_eq!(u.complex.mLaunchYaw.to_bits(), (-0.0_f32).to_bits());
     assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
     assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;
@@ -645,4 +650,50 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
     u.unit.mHitPoints = 0;
     assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+}
+
+#[test]
+fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
+    let editor_id = 0xe500_0023;
+    let session = |effect| {
+        let mut world = crate::World::new();
+        let mut linked = Box::new(crate::world::Unit::new(true));
+        linked.complex.mFireEffect.mValue = effect;
+        let (part, _) = world.units_mut().insert(linked, false);
+        let mut parent = Box::new(crate::world::Unit::new(false));
+        parent.unit.mComplexUnit = Some(part);
+        let (_, handle) = world.units_mut().insert(parent, false);
+        world.unit_ids.register(editor_id, handle as usize);
+        (world, part)
+    };
+    let (old, old_part) = session(7);
+    let (mut live, live_part) = session(11);
+    EditTarget::EditorUnit(editor_id).edit(&mut live, UnitEdit::FireEffect(21)).unwrap();
+    assert_eq!(live.units().get(live_part).unwrap().complex.mFireEffect.mValue, 21);
+    assert_eq!(old.units().get(old_part).unwrap().complex.mFireEffect.mValue, 7);
+}
+
+#[test]
+fn goal_edits_keep_optional_slots_and_signed_counter_wraps() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let record = world.units_mut().get_mut(id).unwrap();
+    record.unit.mResourceAmount = 7;
+    record.complex.mNumBuilders = i32::MAX;
+    for edit in [
+        UnitEdit::Formation { slot: Some(12), rank: 3 },
+        UnitEdit::Formation { slot: None, rank: -1 },
+        UnitEdit::BuilderDelta(1),
+        UnitEdit::EmptyLoad(91),
+        UnitEdit::SpecialAttack(true),
+        UnitEdit::SearchTimer(-1),
+    ] {
+        EditTarget::Direct(unit).edit(&mut world, edit).unwrap();
+    }
+    let record = world.units().get(id).unwrap();
+    assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
+    assert_eq!(record.complex.mNumBuilders, i32::MIN);
+    assert_eq!((record.unit.mResourceType, record.unit.mResourceAmount), (91, 0));
+    assert!(record.complex.mIsSpecialAttack);
+    assert_eq!(record.complex.mTargetSearchTimer, -1);
 }

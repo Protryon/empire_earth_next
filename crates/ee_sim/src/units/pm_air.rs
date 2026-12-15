@@ -38,8 +38,8 @@ pub(crate) fn displayed_dive(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, cap: f32) ->
 
 /// `EEPMAirplane::ComputeRoll` (`EEPMSeaAnimal`'s the same body): the bank for the turn rate up to the class's
 /// maximum roll, none below 10% of the stats' top turn rate.
-pub(crate) fn bank_for_turn(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let mut ratio = v / c.h.stats(u.obj).max_angular_velocity;
+pub(crate) fn bank_for_turn(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
+    let mut ratio = v / h.stats(u.obj).max_angular_velocity;
     if v < 0.0 {
         ratio = ratio + 0.100_000_024;
         if ratio > 0.0 {
@@ -51,13 +51,14 @@ pub(crate) fn bank_for_turn(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
             ratio = 0.0;
         }
     }
-    (ratio * 1.111_111_2) * c.h.class(u.obj).max_roll
+    (ratio * 1.111_111_2) * h.class(u.obj).max_roll
 }
 
 /// `EEPMHelicopter::ComputePitch`: the pitch scaled by the share of top speed (0 when the class does not pitch).
 pub(crate) fn heli_compute_pitch(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let ratio = rd!(c, u, mVelocity) / c.h.max_velocity(u.obj);
-    if c.h.class(u.obj).pitches_with_terrain != 0 {
+    let sample = c.h.motion(u.obj);
+    let ratio = sample.speed / sample.linear.max;
+    if sample.pitches {
         ratio * v
     } else {
         0.0
@@ -66,25 +67,25 @@ pub(crate) fn heli_compute_pitch(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
 
 /// `EEPMHelicopter::ComputeRoll`: as the airplane's over the unit's (its group's) top turn rate, 0 when the class
 /// does not roll.
-pub(crate) fn heli_compute_roll(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let class = c.h.class(u.obj);
-    if class.rolls_with_terrain == 0 {
+pub(crate) fn heli_compute_roll(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
+    let sample = h.motion(u.obj);
+    if !sample.rolls {
         return 0.0;
     }
     let ratio = if v < 0.0 {
-        let mut r = v / c.h.max_angular_velocity(u.obj) + 0.100_000_024;
+        let mut r = v / sample.angular.max + 0.100_000_024;
         if r > 0.0 {
             r = 0.0;
         }
         r
     } else {
-        let mut r = v / c.h.max_angular_velocity(u.obj) - 0.100_000_024;
+        let mut r = v / sample.angular.max - 0.100_000_024;
         if r < 0.0 {
             r = 0.0;
         }
         r
     };
-    (ratio * 1.111_111_2) * class.max_roll
+    (ratio * 1.111_111_2) * sample.max_roll
 }
 
 /// `EEPMHelicopter::ClipStep`: a move onto a tile the unit cannot enter or an edge tile undone
@@ -209,8 +210,9 @@ pub(crate) fn heli_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     remove_bob(c, k, u);
     let mut t = c.h.location(u.obj);
     let mut l = position(&t);
-    let speed = rd!(c, u, mVelocity);
-    let brake = c.h.acceleration(u.obj);
+    let sample = c.h.motion(u.obj);
+    let speed = sample.speed;
+    let brake = sample.linear.accel;
     let step = c.t.tick_seconds;
     let height = rd!(c, u, mHeight);
     let o = c.h.orientation(u.obj);
@@ -273,8 +275,9 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let stats = c.h.stats(u.obj);
     let mut max_rate = stats.max_angular_velocity;
     let accel = stats.angular_acceleration;
-    let brake = c.h.acceleration(u.obj);
-    let mut speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let mut speed = sample.speed;
     let rate = c.h.angular_velocity(u.obj);
     let mut yaw_rate = rate.yaw;
     let mut pitch_rate = rate.pitch;
@@ -318,7 +321,7 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         let r = forward(&t);
         let course = rotation(um_arctan2(-r.x, r.y), pitch_rate, 0.0);
         speed = brake * step + speed;
-        let max = c.h.max_velocity(u.obj);
+        let max = c.h.motion(u.obj).linear.max;
         if max < speed {
             speed = max;
         }
@@ -386,8 +389,9 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         ypr(&mut t, yaw, 0.0, 0.0);
     } else {
         let mut l = position(&t);
-        let brake = c.h.acceleration(u.obj);
-        let mut speed = rd!(c, u, mVelocity);
+        let sample = c.h.motion(u.obj);
+        let brake = sample.linear.accel;
+        let mut speed = sample.speed;
         let step = c.t.tick_seconds;
         let (yaw_rate, yaw) = spin_down(c, u);
         let current = c.h.orientation(u.obj).pitch;
@@ -398,7 +402,7 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         if speed < 0.0 {
             speed = 0.0;
         }
-        let max = c.h.max_velocity(u.obj);
+        let max = c.h.motion(u.obj).linear.max;
         if max < speed {
             speed = max;
         }
@@ -685,8 +689,9 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let stats = c.h.stats(u.obj);
     let mut max_rate = stats.max_angular_velocity;
     let mut accel = stats.angular_acceleration;
-    let brake = c.h.acceleration(u.obj);
-    let mut speed = rd!(c, u, mVelocity);
+    let sample = c.h.motion(u.obj);
+    let brake = sample.linear.accel;
+    let mut speed = sample.speed;
     let rate = c.h.angular_velocity(u.obj);
     let mut roll_rate = rate.roll;
     let mut pitch_rate = rate.pitch;
@@ -804,12 +809,13 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let new_heading = yaw_rate * step + current;
     let mut turn = rotation(new_heading, 0.0, rd!(c, u, mRoll));
-    let speed = if rd!(c, u, mVelocity) > 0.0 {
-        let mut s = rd!(c, u, mVelocity) - c.h.acceleration(u.obj) * step;
+    let sample = c.h.motion(u.obj);
+    let speed = if sample.speed > 0.0 {
+        let mut s = sample.speed - sample.linear.accel * step;
         if s < 0.0 {
             s = 0.0;
         }
-        let max = c.h.max_velocity(u.obj);
+        let max = sample.linear.max;
         if max < s {
             s = max;
         }

@@ -4,6 +4,7 @@
 #![cfg(not(test))]
 
 use crate::units::cu_body::game::Game;
+use crate::units::cu_records::RecordQuery;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
@@ -12,7 +13,7 @@ use crate::units::rec::with_unit;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
-use crate::units::unit_save_views::{self as views, Collection};
+use crate::units::unit_save_views::{self as views, Collection, RetainedLink};
 use crate::world::view::UnitView;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::math::types::GeTransformation;
@@ -47,7 +48,11 @@ pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: i32, major: u32, min
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let r = if load { load_with(&mut ctx, u, depth, &input) } else { save_unit(&mut ctx, u, depth, &input) };
+    let r = if load {
+        load_with(&mut ctx, &mut super::eu_more::Game, u, depth, &input)
+    } else {
+        save_unit(&mut ctx, u, depth, &input)
+    };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::Goals);
     }
@@ -60,30 +65,119 @@ impl SaveIo for Context {
     }
 }
 
-impl Context {
-    fn project<T>(&self, read: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<T>) -> Option<T> {
-        crate::world::game_hooks::with_world(|w| read(w, &UnitView::from_world_handle(w, self.unit)?))
-    }
-    fn collection(&mut self, collection: Collection) -> i32 {
-        let saved = self.project(|w, u| views::section(w, u, collection));
-        saved.map_or(0, |s| s.write(self))
+// Primitive writes and host calls can separate two queries. Resolve each
+// linked generation against the same owner as the source unit for that query.
+impl RecordQuery for Collection {
+    type Value = Option<views::Section>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        views::section(world, &UnitView::from_world_handle(world, unit)?, self)
     }
 }
+impl RecordQuery for SavedId {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        views::saved_id(world, &UnitView::from_world_handle(world, unit)?, self)
+    }
+}
+impl RecordQuery for Maximum {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        views::maximum(world, &UnitView::from_world_handle(world, unit)?, self)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SavedFloat {
+    Scale,
+    Contact(usize),
+}
+impl RecordQuery for SavedFloat {
+    type Value = Option<f32>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = UnitView::from_world_handle(world, unit)?;
+        u.is_complex().then(|| match self {
+            Self::Scale => u.model_scale_in(world),
+            Self::Contact(axis) => u.contact_location()[axis],
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CollisionTile;
+impl RecordQuery for CollisionTile {
+    type Value = Option<(i64, i64)>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = UnitView::from_world_handle(world, unit)?;
+        u.is_complex().then(|| u.collision_tile())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CountCitizens;
+impl RecordQuery for CountCitizens {
+    type Value = Option<dop_save::CitizenCount>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = world.units().get_by_handle(unit)?;
+        Some(dop_save::citizen_count(world, &u.complex.mCitizenBuildQueue))
+    }
+}
+#[derive(Clone, Copy)]
+struct CitizenAt(usize);
+impl RecordQuery for CitizenAt {
+    type Value = Option<u32>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = world.units().get_by_handle(unit)?;
+        dop_save::citizen_id(world, u.complex.mCitizenBuildQueue[self.0])
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ResumeAction(u32);
+impl RecordQuery for ResumeAction {
+    type Value = Option<i64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let u = UnitView::from_world_handle(world, unit)?;
+        let class = u.class_in(world)?;
+        saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
+    }
+}
+impl RecordQuery for RetainedLink {
+    type Value = Option<u64>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        self.retained_in(world, unit)
+    }
+}
+
+impl Context {
+    fn collection(&mut self, collection: Collection) -> i32 {
+        collection.live(self.unit).map_or(0, |s| s.write(self))
+    }
+    fn release_link(&mut self, link: RetainedLink) {
+        if let Some(handle) = link.live(self.unit) {
+            crate::units::cu_fwd_view::unit_dereference(handle);
+            self.edit(match link {
+                RetainedLink::LastAttacker => UnitEdit::ClearLastAttacker,
+                RetainedLink::Owner => UnitEdit::ClearOwner,
+            });
+        }
+    }
+}
+
 impl Writer for Context {
     fn id(&mut self, key: SavedId) -> i64 {
-        self.project(|w, u| views::saved_id(w, u, key)).unwrap_or_default()
+        key.live(self.unit).unwrap_or_default()
     }
     fn maximum(&mut self, key: Maximum) -> i64 {
-        self.project(|w, u| views::maximum(w, u, key)).unwrap_or_default()
+        key.live(self.unit).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        self.project(|w, u| u.is_complex().then(|| u.model_scale_in(w))).unwrap_or_default()
+        SavedFloat::Scale.live(self.unit).unwrap_or_default()
     }
     fn collision_tile(&mut self) -> (i64, i64) {
-        self.project(|_, u| u.is_complex().then(|| u.collision_tile())).unwrap_or_default()
+        CollisionTile.live(self.unit).unwrap_or_default()
     }
     fn contact(&mut self, axis: usize) -> f32 {
-        self.project(|_, u| u.is_complex().then(|| u.contact_location()[axis])).unwrap_or_default()
+        SavedFloat::Contact(axis).live(self.unit).unwrap_or_default()
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -105,12 +199,8 @@ impl Writer for Context {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let counts = self
-            .project(|w, u| Some(dop_save::citizen_count(w, &u.complex_fields().mCitizenBuildQueue)))
-            .unwrap_or_default();
-        dop_save::citizens(self, counts, |ctx, slot| {
-            ctx.project(|w, u| dop_save::citizen_id(w, u.complex_fields().mCitizenBuildQueue[slot]))
-        })
+        let counts = CountCitizens.live(self.unit).unwrap_or_default();
+        dop_save::citizens(self, counts, |ctx, slot| CitizenAt(slot).live(ctx.unit))
     }
     fn save_waypoints(&mut self) -> i32 {
         let n = with_unit(self.unit, |u| u.waypoints.as_deref().map_or(0, |v| v.len())).unwrap_or_default();
@@ -210,32 +300,15 @@ impl Loader for Context {
         RecordEdit::Scale { saved, scenario: self.loading_scenario }.commit(self.unit);
     }
     fn start_action(&mut self, action: u32) {
-        let unit = self.unit;
-        if let Some(value) = saved_action(action, |id| {
-            self.project(|world, u| {
-                let class = u.class_in(world)?;
-                Some(crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
-            })
-            .unwrap_or(false)
-        }) {
-            crate::units::cu_body::start_action(&mut Game::default(), unit, value);
+        if let Some(value) = ResumeAction(action).live(self.unit) {
+            crate::units::cu_body::start_action(&mut Game::default(), self.unit, value);
         }
     }
     fn release_attacker(&mut self) {
-        if let Some(handle) =
-            self.project(|w, u| u.complex_fields().mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or_default()))
-        {
-            crate::units::cu_fwd_view::unit_dereference(handle);
-        }
-        self.edit(UnitEdit::ClearLastAttacker);
+        self.release_link(RetainedLink::LastAttacker);
     }
     fn release_owner(&mut self) {
-        if let Some(handle) =
-            self.project(|w, u| u.complex_fields().mOwner.map(|id| w.units().handle_of(id).unwrap_or_default()))
-        {
-            crate::units::cu_fwd_view::unit_dereference(handle);
-        }
-        self.edit(UnitEdit::ClearOwner);
+        self.release_link(RetainedLink::Owner);
     }
     fn allocate_turrets(&mut self, count: u32) {
         crate::units::cu_more::resize_turret_angles(&mut Game::default(), self.unit, count);
@@ -297,7 +370,7 @@ impl Loader for Context {
                 return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
             };
             let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
-            crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
+            crate::units::goals::QueueChange::Restore(index as usize, q).commit(unit);
             r
         });
         if r == 0 {

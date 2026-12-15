@@ -100,6 +100,7 @@ pub enum Focus {
     Orders,
     AutoWaypoint,
     GoalClock(u64),
+    Motion,
     Attack,
     Contact,
     Target(u64),
@@ -111,6 +112,7 @@ pub struct TriggerState {
     pub(super) evaluation: Option<crate::units::goal_obj::GoalCall>,
     pub herd: Option<HerdTrigger>,
     pub state_goal: u64,
+    pub power: i32,
     pub last_attacker: u64,
     pub cargo: usize,
     pub position: [f32; 3],
@@ -124,6 +126,7 @@ pub struct TriggerState {
     pub location_queued: bool,
     pub auto_waypoint_queued: bool,
     pub elapsed: u32,
+    pub max_velocity: f32,
     pub fighter_goal: bool,
     pub secondary_target: bool,
 }
@@ -168,12 +171,19 @@ fn attack_goal(world: &crate::World, unit: u64, id: crate::ids::GoalId) -> Optio
 
 impl TriggerState {
     /// Capture related values before a trigger can call back into the game.
-    pub(crate) fn read(world: &crate::World, unit: u64, focus: Focus) -> Self {
-        use crate::world::UnitView;
+    pub(crate) fn read(world: &crate::World, source: Option<&crate::world::Unit>, focus: Focus) -> Self {
+        // Evaluating an active goal may replace it or change its start time.
+        // Read the original generation against the current simulation clock.
+        if let Focus::GoalClock(goal) = focus {
+            let start = crate::units::goal_obj::goal_start_time_in(world, goal);
+            let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+            return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
+        }
+        let Some(u) = source else { return Self::default() };
         // A herd and the member's attack capability must describe the
         // same generation. Read the animal table after releasing the world.
         if matches!(focus, Focus::Herd) {
-            let herd = world.units().get_by_handle(unit).and_then(|u| {
+            let herd = {
                 let handle = crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64;
                 (handle != 0).then(|| HerdTrigger {
                     animal: world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal),
@@ -183,19 +193,15 @@ impl TriggerState {
                         .and_then(|id| world.class(id))
                         .is_some_and(|class| class.fields.mAttack > 0),
                 })
-            });
+            };
             return TriggerState { herd, ..Default::default() };
         }
-        // Evaluating an active goal may replace it or change its start time.
-        // Read the original generation against the current simulation clock.
-        if let Focus::GoalClock(goal) = focus {
-            let start = crate::units::goal_obj::goal_start_time_in(world, goal);
-            let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
-            return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
+        if matches!(focus, Focus::Motion) {
+            let max_velocity = crate::units::pm_flight::rates_in(world, u).linear.max;
+            return TriggerState { max_velocity, ..Default::default() };
         }
         // Orders are also available for simple units.
         if matches!(focus, Focus::Orders | Focus::AutoWaypoint) {
-            let Some(u) = world.units().get_by_handle(unit) else { return TriggerState::default() };
             if matches!(focus, Focus::AutoWaypoint) {
                 let automatic = u
                     .complex
@@ -215,20 +221,22 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        let Some(view) = UnitView::from_world_handle(world, unit).filter(UnitView::is_complex) else {
+        if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return TriggerState::default();
-        };
+        }
+        let cx = &u.complex;
         let mut state = TriggerState {
-            state_goal: view.goal_handle(),
-            last_attacker: world.units().handle_of_opt(view.complex_fields().mLastAttacker),
-            cargo: view.cargo_len(),
+            state_goal: cx.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+            power: cx.mPower,
+            last_attacker: world.units().handle_of_opt(cx.mLastAttacker),
+            cargo: cx.mCargo.len(),
             ..Default::default()
         };
         match focus {
             Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
                 let id = match focus {
-                    Focus::CurrentGoal => view.complex_fields().mGoalState,
-                    _ => view.complex_fields().mActiveGoal,
+                    Focus::CurrentGoal => cx.mGoalState,
+                    _ => cx.mActiveGoal,
                 };
                 if let Some(id) = id {
                     let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
@@ -239,30 +247,40 @@ impl TriggerState {
                 }
             }
             Focus::Terrain => {
-                state.position = view.location();
-                if let Some(tile) = view.tile_in(world) {
-                    state.tile = (tile.terrain_type() as i32, tile.height());
+                let m = &u.physical_model.location.m;
+                state.position = [m[0][3], m[1][3], m[2][3]];
+                if let Some(tile) = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) {
+                    state.tile = (tile.terrain_type(), tile.height());
                 }
-                state.mine_depleted = view
-                    .complex_fields()
+                state.mine_depleted = cx
                     .mMine
                     .and_then(|id| world.units().get(id))
                     .is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0);
             }
             Focus::Contact => {
-                state.line_of_sight = crate::units::unit_geom::line_of_sight(&view);
-                state.initial_contact = view.contact_location();
+                let base =
+                    u.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |s| s.fields.mLineOfSight);
+                state.line_of_sight = base + cx.mSight;
+                let p = cx.mInitialContactLocation;
+                state.initial_contact = [p.x, p.y, p.z];
             }
             Focus::Attack => {
-                state.attack = view.complex_fields().mGoalState.and_then(|id| attack_goal(world, unit, id));
-                state.crusader = view.class_in(world).is_some_and(|class| matches!(class.unit_type(), 0x2e6..=0x2e9));
+                state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.as_handle(), id));
+                state.crusader = u
+                    .unit
+                    .mUnitClass
+                    .and_then(|id| world.class(id))
+                    .is_some_and(|class| matches!(class.fields.mUnitType, 0x2e6..=0x2e9));
             }
             Focus::Target(target) => {
-                if let Some(other) = UnitView::from_world_handle(world, target) {
-                    state.distance_squared = crate::units::unit_geom::distance_squared_to(&view, &other);
+                if let Some(other) = world.units().get_by_handle(target) {
+                    state.distance_squared = crate::units::unit_geom::distance_squared_y_first(
+                        crate::units::unit_geom::physical_xy(Some(u)),
+                        crate::units::unit_geom::physical_xy(Some(other)),
+                    );
                 }
             }
-            Focus::Unit | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
+            Focus::Unit | Focus::Motion | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
         }
         state
     }
@@ -309,7 +327,6 @@ pub trait CondHost {
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
-    fn max_velocity(&mut self, unit: u64) -> f32;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
     fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
@@ -658,9 +675,8 @@ fn fortress<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
 fn helicopter<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, is_priest: bool) -> i32 {
     match x.event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
-            let z = h.location(x.unit)[2];
-            let (_, height) = h.trigger_state(x.unit, Focus::Terrain).tile;
-            i32::from(z < height)
+            let terrain = h.trigger_state(x.unit, Focus::Terrain);
+            i32::from(terrain.position[2] < terrain.tile.1)
         }
         TRIGGER_MOVE_PREPARATION_COMPLETE => i32::from(h.waypoints(x.unit) > 0),
         _ if is_priest => priest(h, x),
@@ -749,7 +765,8 @@ fn priest<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
             attacker != 0 && h.can_convert(u, attacker)
         }
         TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
-            h.trigger_state(u, Focus::Unit).last_attacker != 0 && rec(h, u).cx().mPower >= h.conversion_cost(u)
+            let state = h.trigger_state(u, Focus::Unit);
+            state.last_attacker != 0 && state.power >= h.conversion_cost(u)
         }
         TRIGGER_CONVERT_GOAL_STILL_VALID => h.trigger_state(u, Focus::Attack).attack.is_some_and(|g| g.valid),
         TRIGGER_GOAL_IS_NOT_CONVERSION => {
@@ -1009,7 +1026,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             let r = rec(h, u);
             r.flag(&r.cx().mIsAnimationPaused) || h.frame_count(u) == 1
         }
-        TRIGGER_CAN_I_MOVE => h.max_velocity(u) > 0.1,
+        TRIGGER_CAN_I_MOVE => h.trigger_state(u, Focus::Motion).max_velocity > 0.1,
         TRIGGER_MOVE_PREPARATION_COMPLETE => {
             let r = rec(h, u);
             r.flag(&r.cx().mIsPathDone) && h.waypoints(u) > 0

@@ -191,15 +191,6 @@ pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32
     *super::records::at_head_mut::<[i32; 2]>(out as P, 0) = [tile[0], tile[1]];
 }
 
-/// The land ripple where a drop hit the water.
-pub fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
-    let splash = Ge3DPoint::new(x, y, 0.0);
-    let ripple = ee_render::gfx::geffect_table::ee_gfx_geffect_get(13) as P;
-    super::gfxops_direct::world_placed_effect(&splash, ripple);
-}
-
-// ---- the terrain under a volcano and a farm field (their contexts: the world's map and its mesh)
-
 fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
 }
@@ -296,13 +287,14 @@ pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f3
 /// and the cone heights from the image's alpha (ee_gfx volcano.rs); the model made and referenced, placed at its
 /// centre, the bounding radius to the cone's top, the texture. The model is built in Rust (the renderer's table).
 pub fn ee_gamecpp_fx_volcano_build(
+    token: ee_render::gfx::effect_reads::EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     points_slice: &mut [Ge3DPoint],
     heights_slice: &mut [f32],
 ) -> i32 {
     let e = ask.effect;
     let record = head(e).record;
-    let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
+    let height_scale = token.graphic(head(e).graphic_effect as P).fields().mSize;
     // SAFETY: the effect's record
     let area =
         super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).volcano.area;
@@ -423,7 +415,11 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: &EeGfxEffectAsk) -> i32 {
 }
 
 /// The farm's draw opacity (Fn23CEE2).
-pub fn ee_gamecpp_fx_farm_opacity(ask: &EeGfxEffectAsk, opacity: f32) -> f32 {
+pub fn ee_gamecpp_fx_farm_opacity(
+    token: ee_render::gfx::effect_reads::EffectScope<'_>,
+    ask: &EeGfxEffectAsk,
+    opacity: f32,
+) -> f32 {
     let mut o = opacity;
     let key = super::records::UnitKey::Handle(head(ask.effect).unit as P);
     let appearance = super::records::read_unit(key, |world, unit| {
@@ -431,7 +427,7 @@ pub fn ee_gamecpp_fx_farm_opacity(ask: &EeGfxEffectAsk, opacity: f32) -> f32 {
         Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
     })
     .unwrap_or_default();
-    appearance.apply(false, &mut o, || crate::sim_world::shared().camera.free());
+    appearance.apply(false, &mut o, || token.session.camera.free());
     o
 }
 
@@ -492,9 +488,14 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32)
 }
 
 /// The emitter's animation sound at its place (its graphic effect's object, if any).
-pub fn ee_gamecpp_fx_emitter_sound(ask: &EeGfxEffectAsk, location: *const Ge3DPoint, first: bool) {
+pub fn ee_gamecpp_fx_emitter_sound(
+    token: ee_render::gfx::effect_reads::EffectScope<'_>,
+    ask: &EeGfxEffectAsk,
+    location: *const Ge3DPoint,
+    first: bool,
+) {
     let e = ask.effect;
-    let object = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
+    let object = token.graphic(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
     if object != 0 {
         let at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
         let node = play_animation_sound(&at, object, head(e).sound, 0, first);
@@ -599,11 +600,14 @@ pub fn ee_gamecpp_fx_glow_area(ask: &EeGfxEffectAsk) -> EeGfxGlowArea {
 
 /// EEEDamagedEffect::Step's facts (0x10225c): its graphic effect's, then its unit's (the outer part on the map), the
 /// damage tag points of linked effect 1's kind, its health, hidden when cloaked to the current player's enemy.
-pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
+pub fn ee_gamecpp_fx_damaged_tick(
+    token: ee_render::gfx::effect_reads::EffectScope<'_>,
+    e: EffectPtr,
+) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick::default();
     let geff = head(e).graphic_effect as P;
-    tick.has_linked2 = ee_render::gfx::effect_reads::GraphicEffect(geff).linked(1) != 0;
-    tick.param2 = ee_render::gfx::effect_reads::GraphicEffect(geff).fields().mParam2;
+    tick.has_linked2 = token.graphic(geff).linked(1) != 0;
+    tick.param2 = token.graphic(geff).fields().mParam2;
     let target = head(e).unit as P;
     if target != 0 && !rec(e).damaged.finished {
         tick.has_unit = true;
@@ -632,11 +636,7 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
             })
             .expect("live damaged unit");
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
-        let kind = ee_render::gfx::effect_reads::GraphicEffect(
-            ee_render::gfx::effect_reads::GraphicEffect(geff).linked(0) as usize,
-        )
-        .fields()
-        .mTagPointKind as i64;
+        let kind = token.graphic(token.graphic(geff).linked(0) as usize).fields().mTagPointKind as i64;
         let list = ee_render::gfx::effect_reads::Gobj(model)
             .tag_points(animation as usize, kind as i32)
             .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);

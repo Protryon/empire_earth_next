@@ -1,7 +1,7 @@
 """Census of ee_sim static storage. Run with python -I tools/port/sim_globals.py.
 
 --list gives source evidence, --files groups by file, --json OUT writes both
-summaries and evidence. --ratchet REV rejects production mutable or ambiguous
+summaries and evidence. --ratchet REV rejects production mutable, service or ambiguous
 growth against a Git tree, using today's classifier for both trees.
 
 One site per declaration, including function-local statics. Mechanism counts
@@ -27,7 +27,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CRATE = 'crates/ee_sim'
-KINDS = ('mutable', 'ambiguous', 'once', 'immutable')
+KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable')
 SCOPES = ('production', 'test')
 
 # Preserve offsets, including in nested block comments, lifetimes and raw strings.
@@ -185,7 +185,6 @@ TABLES = {
     'src/netmsg/codec.rs': {'MsgClass'},
     'src/netmsg/ne_records.rs': {'TypeInfo'},
     'src/netmsg/records.rs': {'Field', 'RecordType'},
-    'src/tech/tree_objects.rs': {'TreeBodies'},
     'src/world/game_hooks.rs': {'GameHooks'},
     'src/world/effects.rs': {'NoEffects'},
 }
@@ -253,11 +252,8 @@ def aliases_in(code):
     return aliases
 
 
-# Only these exact declarations were reviewed. The sole PlayerServices
-# registration is the fieldless ee_game::gamecpp::player_hosts::Services.
 # Kind is the fieldless physics model enum. Keep checking nested storage.
 REVIEWED_DECLARATIONS = {
-    ('src/units/player.rs', 'PLAYER_HOST', "std::sync::OnceLock<&'static dyn PlayerServices>"): {'dyn', 'PlayerServices'},
     ('src/units/pm.rs', 'MODELS', '[Kind; 12]'): {'Kind'},
 }
 
@@ -287,11 +283,20 @@ def classify(path, ty, mutable, local, aliases, declaration=None):
             tags.append('wrapped')
         return 'mutable', list(dict.fromkeys(tags))
     relative = path.removeprefix(CRATE + '/')
+    # Count historical callback registrations when comparing older trees.
+    # A new trait-object registration must never be treated as an immutable cache.
+    if 'dyn' in words and 'OnceLock' in words and '&' in ty:
+        return 'service', []
     known = TABLES.get(relative, set()) | REVIEWED_DECLARATIONS.get((relative, declaration, ty), set())
     unknown = sorted(w for w in words - PLAIN - known - {'callback', 'unsafe', 'extern'}
                      if not re.fullmatch(r'[iuf](?:size|8|16|32|64|128)|[A-Z][A-Z0-9_]*_COUNT', w))
     if unknown or not words:
         return 'ambiguous', unknown or ['unknown']
+    # A write-once callback or trait object can still resolve the active
+    # game's mutable resources. Count these separately from immutable caches.
+    if (words & {'callback', 'GameHooks'}
+            and words & {'OnceLock', 'OnceCell', 'LazyLock', 'Once'}):
+        return 'service', []
     return ('once' if any(ONCE.fullmatch(w) for w in words) else 'immutable'), []
 
 
@@ -406,7 +411,7 @@ def main(argv=None, root=ROOT):
         except (subprocess.CalledProcessError, ValueError) as exc:
             parser.error(str(exc))
         failed = False
-        for k in ('mutable', 'ambiguous'):
+        for k in ('mutable', 'ambiguous', 'service'):
             current = counts['production'][k]
             print(f'{k} {args.ratchet}={base[k]} working={current} delta={current-base[k]:+d}')
             if current > base[k]:

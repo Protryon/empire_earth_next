@@ -131,6 +131,7 @@ pub mod game {
         fn dialog_paused() -> bool;
         fn line_start() -> [f32; 2];
         fn side_scroll_speed() -> f32;
+        fn camera() -> Option<crate::scenario::world_views::ScenarioCamera>;
         fn camera_set_start(x: f32, y: f32);
         fn letterbox() -> f32;
         fn latency(value: u32);
@@ -382,7 +383,9 @@ pub mod game {
             G::letterbox_out()
         }
         fn restore_camera(&mut self) {
-            v::restore_camera(self.manager)
+            if let Some(camera) = G::camera() {
+                camera.restore_camera(self.manager)
+            }
         }
         fn restore_game_speed(&mut self) {
             G::restore_game_speed()
@@ -412,7 +415,9 @@ pub mod game {
             G::close_main_form()
         }
         fn save_camera(&mut self) {
-            v::save_camera(self.manager)
+            if let Some(camera) = G::camera() {
+                camera.save_camera(self.manager)
+            }
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(
@@ -452,7 +457,9 @@ pub mod game {
             (unit_by_id(fields.mUnitID as i64) != 0).then_some(fields.mScrollSpeed as i32)
         }
         fn move_dialog(&mut self, index: usize, facing: bool) {
-            v::clear_dialog_camera();
+            if let Some(camera) = G::camera() {
+                camera.clear_dialog_camera();
+            }
             self.with_message(index, |message| G::message_move(message, facing))
         }
     }
@@ -483,7 +490,7 @@ pub mod game {
             G::line_start()
         }
         fn camera_zoom(&mut self) -> f32 {
-            v::camera_zoom()
+            G::camera().map_or(0., |camera| (camera.zoom)())
         }
         fn side_scroll_speed(&mut self) -> f32 {
             G::side_scroll_speed()

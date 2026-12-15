@@ -202,8 +202,8 @@ pub(crate) mod game {
             cu_fwd_view::attack_frame_set(self.unit)
         }
         fn sound_frame(&mut self, set: i32) -> i32 {
-            let model = crate::units::host_fwd::unit_model(self.unit);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[set as usize] as i32).unwrap_or(0)
+            let model = crate::units::host_fwd::unit_model_state(self.unit);
+            model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32)
         }
         fn frame(&mut self) -> i32 {
             read_world(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.model_frame_in(w) as i32))
@@ -214,7 +214,7 @@ pub(crate) mod game {
             }
         }
         fn reload_timer(&mut self, time: i32) {
-            crate::units::cu_world::refresh_reload_timer(&mut Game::default(), self.unit, i64::from(time));
+            crate::units::cu_world::refresh_reload_timer(self.unit, crate::combat::world::ReloadSource::Goal(time));
         }
         fn search_timer(&mut self, time: i32) {
             write_unit(self.unit, |u| {

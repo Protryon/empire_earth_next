@@ -297,6 +297,22 @@ impl RecordUpdate for NewImage {
     }
 }
 
+/// Register an image after its nested load and before attaching its tile.
+/// The queue only appends an ID here. Actual repair runs later, outside
+/// both the queue lock and the arena borrow.
+pub(super) struct QueueImage {
+    pub tile: u64,
+}
+
+impl RecordUpdate for QueueImage {
+    type Output = ();
+    fn apply(self, world: &mut World, target: u64) {
+        let Some(id) = doppelganger_id(target) else { return };
+        world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
+        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, target);
+    }
+}
+
 impl RecordUpdate for super::dm_dop::Links {
     type Output = super::dm_dop::LinkedImage;
     fn apply(self, w: &mut World, target: u64) -> Self::Output {
@@ -412,6 +428,27 @@ mod tests {
     use super::*;
 
     use crate::world::unit_fields::EeUnitsIgnoredTarget;
+
+    #[test]
+    fn repair_queue_and_tile_are_owned_by_the_loading_world() {
+        use crate::world::restore::Restorable;
+        let mut w = World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.reserve_tiles(2);
+        map.take_next_tile(0.).unwrap();
+        let (index, tile) = map.take_next_tile(0.).unwrap();
+        w.install_map(map);
+        let image = NewImage::Saved(true).apply(&mut w, 0);
+        let id = doppelganger_id(image.id).unwrap();
+        w.shared.restorables.push(Restorable::Effects(3));
+        QueueImage { tile }.apply(&mut w, 0);
+        QueueImage { tile }.apply(&mut w, image.id);
+        assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
+        assert_eq!(w.shared.restorables.at(0), Some(Restorable::Effects(3)));
+        assert_eq!(w.shared.restorables.at(1), Some(Restorable::Doppelganger(id)));
+        assert_eq!(w.shared.restorables.at(2), None);
+        assert_eq!(World::new().shared.restorables.at(0), None);
+    }
 
     #[test]
     fn retirement_waits_for_a_reentrant_model_and_cannot_release_a_reused_slot() {

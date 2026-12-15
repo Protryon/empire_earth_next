@@ -145,6 +145,12 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
     crate::screens::mini_map_calls::ffi::ee_screens_mm_update();
 }
 
+pub(crate) fn redraw_if_installed() {
+    if crate::rts::minimap::installed() {
+        ee_gamecpp_minimap_redraw();
+    }
+}
+
 pub fn ee_gamecpp_minimap_redraw() {
     let mut host = MiniMapIoHost::new();
     if host.map == 0 {

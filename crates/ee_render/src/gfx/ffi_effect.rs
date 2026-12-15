@@ -294,8 +294,6 @@ pub struct EeGfxStormHost {
     pub ground_z: fn(context: *mut c_void, x: i32, y: i32) -> f32,
     /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out` (x, y)
     pub step_toward: fn(context: *mut c_void, from_x: i32, from_y: i32, to_x: i32, to_y: i32, out: *mut i32),
-    /// the land ripple where a drop hit the water
-    pub ripple: fn(context: *mut c_void, x: f32, y: f32),
 }
 
 pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost);
@@ -314,9 +312,6 @@ impl StormHost for Storm<'_> {
         let mut out = from;
         (self.0.step_toward)(self.0.context, from[0], from[1], to[0], to[1], out.as_mut_ptr());
         out
-    }
-    fn ripple(&mut self, x: f32, y: f32) {
-        (self.0.ripple)(self.0.context, x, y)
     }
 }
 
@@ -463,11 +458,10 @@ mod tests {
             *out.add(1) = fy + (ty - fy).signum();
         }
     }
-    fn ripple(_: *mut c_void, _: f32, _: f32) {}
 
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
-        let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward, ripple };
+        let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward };
         let r = ee_gfx_effect_record_new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
         // SAFETY: a live record
         unsafe {

@@ -29,8 +29,11 @@ pub struct ScenarioUnitCatalog {
     registered: Vec<ClassId>,
 }
 
-impl ScenarioUnitCatalog {
-    fn collect(table: &crate::world::UnitClassTable) -> Self {
+struct EditorClasses;
+impl crate::world::unit_class::ClassQuery for EditorClasses {
+    type Output = ScenarioUnitCatalog;
+
+    fn read(self, table: &crate::world::UnitClassTable) -> ScenarioUnitCatalog {
         let mut slots = vec![None; table.len()];
         for (id, class) in table.iter() {
             let f = &class.fields;
@@ -42,9 +45,11 @@ impl ScenarioUnitCatalog {
                     .then_some(ScenarioUnitType { unit_type: f.mUnitType as i32, domains: f.mDomains }),
             });
         }
-        Self { slots, registered: table.sorted_types().to_vec() }
+        ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }
     }
+}
 
+impl ScenarioUnitCatalog {
     pub fn class_name(&self, slot: i32) -> Option<i32> {
         self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
     }
@@ -69,7 +74,8 @@ impl ScenarioUnitCatalog {
 
     /// No World borrow remains when the editor asks for localized resources.
     pub fn snapshot() -> Self {
-        crate::world::game_hooks::with_world(|world| Self::collect(world.unit_classes()))
+        use crate::world::unit_class::ClassQuery;
+        EditorClasses.query()
     }
 }
 
@@ -128,7 +134,10 @@ pub trait UcRestRust {
     fn elevation_value(&mut self, row: i64) -> f32;
     fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
-    fn sample_volume(&mut self, sound: u64) -> f32;
+    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
+    fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
+        catalog.volume(sound)
+    }
     fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
     fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
 
@@ -276,14 +285,14 @@ pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
     sound: u64,
     outs: &mut SoundOuts<'_>,
 ) {
-    let owner = h.complex_handle(unit);
+    let (owner, catalog) = h.sound_source(unit);
     let point = if owner != 0 {
         position_of(&location(&mut UnitContext { h, class, unit: 0 }, owner))
     } else {
         let [x, y] = h.tile_coords(unit);
         [x as f32, y as f32, h.sound_height(unit)]
     };
-    let volume = if sound != 0 { h.sample_volume(sound) } else { 1.0 };
+    let volume = if sound != 0 { h.sample_volume(&catalog, sound) } else { 1.0 };
     [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
 }
 
@@ -657,6 +666,16 @@ pub mod game {
         base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
     }
 
+    #[derive(Clone, Copy)]
+    struct SoundSource;
+    impl crate::units::cu_records::RecordQuery for SoundSource {
+        type Value = (u64, std::sync::Arc<crate::units::audio::Sounds>);
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let owner = crate::units::rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle());
+            (owner, world.shared.sounds.clone())
+        }
+    }
+
     impl UcRestRust for Game {
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
@@ -705,14 +724,15 @@ pub mod game {
             crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
                 .unwrap_or_default()
         }
-        fn sample_volume(&mut self, sound: u64) -> f32 {
-            crate::units::audio::volume(sound)
+        fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
+            use crate::units::cu_records::RecordQuery;
+            SoundSource.live(unit)
         }
         fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound(volume, point)
         }
         fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
-            if let Some(position) = crate::units::uu_host::sound_camera(None) {
+            if let Some((position, _)) = crate::units::uu_host::sound_camera(None) {
                 crate::units::uu_adapt::doppler_pitch_of(unit, volume, position, pitch);
             }
         }
@@ -833,13 +853,22 @@ pub mod game {
     pub fn fourth_part(gate: u64) -> u64 {
         super::fourth_part(&mut Game::default(), gate)
     }
-    /// The three consecutive database teardown operations share one World.
-    pub fn release_unit_database() {
-        crate::world::game_hooks::with_world_mut(|world| {
+    struct ReleaseDatabase;
+
+    impl crate::world::unit_class::CatalogUpdate for ReleaseDatabase {
+        type Output = ();
+
+        fn apply_in(self, world: &mut crate::World) {
             world.units_mut().clear_pooled_holders();
             crate::units::script::delete_all(&mut world.scripts);
             super::release_classes(world.unit_classes_mut());
-        });
+        }
+    }
+
+    /// The three consecutive database teardown operations share one World.
+    pub fn release_unit_database() {
+        use crate::world::unit_class::CatalogUpdate;
+        ReleaseDatabase.apply();
     }
 }
 

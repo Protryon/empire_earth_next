@@ -57,6 +57,25 @@ fn a_transport_is_identified_by_its_class() {
 }
 
 #[test]
+fn turn_eligibility_belongs_to_the_same_target_snapshot() {
+    let f = fixture();
+    let id = write_world(|w| {
+        let id = w.units().get(f.soldier_id).unwrap().unit.mComplexUnit.unwrap();
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxAngularVelocity = 1.;
+        let stats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        let unit = w.units_mut().get_mut(id).unwrap();
+        unit.unit.mStats = stats;
+        unit.complex.mActiveGroup = None;
+        id
+    });
+    let target = effect_target(&f, f.soldier_addr);
+    write_world(|w| w.units_mut().get_mut(id).unwrap().unit.mStats = None);
+    assert!(target.turns());
+    assert!(!effect_target(&f, f.soldier_addr).turns());
+}
+
+#[test]
 fn a_unit_s_values_by_id() {
     let mut f = fixture();
     write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
@@ -271,12 +290,12 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(graphic_kind(row), GraphicKind::Weather);
+    assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
-    assert_eq!(graphic_kind(row), GraphicKind::Single);
+    assert_eq!(graphic_kind(records, row), GraphicKind::Single);
     assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
     records.release(row);
-    assert_eq!(graphic_kind(0), GraphicKind::Single);
+    assert_eq!(graphic_kind(records, 0), GraphicKind::Single);
 }
 
 #[test]

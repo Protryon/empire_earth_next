@@ -129,11 +129,12 @@ impl MoveHost for ClsGame {
     fn line_of_sight(&mut self, unit: u64) -> f32 {
         crate::units::unit_geom::with_unit(unit, crate::units::unit_geom::line_of_sight).expect("a live unit")
     }
-    fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rates(unit).linear.max
-    }
-    fn max_angular_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rates(unit).angular.max
+    fn path_stride(&mut self, unit: u64) -> mv::PathStride {
+        crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
+            let rates = crate::units::pm_flight::rates_in(w, u);
+            mv::PathStride::new(rates.linear.max, rates.angular.max, class.map_or(0.0, |c| c.fields.mCruiseAltitude))
+        })
+        .unwrap_or_else(|| mv::PathStride::new(0.0, 0.0, 0.0))
     }
     fn random_1_2(&mut self) -> i32 {
         crate::units::uu_direct::with_game(|g| g.random_long(1, 2))

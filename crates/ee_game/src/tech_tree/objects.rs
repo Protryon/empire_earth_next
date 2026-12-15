@@ -14,8 +14,6 @@ use ee_sim::tech::nodes::{
 use ee_sim::tech::store;
 use ee_sim::tech::tree_objects as to;
 
-use super::host::ee_gamecpp_tech_epoch_free;
-use super::load::ee_gamecpp_tech_node_free;
 use crate::gamecpp::P;
 
 /// The tree a host handle names ([`TechTreeId::to_raw`]; None for 0).
@@ -88,7 +86,8 @@ pub(crate) fn set_tree(node: TechNodeId, tree: P) {
     update(node, |n| n.mTree = tree_id(tree));
 }
 
-/// The node's button (`mButton`, an `EEButtonObject*`).
+/// The research command's icon.
+#[cfg(not(test))]
 pub(crate) fn button(node: TechNodeId) -> P {
     nf(node).mButton.raw()
 }
@@ -97,15 +96,6 @@ pub(crate) fn button(node: TechNodeId) -> P {
 pub(crate) fn set_button_id(node: TechNodeId, id: i32) {
     let button = ee_sim::world::unit_class_fields::ButtonHandle::from_index(id);
     update(node, |n| n.mButton = button);
-}
-
-/// The other node's data and button shared (operator='s pointers).
-pub(crate) fn share(node: TechNodeId, other: TechNodeId) {
-    let o = nf(other);
-    update(node, |n| {
-        n.mData = o.mData;
-        n.mButton = o.mButton;
-    });
 }
 
 /// `mData = new RTSTechTreeNodeData()`.
@@ -121,16 +111,6 @@ pub(crate) fn data_delete(node: TechNodeId) {
 /// `new EETechTreeNode`.
 pub(crate) fn node_new() -> TechNodeId {
     to::node_new(false)
-}
-
-/// `delete node`: an epoch's nodes and lists, then the node's destructor (its unit media, its classes' buttons),
-/// then the node.
-pub(crate) fn node_delete(node: TechNodeId) {
-    if is_epoch(node) {
-        ee_gamecpp_tech_epoch_free(node);
-    }
-    ee_gamecpp_tech_node_free(node, true);
-    to::node_free(node);
 }
 
 pub(crate) fn is_epoch(node: TechNodeId) -> bool {
@@ -150,12 +130,7 @@ pub(crate) fn epoch_at(tree: P, i: i64) -> TechNodeId {
 /// `mEpochs.Resize(n)`: new epochs until there are `n`.
 pub(crate) fn epochs_resize(tree: P, n: i64) {
     let tid = live_tree(tree);
-    store::with_mut(|s| {
-        while (s.tree_fields(tid).epochs().len() as i64) < n {
-            let e = s.new_node(true);
-            s.tree_fields_mut(tid).epochs_mut().push(e);
-        }
-    });
+    store::with_mut(|s| s.grow_epochs(tid, n.max(0) as usize));
 }
 
 /// `Get(id)`.
@@ -222,51 +197,9 @@ pub(crate) fn unit_class(node: TechNodeId, i: usize) -> i32 {
     to::unit_class(node, i)
 }
 
-/// `~EETechTree`: the saved game's lists, then the epochs in order.
-pub fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
-    let epochs = with_tree_mut(tree as P, |t| {
-        t.mSaved = None;
-        t.take_epochs()
-    });
-    for epoch in epochs {
-        node_delete(epoch);
-    }
-}
-
-// ---- a player's tree (the player's `mTechnologies`: ee_sim tree_objects.rs `TreeBodies`, registered by
-// `ee_rust_init`; were EEPlayer.cpp's `new EETechTree`, `delete mTechnologies`, `*mTechnologies = gTechTree`, Load and
-// Save)
-
-/// `new EETechTree`: a new tree in the world's tech store, constructed.
-pub(crate) fn player_tree_new() -> usize {
-    let tree = store::new_tree().to_raw() as usize;
-    super::load::ee_gamecpp_tech_tree_init(tree as *mut c_void);
-    tree
-}
-
-/// `delete tree` of a tree [`player_tree_new`] made (0: nothing).
-pub(crate) fn player_tree_delete(tree: usize) {
-    let Some(id) = tree_id(tree) else {
-        return;
-    };
-    ee_gamecpp_tech_tree_free(tree as *mut c_void);
-    store::remove_tree(id);
-}
-
 /// The database's global tech tree (`gTechTree`, owned by the world's tech store).
 pub(crate) fn global_tree() -> P {
     store::global_tree().to_raw() as P
-}
-
-/// `*tree = gTechTree`.
-pub(crate) fn player_tree_copy_global(tree: usize) {
-    super::load::ee_gamecpp_tech_tree_assign(tree as *mut c_void, global_tree() as *const c_void);
-}
-
-/// A saved game's `tree->Load(major, minor, file)` (`load`) or `tree->Save(major, minor, file)`.
-pub(crate) fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
-    let (major, minor) = if load { (major, minor) } else { (0, 0) };
-    super::load::ee_gamecpp_tech_tree_save(tree as *mut c_void, file as *mut c_void, load, major, minor)
 }
 
 /// The saved game's version.

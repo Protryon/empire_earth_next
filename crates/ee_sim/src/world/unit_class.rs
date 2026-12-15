@@ -211,6 +211,9 @@ pub struct UnitClassTable {
     /// Database family multipliers survive class slot allocation and teardown.
     /// The family loader and database shutdown replace them explicitly.
     pub(crate) damage: crate::combat::damage_table::DamageTables,
+    /// Set membership depends on class families. The set database is loaded
+    /// independently and survives class slot allocation and teardown.
+    pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
     /// The same registry that retained each non-null slot during construction.
     /// Teardown may hold the world borrow and must not consult a different session.
     effects: Arc<GraphicEffects>,
@@ -422,9 +425,40 @@ pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
     crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
 }
 
-/// Transitional reader: number of slots in the active unit-class table (`EEUnitClassCount()`).
+/// Read one result from the installed class and family tables. Results must
+/// own their data so no borrow crosses editor or localization callbacks.
+pub(crate) trait ClassQuery: Sized {
+    type Output;
+    fn read(self, classes: &UnitClassTable) -> Self::Output;
+
+    fn query(self) -> Self::Output {
+        with_class_table(|classes| self.read(classes))
+    }
+}
+
+/// One database publication step. File reads, media callbacks and disposal
+/// of replaced tables happen outside the mutable simulation borrow.
+pub(crate) trait CatalogUpdate: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
+}
+
+struct SlotCount;
+impl ClassQuery for SlotCount {
+    type Output = usize;
+
+    fn read(self, classes: &UnitClassTable) -> usize {
+        classes.len()
+    }
+}
+
+/// Number of slots in the active unit-class table (`EEUnitClassCount()`).
 pub fn class_table_len() -> usize {
-    with_class_table(UnitClassTable::len)
+    SlotCount.query()
 }
 
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as

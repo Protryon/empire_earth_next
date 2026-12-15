@@ -3,8 +3,7 @@
 //! (`mEpochs`, was a C++ vector of owners) holds the epochs' ids. `Get` is here: a node's epoch from the id tables
 //! (tech_ids.rs), then the epoch itself or one of its nodes.
 //!
-//! The objects' destructors' world work (media, buttons) is ee_game tech_tree's; this module only makes, finds and
-//! frees them.
+//! Player-tree construction, copying and destruction live in tree_lifecycle.rs.
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -274,33 +273,13 @@ pub fn unit_class(n: TechNodeId, i: usize) -> i32 {
     with_node_data(n, |d| d.unit_class(i)).unwrap_or(0)
 }
 
-/// A player's tree's bodies, ee_game's (tech_tree load.rs, objects.rs: ee_sim cannot call ee_game); ee_game registers
-/// them at start (`ee_rust_init`). The player's tree slot (`mTechnologies`) is Rust's: [`TreeBodies::new`] makes
-/// every player tree and [`TreeBodies::delete`] frees it (C++ never `new`s or `delete`s one; `gTechTree` is C++'s).
-pub struct TreeBodies {
-    /// `new EETechTree`: a tree record allocated and constructed (every epoch, the prehistoric one current)
-    pub new: fn() -> usize,
-    /// `delete tree` (0: nothing): the destructor, then the record freed
-    pub delete: fn(usize),
-    /// `*tree = gTechTree`
-    pub copy_global: fn(usize),
-    /// `tree->Load(major, minor, file)` (`load`) or `tree->Save(major, minor, file)` of a saved game's `FSFile`
-    pub file: fn(usize, usize, bool, u32, u32) -> i32,
-    /// the saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
-    pub save_version: fn() -> (u32, u32),
-}
-
-static TREE_BODIES: std::sync::OnceLock<TreeBodies> = std::sync::OnceLock::new();
-
-/// Registers the player trees' bodies (once).
-pub fn register_tree_bodies(bodies: TreeBodies) {
-    let _ = TREE_BODIES.set(bodies);
-}
-
-/// The registered player trees' bodies (None: not registered, the tests).
-pub fn tree_bodies() -> Option<&'static TreeBodies> {
-    TREE_BODIES.get()
-}
+#[path = "tree_lifecycle.rs"]
+mod lifecycle;
+#[cfg(not(test))]
+pub use lifecycle::delete_node;
+pub use lifecycle::PREHISTORIC_AGE;
+#[cfg(not(test))]
+pub(crate) use lifecycle::{copy_database, delete_tree};
 
 #[cfg(test)]
 mod tests {

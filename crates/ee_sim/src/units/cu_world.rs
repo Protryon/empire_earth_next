@@ -949,33 +949,48 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
     }
 }
 
-/// `SetRandomReloadTimer(reload)`: the reload timer set to a reload time scaled by a random factor of the world
-/// table's range (read once per process, as the original's statics).
-pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(f32, f32)>) {
-    let limits = *range.get_or_insert_with(|| h.reload_range(unit));
-    draw_reload_timer(h, unit, reload, limits);
+/// The timer and its source stats belong to the same unit generation.
+/// Publish the cached table range before the random draw can reenter.
+struct Reload {
+    owner: Option<crate::ids::UnitId>,
+    time: i32,
+    limits: (f32, f32),
 }
 
-fn draw_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, (minimum, maximum): (f32, f32)) {
-    let factor = h.random_between(minimum, maximum);
-    let timer = h.float_to_long(unit, factor * reload as i32 as f32);
-    h.write_record(unit, Change::Field(Field::ReloadTimer(timer)));
+impl Reload {
+    fn prepare(
+        step: super::step::UnitStep<'_>,
+        source: crate::combat::world::ReloadSource,
+        range: impl FnOnce() -> (f32, f32),
+    ) -> Option<Self> {
+        use crate::combat::{store, world::ReloadSource};
+        let time = match source {
+            ReloadSource::Goal(time) => time,
+            _ => {
+                let unit = store::unit_of_in(step.world, step.handle).unwrap_or_default();
+                source.duration(unit.reload_timer, || {
+                    store::stats_of_in(step.world, unit.stats).map_or(0, |stats| stats.reload_time)
+                })?
+            }
+        };
+        let limits = *step.world.reload_range.get_or_insert_with(range);
+        Some(Self { owner: step.key, time, limits })
+    }
+
+    fn draw(self, h: &mut impl CuHost, unit: u64) {
+        let factor = h.random_between(self.limits.0, self.limits.1);
+        let timer = h.float_to_long(unit, factor * self.time as f32);
+        h.write_record(unit, Change::ReloadTimer { owner: self.owner, timer });
+    }
 }
 
-/// Only the first live reload reads the data table. Publish the constant range
-/// before drawing so reentrant draws see the same limits. The RNG, rounding
-/// and unit writes all run after releasing the World.
 #[cfg(not(test))]
-pub(crate) fn refresh_reload_timer(h: &mut crate::units::cu_body::game::Game, unit: u64, reload: i64) {
-    let limits = crate::world::game_hooks::with_world_mut(|w| {
-        *w.reload_range.get_or_insert_with(|| {
-            let row = ee_data::tables::ee_data_world_entry(
-                ee_data::world_constants::EEWorldConstant::kWorldReloadTimeRandomRange as u32,
-            );
-            (row.mFloatValue, row.mFloatValue2)
-        })
-    });
-    draw_reload_timer(h, unit, reload, limits);
+pub(crate) fn refresh_reload_timer(unit: u64, source: crate::combat::world::ReloadSource) {
+    let mut game = crate::units::cu_body::game::Game::default();
+    let draw = super::step::UnitStep::live(unit, |step| Reload::prepare(step, source, || game.reload_range(unit)));
+    if let Some(draw) = draw {
+        draw.draw(&mut game, unit);
+    }
 }
 
 #[cfg(not(test))]

@@ -71,26 +71,26 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
         self.record(Trace::StatsAreaTemplate, unit, 0, index, 0, &mut [0.0; 4]) as i32
     }
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        self.record(Trace::ModelStartFrame, 0, graphic, part, 0, &mut [0.0; 4]) as i32
+    fn model_start_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> i32 {
+        self.record(Trace::ModelStartFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as i32
     }
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        self.record(Trace::ModelLastFrame, 0, graphic, part, 0, &mut [0.0; 4]) as i32
+    fn model_last_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> i32 {
+        self.record(Trace::ModelLastFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as i32
     }
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::ModelSound1Frame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn model_sound1_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::ModelSound1Frame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::ModelSound2Frame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn model_sound2_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::ModelSound2Frame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicStartFrame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_start_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicStartFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicFrameCount, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_frame_count(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicFrameCount, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        self.record(Trace::GraphicLastFrame, 0, graphic, part, 0, &mut [0.0; 4]) as u32
+    fn graphic_last_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> u32 {
+        self.record(Trace::GraphicLastFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u32
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
         self.record(Trace::RefundTotal, 0, player, index, 0, &mut [0.0; 4]) as i32
@@ -544,9 +544,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64 {
         self.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool {
-        self.record(Trace::ActiveGroupHas, unit, other, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         self.record(Trace::Deselect, unit, part, 0, 0, &mut [0.0; 4]);
     }
@@ -571,11 +568,19 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn disband_effect(&mut self, unit: u64) {
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let player = self.unit_player(unit);
+        if player != self.current_player_handle(unit) {
+            return None;
+        }
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+        Some(player)
     }
-    fn teleport_in_effect(&mut self, unit: u64, cargo: u64) {
-        self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use crate::units::cu_records::{ClassField, Query};
+        if self.read_record(unit, Query::Class(ClassField::UnitType)) == crate::units::cu_cargo::UNIT_TYPE_TELEPORTER {
+            self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -786,11 +791,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.write_record(unit, Change::Field(Field::ClearAnimationTime));
         self.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
     }
-    fn model_sound1(&mut self, graphic: u64, part: i64) -> u64 {
-        self.record(Trace::ModelSound1, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    fn model_sound1(&mut self, graphic: &super::AnimationModel, part: i64) -> u64 {
+        self.record(Trace::ModelSound1, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u64
     }
-    fn model_sound2(&mut self, graphic: u64, part: i64) -> u64 {
-        self.record(Trace::ModelSound2, 0, graphic, part, 0, &mut [0.0; 4]) as u64
+    fn model_sound2(&mut self, graphic: &super::AnimationModel, part: i64) -> u64 {
+        self.record(Trace::ModelSound2, 0, graphic.handle, part, 0, &mut [0.0; 4]) as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -834,14 +839,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.record(Trace::CamouflageSet, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
 
-    fn insurance_sound(&mut self, unit: u64) -> u64 {
-        self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn play_at_volume(&mut self, unit: u64, sound: u64) {
-        self.record(Trace::PlayAtVolume, unit, sound, 0, 0, &mut [0.0; 4]);
-    }
-    fn model(&mut self, unit: u64) -> u64 {
-        self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    fn model(&mut self, unit: u64) -> super::AnimationModel {
+        super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
     }
     fn effect_dereference(&mut self, unit: u64, effect: u64) {
         self.record(Trace::EffectDereference, unit, effect, 0, 0, &mut [0.0; 4]);
@@ -876,8 +875,14 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn lower_statistics(&mut self, unit: u64, series: i32) {
         self.record(Trace::LowerStatistics, unit, 0, i64::from(series), 0, &mut [0.0; 4]);
     }
-    fn post_production_update(&mut self, unit: u64) {
-        self.record(Trace::PostProductionUpdate, unit, 0, 0, 0, &mut [0.0; 4]);
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
+        if self.unit_player(unit) != self.current_player_handle(unit) {
+            return;
+        }
+        let mut active = |other| self.record(Trace::ActiveGroupHas, unit, other, 0, 0, &mut [0.0; 4]) != 0;
+        if active(unit) || (passenger != 0 && active(passenger)) {
+            self.record(Trace::PostProductionUpdate, unit, 0, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
         self.record(Trace::PostUnloadTechnology, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -969,16 +974,13 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn free_camera(&mut self, unit: u64) -> bool {
-        self.record(Trace::FreeCamera, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         self.record(Trace::CreateAreaEffect, unit, 0, template, 0, &mut [0.0; 4]) as u64
     }
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize {
         self.record(Trace::UnitModelParts, unit, other, 0, 0, &mut [0.0; 4]) as usize
     }
-    fn graphic_num_parts(&mut self, unit: u64, other: u64) -> usize {
-        self.record(Trace::GraphicNumParts, unit, other, 0, 0, &mut [0.0; 4]) as usize
+    fn graphic_num_parts(&mut self, unit: u64, other: &super::AnimationModel) -> usize {
+        self.record(Trace::GraphicNumParts, unit, other.handle, 0, 0, &mut [0.0; 4]) as usize
     }
 }
