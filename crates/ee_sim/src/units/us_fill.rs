@@ -125,9 +125,6 @@ pub mod game {
     use super::*;
     use crate::units::store::with_store;
 
-    pub fn ee_units_store_remove_object(unit: u64) {
-        with_store(|s| s.remove_stored_unit(unit));
-    }
     pub fn ee_units_store_linked(unit: u64) {
         with_store(|s| s.sync_map_link(unit));
     }

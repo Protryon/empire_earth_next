@@ -262,3 +262,50 @@ fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
     assert!(unlink_unit(&mut units, id).is_none());
     assert!(units.get(new_id).is_some());
 }
+
+#[test]
+fn rts_link_and_deferred_id_are_retired_together() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    assert!(h.unit(unit).tile_node.is_some());
+    assert_eq!(h.unit(unit).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
+    assert_eq!(release_node(&mut h.world, unit, None), Err(id));
+    let key = 120;
+    let record = h.world.units_mut().get_mut(id).unwrap();
+    record.rts.mUnitID = key;
+    record.rts.mIsValid = false;
+    record.rts.mInUnitStore = true;
+    h.world.unit_ids.register(key, unit as usize);
+    h.world.with_unit_store_ctx(|store, _| {
+        store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
+    });
+    rts_free_node(&mut h, unit);
+    let u = h.unit(unit);
+    assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
+    assert!(!u.rts.mInUnitStore);
+    assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
+    assert_eq!(h.world.unit_ids.resolve(key, false), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, true), unit as usize);
+    rts_free_node(&mut h, unit);
+    assert_eq!(h.world.unit_ids.resolve(key, true), 0);
+    initialize_rts(&mut h.world, unit, false);
+    let u = h.unit(unit);
+    assert!(u.rts.mIsValid && !u.rts.mIsNodeFreed && u.tile_node.is_none());
+    assert_eq!(u.rts.mUnitID, u32::MAX);
+}
+
+#[test]
+fn replacement_after_verification_keeps_its_link() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    assert_eq!(release_node(&mut h.world, unit, None), Err(id));
+    let old = h.world.units_mut().remove(id).unwrap();
+    let (new, handle) = h.world.units_mut().insert(old.unit, false);
+    assert_ne!(new, id);
+    assert_eq!(handle, unit);
+    initialize_rts(&mut h.world, handle, true);
+    assert_eq!(release_node(&mut h.world, unit, Some(id)), Ok(()));
+    assert!(h.unit(handle).rts.mTileNode.is_some());
+}

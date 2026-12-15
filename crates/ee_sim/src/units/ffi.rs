@@ -28,7 +28,7 @@ impl UnitIds {
         }
     }
 
-    fn unregister(&mut self, id: u32, unit: usize) -> bool {
+    pub(super) fn unregister(&mut self, id: u32, unit: usize) -> bool {
         self.shadowed.retain(|&entry| entry != (id, unit));
         if self.live.get(&id) == Some(&unit) {
             self.live.remove(&id);
@@ -60,7 +60,8 @@ pub fn ee_units_register(id: u32, unit: *mut c_void) {
 }
 
 /// The first FreeNode invalidates the unit. The last one releases its deferred entry.
-pub fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
+#[cfg(test)]
+pub(super) fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
     crate::world::game_hooks::with_world_mut(|w| w.unit_ids.unregister(id, unit as usize))
 }
 
