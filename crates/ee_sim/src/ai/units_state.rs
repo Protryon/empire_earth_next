@@ -73,6 +73,28 @@ pub(super) fn micro_step(previous: i32, now: i32) -> Option<(i32, bool)> {
     }
     Some((deadline, true))
 }
+
+/// The VM may restore or replace its per-unit state during script entry.
+/// Carry only the player and pending deadline between scheduler borrows.
+pub(super) struct MicroDeadline {
+    pub player: super::CpHandle,
+    pub time: i32,
+    pub due: bool,
+}
+
+impl MicroDeadline {
+    /// Commit before invoking a due script. When it isn't due, or the VM
+    /// has no micro entry, the scheduler can keep scanning the same World.
+    pub fn apply(self, world: &mut crate::World) -> Option<super::CpHandle> {
+        if let Some(key) = self.player.units_key(world) {
+            if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+                state.micro_next = self.time;
+            }
+        }
+        self.due.then_some(self.player)
+    }
+}
+
 /// A swap's forwarding entry lives 10 minutes.
 pub const FORWARD_MS: i32 = 600_000;
 
@@ -1106,6 +1128,22 @@ mod tests {
             }
             assert_eq!(ids, expected[..count]);
         }
+    }
+
+    #[test]
+    fn micro_deadline_targets_the_state_after_restore_and_skips_an_absent_entry() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let deadline = MicroDeadline { player, time: 1200, due: true };
+        player.remove_units(&mut world);
+        assert_ne!(key, player.ensure_units(&mut world));
+        assert_eq!(deadline.apply(&mut world), Some(player));
+        assert_eq!(player.units_in(&world).unwrap().micro_next, 1200);
+        let disabled = MicroDeadline { player, time: MICRO_NONE, due: false };
+        assert_eq!(disabled.apply(&mut world), None);
+        assert_eq!(player.units_in(&world).unwrap().micro_next, MICRO_NONE);
     }
 
     #[test]

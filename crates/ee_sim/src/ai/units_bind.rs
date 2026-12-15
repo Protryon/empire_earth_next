@@ -647,18 +647,6 @@ pub(crate) fn units_used(me: CpHandle) -> bool {
     with_units_state(me, |s| s.used).unwrap_or(false)
 }
 
-/// Sets the micro step's timer.
-pub(crate) fn set_micro_next(me: CpHandle, v: i32) {
-    // Lua may have replaced the state since its turn began.
-    crate::ai::ai_world_mut(|world| {
-        if let Some(key) = me.units_key(world) {
-            if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                s.micro_next = v;
-            }
-        }
-    });
-}
-
 /// Scan only up to the next call into Lua. Inactive and not-yet-due
 /// players need no separate World access. Keep no player or state reference
 /// across calls, since a script can affect subsequent seats.
@@ -673,7 +661,7 @@ impl MicroScan {
         Self { slots: None, size: host_ops::map_size(true) }
     }
 
-    pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<(CpHandle, i32, bool)> {
+    pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<MicroDeadline> {
         let slots = self.slots.get_or_insert_with(|| {
             let count = WorldView::from_world(world).map_or(0, |view| view.num_players());
             1..count.min(64) as u8
@@ -698,7 +686,7 @@ impl MicroScan {
                 *world.ai_units_states_mut().get_mut(key)? = state;
             }
             if let Some((deadline, due)) = micro_step(micro, now) {
-                return Some((me, deadline, due));
+                return Some(MicroDeadline { player: me, time: deadline, due });
             }
         }
     }

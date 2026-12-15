@@ -2317,23 +2317,14 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The micro step (EECPUnitsMicroTick)
 
-use crate::ai::units_state::{MICRO_BUDGET, MICRO_NONE};
+use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
-/// Prepare or run a seat's Lua VM only after releasing the schedule borrow.
-fn micro_script(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>, cp: CpHandle, deadline: i32, due: bool) {
-    match with_next_mut(cp, |s| micro_vm(s, due)) {
-        MicroVm::Wait => return,
-        MicroVm::Restore if !ee_ai_next_prepare(session, cp, scripts) => return,
-        MicroVm::Ready | MicroVm::Restore => {}
-    }
-    crate::ai::units_bind::set_micro_next(cp, deadline);
-    if !due {
-        return;
-    }
+/// Run only after the scheduler commits the next deadline and releases the World.
+fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
-    let Some(mut lua) = with_next_mut(cp, |s| s.lua.take()) else { return };
+    let mut lua = with_next_mut(cp, |s| s.lua.take())?;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
     with_next_mut(cp, |s| s.lua = Some(lua));
@@ -2352,9 +2343,8 @@ fn micro_script(session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>, cp
                 next_host::stderr_write(&format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n"));
             }
         }
-    } else if !found {
-        crate::ai::units_bind::set_micro_next(cp, MICRO_NONE);
     }
+    (ok && !found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

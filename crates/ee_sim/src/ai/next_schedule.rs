@@ -78,14 +78,19 @@ impl Tick {
     pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
         let Self { time, session } = self;
         enum Work {
-            Micro(CpHandle, i32, bool),
+            Prepare(MicroDeadline),
+            Run(CpHandle),
             Strategy(u64, bool),
         }
         let mut scan = crate::ai::units_bind::MicroScan::new();
+        let mut pending: Option<MicroDeadline> = None;
         let (player, active) = loop {
             let work = crate::ai::ai_world_mut(|w| {
-                if let Some((cp, deadline, due)) = scan.next(w, time as i32) {
-                    return Some(Work::Micro(cp, deadline, due));
+                if let Some(player) = pending.take().and_then(|deadline| deadline.apply(w)) {
+                    return Some(Work::Run(player));
+                }
+                if let Some(deadline) = scan.next(w, time as i32) {
+                    return Some(Work::Prepare(deadline));
                 }
                 let s = &w.ai_schedule;
                 if time < s.cursor.next_time || s.players.is_empty() {
@@ -102,7 +107,16 @@ impl Tick {
             })?;
 
             match work {
-                Work::Micro(cp, deadline, due) => micro_script(&session, time, scripts, cp, deadline, due),
+                Work::Prepare(deadline) => {
+                    let cp = deadline.player;
+                    let ready = match with_next_mut(cp, |s| micro_vm(s, deadline.due)) {
+                        MicroVm::Wait => false,
+                        MicroVm::Restore => ee_ai_next_prepare(&session, cp, scripts),
+                        MicroVm::Ready => true,
+                    };
+                    pending = ready.then_some(deadline);
+                }
+                Work::Run(cp) => pending = micro_script(&session, time, cp),
                 Work::Strategy(player, active) => break (player, active),
             }
         };
