@@ -18,15 +18,20 @@ pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl F
 
 /// Clear the saved index before repairing references. A failed repair must
 /// never unload an integer index as if it were a live model.
+fn take_saved_model(dop: u64) -> Option<u32> {
+    with_doppelganger_mut(dop, |d| {
+        d.base.mIsComplex.then(|| std::mem::replace(&mut d.complex.mModel, GraphicObjectHandle::NONE).raw() as u32)
+    })
+    .flatten()
+}
+
 fn restore_model(
     dop: u64,
+    index: u32,
     repair: impl FnOnce() -> bool,
     load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
     frames: impl FnOnce(GraphicObjectHandle) -> u32,
 ) -> Option<(u64, i32, i32)> {
-    let index = with_doppelganger_mut(dop, |d| {
-        std::mem::replace(&mut d.complex.mModel, GraphicObjectHandle::NONE).raw() as u32
-    })?;
     if !repair() {
         return None;
     }
@@ -53,10 +58,15 @@ pub(crate) mod game {
     use crate::units::dop_records::RecordEdit;
     use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, rec, upgrade_media};
 
-    pub(crate) fn repair_pointers(dop: u64) {
+    pub fn repair_pointers(dop: u64) {
         let mut host = Game::default();
+        let Some(index) = take_saved_model(dop) else {
+            dm_dop::repair_pointers(&mut host, dop);
+            return;
+        };
         let placed = restore_model(
             dop,
+            index,
             || dm_dop::repair_pointers(&mut host, dop) == 0,
             |index| {
                 let model = GraphicObjectHandle::from_media_index(index);

@@ -167,7 +167,7 @@ fn with_player_objects<R>(
     player: u64,
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
-    crate::units::rec::with_player_ref(player, |p| f(&p.objects))
+    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)

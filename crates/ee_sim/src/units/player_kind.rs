@@ -50,7 +50,7 @@ pub fn is_computer(p: u64) -> bool {
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
 pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    crate::units::rec::with_player_mut(p, |pl| {
+    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_add(amount);
         pl.ai_session().game_log.income(pl, index, amount);
@@ -59,7 +59,7 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
 
 /// `EEPlayer::TakeResource`.
 pub fn own_take_resource(p: u64, index: i32, amount: i32) {
-    crate::units::rec::with_player_mut(p, |pl| {
+    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
         let caps = &mut pl.saved.mResourceCaps;
         caps[index as usize] = caps[index as usize].wrapping_sub(amount);
     });

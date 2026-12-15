@@ -25,6 +25,12 @@ pub struct Patrol {
     forward: bool,
 }
 
+impl Patrol {
+    pub(super) fn target_handle(&self) -> u64 {
+        self.target.object()
+    }
+}
+
 fn get(goal: u64) -> Patrol {
     with_goals(|g| match g.kind_state(goal) {
         Some(GoalKind::Patrol(p)) => *p,
@@ -98,7 +104,7 @@ pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
 
 /// The current point (`mTarget`; 0: none or not resolved), the group (`mPatrolGroup`), the direction.
 pub fn target(goal: u64) -> u64 {
-    get(goal).target.object()
+    get(goal).target_handle()
 }
 
 pub fn group(goal: u64) -> u64 {

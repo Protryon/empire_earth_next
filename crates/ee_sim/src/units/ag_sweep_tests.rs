@@ -8,7 +8,6 @@ enum Capture {
     Move([f32; 3], f32),
     Together(u64, bool),
     Location(u64),
-    Pending(u64),
     Random,
 }
 #[derive(Default)]
@@ -26,10 +25,6 @@ impl GroupCapture for Calls {
         self.0.push(Capture::Location(goal));
         [3., 2., 1.]
     }
-    fn pending_count(&mut self, player: u64) -> u32 {
-        self.0.push(Capture::Pending(player));
-        0
-    }
     fn random(&mut self) -> i32 {
         self.0.push(Capture::Random);
         0
@@ -38,8 +33,22 @@ impl GroupCapture for Calls {
 #[test]
 fn a_record_draws_once_after_the_pending_groups() {
     let mut h = Calls::default();
-    record_call(&mut h, 5, 0, 11, &[], &[]);
-    assert_eq!(h.0, [Capture::Pending(0), Capture::Random]);
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    player.group_lists =
+        Some(crate::units::group_obj::EeUnitsPlayerGroups { pending: vec![1, 4, 9], ..Default::default() });
+    world.set_player(id, player);
+    let mut r = capture_record::Record::new(TAG);
+    r.i32(5);
+    record_group(&mut r, &world, world.player_handle(id), 11, &[]);
+    assert_eq!(&r.data[4..8], &2u32.to_le_bytes());
+    assert_eq!(&r.data[r.data.len() - 4..], &3u32.to_le_bytes());
+    let pending_end = r.data.len();
+    record_call(&mut h, &mut r, 11, &[]);
+    assert_eq!(h.0, [Capture::Random]);
+    assert_eq!(&r.data[pending_end..], &0i32.to_le_bytes());
 }
 
 #[test]

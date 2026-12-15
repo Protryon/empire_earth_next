@@ -73,17 +73,13 @@ pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Opti
 /// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    crate::world::game_hooks::with_world(|w| unit_view_in(t, w, handle))
+    UnitView::of(t, handle)
 }
 
 /// Resolve links from the same World as the unit. Release the borrow before host callbacks.
 #[inline]
-pub(crate) fn with_unit_view<'t, R>(
-    t: &'t WorldRead,
-    handle: u64,
-    f: impl FnOnce(&crate::World, UnitView<'t>) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| unit_view_in(t, w, handle).map(|u| f(w, u)))
+pub(crate) fn with_unit_view<R>(handle: u64, f: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| UnitView::from_world_handle(w, handle).map(|u| f(w, u)))
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
@@ -108,10 +104,7 @@ pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
 pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(f))
+    with_world_unit(handle, |_, unit| f(unit))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -320,30 +313,6 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
             m.tile_by_array_index_mut(idx as usize).map(f)
         })
         .flatten()
-}
-
-/// Runs `f` on the player for `player` in `World`.
-/// Never call any host function or re-enter the world lock inside `f`.
-pub(crate) fn with_player_ref<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let id = w.player_id_of_addr(player as usize)?;
-        w.player(id).map(f)
-    })
-}
-
-/// Runs `f` mutably on the player for `player` in `World`.
-/// Never call any host function or re-enter the world lock inside `f`.
-pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
-    if player == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let id = w.player_id_of_addr(player as usize)?;
-        w.player_mut(id).map(f)
-    })
 }
 
 /// `gWorld.mLoadingSavedGame`.

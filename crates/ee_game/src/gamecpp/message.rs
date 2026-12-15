@@ -540,23 +540,23 @@ fn load_unit_data(m: P) {
     let pl = sender(m);
     let class = get_i32(m, 1) as u32;
     if pfields(pl).mHackUnitClass != class {
-        let preload = |load: bool, pl: P| {
-            for i in 1..num_players() {
-                let hack = pfields(pl).mHackUnitClass;
-                if (hack as i64) < crate::tech_tree::objects::class_count()
-                    && crate::tech_tree::objects::class_at(hack as i64) != 0
-                {
-                    crate::sim_world::shared().preload.post_media(
-                        ee_sim::world::preload::MediaPost::class(load),
-                        prts(world_player(i as i64)).mPlayerID as i32,
-                        hack as i32,
-                    );
-                }
+        let preload = |load: bool, hack: u32| {
+            if crate::tech_tree::objects::class_at(i64::from(hack)) == 0 {
+                return;
+            }
+            let players = super::records::PlayerRoster::capture();
+            let shared = crate::sim_world::shared();
+            for i in 1..players.count {
+                shared.preload.post_media(
+                    ee_sim::world::preload::MediaPost::class(load),
+                    prts(players.at(i64::from(i))).mPlayerID as i32,
+                    hack as i32,
+                );
             }
         };
-        preload(false, pl);
-        pfields(pl).mHackUnitClass = get_i32(m, 1) as i32 as u32;
-        preload(true, pl);
+        preload(false, pfields(pl).mHackUnitClass);
+        pfields(pl).mHackUnitClass = class;
+        preload(true, class);
     }
 }
 

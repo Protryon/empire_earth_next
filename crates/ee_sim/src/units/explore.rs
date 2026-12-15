@@ -41,6 +41,12 @@ pub struct Explore {
     no_nonvisible: bool,
 }
 
+impl Explore {
+    pub(super) fn tile(&self) -> (i32, i32) {
+        (self.x, self.y)
+    }
+}
+
 /// A copy of the goal's state (no lock held across a host call).
 fn get(goal: u64) -> Explore {
     with_goals(|g| match g.kind_state(goal) {
@@ -105,8 +111,7 @@ pub fn destroy(goal: u64) {
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    let e = get(goal);
-    (e.x, e.y)
+    get(goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {

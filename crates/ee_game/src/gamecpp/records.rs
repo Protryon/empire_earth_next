@@ -739,7 +739,7 @@ pub mod dop {
     use ee_sim::units::obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields};
 
     fn read<R>(d: DoppelgangerId, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
-        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), f)
+        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), |view| f(view.object))
     }
 
     fn fields<R: Default>(d: DoppelgangerId, f: impl FnOnce(&EeUnitsDopFields) -> R) -> R {
@@ -759,11 +759,6 @@ pub mod dop {
     /// `mPlayer` (the viewing player)
     pub fn viewer(d: DoppelgangerId) -> P {
         fields(d, |f| f.mPlayer.raw())
-    }
-
-    /// `mTile`
-    pub fn tile(d: DoppelgangerId) -> P {
-        ee_sim::units::obj_fields::doppelganger_tile(d) as P
     }
 
     /// `IsComplex()`
@@ -801,11 +796,6 @@ pub mod dop {
         if let Some(c) = complex(d) {
             *out = c.mTransformation;
         }
-    }
-
-    /// `GetIsValid()`: the unit's `mIsValid`
-    pub fn is_valid(d: DoppelgangerId) -> bool {
-        super::with_unit(unit(d), |u| u.rts.mIsValid)
     }
 
     /// `GetPlayer()`: the unit's owner

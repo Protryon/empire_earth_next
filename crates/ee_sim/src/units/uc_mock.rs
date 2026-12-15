@@ -418,14 +418,17 @@ impl UcHost for Mock {
     fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
         None
     }
-    fn animation_time(&mut self, _: u64) -> u32 {
-        self.animation_time
+    fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        input.tick_ms = self.tick_ms() as u32;
+        input.time = self.animation_time;
+        input.frame = self.animation_frame(unit);
+        if !input.paused && input.speed_scaled {
+            input.velocity = self.unit_velocity(unit);
+            (input.max_velocity, input.yaw_velocity, input.max_angular_velocity) = self.animation_speeds;
+        }
     }
     fn fires_over_walls(&mut self, _: u64) -> bool {
         self.fires_over_walls
-    }
-    fn animation_speeds(&mut self, _: u64, _: u64) -> (f32, f32, f32) {
-        self.animation_speeds
     }
     fn animation_state(&mut self, _: u64) -> u32 {
         self.animation_state

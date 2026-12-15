@@ -266,12 +266,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8 {
         self.record(Trace::GoalKindOf, unit, goal, 0, 0, &mut [0.0; 4]) as u8
     }
-    fn goal_is_build(&mut self, unit: u64) -> bool {
-        self.record(Trace::GoalIsBuild, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn goal_kind(&mut self, unit: u64) -> u8 {
-        self.record(Trace::GoalKind, unit, 0, 0, 0, &mut [0.0; 4]) as u8
-    }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::InReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
@@ -907,12 +901,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64 {
         self.record(Trace::GroundGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn build_goal_target(&mut self, unit: u64) -> u64 {
-        self.record(Trace::BuildGoalTarget, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn cast_calamity_type(&mut self, unit: u64) -> i32 {
-        self.record(Trace::CastCalamityType, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4]) as u64

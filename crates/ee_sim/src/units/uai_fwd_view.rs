@@ -42,7 +42,7 @@ pub(crate) fn notice_foreign(player: u64, unit: u64) {
     let owner = crate::units::cu_fwd_view::owner(unit);
     let non_gaia = crate::units::rec::with_player(owner, |p| p.id() != 0).unwrap_or(false);
     if non_gaia {
-        crate::units::rec::with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
             if p.saved.mCombatState == 0 {
                 p.saved.mCombatState = 1;
             }

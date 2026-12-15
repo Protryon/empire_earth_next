@@ -452,3 +452,24 @@ fn base_goal_record() {
     assert_eq!(base_load(&mut w, 0, 200, &mut g), 2);
     assert_eq!((g.action, g.id, w.reads.len()), (3, 0, 5));
 }
+
+#[test]
+fn formation_placement_marks_immediate_goals_and_only_resets_queued_locations() {
+    let mut goals = crate::world::goal::Goals::new();
+    let movement = goals.alloc(GOAL_LOCATION, true, 0);
+    let unload = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+    let location = EeUnitsLocationGoal { group_path_state: 3, forced_move: true, ..Default::default() };
+    PathEdit::Location(location).apply_in(&mut goals, movement.to_raw());
+    PathEdit::Formation { behind: true }.apply_in(&mut goals, movement.to_raw());
+    let record = goals.get(movement).unwrap();
+    assert!(!record.b1d && record.b1c);
+    assert!(matches!(&record.state,GoalKind::Location(l) if l.forced_move && l.group_path_state==0));
+    PathEdit::Formation { behind: true }.apply_in(&mut goals, unload.to_raw());
+    assert!(matches!(goals.get(unload).unwrap().state, GoalKind::Empty));
+    PathEdit::Formation { behind: false }.apply_in(&mut goals, unload.to_raw());
+    assert!(goals.get(unload).unwrap().b1d);
+    goals.remove(movement);
+    let replacement = goals.alloc(GOAL_LOCATION, false, 0);
+    PathEdit::Formation { behind: false }.apply_in(&mut goals, movement.to_raw());
+    assert!(!goals.get(replacement).unwrap().b1d);
+}

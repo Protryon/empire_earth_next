@@ -288,7 +288,23 @@ impl GroupHost for GameGroups {
         with_lists(player, |l| l.get_mut(list).push(group))
     }
     fn compute_values(&mut self, group: u64) {
-        crate::units::ag::compute_values(&mut crate::units::ag_host::AgGame, group)
+        let cap = ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
+        )
+        .mFloatValue;
+        let values = self.inspect(|world, _| {
+            let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+            crate::units::ag::compute_values(
+                cap,
+                members.iter().map(|&handle| {
+                    let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+                    let Some(stats) = unit.stats() else { return [0.0; 4] };
+                    let f = &stats.upgrade().fields;
+                    [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+                }),
+            )
+        });
+        go::with_fields_mut(group, |fields| fields.set_values(&values));
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         crate::units::ag::AgHost::goal_location(&mut crate::units::ag_host::AgGame, goal)

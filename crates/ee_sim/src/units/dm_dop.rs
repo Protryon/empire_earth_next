@@ -41,17 +41,20 @@ pub fn clear<H: ImageRecord + ?Sized>(
     h.update(d, Links { unit: Some(0), player: Some(0), tile: Some(0) }).complex.map(|c| c.mModel)
 }
 
-pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) {
+/// Link the image and return whether its complex tail needs initialization.
+pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) -> bool {
     let image = h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
     if image.complex.is_none() {
         h.media(image.unit, true)
     }
     h.reference(unit);
     h.update(d, Links { tile: Some(tile), ..Default::default() });
+    image.complex.is_some()
 }
 
-pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) {
-    h.update(d, Links { player: Some(player), ..Default::default() });
+/// Preserve the target kind across reference callbacks.
+pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) -> bool {
+    let target = h.update(d, Links { player: Some(player), ..Default::default() });
     let unit = h.read(|v| v.image(other).unit);
     h.reference(unit);
     let source = h.read(|v| v.image(other));
@@ -59,6 +62,7 @@ pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, p
     if image.complex.is_none() {
         h.media(image.unit, true)
     }
+    target.complex.is_some()
 }
 
 pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, LinkedImage) {
@@ -100,23 +104,30 @@ pub fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64) -> i64 {
     0
 }
 
-pub fn save<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> i64 {
+/// Write the base record and report whether the caller must write the complex
+/// tail. A missing live ID skips the base only, as in the original save path.
+pub fn save<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> Result<bool, i64> {
     let status = h.set_file(file);
     if status != 0 {
-        return status;
+        return Err(status);
     }
     let image = h.read(|v| v.image(d));
-    let Some(id) = image.valid_id else { return 0 };
-    let status = h.write_flag(image.complex);
-    if status != 0 {
-        return status;
+    if let Some(id) = image.valid_id {
+        let status = h.write_flag(image.complex);
+        if status != 0 {
+            return Err(status);
+        }
+        let status = h.write_id(id);
+        if status != 0 {
+            return Err(status);
+        }
+        let viewer = h.read(|v| v.viewer(v.image(d).player));
+        let status = h.write_id(viewer.id as u32);
+        if status != 0 {
+            return Err(status);
+        }
     }
-    let status = h.write_id(id);
-    if status != 0 {
-        return status;
-    }
-    let viewer = h.read(|v| v.viewer(v.image(d).player));
-    h.write_id(viewer.id as u32)
+    Ok(image.complex)
 }
 
 #[cfg(test)]

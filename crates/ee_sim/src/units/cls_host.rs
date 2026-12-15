@@ -19,7 +19,6 @@ use crate::units::uu_tiles::Tile;
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::unit_queries::UnitQueries;
 use crate::units::{goal_obj, rec, waypoints};
-use crate::world::UnitView;
 
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
@@ -45,19 +44,13 @@ pub(super) fn set_flight_goal(unit: u64, point: Ge3DPoint, keep_exploration: boo
     );
     let keep = keep_exploration && {
         let state = current_goal(unit);
-        state != 0 && i64::from(goal_obj::goal_kind_at(state as usize)) == GOAL_EXPLORE
+        state != 0 && goal_obj::goal_kind_at(state as usize) == K::kGoalExplore as u8
     };
     if !keep {
         crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
     }
     crate::units::goals::ee_units_unit_set_goal(unit, goal, keep, 0);
 }
-
-const GOAL_LOCATION: i64 = 1;
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_ATTACK_GROUND: i64 = 3;
-const GOAL_PATROL: i64 = 9;
-const GOAL_EXPLORE: i64 = 10;
 
 /// The game's world for the class bodies.
 pub struct ClsGame(pub Game);
@@ -288,54 +281,9 @@ impl FlightHost for ClsGame {
         self.next_flight_point(unit).unwrap_or_default()
     }
     fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        let goal = current_goal(unit);
-        if goal == 0 {
-            return None;
-        }
-        match i64::from(goal_obj::goal_kind_at(goal as usize)) {
-            GOAL_LOCATION | GOAL_ATTACK_GROUND => {
-                Some(crate::combat::goal_objects::ee_combat_ground_target_point(goal))
-            }
-            GOAL_ATTACK_UNIT => {
-                let other = crate::combat::goal_attack::attack_of(goal).target;
-                if other == 0 {
-                    return None;
-                }
-                // Simple targets use the tile centre. Complex targets use their model location.
-                let at = UnitQueries { unit: other, class: 0 }
-                    .inspect_link(|world, unit| {
-                        let unit = unit?;
-                        if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id))
-                        {
-                            return Some(complex.location_in(world));
-                        }
-                        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
-                        Some([unit.rts.mTileX as f32 + 0.5, unit.rts.mTileY as f32 + 0.5, tile.height()])
-                    })
-                    .unwrap_or_default();
-                Some(point(at))
-            }
-            GOAL_PATROL => {
-                let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
-                Some(point(
-                    rec::with_world_unit(target, |w, _| {
-                        UnitView::from_world_handle(w, target).map(|u| u.location_in(w))
-                    })
-                    .flatten()
-                    .unwrap_or_default(),
-                ))
-            }
-            GOAL_EXPLORE => {
-                let mut p = [0.; 3];
-                crate::units::goal_calls::ee_units_goal_explore_center(
-                    crate::units::rust_goal::GoalAction::ExploreTile,
-                    goal,
-                    &mut p,
-                );
-                Some(point(p))
-            }
-            _ => None,
-        }
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|world, u| air::flight_target(world, u?, goal_obj::registered().is_some()))
+            .map(point)
     }
     fn drop_path(&mut self, unit: u64) {
         waypoints::drop_path_safe(unit);
@@ -780,9 +728,6 @@ impl CondHost for ClsGame {
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         uai_cond::start_next_build(self, unit)
-    }
-    fn attack_goal_info(&mut self, unit: u64) -> Option<cond::AttackGoal> {
-        uai_cond::attack_goal_info(self, unit)
     }
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
         uai_cond::member(self, unit, class, member)
