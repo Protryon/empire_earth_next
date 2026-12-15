@@ -155,12 +155,11 @@ impl UuHost for Game {
         tiles
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
-        let Some((cls_id, cx)) = crate::units::rec::with_units(|units| {
-            units.get_by_handle(container).map(|u| (u.unit.mUnitClass, units.handle_of_opt(u.unit.mComplexUnit)))
+        let Some((cls, cx)) = crate::units::rec::with_unit_and_class(container, |w, u, class| {
+            (class.map_or(0, |c| c.as_handle()), w.units().handle_of_opt(u.unit.mComplexUnit))
         }) else {
             return 0;
         };
-        let cls = crate::units::rec::class_handle(cls_id);
         crate::units::uc_rest::container_continent(&mut crate::units::uc_body::game::Game::default(), cls, cx, unit)
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them

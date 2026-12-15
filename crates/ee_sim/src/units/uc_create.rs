@@ -87,9 +87,18 @@ pub enum CreationEvent {
     Entry { unit: u64, creator: u64 },
     Runways { unit: u64, player: u64, foundation: bool },
     Attach { unit: u64, effect: u64, keep: bool },
-    Count,
-    Unlisted(u64),
+    Count { unlisted: Option<u64> },
     Release(u64),
+}
+
+/// Publish the unlisted record before releasing the temporary creation reference.
+fn count_unit(world: &mut crate::World, class: u64, unlisted: Option<u64>) {
+    if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
+        c.fields.mNumUnits += 1;
+    }
+    if let Some(unit) = unlisted {
+        crate::units::us_fill::insert(world, unit, None);
+    }
 }
 
 #[cfg(not(test))]
@@ -139,14 +148,9 @@ impl CreationEvent {
             Self::Attach { unit, effect, keep } => {
                 uc_host_fwd::unit_effect(unit, effect, keep);
             }
-            Self::Count => crate::world::game_hooks::with_world_mut(|w| {
-                if let Some(c) = w.unit_classes_mut().by_handle_mut(class) {
-                    c.fields.mNumUnits += 1;
-                }
+            Self::Count { unlisted } => crate::world::game_hooks::with_world_mut(|world| {
+                count_unit(world, class, unlisted);
             }),
-            Self::Unlisted(unit) => {
-                crate::units::us_fill::game::ee_units_store_insert_unlisted_object(unit);
-            }
             Self::Release(unit) => cu_fwd_view::unit_dereference(unit),
         }
     }
@@ -292,7 +296,7 @@ pub fn create_at_point<H: UcHost + ?Sized>(
         }
     }
     h.created(class, CreationEvent::Pending { player, unit });
-    h.created(class, CreationEvent::Count);
+    h.created(class, CreationEvent::Count { unlisted: None });
     h.created(class, CreationEvent::Release(unit));
     unit
 }
@@ -385,7 +389,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         }
     }
     add_created(h, class, player, unit, complex, foundation, creator, true);
-    h.created(class, CreationEvent::Count);
+    h.created(class, CreationEvent::Count { unlisted: None });
     h.created(class, CreationEvent::Release(unit));
     unit
 }
@@ -440,8 +444,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(h, class, player, unit, complex, foundation, creator, false);
-    h.created(class, CreationEvent::Count);
-    h.created(class, CreationEvent::Unlisted(unit));
+    h.created(class, CreationEvent::Count { unlisted: Some(unit) });
     h.created(class, CreationEvent::Release(unit));
     unit
 }

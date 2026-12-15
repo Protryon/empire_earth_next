@@ -277,12 +277,12 @@ pub mod game {
                     .and_then(|cx| w.units().get(cx.complex.mOwner?));
                 let source = owner.and_then(|o| w.units().get(o.complex.mContainer?)).or(owner).or(other);
                 let from = event_origin(here, source.map(|o| (o.rts.mTileX, o.rts.mTileY)));
-                (u.rts.mPlayer, here, from)
+                (rec::player_handle_in(w, u.rts.mPlayer), here, from)
             }) else {
                 return;
             };
             if i64::from(x) != crate::units::eu_body::OFF_MAP {
-                host_fwd::add_event(rec::player_handle(player), x, y, from, 1, -1);
+                host_fwd::add_event(player, x, y, from, 1, -1);
             }
         }
         fn damage_effect(&mut self, points: i32) {

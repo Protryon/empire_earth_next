@@ -72,32 +72,6 @@ pub fn with_players<R>(f: impl FnOnce(&mut Players) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_players))
 }
 
-/// Stores a player's diplomacy table: its id and 17 enemy stances.
-pub fn set_player_diplomacy(object: u64, id: u32, enemies: &[u32; EE_UNITS_PLAYER_COUNT]) {
-    with_players(|p| p.set(object, PlayerRecord { id, enemies: *enemies }));
-}
-
-/// Removes a player's diplomacy table when the player is destroyed.
-pub fn drop_player(object: u64) -> bool {
-    with_players(|p| p.drop_player(object))
-}
-
-/// TEST ONLY: compares the world's players' tables (`objects`, `ids`, `enemies` of `17 * objects.len()` words)
-/// against the stored tables and returns the count that differ.
-pub fn check_players(objects: &[u64], ids: &[u32], enemies: &[u32]) -> u32 {
-    if objects.is_empty() {
-        return 0;
-    }
-    let list: Vec<(u64, PlayerRecord)> = (0..objects.len())
-        .map(|i| {
-            let mut r = PlayerRecord { id: ids[i], ..Default::default() };
-            r.enemies.copy_from_slice(&enemies[i * EE_UNITS_PLAYER_COUNT..(i + 1) * EE_UNITS_PLAYER_COUNT]);
-            (objects[i], r)
-        })
-        .collect();
-    with_players(|p| p.check(&list))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,9 +108,12 @@ mod tests {
     #[test]
     fn diplomacy_helpers_round_trip() {
         let words: [u32; EE_UNITS_PLAYER_COUNT] = std::array::from_fn(|i| i as u32);
-        set_player_diplomacy(0xfe00_0000, 5, &words);
-        assert_eq!(with_players(|p| p.enemy(0xfe00_0000, 16)), Some(16));
-        assert_eq!(check_players(&[0xfe00_0000], &[5], &words), 0);
-        assert!(drop_player(0xfe00_0000));
+        let mut w = crate::World::new();
+        let record = PlayerRecord { id: 5, enemies: words };
+        w.unit_players.set(0xfe00_0000, record);
+        assert_eq!(w.unit_players.enemy(0xfe00_0000, 16), Some(16));
+        assert_eq!(w.unit_players.check(&[(0xfe00_0000, record)]), 0);
+        assert_eq!(crate::units::us_fill::clear_player(&mut w, 0xfe00_0000), 0);
+        assert!(w.unit_players.is_empty());
     }
 }
