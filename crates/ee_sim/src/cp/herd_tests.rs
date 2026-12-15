@@ -112,6 +112,11 @@ impl AreaHost for World {
         EeHerdPoint { mX: 5, mY: 6 }
     }
 }
+impl World {
+    fn lookup(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
+}
 impl HerdHost for World {
     fn this(&self) -> u64 {
         HERD
@@ -119,8 +124,15 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, members: HerdMembers<'_>) {
-        members.fill(|_| &self.prey, |id| self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p));
+    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
+        let ids = match members {
+            HerdMembers::Draft(ids) => ids,
+            HerdMembers::Prey(_) => &self.prey,
+        };
+        ids.iter().map(|&id| self.lookup(id)).collect()
+    }
+    fn resolve(&mut self, id: u32) -> u64 {
+        self.lookup(id)
     }
     fn reference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() += 1;
@@ -190,7 +202,7 @@ impl HerdHost for World {
         self.formation_center = [center.x, center.y, center.z];
         self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect()
     }
-    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u64]) -> bool {
+    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
     }
     fn media(&mut self, media: u64, load: bool) {

@@ -18,6 +18,15 @@ pub(crate) struct UnitIds {
 }
 
 impl UnitIds {
+    #[cfg(test)]
+    pub(crate) fn reload_fixture(units: &[(u32, u64)], clearing: bool) -> Self {
+        let mut ids = Self { clearing, ..Self::default() };
+        for &(id, handle) in units {
+            ids.register(id, handle as usize);
+        }
+        ids
+    }
+
     pub(super) fn register(&mut self, id: u32, unit: usize) {
         if let Some(old) = self.live.insert(id, unit) {
             if old != 0 && old != unit {
