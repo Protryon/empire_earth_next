@@ -391,12 +391,11 @@ pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
 
 pub(crate) fn selection_takes_facing() -> bool {
     let t = token();
-    group(&t).is_some_and(|g| {
-        (0..g.len()).any(|i| {
-            unit(&t, g.unit_handle(i as usize) as i64)
-                .is_some_and(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
-        })
+    let Some(player) = current(&t) else { return false };
+    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
+        groups.selected_units().any(|u| super::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
     })
+    .unwrap_or(false)
 }
 
 /// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
@@ -583,15 +582,17 @@ impl ScreenWorld<'_> {
             v.observer = p.observer();
             v.chat_type = p.player().saved.mChatType;
             v.colour = p.color();
-            v.airport_selected = airport_selected(self.token, p);
+            v.airport_selected = airport_selected(p);
         }
     }
 }
 
 /// Inspect the selection of the player already resolved by the game view.
-fn airport_selected(t: &WorldRead, player: PlayerView<'_>) -> bool {
-    let Some(g) = player.selected_group() else { return false };
-    (0..g.len()).any(|i| unit(t, g.unit_handle(i) as i64).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT))
+fn airport_selected(player: PlayerView<'_>) -> bool {
+    ee_sim::units::group_obj::with_player_groups(player.handle(), |groups| {
+        groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT)
+    })
+    .unwrap_or(false)
 }
 
 /// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.

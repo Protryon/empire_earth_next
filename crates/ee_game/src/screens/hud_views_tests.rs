@@ -318,11 +318,10 @@ fn hud_reads_over_the_views() {
         assert!(screen.in_cinematic());
         let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()));
         assert_eq!(owner, Some(1));
-        let selected = |player| airport_selected(&token, player);
-        assert!(world.current_player().is_some_and(selected));
-        assert!(world.player(1).is_some_and(selected));
-        assert!(!world.player(2).is_some_and(selected));
-        assert!(!world.player(17).is_some_and(selected));
+        assert!(world.current_player().is_some_and(airport_selected));
+        assert!(world.player(1).is_some_and(airport_selected));
+        assert!(!world.player(2).is_some_and(airport_selected));
+        assert!(!world.player(17).is_some_and(airport_selected));
         use super::super::game_view::{EeScreensGameView, EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_PLAYER};
         for (slot, present, airport) in [(EE_SCREENS_VIEW_CURRENT, true, true), (2, true, false), (17, false, false)] {
             let mut snapshot = EeScreensGameView::default();

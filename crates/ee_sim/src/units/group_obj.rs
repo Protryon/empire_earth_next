@@ -488,6 +488,18 @@ impl PlayerGroups<'_> {
         members.iter().map(|&handle| self.world.units().get_by_handle(handle).expect("live group member").rts.mUnitID)
     }
 
+    /// The UI selection may differ from the active command group. Resolve
+    /// members against this arena and skip stale handles in list order.
+    pub fn selected_units(&self) -> impl Iterator<Item = crate::world::UnitView<'_>> + '_ {
+        let selected = self.player.objects.mSelectedGroup.raw() as u64;
+        self.world
+            .groups()
+            .get_raw(selected)
+            .into_iter()
+            .flat_map(|group| &group.units)
+            .filter_map(|&handle| crate::world::UnitView::from_world_handle(self.world, handle))
+    }
+
     pub fn dump(self) -> GroupDump {
         let selected = self.player.objects.mActiveGroup.raw() as u64;
         let running = self.player.group_lists.as_ref().map_or(&[][..], |lists| lists.running.as_slice());
@@ -526,6 +538,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     player.rts.mPlayerID = 3;
     player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
     player.group_lists = Some(EeUnitsPlayerGroups { running: vec![0, id.to_raw()], ..Default::default() });
+    let selected = world.groups_mut().alloc(Group { units: vec![0, second, first, second], ..Group::default() });
+    player.objects.mSelectedGroup =
+        crate::units::player_objects::SelectedGroupHandle::from_raw(selected.to_raw() as usize);
+    let ids: Vec<_> = PlayerGroups { world: &world, player: &player }.selected_units().map(|u| u.id()).collect();
+    assert_eq!(ids, [7, u32::MAX - 1, 7]);
     let expected = vec![u32::MAX - 1, 7, u32::MAX - 1];
     let dump = PlayerGroups { world: &world, player: &player }.dump();
     assert_eq!(dump.running, [Vec::new(), expected.clone()]);
