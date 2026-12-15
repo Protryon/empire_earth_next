@@ -5,8 +5,8 @@
 //! (ResearchToEpoch's steps) and TNWK / TNMT (a walk's steps). Each record is the C++'s byte for byte: the state
 //! before, the body, the state after; without a capture each is the body alone.
 //!
-//! The entry points the game calls (ee_tech_walk_node, _epoch, _tree) and the walks' own calls of those entry points
-//! (the host operations the C++ answered through its wrappers) both come here, so the records keep their order.
+//! Both top-level tree mutations and nested research operations enter these
+//! capture routines, preserving the order of records.
 
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 

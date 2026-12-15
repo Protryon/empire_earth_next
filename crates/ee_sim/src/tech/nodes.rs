@@ -505,20 +505,25 @@ pub fn node_set_obsolete<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, value: 
     h.walk(5, true, Some(n), i32::from(value), i32::from(keep_media), action);
 }
 
-struct HostPrerequisites<'a, H: TechHost + ?Sized>(std::cell::RefCell<&'a mut H>);
+struct Prerequisites<'a> {
+    store: &'a store::TechStore,
+    tree: TechTreeId,
+}
 
-impl<H: TechHost + ?Sized> tree::PrerequisiteView for HostPrerequisites<'_, H> {
+impl tree::PrerequisiteView for Prerequisites<'_> {
     fn prerequisites(&self, id: i32) -> Option<[i32; 4]> {
-        let n = self.0.borrow_mut().node(id)?;
-        Some(prerequisites(&data(n)))
+        let n = self.store.tree_get(self.tree, id)?;
+        Some(prerequisites(&self.store.node_data(n).expect("loaded prerequisite").fields))
     }
 }
 
-/// `EETechTreeNode::DependsOn` over the tree's nodes.
-pub fn node_depends_on<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) -> bool {
-    let d = data(n);
-    let view = HostPrerequisites(std::cell::RefCell::new(h));
-    tree::depends_on(&view, d.mID as i32, &prerequisites(&d), id)
+impl store::TechStore {
+    /// Evaluate the entire prerequisite chain against one borrowed catalog.
+    pub fn node_depends_on(&self, tree: TechTreeId, node: TechNodeId, id: i32) -> bool {
+        let d = &self.node_data(node).expect("loaded node").fields;
+        let view = Prerequisites { store: self, tree };
+        tree::depends_on(&view, d.mID, &prerequisites(d), id)
+    }
 }
 
 // ---- an epoch
@@ -1767,108 +1772,6 @@ pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, 
     }
 }
 
-/// The node operations of [`ee_tech_walk_node`] (`a`, `b`: the C++ arguments).
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeTechNodeOp {
-    /// `SetPrerequisite(a)`'s body
-    SetPrerequisite = 2,
-    MakeAvailable = 3,
-    /// `ResearchNode(unit)`'s body: its result
-    Research = 4,
-    /// `SetScenEditorObsoleted(a, b)`
-    SetEditorObsoleted = 5,
-    /// `SetObsolete(a, b)`
-    SetObsolete = 6,
-    /// `DependsOn(a)` (0/1)
-    DependsOn = 7,
-    /// `LoadMedia(unit)` (`a` 1) or `UnloadMedia(unit)` (`a` 0); `unit` is the player (node_media.rs)
-    Media = 8,
-}
-
-/// Arguments resolved before a tree walk can invoke gameplay callbacks.
-/// Research keeps the arena generation. Media operations use the player directly.
-pub struct WalkActor {
-    pub researcher: Option<crate::ids::UnitId>,
-    pub player: usize,
-}
-
-/// A node's (or an epoch's) operation of the tree `t` (`ctx`); its answer, else 0.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_tech_walk_node(
-    game: &dyn TechGame,
-    op: EeTechNodeOp,
-    t: TechTreeId,
-    n: TechNodeId,
-    a: i32,
-    b: bool,
-    actor: WalkActor,
-) -> i32 {
-    let t = Tree(t);
-    let h = &mut TreeWalk::new(game, t.0);
-    match op {
-        EeTechNodeOp::SetPrerequisite => crate::tech::nodes_capture::set_prerequisite(h, t, n, a),
-        EeTechNodeOp::MakeAvailable => node_make_available(h, n),
-        EeTechNodeOp::Research => return crate::tech::nodes_capture::research_node(h, t, n, actor.researcher),
-        EeTechNodeOp::SetEditorObsoleted => node_set_editor_obsoleted(h, n, a != 0, b),
-        EeTechNodeOp::SetObsolete => node_set_obsolete(h, n, a != 0, b),
-        EeTechNodeOp::DependsOn => return i32::from(node_depends_on(h, n, a)),
-        EeTechNodeOp::Media => crate::tech::node_media::node_media(h, n, actor.player, a != 0),
-    }
-    0
-}
-
-/// The epoch operations of [`ee_tech_walk_epoch`].
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeTechEpochOp {
-    /// `AddSOL`'s body
-    AddSol = 0,
-    /// `UpdateAvailability`'s body
-    UpdateAvailability = 1,
-    /// `MakeObsolete(a)`
-    MakeObsolete = 2,
-    ObsoleteOutdated = 3,
-    Unlock = 4,
-    ResearchSelf = 5,
-    /// `ResearchAll(b)`
-    ResearchAll = 6,
-    /// `ResearchKind(a, b)`
-    ResearchKind = 7,
-    /// `Research(a, unit)`'s body: its result
-    Research = 8,
-    /// `LoadMediaOfKind(a)` (`b` true) or `UnloadMediaOfKind(a)`; `unit` is the tree's player (node_media.rs)
-    MediaOfKind = 9,
-}
-
-/// An epoch's operation; `Research`'s result, else 0.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_tech_walk_epoch(
-    game: &dyn TechGame,
-    op: EeTechEpochOp,
-    t: TechTreeId,
-    e: TechNodeId,
-    a: i32,
-    b: bool,
-    actor: WalkActor,
-) -> i32 {
-    let t = Tree(t);
-    let h = &mut TreeWalk::new(game, t.0);
-    match op {
-        EeTechEpochOp::AddSol => crate::tech::nodes_capture::add_sol(h, t, e),
-        EeTechEpochOp::UpdateAvailability => crate::tech::nodes_capture::update_availability(h, t, e),
-        EeTechEpochOp::MakeObsolete => epoch_make_obsolete(h, t, e, a),
-        EeTechEpochOp::ObsoleteOutdated => epoch_obsolete_outdated(h, t, e),
-        EeTechEpochOp::Unlock => epoch_unlock(h, t, e),
-        EeTechEpochOp::ResearchSelf => epoch_research_self(h, e),
-        EeTechEpochOp::ResearchAll => epoch_research_all(h, e, b),
-        EeTechEpochOp::ResearchKind => epoch_research_kind(h, e, a, b),
-        EeTechEpochOp::Research => return crate::tech::nodes_capture::research_epoch(h, t, e, a, actor.researcher),
-        EeTechEpochOp::MediaOfKind => crate::tech::node_media::epoch_media_of_kind(h, e, a, b, actor.player),
-    }
-    0
-}
-
 /// Resolve the adapter at the same time as the player tree. The tree's
 /// generation remains part of the binding when the world borrow ends.
 pub(crate) struct BoundTree {
@@ -1879,6 +1782,10 @@ pub(crate) struct BoundTree {
 impl BoundTree {
     pub(crate) fn resolve(store: &store::TechStore, id: TechTreeId) -> Option<Self> {
         Some(Self { id, game: store.tree(id)?.game.clone()? })
+    }
+
+    pub(crate) fn of_node(store: &store::TechStore, node: TechNodeId) -> Option<Self> {
+        Self::resolve(store, store.fields(node).mTree?)
     }
 
     pub(crate) fn walk(&self) -> TreeWalk<'_> {
@@ -1898,6 +1805,28 @@ impl crate::units::player::PlayerQuery for ActiveTree {
 // Each top-level mutation starts with empty capture state. Nested operations
 // keep using that same host so capture depth and callbacks stay ordered.
 impl TreeWalk<'_> {
+    pub fn research_node_now(mut self, node: TechNodeId) -> i32 {
+        let t = self.t;
+        cap::research_node(&mut self, t, node, None)
+    }
+    pub fn set_editor_obsoleted(mut self, node: TechNodeId, value: bool, recurse: bool) {
+        node_set_editor_obsoleted(&mut self, node, value, recurse);
+    }
+    pub fn set_obsolete(mut self, node: TechNodeId, value: bool) {
+        node_set_obsolete(&mut self, node, value, false);
+    }
+    pub fn node_media(mut self, node: TechNodeId, player: usize, load: bool) {
+        crate::tech::node_media::node_media(&mut self, node, player, load);
+    }
+    pub(crate) fn make_available(mut self, node: TechNodeId) {
+        node_make_available(&mut self, node);
+    }
+    pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32) {
+        epoch_research_kind(&mut self, epoch, kind, true);
+    }
+    pub(crate) fn epoch_media(mut self, epoch: TechNodeId, kind: i32, load: bool, player: usize) {
+        crate::tech::node_media::epoch_media_of_kind(&mut self, epoch, kind, load, player);
+    }
     pub fn research(mut self, id: i32, researcher: Option<crate::ids::UnitId>) {
         let t = self.t;
         cap::research(&mut self, t, id, researcher);

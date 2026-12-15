@@ -532,15 +532,18 @@ pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
 
 /// `node->ResearchNode(NULL)`.
 pub(crate) fn civh_node_research(node: usize) {
-    use ee_sim::tech::nodes::EeTechNodeOp;
-    ee_sim::tech::tree_objects::walk_node(crate::tech_tree::objects::live(node), EeTechNodeOp::Research, 0, false, 0);
+    let node = crate::tech_tree::objects::live(node);
+    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
+        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).research_node_now(node);
+    }
 }
 
 /// `node->SetObsolete(true, false)`.
 pub(crate) fn civh_node_set_obsolete(node: usize) {
-    use ee_sim::tech::nodes::EeTechNodeOp;
     let node = crate::tech_tree::objects::live(node);
-    ee_sim::tech::tree_objects::walk_node(node, EeTechNodeOp::SetObsolete, 1, false, 0);
+    if let Some(tree) = crate::tech_tree::objects::nf(node).mTree {
+        ee_sim::tech::nodes::TreeWalk::new(&crate::tech_tree::host::Game, tree).set_obsolete(node, true);
+    }
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.

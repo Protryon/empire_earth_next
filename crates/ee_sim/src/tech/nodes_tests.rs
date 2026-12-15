@@ -95,17 +95,18 @@ impl World {
         }
         w
     }
-    fn checksum(&self) -> TreeChecksum {
+    fn publish(&self) {
         // Publish the same epoch and node IDs used by this fixture's walk host.
         for (epoch, nodes) in self.nodes.iter().enumerate() {
             for &id in nodes.keys() {
                 tech_ids::ee_tech_register_node(id, epoch as i32);
             }
         }
-        store::with_mut(|s| {
-            s.tree_fields_mut(self.tree).epochs_mut().clone_from(&self.epochs);
-            s.tree_checksum(self.tree)
-        })
+        store::with_tree_mut(self.tree, |t| t.epochs_mut().clone_from(&self.epochs));
+    }
+    fn checksum(&self) -> TreeChecksum {
+        self.publish();
+        store::with(|s, _| s.tree_checksum(self.tree))
     }
     fn t(&self) -> Tree {
         Tree(self.tree)
@@ -429,8 +430,11 @@ fn the_editor_flag_recurses_both_ways() {
     // without recursion only the node
     node_set_editor_obsoleted(&mut w, a, true, false);
     assert!(w.rec(1000).f.mScenEditorObsoleted && !w.rec(1001).f.mScenEditorObsoleted);
-    assert!(node_depends_on(&mut w, c, 1000));
-    assert!(!node_depends_on(&mut w, c, 2000));
+    w.publish();
+    store::with(|store, _| {
+        assert!(store.node_depends_on(w.tree, c, 1000));
+        assert!(!store.node_depends_on(w.tree, c, 2000));
+    });
 }
 
 #[test]
