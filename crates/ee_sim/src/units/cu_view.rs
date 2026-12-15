@@ -701,10 +701,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {
         U(other).complex().0
     }
-    fn game_time(&mut self, _unit: u64) -> u32 {
-        crate::units::goals::game_time_now()
-    }
-
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal(unit, index as u32 as usize)
     }

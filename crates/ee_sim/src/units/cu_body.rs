@@ -176,6 +176,7 @@ pub trait UnitProperties {
     fn is_air_base(&mut self, unit: u64) -> bool;
     fn water_level(&mut self, unit: u64) -> Option<i8>;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
+    #[cfg(test)]
     fn game_time(&mut self, unit: u64) -> u32;
     #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
