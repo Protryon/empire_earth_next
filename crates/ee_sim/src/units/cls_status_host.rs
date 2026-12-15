@@ -60,9 +60,6 @@ impl StatusHost for ClsGame {
     fn enemy(&mut self, player: u64, id: i32) -> bool {
         self.0.enemy(player, id)
     }
-    fn max_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::pm_flight::unit_rates(unit).linear.max
-    }
     fn random(&mut self) -> f32 {
         crate::units::uc_view::physics_generate()
     }
@@ -168,6 +165,8 @@ pub fn ee_units_st_cloak_detection(class: u64, unit: u64) {
 }
 
 /// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
-pub fn ee_units_st_unit_damaged(class: u64, unit: u64) {
-    st::unit_damaged(&mut game(), class, unit);
+impl st::DamageRoll {
+    pub fn apply(self) {
+        self.apply_to(&mut game());
+    }
 }

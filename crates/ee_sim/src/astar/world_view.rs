@@ -20,7 +20,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
 use crate::astar::objects;
 use crate::astar::search_note;
-use crate::world::{Map, TileView, UnitView, WorldRead, WorldView};
+use crate::world::{Map, TileView, UnitView, WorldView};
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 
@@ -280,10 +280,6 @@ pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
 
 // ---- the reads
 
-pub(crate) fn token() -> WorldRead {
-    crate::scenario::world_views::token()
-}
-
 fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
     if v.quiet {
         return answer;
@@ -351,18 +347,9 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     crate::scenario::world_views::unit_id_in(w, handle)
 }
 
-/// Resolve the handle and its record in the same arena under one read.
-pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    read_world(|w| UnitView::of_id_in(t, w, unit_id_in(w, handle)?))
-}
-
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
     crate::scenario::world_views::read_unit(handle, f)
-}
-
-fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
-    unit_view(t, h as u64)
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).
@@ -678,10 +665,6 @@ fn live_space_dock(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
     note_bool(v, Q_LIVE_SPACE_DOCK, x, y, a, 0, 0)
 }
 
-fn walker_id(t: &WorldRead, walker: Unit) -> i32 {
-    unit(t, walker).map_or(0, |w| w.id() as i32)
-}
-
 fn can_move_on(v: &EeAStarWorldView, walker: Unit, terrain: i32) -> bool {
     let (a, id) = read_world(|world| {
         UnitView::from_world_handle(world, walker as u64)
@@ -714,7 +697,8 @@ fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) 
         // `ArePassableExcept` is a modifier's read: not noted
         return a;
     }
-    note_bool(v, Q_ARE_PASSABLE, x, y, a, walker_id(&token(), walker), 0)
+    let id = read_unit(walker as u64, |u| u.rts.mUnitID as i32).unwrap_or(0);
+    note_bool(v, Q_ARE_PASSABLE, x, y, a, id, 0)
 }
 
 fn crowd_cost(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32) -> i32 {
@@ -826,8 +810,12 @@ fn unit_region_state(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
 }
 
 fn epoch(_v: &EeAStarWorldView, walker: Unit) -> i32 {
-    let t = token();
-    unit(&t, walker).and_then(|w| w.player()).and_then(|p| p.tech_tree()).map_or(0, |tr| tr.current_epoch() as i32)
+    read_world(|world| {
+        let u = world.units().get_by_handle(walker as u64)?;
+        let player = world.player(u.rts.mPlayer?)?;
+        Some(world.tech().tree_fields(player.objects.mTechnologies?).mCurrentEpoch as i32)
+    })
+    .unwrap_or(0)
 }
 
 fn is_alone(_v: &EeAStarWorldView, walker: Unit) -> bool {

@@ -421,34 +421,6 @@ fn capture_only_list(tags: &[i64]) {
     cap::ee_app_capture_only(&list);
 }
 
-/// The combat formulas' sweep's host: EECanHeal, a unit's position, a class's projectile's acceleration.
-fn combat_host(op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32 {
-    use super::combat_sweep::*;
-    match op {
-        EE_SIM_DRIVER_COMBAT_CAN_HEAL => {
-            h(O::CanHeal, a as usize, &[b as i64]);
-            0
-        }
-        EE_SIM_DRIVER_COMBAT_POSITION => {
-            h(O::ComplexPosition, a as usize, &[out.as_mut_ptr() as i64]);
-            0
-        }
-        EE_SIM_DRIVER_COMBAT_PROJECTILE => {
-            let acceleration = ee_sim::world::unit_class_upgrade::with_upgrade(a, |upgrade, world| {
-                let class = world.class(upgrade.class_id()?)?;
-                Some(world.class(class.links.mProjectileClass?)?.fields.mAcceleration)
-            })
-            .flatten();
-            let Some(acceleration) = acceleration else {
-                return 0;
-            };
-            out[0] = acceleration;
-            1
-        }
-        _ => 0,
-    }
-}
-
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
 fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
     ee_data::ffi::game_rules()
@@ -461,7 +433,6 @@ fn combat_capture_sweep(token: &ee_sim::world::WorldRead, view: ee_sim::world::W
         tick_seconds: physics_record().mTickSeconds,
         regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
-        host: combat_host,
     };
     super::combat_sweep::ee_sim_driver_combat_sweep(&sweep, token, view);
 }
