@@ -6,7 +6,7 @@ use crate::units::{
     ag_sweep::{ActiveGroups, GroupCapture},
     group_host::GameGroups,
     group_obj as go,
-    unit_sweep::{PlacementHost, UnitOrders},
+    unit_sweep::{Order, PlacementHost, Producer, UnitOrders},
 };
 
 use crate::units::goal_calls as goals;
@@ -25,12 +25,8 @@ fn position(unit: u64) -> [f32; 3] {
 }
 
 impl PlacementHost for Game {
-    fn create_unit(&mut self, class: u64, player: u64, (x, y): (i64, i64)) -> u64 {
-        let id = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-            pl.rts.mPlayerID as i64
-        })
-        .unwrap_or(0);
-        crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], id as i32, false) as u64
+    fn create_unit(&mut self, class: u64, player_id: i32, (x, y): (i64, i64)) -> u64 {
+        crate::units::uck_dispatch::game::create_unit(class, 0, [x as i32, y as i32], player_id, false) as u64
     }
     fn add_pending(&mut self, player: u64) {
         crate::units::player_units::add_pending_units(player, false, true);
@@ -43,22 +39,19 @@ impl PlacementHost for Game {
     }
 }
 impl UnitOrders for Game {
-    fn produce(&mut self, from: u64, class: u64) -> bool {
-        let producer = crate::units::rec::unit_class_handle(from);
+    fn produce(&mut self, producer: Producer, class: u64) -> bool {
         crate::units::uc_produce::produce_unit(
             &mut crate::units::uc_body::game::Game::default(),
-            producer,
-            from,
+            producer.class,
+            producer.unit,
             class,
             false,
         )
     }
-    fn order(&mut self, unit: u64, target: u64, attack: bool) {
-        let goal = if attack {
-            self.attack_unit(unit, target)
-        } else {
-            let [x, y, z] = position(target);
-            goals::ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0)
+    fn order(&mut self, unit: u64, order: Order) {
+        let goal = match order {
+            Order::Attack(target) => self.attack_unit(unit, target),
+            Order::Move([x, y, z]) => goals::ee_units_goal_new_location(false, x, y, z, true, false, 0.0, false, 0),
         };
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     }

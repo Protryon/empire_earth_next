@@ -556,7 +556,11 @@ impl Driver {
     }
 
     /// After every communications tick, on the physics thread, under the world's write lock.
-    pub fn after_tick(&self, shared: &ee_sim::world::game_hooks::SharedWorld) {
+    pub fn after_tick(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
         self.game.close_scenario_dialog();
         self.checksum_line();
         let physics = self.game.physics();
@@ -667,7 +671,7 @@ impl Driver {
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                self.game.unit_sweep(&mut ticks.unit_sweep, scope.token(), world);
+                self.game.unit_sweep(&mut ticks.unit_sweep, owner, world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten

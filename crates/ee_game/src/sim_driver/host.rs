@@ -80,7 +80,7 @@ pub trait Game: Send + Sync {
     fn unit_sweep(
         &self,
         sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
-        token: &ee_sim::world::WorldRead,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
     );
     fn rules_add(&self, text: &str) -> Result<(), String>;
@@ -181,10 +181,10 @@ impl Game for CppGame {
     fn unit_sweep(
         &self,
         sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
-        token: &ee_sim::world::WorldRead,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::WorldView<'_>>,
     ) {
-        sweep.run(token, world, |unit| {
+        sweep.run(owner, world, |unit| {
             ee_sim::units::cu_body::game::set_built_with_input(
                 unit,
                 true,
