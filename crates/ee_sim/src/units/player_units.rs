@@ -378,6 +378,34 @@ pub fn pending_unit(player: u64, index: usize) -> Option<u64> {
     crate::units::player::with_player(player, |pl| pending_at(pl, index)).flatten()
 }
 
+/// Loading a unit's media may have replaced or removed it. Queue the
+/// entry currently at that index, without holding a borrow over the load.
+pub struct EditorPending {
+    pub player: u64,
+    pub index: usize,
+}
+
+impl EditorPending {
+    fn queue_in(self, w: &mut crate::World) {
+        if let Some(unit) = w.player_by_handle(self.player).and_then(|p| pending_at(p, self.index)) {
+            super::placement::Change::Queue(0).apply_in(w, unit);
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn queue(self) {
+        self.apply();
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerMutation for EditorPending {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        self.queue_in(w);
+    }
+}
+
 /// Each placement can append to the player's list. Keep only its owner
 /// and position between callbacks, never the list or a world borrow.
 pub struct PendingPlacements {

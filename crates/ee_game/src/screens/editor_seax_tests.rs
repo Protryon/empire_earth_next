@@ -10,6 +10,9 @@ type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 /// Records every statement (op, p, q, the first integers) and answers it from the closure.
 struct Rec {
     units: Vec<u64>,
+    pending: Vec<usize>,
+    pending_reads: Vec<usize>,
+    queued: Vec<usize>,
     camera: Option<(usize, usize, GeTransformation)>,
     tool: ElevationTool,
     calls: Vec<(u32, usize, usize, [i32; 5])>,
@@ -22,6 +25,9 @@ impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
         Rec {
             units: Vec::new(),
+            pending: Vec::new(),
+            pending_reads: Vec::new(),
+            queued: Vec::new(),
             camera: None,
             tool: ElevationTool::Hills,
             calls: Vec::new(),
@@ -36,6 +42,20 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
+    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
+        assert_eq!(player, 10);
+        self.pending_reads.push(index);
+        self.pending.get(index).copied()
+    }
+    fn queue_pending(&mut self, player: usize, index: usize) {
+        assert_eq!(player, 10);
+        let last = self.calls.last().unwrap();
+        assert_eq!((last.0, last.1), (EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, self.pending[index]));
+        self.queued.push(index);
+        if index == 0 {
+            self.pending.push(21);
+        }
+    }
     fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
         assert!(self.camera.replace((self.calls.len(), unit, *t)).is_none());
     }
@@ -246,7 +266,7 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
 
 #[test]
 fn sew_players_pending_units_and_ghosts() {
-    // player 0 is missing; player 1 (handle 10) has two pending units 20, 21, the second a built building
+    // Queuing unit 20 appends unit 21, a built building, to player 1 (handle 10).
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_PLAYER => {
             if a.i[0] == 1 {
@@ -255,8 +275,6 @@ fn sew_players_pending_units_and_ghosts() {
                 0
             }
         }
-        EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => 2,
-        EE_SCREENS_SEAX_PENDING => 20 + a.i[0] as isize,
         EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => isize::from(a.p == 21),
         EE_SCREENS_SEAX_PLAYER_HUMAN => 1,
         EE_SCREENS_SEAX_PLAYER_START_EPOCH => 3,
@@ -271,14 +289,12 @@ fn sew_players_pending_units_and_ghosts() {
     assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_PLAYER, 0, &mut i, &mut f), Some(1));
     assert_eq!(&i[..4], &[1, 0, 1, 3]);
     h.calls.clear();
+    h.pending.push(20);
     sew(&mut h, EE_SCREENS_SEW_OP_ADD_PENDING, 0, &mut i, &mut f);
     let buttons: Vec<_> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS).collect();
     assert_eq!(buttons, [&(EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, 10, 21, [0; 5])]);
-    assert_eq!(h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_PLAYER_PENDING_COUNT).count(), 3);
-    assert_eq!(
-        h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_ADD_UNIT_ENTRY).map(|c| c.3[0]).collect::<Vec<_>>(),
-        [0, 1]
-    );
+    assert_eq!(h.pending_reads, [0, 1, 2]);
+    assert_eq!(h.queued, [0, 1]);
     // the second ghost cannot be placed
     assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, 0, &mut i, &mut f), Some(0));
 }

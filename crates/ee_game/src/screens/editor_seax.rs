@@ -123,12 +123,8 @@ pub const EE_SCREENS_SEAX_RANDOM_MAP: u32 = 3075;
 pub const EE_SCREENS_SEAX_POINT_X: u32 = 3076;
 pub const EE_SCREENS_SEAX_POINT_Y: u32 = 3077;
 pub const EE_SCREENS_SEAX_POINT_Z: u32 = 3078;
-/// The player p's pending units: their count; -> the unit i0; the unit p's media loaded; the pending unit i0 added
-/// to the world; -> the unit p is a built land building; the player p loads the unit q's class buttons.
-pub const EE_SCREENS_SEAX_PLAYER_PENDING_COUNT: u32 = 3079;
-pub const EE_SCREENS_SEAX_PENDING: u32 = 3081;
+/// Load unit media, test for a built land building, and load its class buttons.
 pub const EE_SCREENS_SEAX_UNIT_LOAD_MEDIA: u32 = 3082;
-pub const EE_SCREENS_SEAX_ADD_UNIT_ENTRY: u32 = 3083;
 pub const EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING: u32 = 3084;
 pub const EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS: u32 = 3085;
 /// The wall plan's list cleared; `EEPlanWall` from (f0, f1) to (f2, f3) of the player i0's class of the technology i1.
@@ -304,6 +300,8 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
+    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize>;
+    fn queue_pending(&mut self, player: usize, index: usize);
     fn place_camera(&mut self, unit: usize, t: &GeTransformation);
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
@@ -514,10 +512,9 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
                 return Some(0);
             }
             let mut j: usize = 0;
-            while j < c(h, EE_SCREENS_SEAX_PLAYER_PENDING_COUNT, player, 0, &[]) as usize {
-                let unit = c(h, EE_SCREENS_SEAX_PENDING, player, 0, &[j as i32]) as usize;
+            while let Some(unit) = h.pending_unit(player, j) {
                 c(h, EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, unit, 0, &[]);
-                c(h, EE_SCREENS_SEAX_ADD_UNIT_ENTRY, player, 0, &[j as i32]);
+                h.queue_pending(player, j);
                 if c(h, EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING, unit, 0, &[]) != 0 {
                     c(h, EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, player, unit, &[]);
                 }

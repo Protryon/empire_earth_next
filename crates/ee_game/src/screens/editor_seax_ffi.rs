@@ -135,6 +135,12 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
 pub(crate) struct Seax;
 
 impl SeaxHost for Seax {
+    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize> {
+        ee_sim::units::player_units::pending_unit(player as u64, index).map(|unit| unit as usize)
+    }
+    fn queue_pending(&mut self, player: usize, index: usize) {
+        ee_sim::units::player_units::EditorPending { player: player as u64, index }.queue();
+    }
     fn place_camera(&mut self, unit: usize, t: &GeTransformation) {
         let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
         let map = crate::gamecpp::records::g_rts().mMap as u64;
