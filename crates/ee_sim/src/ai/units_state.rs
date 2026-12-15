@@ -171,6 +171,60 @@ impl Retirement {
     }
 }
 
+/// Keep the player registered while Lua closes: finalizers can inspect it.
+/// Without a VM the same edit can detach the remaining player data.
+pub(super) struct RetirePlayer {
+    pub player: super::CpHandle,
+    pub reason: Retirement,
+}
+
+#[derive(Default)]
+pub(super) struct Released {
+    pub computer: Option<Box<crate::world::ComputerPlayer>>,
+    pub units: Option<UnitsState>,
+}
+
+impl RetirePlayer {
+    fn close_in(&self, world: &mut crate::World) -> (crate::cp::objects::CpNextStateHandle, Released) {
+        let interpreter = self.reason.detach(self.player, world);
+        if interpreter.is_null() {
+            (interpreter, self.finish_in(world))
+        } else {
+            (interpreter, Released::default())
+        }
+    }
+
+    fn finish_in(&self, world: &mut crate::World) -> Released {
+        let mut released = Released::default();
+        match self.reason {
+            Retirement::Reset => released.units = self.player.remove_units(world),
+            Retirement::Destroy => {
+                released.computer = world.player_by_handle_mut(self.player.0).and_then(|p| p.computer.take())
+            }
+        }
+        released
+    }
+}
+
+#[cfg(not(test))]
+pub(super) struct DetachInterpreter<'a>(pub &'a RetirePlayer);
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for DetachInterpreter<'_> {
+    type Output = (crate::cp::objects::CpNextStateHandle, Released);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.0.close_in(world)
+    }
+}
+
+#[cfg(not(test))]
+impl crate::units::player_native::PlayerMutation for RetirePlayer {
+    type Output = Released;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.finish_in(world)
+    }
+}
+
 impl super::CpHandle {
     /// State lookup, including players under construction before slot assignment.
     pub(super) fn units_key(self, world: &crate::World) -> Option<UnitsStateId> {
@@ -1112,6 +1166,20 @@ mod tests {
         assert!(world.ai_units_states().get(key).is_none());
         assert!(old.units_state(&world).is_none());
         assert!(!cp.held_for_reflex(&world, 42));
+    }
+
+    #[test]
+    fn retiring_without_an_interpreter_finishes_immediately() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let (vm, reset) = RetirePlayer { player, reason: Retirement::Reset }.close_in(&mut world);
+        assert!(vm.is_null() && reset.units.is_some() && reset.computer.is_none());
+        assert!(world.ai_units_states().get(key).is_none());
+        let (vm, destroy) = RetirePlayer { player, reason: Retirement::Destroy }.close_in(&mut world);
+        assert!(vm.is_null() && destroy.units.is_none() && destroy.computer.is_some());
+        assert!(world.player_by_handle(player.0).unwrap().computer().is_none());
     }
 
     #[test]
