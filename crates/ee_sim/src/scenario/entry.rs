@@ -124,7 +124,6 @@ pub mod game {
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
         const GROUP_MARKER: crate::units::ag::MarkerSender;
-        fn seed() -> u32;
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
@@ -326,7 +325,7 @@ pub mod game {
         fn capture(&mut self, human: bool) {
             if crate::app::capture_record::active() {
                 cap::ee_scenario_cap_update::<G>(
-                    self.world(),
+                    self.scene,
                     core::ptr::without_provenance_mut(self.manager.to_raw() as usize),
                     human,
                     save_version(),
@@ -559,7 +558,7 @@ pub mod game {
         }
         if op == ScenarioRead::CaptureSeed {
             // the capture's seed (-1 outside a capture)
-            return if active() { G::seed() as i64 } else { -1 };
+            return if active() { scene.seed() as i64 } else { -1 };
         }
         let hctx = ctx.host_mut();
         crate::scenario::host_native::read::<G>(scene, hctx, op, &unit_by_id)
@@ -641,7 +640,9 @@ pub mod game {
             .expect("live condition");
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
-        captured(active(), &mut G::seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition::<G>(scene, c, r, s))
+        captured(active(), &mut || scene.seed(), &mut run, &mut |r, s| {
+            cap::ee_scenario_cap_condition::<G>(scene, c, r, s)
+        })
     }
 
     /// `EESMCondition::Copy`: the name, text and chat text, then every number.
@@ -715,7 +716,7 @@ pub mod game {
         let r = if !active() {
             find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random)
         } else {
-            let s = G::seed();
+            let s = scene.seed();
             let r = find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
             cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, try_random, r, [px, py], s);
@@ -745,7 +746,7 @@ pub mod game {
             if !active() {
                 return find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
             }
-            let s = G::seed();
+            let s = scene.seed();
             let r = find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
             let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
             cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, false, r, [px, py], s);
@@ -817,7 +818,7 @@ pub mod game {
         random: bool,
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if active() { G::seed() } else { 0 };
+        let s = if active() { scene.seed() } else { 0 };
         let id = unit_id(unit);
         {
             let mut h = crate::scenario::host_native::LiveChange::<G>::new(scene, unit);
@@ -855,9 +856,9 @@ pub mod game {
             return;
         }
         let before = cap::ee_scenario_cap_trigger_before(t);
-        let s = G::seed();
+        let s = scene.seed();
         run();
-        cap::ee_scenario_cap_trigger::<G>(t, &before, world, time, s);
+        cap::ee_scenario_cap_trigger::<G>(t, &before, scene, time, s);
     }
 
     // ------------------------------------------------------------------------------------------ the effect
@@ -875,7 +876,7 @@ pub mod game {
             let mut h = host::<G>(&mut ctx, scene);
             crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
         };
-        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_player_attribute::<G>(scene, player, attribute, mode, amount, s, save_version())
         });
     }
@@ -886,7 +887,7 @@ pub mod game {
             let fields = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields).expect("live effect");
             with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &fields, cinematic));
         };
-        captured(active(), &mut G::seed, &mut run, &mut |(), s| {
+        captured(active(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_effect::<G>(scene, e, cinematic, s, save_version())
         });
     }
@@ -922,7 +923,7 @@ pub mod game {
             return;
         };
         let capture = active();
-        let s = if capture { G::seed() } else { 0 };
+        let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
         let expanded = crate::scenario::tokens::expand_tokens(&mut host::<G>(&mut ctx, scene), &kept);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();

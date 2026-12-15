@@ -519,6 +519,9 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
+    pub fn seed(self) -> u32 {
+        self.random.map_or(0, ee_base::random::RandomStream::seed)
+    }
     pub fn draw(self, low: i32, high: i32) -> i32 {
         self.random.expect("scenario execution requires its simulation stream").generate_int(low, high)
     }
@@ -834,6 +837,8 @@ fn scenario_draws_only_advance_the_selected_session() {
     let before = b.shared.random.seed();
     assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));
     assert_eq!(a.shared.random.seed(), expected.seed());
+    assert_eq!(ctx.seed(), expected.seed());
+    assert_eq!(ScenarioContext::default().seed(), 0);
     assert_ne!(a.shared.random.seed(), before);
     assert_eq!(b.shared.random.seed(), before);
 }
