@@ -281,7 +281,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     });
     assert!(locked());
     // Detached effects remain usable by their owners but cease to be scenario rows.
-    let shared = crate::world::game_hooks::shared();
+    let shared = crate::world::game_hooks::test_shared();
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },

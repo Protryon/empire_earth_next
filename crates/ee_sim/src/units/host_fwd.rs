@@ -52,9 +52,12 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
 
 /// `player->mTechnologies->mCurrentEpoch`.
 pub(crate) fn unit_epoch(unit: u64) -> i32 {
-    let tree = super::unit_queries::UnitQueries { unit, class: 0 }
-        .inspect_target(|target| target.view()?.player_in(target.world)?.player().objects.mTechnologies);
-    tree.map_or(0, |id| crate::tech::store::with_tree(id, |tree| tree.mCurrentEpoch as i32))
+    super::unit_queries::UnitQueries { unit, class: 0 }
+        .inspect_target(|target| {
+            let tree = target.view()?.player_in(target.world)?.player().objects.mTechnologies?;
+            Some(target.world.tech().tree_fields(tree).mCurrentEpoch as i32)
+        })
+        .unwrap_or_default()
 }
 
 /// `EEGetRules().Epoch(epoch).mHighTechTools`

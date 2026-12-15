@@ -370,7 +370,6 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
-    use super::weather::{ee_gamecpp_env_load, ee_gamecpp_env_save};
     use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
     if p.is_null() {
         return 0;
@@ -389,8 +388,8 @@ fn persistent_io(
         PS_TAG_SCENARIO => ee_scenario_en_manager_load(object(p), file, major, minor),
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
         PS_TAG_EFFECTS => ee_gamecpp_fw_load(effects_rust(object(p)), file, major, minor),
-        PS_TAG_ENVIRONMENT if save => ee_gamecpp_env_save(object(p), file),
-        PS_TAG_ENVIRONMENT => ee_gamecpp_env_load(object(p), file),
+        PS_TAG_ENVIRONMENT if save => super::weather::save(chunk_object(p as P), Pf(file as P)),
+        PS_TAG_ENVIRONMENT => super::weather::load(chunk_object(p as P), Pf(file as P)),
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
         PS_TAG_WORLD if save => {
@@ -542,17 +541,72 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
 }
 
 pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, session: &Arc<SharedWorld>) -> i32 {
+    load_registered_chunk(&TYPES, chunk, out, session)
+}
+
+fn load_registered_chunk(
+    types: &ee_base::fs::persistent_list::PersistentList<LoadItem>,
+    chunk: &mut ee_base::fs::EeFsChunk,
+    out: &mut P,
+    session: &Arc<SharedWorld>,
+) -> i32 {
     *out = 0;
-    chunk.load_persistent(&TYPES, &mut None, |item, major, minor, payload| {
-        *out = item.create(session);
-        let mut file = ChunkFile::new(payload);
-        persistent_io(*out as *mut c_void, major, minor, file.as_ptr(), Some(session))
+    chunk.load_persistent(types, &mut None, |item, major, minor, payload| {
+        let handle = item.create(session);
+        let status = {
+            let mut file = ChunkFile::new(payload);
+            persistent_io(handle as *mut c_void, major, minor, file.as_ptr(), Some(session))
+        };
+        // The state loader takes ownership only on success. Until then the
+        // chunk still owns the staged manager and its session references.
+        if status == 0 {
+            *out = handle;
+        } else {
+            delete_handle(handle);
+        }
+        status
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_load_discards_the_staged_manager_without_publishing_its_handle() {
+        let types = ee_base::fs::persistent_list::PersistentList::new();
+        types.register(PS_TAG_ENVIRONMENT as i32, || LoadItem::Environment);
+        let world = ee_sim::World::new();
+        let session = &world.shared;
+        let before = Arc::strong_count(&session.environment);
+        let mut chunk = ee_base::fs::EeFsChunk::new();
+        chunk.tag = PS_TAG_ENVIRONMENT as i32;
+        // Zero storms, then a missing manager state.
+        let payload = chunk.begin_save_mut().unwrap();
+        assert_eq!(payload.write(&0_u32.to_le_bytes()), (0, 4));
+        assert_eq!(payload.set_position(0, 0), 0);
+        let mut out = 1;
+        assert_eq!(load_registered_chunk(&types, &mut chunk, &mut out, session), ee_base::fs::status::END_OF_FILE);
+        assert_eq!(out, 0);
+        assert_eq!(Arc::strong_count(&session.environment), before);
+        assert_eq!(chunk.payload().unwrap().position(), 4);
+    }
+
+    #[test]
+    fn successful_load_transfers_the_chunk_to_the_caller() {
+        let types = ee_base::fs::persistent_list::PersistentList::new();
+        types.register(PS_TAG_SEED as i32, || LoadItem::Ready(new_seed(0)));
+        let mut chunk = ee_base::fs::EeFsChunk::new();
+        chunk.tag = PS_TAG_SEED as i32;
+        let payload = chunk.begin_save_mut().unwrap();
+        assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), (0, 4));
+        assert_eq!(payload.set_position(0, 0), 0);
+        let mut out = 0;
+        assert_eq!(load_registered_chunk(&types, &mut chunk, &mut out, &ee_sim::World::new().shared), 0);
+        assert_ne!(out, 0);
+        assert_eq!(seed_value(out), 0x1234_5678);
+        delete_handle(out);
+    }
 
     #[test]
     fn weather_chunks_bind_to_their_load_destination() {

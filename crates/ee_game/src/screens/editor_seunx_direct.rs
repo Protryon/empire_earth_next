@@ -118,7 +118,7 @@ pub(crate) fn seunx(
             let wall = unit_wall(p[1]).snapshot();
             let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
             crate::screens::ui15a_direct::preview_wall_rust(
-                Some(session),
+                session,
                 &tiles,
                 wall.technology as i32,
                 wall.player as i32,
@@ -140,8 +140,8 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
             session.ghost_units.leave();
         }
-        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(Some(session), mouse()),
-        EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(Some(session), mouse(), &mut i[2]),
+        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(session, mouse()),
+        EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(session, mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
             let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, [i[0], i[1]]).filter(|d| *d >= 0) else {
                 return Some(0);
@@ -153,7 +153,7 @@ pub(crate) fn seunx(
             let g = unit_gate(p[1]).snapshot();
             let player = g_player(g.player as u32 as usize);
             ee_sim::units::ghost_make::create_gate(
-                &mut crate::gamecpp::ghost_preview::footprint(Some(session)),
+                &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
                 0.0,
                 g.unit_class as u64,
                 player as u64,

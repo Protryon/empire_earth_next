@@ -1337,13 +1337,8 @@ pub(super) fn disable_player_jit(pl: P) {
 
 /// EESendGroupCommand: the local command markers of a group order (move 0xb8, attack 0xb9, target 0xba, unload
 /// 0xbb) shown on the goal the units just queued, else on the first unit whose last goal fits.
-pub fn ee_gamecpp_msg_group_command(
-    group: *mut c_void,
-    target: *mut c_void,
-    player_id: u32,
-    command: i32,
-    goal_queue: i32,
-) {
+pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
+    let ee_sim::units::ag::GroupMarker { group, target, player_id, command, queue: goal_queue } = marker;
     let (group, target) = (group as P, target as P);
     let mut location;
     let mut ground;

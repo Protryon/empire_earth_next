@@ -116,16 +116,10 @@ pub const EE_SCREENS_SEFM_OP_LOAD_THREAD: u32 = 832;
 pub const EE_SCREENS_SEFM_OP_TEST_PREPARE: u32 = 833;
 /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
 pub const EE_SCREENS_SEFM_OP_OPEN_CAMERA: u32 = 834;
-/// `Open`'s world: the fade in, the player tab p0 refreshed, the music and ambient sounds paused, the edge scroll
-/// p1's edges the window, the free camera, the view rectangle saved into f, the editor's game view, the mini map's
-/// view.
-pub const EE_SCREENS_SEFM_OP_OPEN_WORLD: u32 = 836;
 /// `Open`'s end: the scenario's camera move off, the mini map redrawn, `UIForm::Open`.
 pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
 /// The editor's exit action posted.
 pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
-/// Update the placement ghost at the pointer.
-pub const EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT: u32 = 840;
 /// The edge scroll p0 updated at the mouse.
 pub const EE_SCREENS_SEFM_OP_EDGE_SCROLL: u32 = 842;
 /// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
@@ -363,6 +357,13 @@ pub enum EditorHandle<'a> {
 pub trait EditorFormHost: SeplHost {
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self) -> usize;
+    fn preview_placement(&mut self, session: &ee_sim::world::game_hooks::SharedWorld);
+    fn open_world(
+        &mut self,
+        camera: &ee_sim::world::camera_targets::CameraTargets,
+        players: usize,
+        scroll: usize,
+    ) -> [f32; 4];
     fn load_thread(&mut self, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
@@ -389,10 +390,10 @@ pub struct EditorForm {
 }
 
 impl EditorForm {
-    pub fn new(shell: usize) -> Self {
+    pub fn new(shell: usize, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
         EditorForm {
             shell,
-            session: crate::sim_world::shared(),
+            session,
             model: SharedEditorModel::default(),
             #[cfg(not(test))]
             shortcuts: Mutex::default(),
@@ -734,9 +735,8 @@ impl EditorForm {
             self.leave_full_view(h);
         }
         let (players, scroll) = (self.get(EE_SCREENS_SEFM_GROUP + 5), self.get(EE_SCREENS_SEFM_EDGE_SCROLL));
-        let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-        h.op(EE_SCREENS_SEFM_OP_OPEN_WORLD, [players, scroll, 0], &mut i, &mut f);
-        self.model().saved_view = f;
+        let saved = h.open_world(&self.session.camera, players, scroll);
+        self.model().saved_view = saved;
         self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4]);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4]);
         op(h, EE_SCREENS_SEFM_OP_OPEN_FORM, [0, self.shell, 0], [0; 4], [0.0; 4]);
@@ -753,12 +753,12 @@ impl EditorForm {
     }
 
     /// Keep edge scrolling active throughout a brush stroke, except in full-view tabs.
-    pub fn copy_data<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn copy_data<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
-        op(h, EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT, [0; 3], [0; 4], [0.0; 4]);
+        h.preview_placement(&self.session);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4]);
         if !self.current_tab().full_view {
             op(h, EE_SCREENS_SEFM_OP_EDGE_SCROLL, [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0], [0; 4], [0.0; 4]);

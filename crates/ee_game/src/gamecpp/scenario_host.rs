@@ -88,6 +88,7 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
 
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
+    const GROUP_MARKER: ee_sim::units::ag::MarkerSender = super::message::group_marker;
     fn seed() -> u32 {
         let physics = g::get!(gPhysics);
         if physics.is_null() {

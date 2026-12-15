@@ -490,12 +490,50 @@ pub struct UnitSound {
     pub sound: u64,
 }
 
-/// The published map and optional placement owner at one point in creation.
-/// Callbacks can replace either, so later projections read the map again.
+/// Resolve the published player slot and class before loading buttons.
+/// Keep the publication token, not a map reference or world borrow, so
+/// later ground queries see map changes made by creation callbacks.
 #[derive(Default)]
 pub struct PlacementWorld {
-    pub map: u64,
+    publication: Option<crate::world::WorldRead>,
     pub player: u64,
+    pub land_building: bool,
+}
+
+impl PlacementWorld {
+    pub(super) fn map(&self) -> u64 {
+        self.publication
+            .as_ref()
+            .and_then(|token| token.view())
+            .and_then(|world| world.map())
+            .map_or(0, |map| map.handle())
+    }
+}
+
+struct PlacementForClass(u64);
+
+impl super::player::PlayerQuery for PlacementForClass {
+    type Output = PlacementWorld;
+    fn read(self, world: &crate::World, player: u64) -> PlacementWorld {
+        let token = crate::world::view::WorldPublication::from_world(world).read();
+        // A pending class need not occupy a registered slot yet.
+        let land_building = super::rec::class_view(&token, self.0)
+            .is_some_and(|class| super::cls_dispatch::is_land_building(class.category() as usize));
+        PlacementWorld { publication: Some(token), player, land_building }
+    }
+}
+
+#[test]
+fn placement_keeps_the_resolved_player_and_pending_class() {
+    use super::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let pending = world.unit_classes_mut().alloc_pending();
+    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = 2;
+    let placement = PlacementForClass(pending).read(&world, 71);
+    assert_eq!(placement.player, 71);
+    assert!(placement.land_building);
+    assert_eq!(placement.map(), 0);
+    assert!(!PlacementForClass(0).read(&world, 0).land_building);
 }
 
 /// The passenger count is fixed after the timer capture. The occupants are
@@ -1082,14 +1120,9 @@ pub trait UcHost {
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
         panic!("unexpected creation event {class} {event:?}");
     }
-    fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
-        crate::units::rec::with_read(|t| {
-            let Some(world) = t.view() else { return PlacementWorld::default() };
-            PlacementWorld {
-                map: world.map().map_or(0, |map| map.handle()),
-                player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),
-            }
-        })
+    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
+        use super::player::PlayerQuery;
+        PlacementForClass(class).query(super::player_units::Roster::Slot(slot))
     }
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
         #[cfg(test)]
@@ -1219,10 +1252,6 @@ pub trait UcHost {
         }
     }
 
-    /// Only the map published as gWorld.mMap is visible during creation.
-    fn world_map(&mut self) -> u64 {
-        self.placement_world(None).map
-    }
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]
         crate::units::uck_dispatch::game::ground_location(class, at);
@@ -1338,8 +1367,7 @@ pub trait UcHost {
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, viewer, true)
+            crate::combat::cg_query::seen_by_current(unit)
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");

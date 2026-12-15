@@ -68,12 +68,11 @@ impl Default for SharedWorld {
     }
 }
 
-/// The game binds its owning cell once. Reads of shared resources and
-/// recording streams must remain available during an arena borrow.
+/// The game binds its owning cell once. Capture writes must remain
+/// available during an arena borrow.
 pub trait GameWorld: Sync {
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
-    fn shared(&self) -> Arc<SharedWorld>;
     fn recording(&self) -> Arc<Recording>;
 }
 
@@ -124,9 +123,6 @@ pub struct GameHooks {
     pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
     /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
     pub after_load_world: fn(WorldFixup),
-    /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
-    /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
-    pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
@@ -144,20 +140,11 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|(game, _)| game)
 }
 
-/// Retrieve only the independent records of this simulation.
-#[track_caller]
-pub fn shared() -> Arc<SharedWorld> {
-    if let Some(game) = hooks() {
-        return game.world.shared();
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(WorldAccess::shared)
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
-    }
+/// Only the test fixture has an implicit resource owner. Live clients pass
+/// their own session or borrow the specific resource from their World.
+#[cfg(any(test, feature = "test-world"))]
+pub fn test_shared() -> Arc<SharedWorld> {
+    TEST_WORLD.with(WorldAccess::shared)
 }
 
 /// Legacy producers that do not yet receive a recording explicitly use the
@@ -399,13 +386,6 @@ pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
 /// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
 pub fn after_load_world(f: AfterLoadWorldFn) {
     WorldFixup::Apply(f).queue();
-}
-
-/// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
-pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
-    if let Some(h) = hooks() {
-        (h.msg_group_command)(group, target, player_id, command, queue);
-    }
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`

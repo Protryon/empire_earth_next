@@ -131,11 +131,9 @@ pub const EE_SCREENS_SEFMX_AMBIENT_STOP: u32 = 132;
 pub const EE_SCREENS_SEFMX_AMBIENT_PAUSE: u32 = 133;
 /// The edge scroll p0's `mEdges` the window less a pixel.
 pub const EE_SCREENS_SEFMX_SCROLL_EDGES: u32 = 134;
-/// `gFreeCamera = i0 != 0`, `gB529065 = i0 != 0`, `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false`.
-pub const EE_SCREENS_SEFMX_FREE_CAMERA: u32 = 135;
+/// Set the editor view flag and clear the two movement flags.
 pub const EE_SCREENS_SEFMX_B529065: u32 = 136;
 pub const EE_SCREENS_SEFMX_B529066_OFF: u32 = 137;
-pub const EE_SCREENS_SEFMX_FOLLOWING_OFF: u32 = 138;
 pub const EE_SCREENS_SEFMX_B529068_OFF: u32 = 139;
 /// The viewport's view rectangle's left, top, right, bottom into f0.
 pub const EE_SCREENS_SEFMX_VIEW_LEFT: u32 = 140;
@@ -153,8 +151,6 @@ pub const EE_SCREENS_SEFMX_FORM_OPEN: u32 = 149;
 /// `new EESEARust(kSEAExit)`; `gUserInterface->PostAction(p0)`.
 pub const EE_SCREENS_SEFMX_NEW_EXIT_ACTION: u32 = 151;
 pub const EE_SCREENS_SEFMX_POST_ACTION: u32 = 152;
-/// Update the placement preview at the current mouse position.
-pub const EE_SCREENS_SEFMX_PREVIEW_PLACEMENT: u32 = 153;
 /// The edge scroll p0's `Update(gMouse->mPosition)`.
 pub const EE_SCREENS_SEFMX_SCROLL_UPDATE: u32 = 155;
 /// `gISKeyboard->GetEntity(key i0, sSefxKey)`, its `JustPressed()`, `GetValue() != 0`.
@@ -286,10 +282,37 @@ pub(crate) fn load_triggers(x: &mut Sefmx) {
     file_done(x, file);
 }
 
+/// Open the editor viewport and return the view to restore on exit.
+pub(crate) fn open_world(
+    x: &mut Sefmx,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    players: usize,
+    scroll: usize,
+) -> [f32; 4] {
+    on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
+    calls::with_players(players, |tab, h| tab.refresh(h));
+    on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, scroll, 0);
+    camera.set_free(true);
+    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], [0.0; 4]);
+    let saved = view(x);
+    st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
+    on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
+    camera.set_following(false);
+    on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
+    if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0) != 0 {
+        on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0);
+    }
+    on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0);
+    saved
+}
+
 /// `EEUIFScenarioEditor::Close`: the game camera mode, the full background unloaded, the game's render list, the
 /// window's mouse bounds.
-pub fn close(x: &mut Sefmx) {
-    st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [0; 4], [0.0; 4]);
+pub fn close(x: &mut Sefmx, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    camera.set_free(false);
     on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0);
@@ -497,26 +520,6 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_OPEN_WORLD => {
-            on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
-            calls::with_players(out, |tab, h| tab.refresh(h));
-            on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
-            on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
-            on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
-            on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, form, 0);
-            st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
-            *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
-            on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
-            on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
-            on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
-            if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0) != 0 {
-                on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0);
-            }
-            on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0);
-            0
-        }
         EE_SCREENS_SEFM_OP_OPEN_FORM => {
             on(x, EE_SCREENS_SEFMX_CAMERA_MOVE_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_MINIMAP_REDRAW, 0, 0);
@@ -529,7 +532,6 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             on(x, EE_SCREENS_SEFMX_DEREF_ACTION, a, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT => on(x, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT, 0, 0),
         EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),
         EE_SCREENS_SEFM_OP_KEY => {
             st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none);

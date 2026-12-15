@@ -112,15 +112,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
         after_load: physics::after_load_sim,
         after_load_world: physics::after_load_world_rust,
-        msg_group_command: |group, target, player_id, command, queue| {
-            gamecpp::message::ee_gamecpp_msg_group_command(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
-                player_id,
-                command,
-                queue,
-            )
-        },
         world: owner,
         records: {
             use gamecpp::global_objects::WorldM;

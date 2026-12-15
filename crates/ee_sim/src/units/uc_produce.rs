@@ -362,16 +362,18 @@ pub(crate) mod game {
         fn creation_sound(&mut self, producer: u64, created: u64) {
             use crate::units::audio::{self, Playback};
             use crate::units::cu_records::RecordQuery;
-            use crate::units::player_units::Roster;
-            let cue = crate::units::unit_queries::UnitQueries { unit: producer, class: 0 }.inspect_target(|target| {
-                let owner = target.view().and_then(|u| u.player_in(target.world)).map_or(0, |p| p.handle());
-                (owner == Roster::Current.resolve(target.world))
-                    .then(|| audio::UnitCue::Creation.resolve(target.world, created))
-            });
-            if let Some(cue) = cue {
-                if cue.handle != 0 {
-                    cue.play(Playback::DefaultVolume);
+            #[derive(Clone, Copy)]
+            struct LocalCreation(u64);
+            impl RecordQuery for LocalCreation {
+                type Value = Option<audio::Cue>;
+                fn resolve(self, world: &crate::World, producer: u64) -> Self::Value {
+                    let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
+                    (local.owner == local.viewer.unwrap_or_default())
+                        .then(|| audio::UnitCue::Creation.resolve(world, self.0))
                 }
+            }
+            if let Some(cue) = LocalCreation(created).live(producer).filter(|cue| cue.handle != 0) {
+                cue.play(Playback::DefaultVolume);
             }
         }
         fn inherit_build_target(&mut self, created: u64, goal: u64) {
