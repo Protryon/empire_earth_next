@@ -121,10 +121,9 @@ pub trait Lists {
     fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields));
     /// An effect's object list.
     fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32]));
-    /// A trigger's condition (`effects` false) or effect entries' count.
-    fn entry_count(&mut self, trigger: Element, effects: bool) -> usize;
-    /// The index in a trigger's entry.
-    fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32));
+    fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32));
+    fn effect_count(&mut self, trigger: Element) -> usize;
+    fn effect_index(&mut self, trigger: Element, index: usize) -> usize;
     /// The language's string `which` (`EE_SCENARIO_STRING_*`).
     fn resource(&mut self, which: usize) -> Vec<u8>;
     /// An area's `SetAnchor` (x, y).
@@ -277,12 +276,7 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, old: u3
         }
         ScenarioElementKind::Conditions | ScenarioElementKind::Effects => {
             let effects = list == ScenarioElementKind::Effects;
-            for t in 0..l.count(ScenarioElementKind::Triggers) {
-                let e = l.at(ScenarioElementKind::Triggers, t);
-                for k in 0..l.entry_count(e, effects) {
-                    l.with_entry(e, effects, k, &mut |id| fields::renumber(id, old, new));
-                }
-            }
+            l.edit_references(effects, &mut |id| fields::renumber(id, old, new));
             if effects {
                 l.with_timed(&mut |q| q.renumber(old, new));
             }
@@ -357,12 +351,7 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, map: &[(u3
         }
         ScenarioElementKind::Conditions | ScenarioElementKind::Effects => {
             let effects = list == ScenarioElementKind::Effects;
-            for t in 0..l.count(ScenarioElementKind::Triggers) {
-                let e = l.at(ScenarioElementKind::Triggers, t);
-                for k in 0..l.entry_count(e, effects) {
-                    l.with_entry(e, effects, k, &mut |id| remap_id(id, map));
-                }
-            }
+            l.edit_references(effects, &mut |id| remap_id(id, map));
             if effects {
                 let olds: Vec<u32> = map.iter().map(|&(k, _)| k).collect();
                 let news: Vec<u32> = map.iter().map(|&(_, v)| v).collect();
@@ -850,27 +839,19 @@ impl Lists for LiveLists {
         use crate::world::unit_arrays::VecMember;
         crate::scenario::store::with_effect_mut(Self::elem_id(element), |e| f(e.mObjects.as_mut_slice()));
     }
-    fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
-        crate::scenario::store::with_trigger(Self::elem_id(trigger), |t| {
-            if effects {
-                t.mEffects.items.len()
-            } else {
-                t.mConditions.items.len()
-            }
-        })
-        .unwrap_or(0)
+    fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
+        super::world_views::write_world(|w| w.scenario_mut().edit_references(self.manager, effects, edit));
     }
-    fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32)) {
-        let tid = Self::elem_id(trigger);
-        if effects {
-            let entry_id =
-                crate::scenario::store::with_trigger(tid, |t| t.mEffects.items[index]).expect("live trigger");
-            crate::scenario::store::with_eff_entry_mut(entry_id, |e| f(&mut e.mEffectIndex));
-        } else {
-            let entry_id =
-                crate::scenario::store::with_trigger(tid, |t| t.mConditions.items[index]).expect("live trigger");
-            crate::scenario::store::with_cond_entry_mut(entry_id, |c| f(&mut c.mValue));
-        }
+    fn effect_count(&mut self, trigger: Element) -> usize {
+        super::store::with_trigger(Self::elem_id(trigger), |t| t.mEffects.items.len()).unwrap_or_default()
+    }
+    fn effect_index(&mut self, trigger: Element, index: usize) -> usize {
+        // Read each entry afresh after the previous media callback.
+        super::world_views::read_world(|w| {
+            let store = w.scenario();
+            let trigger = store.element(Self::elem_id(trigger)).and_then(|t| t.as_trigger()).expect("live trigger");
+            store.eff_entry(trigger.mEffects.items[index]).map_or(0, |e| e.mEffectIndex as usize)
+        })
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
         let id = EE_SCENARIO_STRING_IDS[which] as u16;
@@ -953,9 +934,8 @@ pub(super) fn prepare_media<L: Lists + ?Sized, H: Host>(
 ) {
     for t in 0..l.count(ScenarioElementKind::Triggers) {
         let trigger = l.at(ScenarioElementKind::Triggers, t);
-        for k in 0..l.entry_count(trigger, true) {
-            let mut index = 0usize;
-            l.with_entry(trigger, true, k, &mut |v| index = *v as usize);
+        for k in 0..l.effect_count(trigger) {
+            let index = l.effect_index(trigger, k);
             let effect = l.at(ScenarioElementKind::Effects, index);
             if effect.is_null() {
                 continue; // the original indexed past the list
@@ -1109,11 +1089,19 @@ mod tests {
         fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32])) {
             f(&mut self.effect_objects[un(element)]);
         }
-        fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
-            self.entries[un(trigger)][effects as usize].len()
+        fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
+            for t in 0..self.count(ScenarioElementKind::Triggers) {
+                let e = un(self.at(ScenarioElementKind::Triggers, t));
+                for id in &mut self.entries[e][effects as usize] {
+                    edit(id);
+                }
+            }
         }
-        fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32)) {
-            f(&mut self.entries[un(trigger)][effects as usize][index]);
+        fn effect_count(&mut self, trigger: Element) -> usize {
+            self.entries[un(trigger)][1].len()
+        }
+        fn effect_index(&mut self, trigger: Element, index: usize) -> usize {
+            self.entries[un(trigger)][1][index] as usize
         }
         fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
             self.anchors.push((un(area), x, y));

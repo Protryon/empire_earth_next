@@ -373,6 +373,27 @@ impl ScenarioStore {
         self.elements.get2_mut(a, b)
     }
 
+    /// Remap all references in list order without detaching the wrappers from their arena.
+    pub(super) fn edit_references(&mut self, id: ScenarioManagerId, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
+        let Some(manager) = self.managers.get(id) else { return };
+        for &trigger in manager.lists.list(ScenarioElementKind::Triggers) {
+            let Some(t) = self.elements.get(trigger).and_then(ScenarioElement::as_trigger) else { continue };
+            if effects {
+                for &key in &t.mEffects.items {
+                    if let Some(e) = self.eff_entries.get_mut(key) {
+                        edit(&mut e.mEffectIndex);
+                    }
+                }
+            } else {
+                for &key in &t.mConditions.items {
+                    if let Some(c) = self.cond_entries.get_mut(key) {
+                        edit(&mut c.mValue);
+                    }
+                }
+            }
+        }
+    }
+
     /// Resolve the trigger once. Edits may grow either wrapper arena, but
     /// cannot invalidate the trigger itself or a different element.
     pub fn trigger_entries(&mut self, id: ScenarioElementId) -> TriggerEntries<'_> {
@@ -636,39 +657,12 @@ pub fn set_element_name_bytes(id: ScenarioElementId, bytes: &[u8]) {
     });
 }
 
-pub fn insert_cond_entry(entry: EeScenarioTConditionWrapper) -> ScenarioCondEntryId {
-    super::world_views::write_world(|world| world.scenario_mut().insert_cond_entry(entry))
-}
-
-pub fn remove_cond_entry(id: ScenarioCondEntryId) -> Option<EeScenarioTConditionWrapper> {
-    super::world_views::write_world(|world| world.scenario_mut().remove_cond_entry(id))
-}
-
 pub fn cond_entry(id: ScenarioCondEntryId) -> Option<EeScenarioTConditionWrapper> {
     super::world_views::read_world(|world| world.scenario().cond_entry(id).copied())
 }
 
-pub fn with_cond_entry_mut<R>(
-    id: ScenarioCondEntryId,
-    f: impl FnOnce(&mut EeScenarioTConditionWrapper) -> R,
-) -> Option<R> {
-    super::world_views::write_world(|world| world.scenario_mut().cond_entry_mut(id).map(f))
-}
-
-pub fn insert_eff_entry(entry: EeScenarioTEffectWrapper) -> ScenarioEffEntryId {
-    super::world_views::write_world(|world| world.scenario_mut().insert_eff_entry(entry))
-}
-
-pub fn remove_eff_entry(id: ScenarioEffEntryId) -> Option<EeScenarioTEffectWrapper> {
-    super::world_views::write_world(|world| world.scenario_mut().remove_eff_entry(id))
-}
-
 pub fn eff_entry(id: ScenarioEffEntryId) -> Option<EeScenarioTEffectWrapper> {
     super::world_views::read_world(|world| world.scenario().eff_entry(id).copied())
-}
-
-pub fn with_eff_entry_mut<R>(id: ScenarioEffEntryId, f: impl FnOnce(&mut EeScenarioTEffectWrapper) -> R) -> Option<R> {
-    super::world_views::write_world(|world| world.scenario_mut().eff_entry_mut(id).map(f))
 }
 
 pub fn clone_message(m: &EESMDialogMessage) -> ScenarioMessageId {
@@ -796,6 +790,10 @@ mod tests {
         store.remove_cond_entry(condition);
         let replacement = store.new_cond_entry();
         assert!(ScenarioLists::new(&store, Some(manager)).trigger_condition(0, 0).is_none());
+        store.edit_references(manager, false, &mut |n| *n += 1);
+        store.edit_references(manager, true, &mut |n| *n += 1);
+        assert_eq!(store.cond_entry(replacement).unwrap().mValue, EeScenarioTConditionWrapper::default().mValue);
+        assert_eq!(ScenarioLists::new(&store, Some(manager)).trigger_effect(0, 0).unwrap().mEffectIndex, 89);
         store.remove_cond_entry(replacement);
         store.delete_list(manager, Triggers);
         store.remove_manager(manager);
