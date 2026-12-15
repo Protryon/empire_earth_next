@@ -208,13 +208,17 @@ impl<'t> BindingWorld<'t> {
         self.world.and_then(|w| w.map())
     }
 
-    fn time(self) -> i32 {
+    pub(super) fn time(self) -> i32 {
         self.world.map_or(0, |w| w.game_time() as i32)
+    }
+
+    pub(super) fn player_view(self) -> Option<PlayerView<'t>> {
+        crate::ai::player_view(self.token, self.player)
     }
 
     pub(super) fn game(self) -> Option<Game<'t>> {
         let world = self.world?;
-        let me = crate::ai::player_view(self.token, self.player)?;
+        let me = self.player_view()?;
         Some(Game { commands: self.commands, t: self.token, world, me, me_ptr: self.player })
     }
 }
@@ -1864,7 +1868,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
         if reason == OK { "ok" } else { "refused" },
         REASON_TEXT[reason as usize]
     );
-    trace(g.me_ptr, c"next.cmd", &text);
+    g.trace_line(Some("next"), "next.cmd", text.as_bytes());
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
