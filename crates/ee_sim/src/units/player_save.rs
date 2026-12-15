@@ -222,7 +222,7 @@ pub trait PlayerSaveHost {
 /// Access to a player's `EeUnitsPlayerSaved` record: either via `World` by player handle (game path, releasing the
 /// `World` borrow around every host call) or directly via `&mut` (unit tests).
 pub enum Rec<'a> {
-    Player(u64),
+    Player(&'a dyn crate::world::game_hooks::GameWorld, u64),
     Direct(&'a mut EeUnitsPlayerSaved),
 }
 
@@ -232,14 +232,18 @@ impl<'a> Rec<'a> {
     }
     fn get(&self) -> EeUnitsPlayerSaved {
         match self {
-            Rec::Player(p) => crate::units::player::with_player(*p, |pl| pl.saved).unwrap_or_default(),
+            Rec::Player(owner, p) => owner.inspect(|w| w.player_by_handle(*p).map(|pl| pl.saved).unwrap_or_default()),
             Rec::Direct(r) => **r,
         }
     }
     fn put(&mut self, v: &EeUnitsPlayerSaved) {
         match self {
-            Rec::Player(p) => {
-                crate::world::player_fields::with_player_fields_mut(*p, |saved, _| *saved = *v);
+            Rec::Player(owner, p) => {
+                owner.update(|w| {
+                    if let Some(pl) = w.player_by_handle_mut(*p) {
+                        pl.saved = *v
+                    }
+                });
             }
             Rec::Direct(r) => **r = *v,
         }
@@ -842,6 +846,7 @@ pub struct SaveFile {
 
 #[cfg(not(test))]
 struct PlayerFile<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     queued: Option<&'a mut EeUnitsQueued>,
     player: u64,
     file: SaveFile,
@@ -887,25 +892,36 @@ fn verify(value: u32) {
 /// Load into a detached queue, then publish it even on a partial load. No
 /// world borrow survives entry to a member's own file transfer.
 #[cfg(not(test))]
-pub fn player_load(player: u64, file: SaveFile, game: impl crate::tech::nodes::TechGame + 'static) -> i32 {
-    let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
+pub fn player_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    file: SaveFile,
+    game: impl crate::tech::nodes::TechGame + 'static,
+) -> i32 {
+    let mut queued =
+        owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
     let r = load(
-        &mut PlayerFile { queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
-        Rec::Player(player),
+        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        Rec::Player(owner, player),
         file.major,
         file.minor,
         std::sync::Arc::new(game),
     );
-    crate::world::player_fields::with_player_fields_mut(player, |_, fields| fields.mQueued = queued);
+    owner.update(|w| {
+        if let Some(pl) = w.player_by_handle_mut(player) {
+            pl.fields.mQueued = queued
+        }
+    });
     r
 }
 
 #[cfg(not(test))]
-pub fn player_save(player: u64, file: SaveFile) -> i32 {
-    let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
+pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
+    let mut queued =
+        owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
     save(
-        &mut PlayerFile { queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
-        Rec::Player(player),
+        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        Rec::Player(owner, player),
         file.major,
         file.minor,
     )
@@ -913,8 +929,13 @@ pub fn player_save(player: u64, file: SaveFile) -> i32 {
 
 /// Save a selected unit or load a new unit into the player's pending list.
 #[cfg(not(test))]
-pub(super) fn player_unit(player: u64, file: SaveFile, unit: Option<u64>) -> i32 {
-    let mut h = PlayerFile { queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
+pub(super) fn player_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    file: SaveFile,
+    unit: Option<u64>,
+) -> i32 {
+    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
     if unit.is_some() {
         save_unit(&mut h, file.major, file.minor)
     } else {

@@ -37,21 +37,25 @@ const BUCKETS: u32 = 0x80;
 /// Access to a player's `EeUnitsRtsPlayerFields`: either via `World` by player handle (releasing the `World` borrow
 /// around every host call) or directly via `&mut` (unit tests).
 pub enum Rec<'a> {
-    Player(u64),
+    Player(&'a dyn crate::world::game_hooks::GameWorld, u64),
     Direct(&'a mut EeUnitsRtsPlayerFields),
 }
 
 impl Rec<'_> {
     fn get(&self) -> EeUnitsRtsPlayerFields {
         match self {
-            Rec::Player(p) => crate::units::player::with_player(*p, |pl| pl.rts).unwrap_or_default(),
+            Rec::Player(owner, p) => owner.inspect(|w| w.player_by_handle(*p).map(|pl| pl.rts).unwrap_or_default()),
             Rec::Direct(r) => **r,
         }
     }
     fn set(&mut self, f: impl FnOnce(&mut EeUnitsRtsPlayerFields)) {
         match self {
-            Rec::Player(p) => {
-                crate::units::player::with_player_mut(*p, |pl| f(&mut pl.rts));
+            Rec::Player(owner, p) => {
+                owner.update(|w| {
+                    if let Some(pl) = w.player_by_handle_mut(*p) {
+                        f(&mut pl.rts)
+                    }
+                });
             }
             Rec::Direct(r) => f(r),
         }
@@ -190,24 +194,20 @@ fn save_bucket(
 }
 
 #[cfg(not(test))]
-pub(super) fn save_units(player: u64, file: SaveFile) -> i32 {
+pub(super) fn save_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
     use crate::units::player_units;
-    let mut stream = PlayerRecord { player, file };
+    let mut stream = PlayerRecord { owner, player, file };
     for i in 0..BUCKETS {
-        let bucket = player_units::bucket(player, i as usize);
+        let bucket = owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.buckets[i as usize]).unwrap_or_default());
         let rc = stream.write_ulong(bucket.count);
         if rc != OK {
             return rc;
         }
         let rc = save_bucket(
             bucket,
-            |unit| crate::units::player_save::player_unit(player, file, Some(unit)),
-            |bucket| {
-                player_units::UnitQuery::Unit(bucket.first as u64)
-                    .read(|world, _| bucket_tail(world, player, bucket))
-                    .unwrap_or(0)
-            },
-            player_units::prev,
+            |unit| crate::units::player_save::player_unit(owner, player, file, Some(unit)),
+            |bucket| owner.inspect(|world| bucket_tail(world, player, bucket)),
+            |unit| owner.inspect(|world| player_units::UnitQuery::Previous(unit).resolve(world).unwrap_or(0)),
         );
         if rc != OK {
             return rc;
@@ -217,24 +217,25 @@ pub(super) fn save_units(player: u64, file: SaveFile) -> i32 {
 }
 
 #[cfg(not(test))]
-struct PlayerRecord {
+struct PlayerRecord<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
 }
 
 #[cfg(not(test))]
-impl PlayerRecord {
+impl PlayerRecord<'_> {
     fn stream(&self) -> ee_base::fs::CppFile {
         ee_base::fs::CppFile(crate::units::player_save::SaveCtx(self.file.file).as_ptr())
     }
 
     fn member<R>(&self, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> R {
-        crate::units::player::with_player_mut(self.player, f).expect("live player during RTS transfer")
+        self.owner.update(|w| f(w.player_by_handle_mut(self.player).expect("live player during RTS transfer")))
     }
 }
 
 #[cfg(not(test))]
-impl PlayerRecordIo for PlayerRecord {
+impl PlayerRecordIo for PlayerRecord<'_> {
     fn read_bool(&mut self, out: &mut bool) -> i32 {
         self.stream().read_bool(out)
     }
@@ -259,8 +260,8 @@ impl PlayerRecordIo for PlayerRecord {
         })
     }
     fn save_color(&mut self) -> i32 {
-        let rgb = self.member(|pl| {
-            let c = pl.objects.mColor;
+        let rgb = self.owner.inspect(|w| {
+            let c = w.player_by_handle(self.player).expect("saving player").objects.mColor;
             [c.red, c.green, c.blue]
         });
         ee_data::value_codecs::color_save(&rgb, self.stream())
@@ -280,10 +281,10 @@ impl PlayerRecordIo for PlayerRecord {
         self.member(|pl| pl.names.mName.save(&mut self.stream()))
     }
     fn load_unit(&mut self) -> i32 {
-        crate::units::player_save::player_unit(self.player, self.file, None)
+        crate::units::player_save::player_unit(self.owner, self.player, self.file, None)
     }
     fn save_units(&mut self) -> i32 {
-        save_units(self.player, self.file)
+        save_units(self.owner, self.player, self.file)
     }
     fn add_pending(&mut self) {
         crate::units::player_units::add_pending_units(self.player, true, false);
@@ -291,14 +292,22 @@ impl PlayerRecordIo for PlayerRecord {
 }
 
 #[cfg(not(test))]
-pub(super) fn ee_units_rts_player_load(player: u64, file: SaveFile) -> i32 {
-    load(&mut PlayerRecord { player, file }, Rec::Player(player), file.major, file.minor)
+pub(super) fn ee_units_rts_player_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    file: SaveFile,
+) -> i32 {
+    load(&mut PlayerRecord { owner, player, file }, Rec::Player(owner, player), file.major, file.minor)
 }
 
 #[cfg(not(test))]
-pub(super) fn ee_units_rts_player_save(player: u64, file: SaveFile) -> i32 {
-    let s = crate::units::player::with_player(player, |pl| pl.rts).unwrap_or_default();
-    save(&mut PlayerRecord { player, file }, &s)
+pub(super) fn ee_units_rts_player_save(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    file: SaveFile,
+) -> i32 {
+    let s = owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.rts).unwrap_or_default());
+    save(&mut PlayerRecord { owner, player, file }, &s)
 }
 
 #[cfg(test)]
