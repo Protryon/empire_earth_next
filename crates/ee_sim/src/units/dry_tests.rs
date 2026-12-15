@@ -4,6 +4,29 @@ use super::*;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;
 
+#[test]
+fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut add = |hp| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.unit.mHitPoints = hp;
+        u.unit.mUnitClass = Some(class_id);
+        u.complex.mIsCommandable = true;
+        world.units_mut().insert(u, false).1
+    };
+    let generations = [(7, add(1)), (7, add(0))];
+    for (clearing, expected) in [(false, vec![]), (true, vec![7, 7])] {
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, clearing);
+        let mut group = vec![7, 9, EE_UNIT_ID_NONE, 7];
+        retain_mobile(&world, &mut group);
+        assert_eq!(group, expected);
+    }
+}
+
 fn dry(units: &[u32]) -> DryHost<MockHost> {
     DryHost::new(MockHost::default(), units)
 }

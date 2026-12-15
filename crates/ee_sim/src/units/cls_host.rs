@@ -87,7 +87,7 @@ impl TrHost for ClsGame {
         self.0.tile_visible_to(tile, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
-        point(rec::MapSource::Active(0).read(|m| m.tile_location(x, y)).flatten().unwrap_or_default())
+        point(rec::MapSource::Active(0).read(|_, m| m.tile_location(x, y)).flatten().unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.0.continent_id(x, y)
@@ -346,7 +346,7 @@ impl BuildingHost for ClsGame {
         crate::units::host_fwd::is_space_map()
     }
     fn map_size(&mut self) -> i32 {
-        rec::MapSource::Active(0).read(|m| m.rts.mSize as i32).unwrap_or(0)
+        rec::MapSource::Active(0).read(|_, m| m.rts.mSize as i32).unwrap_or(0)
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         self.0.continent_at(x, y)

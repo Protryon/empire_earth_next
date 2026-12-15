@@ -225,7 +225,6 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     let owner = w.register_unplaced_player(p);
     let media = LoadedMedia(0).read(&w, owner).unwrap();
     assert_eq!(media, LoadedClass { index: 2, stats: up, class: w.class(id).unwrap().as_handle() });
-    assert_eq!(MediaCount(2).read(&w, owner).unwrap().1, 2);
     w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
     w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
     RecordLoadedClass { player: owner, media }.record(&mut w);

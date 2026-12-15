@@ -476,7 +476,7 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     h.adopt_resource(unit, r.resource_type, (u.category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
     h.work_timer(unit, resource);
     h.drop_path(unit);
-    h.reset_active_path(unit);
+    h.reset_active_path(unit, None);
     h.halt(unit, 6);
 }
 

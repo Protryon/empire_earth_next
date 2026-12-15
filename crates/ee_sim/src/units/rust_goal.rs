@@ -556,6 +556,7 @@ impl BodySnapshot {
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
     Path(crate::units::location::PathEdit),
+    Gather(crate::units::gather::Edit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -573,6 +574,7 @@ impl GoalUpdate {
         use crate::world::GoalKind;
         match self {
             Self::Path(edit) => edit.apply_in(goals, goal),
+            Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -1246,7 +1248,7 @@ impl ExploreHost for OpHost<'_> {
         // come from the active map, which can differ during editor loads.
         let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
         let (span, edge) =
-            crate::units::rec::MapSource::Active(0).read(|m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
+            crate::units::rec::MapSource::Active(0).read(|_, m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
         [width, height, span, edge]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
@@ -1970,13 +1972,9 @@ impl GatherHost for OpHost<'_> {
     fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64) {
         crate::units::world::naval_search(self, unit, resource)
     }
-    fn reset_active_path(&mut self, unit: u64) {
-        let active =
-            crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
-                .unwrap_or(0);
-        if active != 0 {
-            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
-        }
+    fn reset_active_path(&mut self, unit: u64, finished: Option<u64>) {
+        use crate::units::dop_records::RecordUpdate;
+        crate::units::gather::ResetPath(finished).commit(unit);
     }
 }
 

@@ -328,7 +328,7 @@ fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
 
 #[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
     let mut m = Mock::new();
     for expected in 0..2 {
         let handle = new_group();
@@ -376,7 +376,7 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     e.fail_read_at = Some(3);
     assert_eq!(load(G, 0, 254, &mut e), 5);
     assert_eq!(e.points[&G].len(), 1);
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
 }
 
 #[test]
@@ -502,7 +502,7 @@ fn a_reference_given_back_during_the_body_wraps() {
 
 #[test]
 fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
     let group = new_group();
     let mut host = ObjectHost(Mock::new());
     host.0.file = vec![22, 0, 1, 1, 65];
@@ -519,7 +519,7 @@ fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
         assert!(!group_is_town_patrol(group));
     }
     assert!(dereference(group, &mut host));
-    reset_ids();
+    super::super::ffi::ee_units_world_clearing(false);
 }
 
 #[test]
@@ -564,4 +564,22 @@ fn only_the_selected_patrol_is_retained() {
     assert!(dereference(first, &mut host));
     assert!(!dereference(other, &mut host));
     assert!(dereference(other, &mut host));
+}
+
+#[test]
+fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
+    use super::super::ffi::ee_units_world_clearing;
+    let mut host = ObjectHost(Mock::new());
+    ee_units_world_clearing(false);
+    let first = new_group();
+    ee_units_world_clearing(true);
+    let last = new_group();
+    assert_eq!(group_id(first), 0);
+    assert_eq!(group_id(last), 1);
+    assert!(dereference(first, &mut host));
+    assert!(dereference(last, &mut host));
+    ee_units_world_clearing(false);
+    let incoming = new_group();
+    assert_eq!(group_id(incoming), 0);
+    assert!(dereference(incoming, &mut host));
 }

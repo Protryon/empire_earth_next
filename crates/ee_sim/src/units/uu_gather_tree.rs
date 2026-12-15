@@ -141,7 +141,7 @@ pub(crate) mod game {
         }
         fn snapshot_units(&mut self, [x, y]: [i32; 2]) -> Vec<u64> {
             rec::MapSource::Active(0)
-                .read(|map| map.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
+                .read(|_, map| map.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
                 .flatten()
                 .unwrap_or_default()
         }

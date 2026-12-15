@@ -17,6 +17,7 @@ use std::ffi::CString;
 
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
+use crate::cp::{Change, Selection};
 
 pub const EV_ATTACKED: i32 = 1;
 pub const EV_DIED: i32 = 2;
@@ -138,10 +139,79 @@ pub struct UnitsStateId {
     gen: u32,
 }
 
+impl Selection for UnitsStateId {
+    type Matched<'w> = &'w UnitsState;
+
+    fn select_in(self, world: &crate::World) -> Option<&UnitsState> {
+        world.ai_units_states().get(self)
+    }
+}
+
+/// Editing Lua scratch data never grants the caller a mutable World.
+pub(super) struct EditState<F>(pub UnitsStateId, pub F);
+
+impl<F: FnOnce(&mut UnitsState) -> R, R> Change for EditState<F> {
+    type Output = R;
+
+    fn apply_in(self, w: &mut crate::World) -> R {
+        (self.1)(w.ai_units_states_mut().get_mut(self.0).expect("live UnitsState"))
+    }
+}
+
+/// Collect into the script's buffers while following immutable world links.
+/// The state is restored before any Lua operations or host calls.
+pub(super) struct ScanState<F>(pub UnitsStateId, pub F);
+
+impl<F: FnOnce(&crate::World, &mut UnitsState) -> R, R> Change for ScanState<F> {
+    type Output = R;
+
+    fn apply_in(self, w: &mut crate::World) -> R {
+        self.0.scan(w, self.1)
+    }
+}
+
+pub(super) enum RouteChange {
+    Clear(UnitsStateId),
+    Take(UnitsStateId, i64),
+}
+
+impl Change for RouteChange {
+    type Output = ();
+
+    fn apply_in(self, w: &mut crate::World) {
+        match self {
+            Self::Clear(key) => key.clear_routes(w),
+            Self::Take(key, handle) => key.take_route(w, handle),
+        }
+    }
+}
+
+pub(super) struct UpdateHeld<F> {
+    pub key: UnitsStateId,
+    pub count: usize,
+    pub take: bool,
+    pub select: F,
+}
+
+impl<F: Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>> Change for UpdateHeld<F> {
+    type Output = i32;
+
+    fn apply_in(self, w: &mut crate::World) -> i32 {
+        let mut handled = 0;
+        for i in 0..self.count {
+            let state = self.key.select_in(w).expect("live UnitsState");
+            let Some(unit) = (self.select)(w, state, i) else { continue };
+            self.key.set_held(w, unit, self.take);
+            handled += 1;
+        }
+        handled
+    }
+}
+
 impl crate::cp::objects::EeCpObjects {
     /// Resolve the script's generation alongside the player's next-engine state.
     pub(super) fn units_state<'w>(&self, world: &'w crate::World) -> Option<&'w UnitsState> {
-        world.ai_units_states().get(self.mUnitsState?)
+        self.mUnitsState?.select_in(world)
     }
 }
 
@@ -1210,6 +1280,24 @@ mod tests {
     }
 
     #[test]
+    fn scanning_keeps_the_same_script_generation_and_reuses_its_sort_buffer() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = cp.ensure_units(&mut world);
+        EditState(key, |st: &mut UnitsState| st.held.insert(42)).apply_in(&mut world);
+        let count = ScanState(key, |w: &crate::World, st: &mut UnitsState| {
+            assert!(w.player_by_handle(cp.0).is_some());
+            st.sorted.extend(st.held.iter().map(|&id| EeAiUnitsSortEntry { key: 0, id }));
+            st.sorted.len()
+        })
+        .apply_in(&mut world);
+        assert_eq!(count, 1);
+        assert_eq!(key.select_in(&world).unwrap().sorted[0].id, 42);
+        cp.remove_units(&mut world);
+        assert!(key.select_in(&world).is_none());
+    }
+
+    #[test]
     fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
         let mut world = crate::World::new();
         let player =
@@ -1272,10 +1360,10 @@ mod tests {
         state.held.insert(57);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 12), -2);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -1);
-        key.take_route(&mut world, 10);
+        RouteChange::Take(key, 10).apply_in(&mut world);
         assert!(me.units_in(&world).unwrap().tiles.is_empty());
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -2);
-        key.clear_routes(&mut world);
+        RouteChange::Clear(key).apply_in(&mut world);
         assert!(me.units_in(&world).unwrap().routes.is_empty());
         assert!(me.units_in(&world).unwrap().held.contains(&57));
     }
@@ -1306,7 +1394,13 @@ mod tests {
         unit.rts.mUnitID = 42;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, _) = world.units_mut().insert(unit, false);
-        key.set_held(&mut world, id, true);
+        let update = UpdateHeld {
+            key,
+            count: 3,
+            take: true,
+            select: |_: &crate::World, _: &UnitsState, index: usize| (index != 1).then_some(id),
+        };
+        assert_eq!(update.apply_in(&mut world), 2);
         assert!(cp.units_in(&world).unwrap().held.contains(&42));
         let unit = world.units_mut().get_mut(id).unwrap();
         assert!(unit.complex.mIsDetachedFromAI);

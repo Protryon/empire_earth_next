@@ -12,7 +12,7 @@ use crate::units::rec::MapSource;
 /// the editor tests a scenario. Resolve the requested handle on every pass.
 pub fn dimensions(map: usize) -> (i64, i64, i64) {
     MapSource::Installed(map as u64)
-        .read(|m| (m.rts.mL195610 as i64, m.rts.mL195614 as i64, m.size()))
+        .read(|_, m| (m.rts.mL195610 as i64, m.rts.mL195614 as i64, m.size()))
         .unwrap_or_default()
 }
 
@@ -26,7 +26,7 @@ pub(super) struct TileSample {
 }
 
 pub(super) fn tile(map: usize, x: i64, y: i64) -> Option<TileSample> {
-    MapSource::Installed(map as u64).read(|m| {
+    MapSource::Installed(map as u64).read(|_, m| {
         let tile = m.tile(x, y)?;
         Some(TileSample {
             terrain_type: tile.terrain_type(),
@@ -50,7 +50,7 @@ pub(super) fn start_location(map: usize, position: Option<[f32; 2]>) -> [f32; 3]
         }
     };
     MapSource::Installed(map as u64)
-        .read(|m| {
+        .read(|_, m| {
             let (x, y, i, j) = point(m.size() as i32);
             [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
         })

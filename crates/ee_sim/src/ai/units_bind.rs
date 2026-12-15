@@ -10,7 +10,7 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::cp::Selection;
+use crate::cp::{Change, Selection};
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -115,20 +115,15 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        crate::world::game_hooks::with_world(|world| {
-            let state = world.ai_units_states().get(self.0).expect("live UnitsState");
-            f(world, state)
-        })
+        self.0.read(f).expect("live UnitsState")
     }
 
-    /// Resolve the script and other arenas under one exclusive borrow.
-    /// No host callbacks or Lua calls, including budget checks, belong here.
-    fn edit<R>(self, f: impl FnOnce(UnitsStateId, &mut crate::World) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|world| f(self.0, world))
+    fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
+        ScanState(self.0, f).apply()
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.edit(|key, w| f(w.ai_units_states_mut().get_mut(key).expect("live UnitsState")))
+        EditState(self.0, f).apply()
     }
 
     /// Runs `f` with temporary ownership of the `UnitsState` outside any `World` borrow.
@@ -590,16 +585,7 @@ impl StateRef {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.edit(|key, world| {
-            let mut handled = 0;
-            for i in 0..count {
-                let state = world.ai_units_states().get(key).expect("live UnitsState");
-                let Some(unit) = select(world, state, i) else { continue };
-                key.set_held(world, unit, take);
-                handled += 1;
-            }
-            handled
-        })
+        UpdateHeld { key: self.0, count, take, select }.apply()
     }
 }
 
@@ -772,15 +758,14 @@ fn read_ids(l: LuaCtx<'_>, index: i32, s: StateRef) -> usize {
     });
     n
 }
+fn scan_cost(tested: i64, found: usize) -> i64 {
+    COST_CALL + tested * COST_SCAN + found as i64 * COST_ID
+}
+
 /// Keep the vector out of Lua calls (which can longjmp) and borrow the
 /// state once per batch of plain ids, never while writing to Lua.
-fn push_sorted(l: LuaCtx<'_>, s: StateRef, sorted: Vec<EeAiUnitsSortEntry>, tested: i64, limit: i32) {
-    let len = sorted.len();
-    s.with_mut(|st| {
-        st.sorted = sorted;
-        st.used = true;
-    });
-    l.charge(COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
+fn push_sorted(l: LuaCtx<'_>, s: StateRef, cost: i64, limit: i32) {
+    l.charge(cost);
     let n = s.with_mut(|st| st.sort_results(limit));
     l.create_table(n as i32, 0);
     let mut ids = [0; 64];
@@ -942,10 +927,9 @@ fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let f = read_filter(l, s, 1);
-    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
-    sorted.clear();
     let mut tested: i64 = 0;
-    s.read(|world, st| {
+    let len = s.scan(|world, st| {
+        st.sorted.clear();
         for u in g.me.units_in(world) {
             tested += 1;
             let Some(c) = u.complex_unit_in(world) else { continue };
@@ -974,10 +958,12 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
             }
-            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
+        st.used = true;
+        st.sorted.len()
     });
-    push_sorted(l, s, sorted, tested, f.limit);
+    push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
 }
 
@@ -985,12 +971,11 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let f = read_filter(l, s, 1);
-    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
-    sorted.clear();
     let mut tested: i64 = 0;
     let players = g.world.num_players().min(64);
     let gaia = g.gaia();
-    s.read(|world, _| {
+    let len = s.scan(|world, st| {
+        st.sorted.clear();
         for p in 1..players {
             let Some(other) = g.world.player_in(world, p as usize) else { continue };
             if other.handle() == g.me.handle() || (f.player >= 0 && p as i32 != f.player) {
@@ -1014,11 +999,13 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
                 let Some(key) = passes(&u, &f, class, || tile.is_some()) else { continue };
-                sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+                st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
             }
         }
+        st.used = true;
+        st.sorted.len()
     });
-    push_sorted(l, s, sorted, tested, f.limit);
+    push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
 }
 
@@ -1052,7 +1039,12 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
     }
-    push_sorted(l, s, sorted, tested, f.limit);
+    let len = sorted.len();
+    s.with_mut(|st| {
+        st.sorted = sorted;
+        st.used = true;
+    });
+    push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
 }
 
@@ -1236,42 +1228,40 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.pop(1);
     }
-    let (n, mem_len) = s.edit(|key, world| {
-        key.scan(world, |world, st| {
-            st.sorted.clear();
-            for (&id, r) in &st.memory {
-                if (f.player >= 0 && r.player != f.player)
-                    || !type_match(&f, r.unit_type)
-                    || r.seen < since
-                    || (buildings >= 0 && r.building != buildings as i32)
-                {
+    let (n, mem_len) = s.scan(|world, st| {
+        st.sorted.clear();
+        for (&id, r) in &st.memory {
+            if (f.player >= 0 && r.player != f.player)
+                || !type_match(&f, r.unit_type)
+                || r.seen < since
+                || (buildings >= 0 && r.building != buildings as i32)
+            {
+                continue;
+            }
+            if let Some(cat) = f.category {
+                let class = class_at(world, r.unit_type);
+                match class {
+                    Some(c) if cat == category_class(&c, false) => {}
+                    _ => continue,
+                }
+            }
+            let mut key: i64 = 0;
+            if f.has_near {
+                let d = d2(r.x, r.y, f.x, f.y);
+                if d > f.r.wrapping_mul(f.r) {
                     continue;
                 }
-                if let Some(cat) = f.category {
-                    let class = class_at(world, r.unit_type);
-                    match class {
-                        Some(c) if cat == category_class(&c, false) => {}
-                        _ => continue,
-                    }
-                }
-                let mut key: i64 = 0;
-                if f.has_near {
-                    let d = d2(r.x, r.y, f.x, f.y);
-                    if d > f.r.wrapping_mul(f.r) {
-                        continue;
-                    }
-                    key = d as i64;
-                }
-                st.sorted.push(EeAiUnitsSortEntry { key, id });
+                key = d as i64;
             }
-            st.sorted.sort();
-            let mut n = st.sorted.len() as i32;
-            if f.limit >= 0 && n > f.limit {
-                n = f.limit;
-            }
-            st.used = true;
-            (n, st.memory.len() as i64)
-        })
+            st.sorted.push(EeAiUnitsSortEntry { key, id });
+        }
+        st.sorted.sort();
+        let mut n = st.sorted.len() as i32;
+        if f.limit >= 0 && n > f.limit {
+            n = f.limit;
+        }
+        st.used = true;
+        (n, st.memory.len() as i64)
     });
     l.charge(COST_CALL + mem_len * COST_SCAN + n as i64 * COST_RECORD / 3);
     l.create_table(n as c_int, 0);
@@ -1559,7 +1549,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
     if s.with(|st| st.danger_w <= 0) {
         let size = host_ops::map_size(g.world.map().is_some());
         let now = g.world.game_time() as i32;
-        s.edit(|key, world| key.scan(world, |world, st| danger_build(world, &g.world, &g.me, st, size, now)));
+        s.scan(|world, st| danger_build(world, &g.world, &g.me, st, size, now));
     }
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }
@@ -2629,7 +2619,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let mut count = [0 as i32; 4];
     let mut strength = [0 as i32; 4]; // land, sea, air, space
     let mut types: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
-    let n_types = s.edit(|key, world| {
+    let n_types = s.scan(|world, st| {
         for u in other.units_in(world) {
             scanned += 1;
             let Some(c) = u.class_in(world) else { continue };
@@ -2662,7 +2652,6 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             count[d] += 1;
             strength[d] += f.mInfluence;
         }
-        let st = world.ai_units_states_mut().get_mut(key).expect("live UnitsState");
         st.sorted.clear();
         st.sorted.extend(types.into_iter().map(|(k, n)| EeAiUnitsSortEntry { key: n as i64, id: k }));
         st.sorted.len()

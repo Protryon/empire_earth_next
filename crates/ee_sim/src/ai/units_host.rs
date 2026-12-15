@@ -428,8 +428,8 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
 pub(super) fn gate_side(player: CpHandle, state: StateRef, published: u64, x: i32, y: i32) -> i64 {
     let n = crate::units::uu_note::Note::begin(41);
     n.i(x as i64).i(y as i64);
-    let (units, candidate) = state.edit(|key, world| {
-        world.ai_units_states_mut().get_mut(key).expect("live UnitsState").ids2.clear();
+    let (units, candidate) = state.scan(|world, st| {
+        st.ids2.clear();
         crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
             (class.wall()
                 && u.hit_points() > 0
