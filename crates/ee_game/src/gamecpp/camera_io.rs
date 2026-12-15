@@ -8,7 +8,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::camera::EeGfxEdgePlanes;
@@ -18,13 +18,55 @@ use crate::app::camera::{
     EE_APP_CAMERA_EXISTS, EE_APP_CAMERA_FAR_REAR, EE_APP_CAMERA_FREE, EE_APP_CAMERA_HAS_MAP, EE_APP_CAMERA_NO_UNIT,
     EE_APP_CAMERA_ON_MAP, EE_APP_CAMERA_ORTHOGRAPHIC, EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_UNIT_B,
 };
-use crate::app::camera_ffi::{ee_app_camera_unit, set_unit};
 
-use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{h, hd, ptr, O, P};
+use super::records::{read_unit, UnitKey};
+use super::P;
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
+
+/// Coordinates and settings from one committed camera update for the fixture polling thread.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CameraSnapshot {
+    pub focus: Ge3DPoint,
+    pub end_focus: Ge3DPoint,
+    pub zoom: f32,
+    pub mode: i32,
+}
+
+/// HUD and sound callbacks read these scalars independently. They must not
+/// borrow the writable camera record across a physics or UI update.
+struct CameraReadings {
+    mode: AtomicI32,
+    snapshot: std::sync::Mutex<Option<CameraSnapshot>>,
+}
+impl CameraReadings {
+    const fn empty() -> Self {
+        Self { mode: AtomicI32::new(0), snapshot: std::sync::Mutex::new(None) }
+    }
+
+    fn publish(&self, fields: &EeAppCameraFields, targets: &ee_sim::world::camera_targets::CameraTargets) {
+        targets.set_zoom(fields.mZoom);
+        self.mode.store(fields.mMode, Ordering::Relaxed);
+        let snapshot = CameraSnapshot {
+            focus: camera::location(fields, fields.mFraction),
+            end_focus: fields.mEndFocus,
+            zoom: fields.mZoom,
+            mode: fields.mMode,
+        };
+        *self.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
+    }
+
+    fn snapshot(&self) -> Option<CameraSnapshot> {
+        *self.snapshot.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+static READINGS: CameraReadings = CameraReadings::empty();
+
+/// Copy the last complete reading before making any host calls from the fixture.
+pub(crate) fn snapshot() -> Option<CameraSnapshot> {
+    READINGS.snapshot()
+}
 
 /// The world's camera (the one `EECameraControl`, gWorld's): the object (the host's context) and its record.
 static CAMERA: AtomicUsize = AtomicUsize::new(0);
@@ -33,89 +75,69 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 ///
 /// # Safety
 /// `camera` is the EECameraControl being constructed and `rec` its record.
-pub unsafe fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
-    // SAFETY: the caller's record
-    unsafe { *rec = EeAppCameraFields::default() };
+pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
+    let initial = EeAppCameraFields::default();
+    *super::records::ref_mut(rec) = initial;
+    let state = crate::sim_world::shared();
+    READINGS.publish(&initial, &state.camera);
     CAMERA.store(camera as usize, Ordering::Relaxed);
     FIELDS.store(rec as usize, Ordering::Relaxed);
-    set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
-    set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
-    ee_sim::scenario::world_views::register_camera(scenario_camera);
+    state.camera.take_target_reset();
+    state.camera.set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
+    state.camera.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
+    ee_sim::scenario::world_views::register_camera(ee_sim::scenario::world_views::ScenarioCamera {
+        command: scenario_camera,
+        mode: || fields_mut().mMode,
+        zoom,
+        path_progress: || {
+            let count = keys().len() as u32;
+            (count, fields_mut().mPathIndex as u32)
+        },
+    });
 }
 
 /// Copies the world's camera record in, runs `body` with [`CameraIoHost`], and copies it back.
 pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost) -> R) -> R {
     let mut c = *fields_mut();
     let r = body(&mut c, &mut CameraIoHost);
-    *fields_mut() = c;
+    *super::records::at_head_mut(fields() as P, 0) = c;
+    READINGS.publish(&c, &crate::sim_world::shared().camera);
     r
 }
 
-/// The scenario's camera statements (ee_sim scenario world_views.rs `EE_SCENARIO_CAMERA_*`), on the world's camera.
-fn scenario_camera(op: u32, a: i64) -> i64 {
-    use ee_sim::scenario::world_views::*;
-    match op {
-        EE_SCENARIO_CAMERA_RESET_PATH => reset_path(),
-        EE_SCENARIO_CAMERA_CLEAR_A => clear_unit_a(),
-        EE_SCENARIO_CAMERA_CLEAR_B => clear_unit_b(),
-        EE_SCENARIO_CAMERA_TURN_RESET => fields_mut().mTurnYaw = 0.0,
-        EE_SCENARIO_CAMERA_SET_MODE => set_mode(a as i32),
-        EE_SCENARIO_CAMERA_SET_CHANGED => set_changed(),
-        // SAFETY (the eight): `a` the caller's live point or transformation; the world's camera's record
-        EE_SCENARIO_CAMERA_SET_OFFSET => {
-            let pt = unsafe { *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a as usize)) };
-            with_camera(|c, h| camera::set_offset(c, h, pt, true));
-        }
-        EE_SCENARIO_CAMERA_SET_LOCATION => {
-            set_location(core::ptr::with_exposed_provenance::<Ge3DPoint>(a as usize), true, false)
-        }
-        EE_SCENARIO_CAMERA_SET_VIEW_TURN => {
-            let t = unsafe { *(core::ptr::with_exposed_provenance::<GeTransformation>(a as usize)) };
-            set_view_turn(&t, true);
-        }
-        EE_SCENARIO_CAMERA_SET_OFFSET_TURN => {
-            let t = unsafe { *(core::ptr::with_exposed_provenance::<GeTransformation>(a as usize)) };
-            set_offset_turn(&t, true);
-        }
-        EE_SCENARIO_CAMERA_GET_OFFSET => {
+/// Apply one scenario command to the live camera.
+fn scenario_camera(command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>) {
+    use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
+    match command {
+        Cmd::SetOffset(pt) => with_camera(|c, h| camera::set_offset(c, h, *pt, true)),
+        Cmd::SetLocation(pt) => set_location(pt, true, false),
+        Cmd::SetViewTurn(t) => set_view_turn(t, true),
+        Cmd::SetOffsetTurn(t) => set_offset_turn(t, true),
+        Cmd::GetOffset(pt) => {
             let f = fields_mut();
-            // SAFETY: caller's output point
-            unsafe {
-                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a as usize)) = camera::offset(f, f.mFraction);
-            }
+            *pt = camera::offset(f, f.mFraction);
         }
-        EE_SCENARIO_CAMERA_GET_LOCATION => {
+        Cmd::GetLocation(pt) => {
             let f = fields_mut();
-            // SAFETY: caller's output point
-            unsafe {
-                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a as usize)) = camera::location(f, f.mFraction);
-            }
+            *pt = camera::location(f, f.mFraction);
         }
-        EE_SCENARIO_CAMERA_GET_VIEW_TURN => {
+        Cmd::GetViewTurn(t) => {
             let f = fields_mut();
-            // SAFETY: caller's output transformation
-            unsafe {
-                *(core::ptr::with_exposed_provenance_mut::<GeTransformation>(a as usize)) =
-                    camera::view_turn(f, f.mFraction);
-            }
+            *t = camera::view_turn(f, f.mFraction);
         }
-        EE_SCENARIO_CAMERA_GET_OFFSET_TURN => {
+        Cmd::GetOffsetTurn(t) => {
             let f = fields_mut();
-            // SAFETY: caller's output transformation
-            unsafe {
-                *(core::ptr::with_exposed_provenance_mut::<GeTransformation>(a as usize)) =
-                    camera::offset_turn(f, f.mFraction);
-            }
+            *t = camera::offset_turn(f, f.mFraction);
         }
-        EE_SCENARIO_CAMERA_UPDATE => update(0.0),
-        EE_SCENARIO_CAMERA_MODE => return fields_mut().mMode as i64,
-        EE_SCENARIO_CAMERA_ZOOM => return zoom().to_bits() as i64,
-        EE_SCENARIO_CAMERA_SET_ZOOM => set_zoom(f32::from_bits(a as u32)),
-        EE_SCENARIO_CAMERA_KEYS => return keys().len() as i64,
-        EE_SCENARIO_CAMERA_PATH_INDEX => return fields_mut().mPathIndex as i64,
-        _ => {}
+        Cmd::ResetPath => reset_path(),
+        Cmd::ClearA => clear_unit_a(),
+        Cmd::ClearB => clear_unit_b(),
+        Cmd::TurnReset => fields_mut().mTurnYaw = 0.0,
+        Cmd::SetMode(mode) => set_mode(mode),
+        Cmd::SetChanged => set_changed(),
+        Cmd::Update => update(0.0),
+        Cmd::SetZoom(level) => set_zoom(level),
     }
-    0
 }
 
 /// The world's camera's record.
@@ -124,8 +146,11 @@ pub(crate) fn fields() -> *mut EeAppCameraFields {
 }
 
 fn fields_mut<'a>() -> &'a mut EeAppCameraFields {
-    // SAFETY: the world's live camera record
-    unsafe { &mut *fields() }
+    let c = super::records::at_head_mut(fields() as P, 0);
+    if crate::sim_world::shared().camera.take_target_reset() {
+        camera::reset_target(c);
+    }
+    c
 }
 
 fn cam() -> *mut c_void {
@@ -134,13 +159,13 @@ fn cam() -> *mut c_void {
 
 /// The followed unit in `slot` (`mUnitA.Get()`): NULL for none or one that no longer resolves.
 pub fn unit(slot: u32) -> P {
-    crate::rts::units::ee_rts_unit_resolve(ee_app_camera_unit(slot)) as P
+    ee_sim::units::ffi::UnitLookup::Live.resolve(crate::sim_world::shared().camera.unit(slot))
 }
 
 /// The camera's followed unit's handle in `slot`: its saved id, or none.
 fn slot_unit(slot: u32) -> u32 {
     if unit(slot) != 0 {
-        ee_app_camera_unit(slot)
+        crate::sim_world::shared().camera.unit(slot)
     } else {
         EE_APP_CAMERA_NO_UNIT
     }
@@ -183,11 +208,12 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
     with_camera(|c, h| camera::set_offset_turn(c, h, t, immediate));
 }
 
-/// `GetUnitTurn(unit, out)`: the offset turn that looks at the unit of handle id `id` (EE_APP_CAMERA_NO_UNIT: none).
-pub fn unit_turn(id: u32, out: *mut GeTransformation) {
-    let t = with_camera(|c, h| camera::unit_turn(c, h, id));
-    // SAFETY: caller's output transformation
-    unsafe { *out = t };
+/// The offset turn that looks at this unit, or the no-unit target.
+#[cfg(not(test))]
+pub(super) fn unit_turn(unit: usize) -> GeTransformation {
+    let id =
+        if unit == 0 { EE_APP_CAMERA_NO_UNIT } else { crate::rts::units::unit_handle_id(super::records::rts(unit)) };
+    with_camera(|c, h| camera::unit_turn(c, h, id))
 }
 
 /// `SetChanged`.
@@ -197,7 +223,12 @@ pub fn set_changed() {
 
 /// `GetZoom`.
 pub fn zoom() -> f32 {
-    fields_mut().mZoom
+    crate::sim_world::shared().camera.zoom()
+}
+
+/// Last committed camera mode.
+pub(crate) fn mode() -> i32 {
+    READINGS.mode.load(Ordering::Relaxed)
 }
 
 /// `SetZoom` (`ResetZoom` is `set_zoom(1.0)`).
@@ -227,7 +258,7 @@ pub fn scroll(dx: f32, dy: f32) {
 
 /// `Update`.
 pub fn update(elapsed: f32) {
-    unsafe { super::camera_host::ee_gamecpp_camera_update(cam(), elapsed) }
+    super::camera_host::ee_gamecpp_camera_update(cam(), elapsed)
 }
 
 /// `GetLocation(mFraction, out)`.
@@ -237,10 +268,8 @@ pub fn location() -> Ge3DPoint {
 }
 
 /// `SetLocation`.
-pub fn set_location(location: *const Ge3DPoint, immediate: bool, follow_terrain: bool) {
-    // SAFETY: caller's point
-    let pt = unsafe { *location };
-    with_camera(|c, h| camera::set_location(c, h, pt, immediate, follow_terrain));
+pub fn set_location(location: &Ge3DPoint, immediate: bool, follow_terrain: bool) {
+    with_camera(|c, h| camera::set_location(c, h, *location, immediate, follow_terrain));
 }
 
 /// `EECameraID`: a unit's handle id, or none.
@@ -281,19 +310,13 @@ pub fn ee_screenscpp_camera_follow(unit: usize, flag: bool) {
     follow(unit, flag, 1.0, 0.0, 0.0);
 }
 
-/// `ClearUnitA`.
-pub fn ee_screenscpp_camera_clear_unit_a() {
-    clear_unit_a();
-}
-
-/// `ClearUnitB`.
-pub fn ee_screenscpp_camera_clear_unit_b() {
-    clear_unit_b();
+pub(super) fn snapshot_fields() -> EeAppCameraFields {
+    *fields_mut()
 }
 
 /// `Update(seconds)`.
 pub fn ee_screenscpp_camera_update(seconds: f32) {
-    update(seconds);
+    super::with_world_read_lock(|| update(seconds));
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
@@ -319,10 +342,6 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
     .fold(0, |bits, &(on, bit)| if on { bits | bit } else { bits })
 }
 
-fn on(op: O) -> bool {
-    h(op, 0, &[]) != 0
-}
-
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
 pub(crate) struct CameraIoHost;
 
@@ -331,91 +350,51 @@ impl CameraHost for CameraIoHost {
         slot_unit(slot)
     }
     fn set_unit(&mut self, slot: u32, id: u32) {
-        set_unit(slot, id);
+        crate::sim_world::shared().camera.set_unit(slot, id);
     }
     fn reference(&mut self, id: u32) {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
+        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
         crate::gamecpp::unit_reference(unit);
     }
     fn dereference(&mut self, id: u32) {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
+        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
         crate::gamecpp::unit_dereference(unit);
     }
     fn unit_state(&mut self, id: u32) -> u32 {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        if unit == 0 {
-            0
-        } else {
-            let (hp, tx, ty) = crate::gamecpp::records::with_unit(unit, |u| {
-                (u.unit.mHitPoints as i32, u.rts.mTileX as i32, u.rts.mTileY as i32)
-            });
-            unit_state(true, hp, tx, ty)
-        }
+        read_unit(UnitKey::Active(id), |_, u| Some(unit_state(true, u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY)))
+            .unwrap_or(0)
     }
     fn container(&mut self, id: u32) -> u32 {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        if unit == 0 {
-            return id;
-        }
-        crate::gamecpp::records::with_units(|units| {
-            let cx_id = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-            let cont_id = units.get(cx_id)?.complex.mContainer?;
-            Some(units.get(cont_id)?.rts.mUnitID)
+        read_unit(UnitKey::Active(id), |world, unit| {
+            let complex = world.units().get(unit.unit.mComplexUnit?)?;
+            Some(world.units().get(complex.complex.mContainer?)?.rts.mUnitID)
         })
         .unwrap_or(id)
     }
     fn unit_point(&mut self, id: u32) -> Ge3DPoint {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let mut point = Ge3DPoint::default();
-        ee_gamecpp_camera_unit_point(unit as *mut c_void, ptr(&mut point) as usize as *mut c_void);
-        point
+        super::camera_host::unit_point(UnitKey::Active(id))
     }
     fn unit_location(&mut self, id: u32) -> Option<GeTransformation> {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let (complex, cls) = if unit != 0 {
-            crate::gamecpp::records::with_units(|units| {
-                units.get_by_handle(unit as u64).map_or((0, 0), |u| {
-                    (
-                        units.handle_of_opt(u.unit.mComplexUnit) as P,
-                        crate::gamecpp::records::class_handle(u.unit.mUnitClass),
-                    )
-                })
-            })
-        } else {
-            (0, 0)
-        };
-        let ok = complex != 0 && (crate::gamecpp::records::uc(cls).mFacesCamera as i64) == 0;
-        if ok {
-            let mut t = GeTransformation::IDENTITY;
-            crate::gamecpp::gameops_direct::cx_location(complex, &[ptr(&mut t)], &[]);
-            Some(t)
-        } else {
-            None
-        }
+        read_unit(UnitKey::Active(id), |world, unit| {
+            let complex = world.units().get(unit.unit.mComplexUnit?)?;
+            let class = world.class(unit.unit.mUnitClass?)?;
+            (!class.fields.mFacesCamera).then_some(complex.physical_model.location)
+        })
     }
     fn follow_rate(&mut self, id: u32) -> Option<f32> {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex = crate::gamecpp::records::complex_of(unit);
-        if complex != 0 && !super::records::g_fields().mInCinematic {
-            let vel = crate::gamecpp::records::with_unit(complex, |u| u.complex.mVelocity);
-            Some(vel * super::records::g_rts().mGameSpeed)
-        } else {
-            None
-        }
+        let velocity = read_unit(UnitKey::Active(id), |world, unit| {
+            Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity)
+        })?;
+        (!super::records::g_fields().mInCinematic).then(|| velocity * super::records::g_rts().mGameSpeed)
     }
     fn hidden(&mut self, id: u32) -> bool {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        unit != 0
-            && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
-                != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
-            // SAFETY: EECombatIsSeenBy(unit, the current player, true) over the live unit
-            && !{
-                ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(
-                    unit as u64,
-                    crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
-                    true,
-                )
-            }
+        let Some((unit, owner)) = read_unit(UnitKey::Active(id), |world, unit| {
+            Some((unit.as_handle(), unit.rts.mPlayer.map_or(0, |pid| world.player_handle(pid))))
+        }) else {
+            return false;
+        };
+        let current = super::map::local_player() as u64;
+        owner != current && !ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(unit, current, true)
     }
     fn key_count(&mut self) -> usize {
         keys().len()
@@ -428,10 +407,10 @@ impl CameraHost for CameraIoHost {
     }
     fn flags(&mut self) -> u32 {
         switches(
-            crate::gamecpp::globals::get!(gFreeCamera),
+            crate::sim_world::shared().camera.free(),
             super::records::settings().mB5C6, // gFarRearClipping
             super::records::g_fields().mInCinematic,
-            on(O::RoOrthographic),
+            super::orthographic(),
             !super::records::g_rts().mMap.is_null(),
         )
     }
@@ -451,16 +430,10 @@ impl CameraHost for CameraIoHost {
         crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
     }
     fn edge_planes(&mut self) -> EeGfxEdgePlanes {
-        let mesh = super::rast::world_mesh();
-        // SAFETY: the world's live terrain mesh; its four edge planes (GetFrontPlane .. GetRightPlane)
-        unsafe {
-            EeGfxEdgePlanes {
-                front: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 0),
-                back: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 1),
-                left: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 2),
-                right: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 3),
-            }
-        }
+        // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
+        let t = super::rast::world_terrain();
+        let [front, back, left, right] = *t.planes();
+        EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
         let mut line = Ge3DLine::default();
@@ -479,41 +452,32 @@ impl CameraHost for CameraIoHost {
         hit.then_some(point)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = hd(O::MpViewXCenter, 0, &[], &[]);
-        let y = hd(O::MpViewYCenter, 0, &[], &[]);
-        // SAFETY: the game's viewport (Rust's storage, for the program's life)
-        let z = unsafe { (*super::rast::game_viewport()).half_height };
+        let x = super::rast::game_viewport_ref().x_center;
+        let y = super::rast::game_viewport_ref().y_center;
+        let z = super::rast::game_viewport_ref().half_height;
         (x, y, z)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        // SAFETY: as above (the camera's translation: GETransformation's GetX, GetY, GetZ)
-        let camera = unsafe { (*super::rast::game_viewport()).camera.m };
+        let camera = super::rast::game_viewport_ref().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        hd(O::MpViewFrontClip, 0, &[], &[])
+        super::rast::game_viewport_ref().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::rast::game_viewport();
-        // SAFETY: the game's viewport (Rust's storage, for the program's life)
-        unsafe {
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(&mut *viewport, front);
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(&mut *viewport, rear);
-        }
+        let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
+        ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
+        ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
+        super::rast::publish_projection(viewport);
     }
 }
 
-/// `AddKey`: a key appended to the camera's path -> 0, or 5 while a path plays (the camera locked).
-pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> i32 {
-    let _ = camera;
-    // SAFETY: the camera's record
-    let locked = unsafe { (*fields()).mLocked };
-    if locked {
-        return 5;
+/// Append to the path unless the running camera has locked it.
+#[cfg(not(test))]
+pub(super) fn add_key(key: EeAppCameraKey) {
+    if !fields_mut().mLocked {
+        keys().push(key);
     }
-    // SAFETY: the caller's live key (an EECameraKey: this record's layout)
-    keys().push(unsafe { *(key as *const crate::app::camera::EeAppCameraKey) });
-    0
 }
 
 /// The camera's path keys (the C++'s `EECameraControl::mKeys`, a `std::vector<EECameraKey>` at +0x04 of the
@@ -526,14 +490,12 @@ pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::E
 
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
 pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
-    // SAFETY: the world's live terrain mesh
-    unsafe {
-        ee_render::ge::tmobj::ee_ge_tm_is_valid(
-            super::rast::world_mesh(),
-            ee_base::math::um::floor_unsigned(x) as u32,
-            ee_base::math::um::floor_unsigned(y) as u32,
-            tile,
-        )
+    let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
+    let terrain = super::rast::world_terrain();
+    if tile {
+        terrain.is_valid_tile(tx, ty)
+    } else {
+        terrain.is_valid_point(tx, ty)
     }
 }
 
@@ -557,5 +519,36 @@ mod tests {
             EE_APP_CAMERA_FREE | EE_APP_CAMERA_CINEMATIC | EE_APP_CAMERA_HAS_MAP
         );
         assert_eq!(switches(false, true, false, true, false), EE_APP_CAMERA_FAR_REAR | EE_APP_CAMERA_ORTHOGRAPHIC);
+    }
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+
+    #[test]
+    fn camera_readings_change_only_after_publication() {
+        let readings = CameraReadings::empty();
+        let targets = ee_sim::world::camera_targets::CameraTargets::default();
+        assert_eq!(targets.zoom(), 0.0);
+        assert!(readings.snapshot().is_none());
+        let mut camera = EeAppCameraFields::default();
+        readings.publish(&camera, &targets);
+        let before = (camera.mZoom, camera.mMode);
+        camera.mZoom = 0.8125;
+        camera.mMode = 3;
+        camera.mStartFocus = Ge3DPoint { x: 2., y: 4., z: 6. };
+        camera.mEndFocus = Ge3DPoint { x: 6., y: 8., z: 10. };
+        camera.mFraction = 0.25;
+        let old = readings.snapshot().unwrap();
+        assert_eq!((old.zoom, old.mode), before);
+        assert_eq!((targets.zoom(), readings.mode.load(Ordering::Relaxed)), before);
+        readings.publish(&camera, &targets);
+        assert_eq!(targets.zoom(), 0.8125);
+        assert_eq!(readings.mode.load(Ordering::Relaxed), 3);
+        let updated = readings.snapshot().unwrap();
+        assert_eq!((updated.zoom, updated.mode), (0.8125, 3));
+        assert_eq!((updated.focus.x, updated.focus.y, updated.focus.z), (3., 5., 7.));
+        assert_eq!((updated.end_focus.x, updated.end_focus.y), (6., 8.));
     }
 }

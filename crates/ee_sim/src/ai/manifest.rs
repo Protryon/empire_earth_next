@@ -4,6 +4,22 @@
 
 use crate::ai::json::Value;
 
+/// The engine log uses a 900-byte C string buffer, including the terminator.
+/// Write the debugger and game line before mirroring it to the simulator.
+pub fn write_engine_log(text: &[u8], emit: impl FnOnce(&[u8])) {
+    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
+    let text = &text[..text.len().min(899)];
+    let line = [b"EE-AI engine ".as_slice(), text, b"\n"].concat();
+    emit(&line);
+    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+        use std::io::Write;
+        let mut e = std::io::stderr().lock();
+        let _ = e.write_all(b"SIM ");
+        let _ = e.write_all(&line);
+        let _ = e.flush();
+    }
+}
+
 /// The manifest's entries past this many are skipped (`kEECPMaxAIs`).
 pub(crate) const MAX_AIS: usize = 64;
 
@@ -20,6 +36,11 @@ pub struct Entry {
     pub fills_garrison: bool,
     /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/AI_LUA_UNITS.md section 11)
     pub classic: bool,
+}
+
+/// Saved seat identifiers match complete manifest ids, including their case.
+pub fn find_id(entries: &[Entry], id: &[u8]) -> Option<usize> {
+    entries.iter().position(|a| a.id == id)
 }
 
 /// What a read gives: the entries kept and the log lines, in order. `listed`: the document had its "ais" array (the

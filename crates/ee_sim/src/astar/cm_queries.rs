@@ -7,18 +7,11 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
-use crate::astar::cm_io;
 use crate::astar::cm_query;
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
-use crate::world::WorldRead;
-
-fn token() -> WorldRead {
-    // SAFETY: the simulation thread's reads of the live world
-    crate::astar::world_view::token()
-}
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w` by typed [`crate::ids::UnitId`].
 fn unit_facts_id_in(w: &crate::World, id: crate::ids::UnitId) -> (i64, i32, i32) {
@@ -185,42 +178,27 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.
 pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
     let q = Query::new(cap::Q_REMOVE_FOREST_TILE);
-    let (id, x, y) = unit_facts(unit);
+    let (id, x, y, empty) = crate::astar::world_view::read_world(|world| {
+        let (id, x, y) = unit_facts_in(world, unit);
+        let tile = crate::world::MapView::from_world(world).and_then(|m| m.tile(i64::from(x), i64::from(y)));
+        let remaining = tile.is_some_and(|tl| {
+            crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
+                && tl.units_in(world).flatten().any(|u| {
+                    u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.mResourceType) == RESOURCE_WOOD)
+                        && u.resource_amount() > 0
+                })
+        });
+        (id, x, y, !remaining)
+    });
     q.i(id);
     if unit != 0 {
         q.tile(x as i64, y as i64);
-    }
-    let t = token();
-    let tile = crate::world::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x as i64, y as i64));
-    let mut empty = true;
-    if let Some(tl) = tile {
-        // SAFETY: live tile handle
-        if crate::astar::world_view::tile_resource_kind(Some(tl)) != 0 {
-            for u in tl.units().flatten() {
-                let wood = u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD);
-                if wood && u.resource_amount() > 0 {
-                    empty = false;
-                    break;
-                }
-            }
-        }
     }
     cm_query::remove_forest_tile(r, x, y, empty);
     q.state(r);
 }
 
 const RESOURCE_WOOD: i64 = 3;
-
-fn cap_i(v: i64) {
-    cap::ee_astar_cntq_i(v as i32);
-}
-
-/// A query's change ends with the state's digest.
-pub fn cntq_state(r: &EeAStarCmRecord) {
-    let d = cm_io::capture_digest(r);
-    cap_i(d as u32 as i32 as i64);
-    cap_i((d >> 32) as u32 as i32 as i64);
-}
 
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped.
 pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
@@ -298,21 +276,21 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// `GetRandomArea(kind, random, continent)` (`random` the caller's `URandom*`).
-    pub fn random_area(&self, kind: i32, random: u64, continent: u16) -> u64 {
+    /// `GetRandomArea(kind, random, continent)`.
+    pub fn random_area(&self, kind: i32, continent: u16) -> u64 {
         let q = Query::new(cap::Q_RANDOM_AREA);
         q.i(kind as i64);
         q.i(continent as i64);
-        let result = cm_query::random_area(self, kind, random, continent);
+        let result = cm_query::random_area(self, kind, continent);
         q.area(result);
         result
     }
 
-    /// `GetRandomContinent(kind, random)` (`random` the caller's `URandom*`).
-    pub fn random_continent(&self, kind: i32, random: u64) -> u64 {
+    /// `GetRandomContinent(kind, random)`.
+    pub fn random_continent(&self, kind: i32) -> u64 {
         let q = Query::new(cap::Q_RANDOM_CONTINENT);
         q.i(kind as i64);
-        let result = cm_query::random_continent(self, kind as u8, random);
+        let result = cm_query::random_continent(self, kind as u8);
         q.area(result);
         result
     }

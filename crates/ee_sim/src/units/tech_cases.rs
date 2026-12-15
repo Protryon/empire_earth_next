@@ -7,15 +7,28 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
+use crate::ids::{TechNodeId, TechTreeId, UnitId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
-use crate::units::rec::with_unit;
+use crate::units::player::PlayerQuery;
+use crate::units::rec::{self, with_unit};
+use crate::units::rust_goal::GoalOp;
+
+/// The node a host statement names by its handle (None for 0).
+fn nd(handle: u64) -> Option<TechNodeId> {
+    to::from_handle(handle as i64)
+}
+
+/// A node's handle for the statement's answer (0: none).
+fn h(n: Option<TechNodeId>) -> i64 {
+    to::handle(n)
+}
 
 /// `node->GetBuildTime()`.
-fn build_time(n: usize) -> i64 {
+fn build_time(n: Option<TechNodeId>) -> i64 {
     #[cfg(not(test))]
-    return (crate::host::game().ee_gamecpp_tech_obj_build_time)(std::ptr::with_exposed_provenance_mut(n)) as i64;
+    return to::build_time(n.expect("a live tech node")) as i64;
     #[cfg(test)]
     {
         let _ = n;
@@ -23,15 +36,19 @@ fn build_time(n: usize) -> i64 {
     }
 }
 
-/// A node's record.
-fn node<'a>(n: usize) -> &'a mut crate::tech::nodes::EeTechNodeFields {
-    // SAFETY: a live node (the C++ statement dereferenced it)
-    unsafe { &mut *to::node(n) }
+/// Changes a node's record (the statements pass a live node).
+fn update<R>(n: Option<TechNodeId>, f: impl FnOnce(&mut crate::tech::nodes::EeTechNodeFields) -> R) -> R {
+    to::with_node_mut(n.expect("a live tech node"), f)
 }
 
-/// `node->Contains(unit_type)`.
-fn contains(n: usize, unit_type: i64) -> bool {
-    data(n).contains_class(unit_type as i32)
+/// A node's record (a copy; the statements pass a live node).
+fn fields(n: Option<TechNodeId>) -> crate::tech::nodes::EeTechNodeFields {
+    to::with_node(n.expect("a live tech node"), |f| *f)
+}
+
+/// `node->Contains(unit_type)` (false without node or data).
+fn contains(n: Option<TechNodeId>, unit_type: i64) -> bool {
+    n.and_then(|n| to::with_node_data(n, |d| d.contains_class(unit_type as i32))).unwrap_or(false)
 }
 
 /// A unit's `mPlayer`.
@@ -56,11 +73,6 @@ fn class_unit_type(c: usize) -> Option<i64> {
     crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mUnitType as i64)
 }
 
-/// A class's `mAIKind`.
-fn class_ai_kind(c: usize) -> Option<u64> {
-    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mAIKind as u64)
-}
-
 /// A complex unit's `mCurrentResearch`.
 fn current_research(u: u64) -> Option<i64> {
     with_unit(u, |unit| unit.complex.mCurrentResearch as i64)
@@ -72,300 +84,438 @@ fn tree(player: usize) -> usize {
     to::player_tree(player)
 }
 
-/// `tree->Get(id)`.
-fn get(t: usize, id: i64) -> usize {
-    // SAFETY: a live tree
-    unsafe { to::tree_get(std::ptr::with_exposed_provenance_mut(t), id as i32) as usize }
-}
-
 /// `player->mTechnologies->Get(id)`.
-fn node_of(player: usize, id: i64) -> usize {
-    get(tree(player), id)
+fn node_of(player: usize, id: i64) -> Option<TechNodeId> {
+    crate::tech::nodes::PlayerTechnology(id as i32).query(player as u64)
 }
 
-/// `node->mData`.
-fn data(n: usize) -> EeTechNodeDataFields {
-    crate::units::rec::with_node(n as u64, |node| node.data().map(|d| *d.get())).flatten().unwrap_or_default()
+/// `node->mData` (zeroed without node or data).
+fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
+    n.and_then(crate::tech::store::data_fields).unwrap_or_default()
 }
 
-/// `node->mData->mPrerequisite1`.
-pub(crate) fn node_prerequisite1(n: usize) -> i32 {
-    data(n).mPrerequisite1
+struct ResearchOwner {
+    unit: UnitId,
+    tree: Option<TechTreeId>,
 }
 
-/// `node->GetIsAvailable()`.
-fn available(n: usize) -> bool {
-    // SAFETY: a live node of a live tree
-    unsafe { to::walk_node(n, EeTechNodeOp::IsAvailable, 0, false, 0) != 0 }
+impl ResearchOwner {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let unit = rec::unit_id_in(world, handle)?;
+        let player = rec::player_handle_in(world, world.units().get(unit)?.rts.mPlayer);
+        if player == 0 {
+            return None;
+        }
+        let tree = world
+            .player_id_of_addr(player as usize)
+            .and_then(|id| world.player(id))
+            .and_then(|p| p.objects.mTechnologies);
+        Some(Self { unit, tree })
+    }
+
+    fn research(self, technology: i64) {
+        research(to::tree_raw(self.tree), technology, Some(self.unit));
+    }
+}
+
+/// Read the queued task, including its output slot and any civilization
+/// prerequisite, before research completion may mutate the tree.
+struct Research {
+    owner: ResearchOwner,
+    technology: i32,
+    node: Option<TechNodeId>,
+    product: Option<u64>,
+    bundeswehr: bool,
+}
+
+impl Research {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let owner = ResearchOwner::read(world, handle)?;
+        let technology = world.units().get(owner.unit)?.complex.mCurrentResearch;
+        let node = owner.tree.and_then(|t| world.tech().tree_get(t, technology));
+        let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
+        let product = fields.filter(|f| f.mMakesUnit).map(|f| class_slot(world, f.mUnitClass).unwrap_or(0));
+        let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let bundeswehr = fields.is_some_and(|f| {
+            !f.mMakesUnit
+                && f.mKind == 3
+                && world.tech().civ.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
+        });
+        Some(Self { owner, technology, node, product, bundeswehr })
+    }
+}
+
+pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
+    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
+    r.node?;
+    r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
+}
+
+pub(crate) fn research_unit(unit: u64, tech: i64) {
+    if let Some(owner) = super::player_units::UnitQuery::Unit(unit).read(ResearchOwner::read).flatten() {
+        owner.research(tech);
+    }
+}
+
+/// `node->GetIsAvailable()` (the statements pass a live node).
+fn available(n: Option<TechNodeId>) -> bool {
+    to::walk_node(n.expect("a live tech node"), EeTechNodeOp::IsAvailable, 0, false, 0) != 0
 }
 
 /// `node->mData->mUnitClass`.
-fn node_class(n: usize) -> i64 {
+fn node_class(n: Option<TechNodeId>) -> i64 {
     data(n).mUnitClass as i64
 }
 
-/// Unit class handle at table index `i` (0 if empty or out of bounds).
-fn class_table(i: i64) -> Option<usize> {
-    let idx = usize::try_from(i).ok()?;
-    Some(crate::world::unit_class::class_handle_at(idx).unwrap_or(0) as usize)
+/// Negative indices request the gate fallback. An empty or out-of-range
+/// positive slot is instead a successful lookup of a null class.
+fn class_slot(world: &crate::World, index: i32) -> Option<u64> {
+    Some(world.unit_classes().handle_at(usize::try_from(index).ok()?).unwrap_or(0))
+}
+
+struct TechnologyClass(i32);
+
+struct Product {
+    #[cfg(not(test))]
+    player: u64,
+    node: Option<TechNodeId>,
+    class: Option<u64>,
+}
+
+impl PlayerQuery for TechnologyClass {
+    type Output = Product;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
+        let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
+        Product {
+            #[cfg(not(test))]
+            player,
+            node,
+            class: class_slot(world, index),
+        }
+    }
 }
 
 /// `tree->Research(id, unit)`.
-fn research(t: usize, id: i64, unit: usize) {
-    // SAFETY: a live tree
+fn research(t: usize, id: i64, unit: Option<UnitId>) {
     to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit);
 }
 
-/// The complex unit host's statement `op` (EEComplexUnit.cpp `ee_units_cu_host`).
-pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::cu_body::{
-        EE_UNITS_CU_CLASS_TECH_NODE, EE_UNITS_CU_NODE_AVAILABLE, EE_UNITS_CU_NODE_BUILD_TIME,
-        EE_UNITS_CU_NODE_MAKES_UNIT, EE_UNITS_CU_NODE_UNIT_CLASS, EE_UNITS_CU_TECH_NODE,
-    };
-    use crate::units::cu_cargo::{
-        EE_UNITS_CU_CURRENT_NODE, EE_UNITS_CU_NODE_ALLOWED, EE_UNITS_CU_NODE_CLASS_INDEX, EE_UNITS_CU_NODE_KIND,
-        EE_UNITS_CU_PLAYER_NODE, EE_UNITS_CU_SET_NODE_ALLOWED,
-    };
-    use crate::units::cu_misc::EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA;
-    use crate::units::cu_world::EE_UNITS_CU_CITIZEN_TECH_HAS_TYPE;
-    Some(match op {
-        EE_UNITS_CU_TECH_NODE | EE_UNITS_CU_PLAYER_NODE => node_of(unit_player(unit)?, b) as i64,
-        EE_UNITS_CU_CLASS_TECH_NODE => node_of(a as usize, class_technology(unit_class(unit)?)?) as i64,
-        EE_UNITS_CU_CURRENT_NODE => node_of(unit_player(unit)?, current_research(unit)?) as i64,
-        EE_UNITS_CU_UNLOAD_TECHNOLOGY_MEDIA => {
-            let player = unit_player(unit)?;
-            let n = node_of(player, current_research(unit)?);
-            #[cfg(not(test))]
-            (crate::host::game().ee_gamecpp_tech_obj_media)(
-                std::ptr::with_exposed_provenance_mut(n),
-                std::ptr::with_exposed_provenance_mut(player),
-                false,
-            );
-            #[cfg(test)]
-            let _ = (n, player);
-            0
-        }
-        EE_UNITS_CU_CITIZEN_TECH_HAS_TYPE => {
-            let n = node_of(unit_player(unit)?, T::kTechCitizen as i64);
-            i64::from(contains(n, class_unit_type(unit_class(unit)?)?))
-        }
-        EE_UNITS_CU_NODE_AVAILABLE => i64::from(available(a as usize)),
-        EE_UNITS_CU_NODE_MAKES_UNIT => i64::from(data(a as usize).mMakesUnit),
-        EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => node_class(a as usize),
-        EE_UNITS_CU_NODE_BUILD_TIME => build_time(a as usize),
-        EE_UNITS_CU_SET_NODE_ALLOWED => {
-            node(a as usize).mIsAllowed = b != 0;
-            0
-        }
-        EE_UNITS_CU_NODE_ALLOWED => i64::from(node(a as usize).mIsAllowed),
-        EE_UNITS_CU_NODE_KIND => data(a as usize).mKind as i64,
-        // unit a's GetPlayer()->GetUpgrade(its class's unit type) (player_upgrades.rs)
-        crate::units::cu_life::EE_UNITS_CU_UNIT_UPGRADE => {
-            let ty = class_unit_type(unit_class(a)?)?;
-            crate::units::player_upgrades::at(unit_player(a)? as u64, ty as i32 as usize) as i64
-        }
-        // the unit's GetPlayer()->GetUpgrade(b)->mBuildTimeScale (its bits)
-        crate::units::cu_body::EE_UNITS_CU_BUILD_TIME_SCALE => {
-            let upgrade = crate::units::player_upgrades::at(unit_player(unit)? as u64, b as i32 as usize);
-            crate::units::rec::with_stats(upgrade, |s| i64::from(s.upgrade().fields.mBuildTimeScale.to_bits()))?
-        }
-        // player a's GetUpgrade(the unit's class's unit type)->mAreaEffectTemplates[b]
-        crate::units::cu_life::EE_UNITS_CU_UPGRADE_AREA_TEMPLATE => {
-            let ty = class_unit_type(unit_class(unit)?)?;
-            let upgrade = crate::units::player_upgrades::at(a, ty as i32 as usize);
-            crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mAreaEffectTemplates[b as usize] as i64)?
-        }
-        _ => return None,
-    })
+pub trait ResearchHost {
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64;
+    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64;
+    fn current_node(&mut self, unit: u64) -> u64;
+    fn unload_research_media(&mut self, unit: u64);
+    fn citizen_tech_has_type(&mut self, unit: u64) -> bool;
+    fn node_available(&mut self, unit: u64, node: u64) -> bool;
+    fn node_makes_unit(&mut self, unit: u64, node: u64) -> bool;
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64;
+    fn node_build_time(&mut self, unit: u64, node: u64) -> i32;
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool);
+    fn node_allowed(&mut self, unit: u64, node: u64) -> bool;
+    fn node_kind(&mut self, unit: u64, node: u64) -> i64;
+    #[cfg(test)]
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
+    fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32;
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64;
 }
 
-/// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
-/// it, so every class host's Rust caller asks here first).
-pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
-    use crate::units::uc_body::{EE_UNITS_UC_RESEARCH, EE_UNITS_UC_RESEARCH_CLASS, EE_UNITS_UC_RESEARCH_MAKES_UNIT};
-    use crate::units::uc_class::EE_UNITS_UC_NODE_EPOCH;
-    use crate::units::uc_media::{EE_UNITS_UC_NODE_CALAMITY, EE_UNITS_UC_NODE_KIND, EE_UNITS_UC_TECH_TREE};
-    Some(match op {
-        EE_UNITS_UC_RESEARCH_MAKES_UNIT => {
-            i64::from(data(node_of(unit_player(unit)?, current_research(unit)?)).mMakesUnit)
-        }
-        EE_UNITS_UC_RESEARCH_CLASS => {
-            class_table(node_class(node_of(unit_player(unit)?, current_research(unit)?)))? as i64
-        }
-        EE_UNITS_UC_RESEARCH => {
-            research(tree(unit_player(unit)?), current_research(unit)?, unit as usize);
-            0
-        }
-        EE_UNITS_UC_TECH_TREE => tree(a as usize) as i64,
-        EE_UNITS_UC_NODE_EPOCH => node(a as usize).mEpoch as i64,
-        EE_UNITS_UC_NODE_KIND => data(a as usize).mKind as i64,
-        EE_UNITS_UC_NODE_CALAMITY => data(a as usize).mCalamity as i64,
-        _ => return None,
-    })
+#[cfg(not(test))]
+impl ResearchHost for crate::units::cu_body::game::Game {
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
+        unit_player(unit).and_then(|player| node_of(player, technology)).map_or(0, TechNodeId::to_raw)
+    }
+    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
+        unit_class(unit)
+            .and_then(class_technology)
+            .and_then(|tech| node_of(player as usize, tech))
+            .map_or(0, TechNodeId::to_raw)
+    }
+    fn current_node(&mut self, unit: u64) -> u64 {
+        unit_player(unit).and_then(|player| node_of(player, current_research(unit)?)).map_or(0, TechNodeId::to_raw)
+    }
+    fn unload_research_media(&mut self, unit: u64) {
+        let Some(player) = unit_player(unit) else { return };
+        let Some(tech) = current_research(unit) else { return };
+        to::unload_media(node_of(player, tech).expect("a live tech node"), player);
+    }
+    fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
+        let Some(player) = unit_player(unit) else { return false };
+        let node = node_of(player, T::kTechCitizen as i64);
+        unit_class(unit).and_then(class_unit_type).is_some_and(|ty| contains(node, ty))
+    }
+    fn node_available(&mut self, _unit: u64, node: u64) -> bool {
+        available(nd(node))
+    }
+    fn node_makes_unit(&mut self, _unit: u64, node: u64) -> bool {
+        data(nd(node)).mMakesUnit
+    }
+    fn node_unit_class(&mut self, _unit: u64, node: u64) -> i64 {
+        node_class(nd(node))
+    }
+    fn node_build_time(&mut self, _unit: u64, node: u64) -> i32 {
+        build_time(nd(node)) as i32
+    }
+    fn set_node_allowed(&mut self, _unit: u64, node: u64, allowed: bool) {
+        update(nd(node), |f| f.mIsAllowed = allowed);
+    }
+    fn node_allowed(&mut self, _unit: u64, node: u64) -> bool {
+        fields(nd(node)).mIsAllowed
+    }
+    fn node_kind(&mut self, _unit: u64, node: u64) -> i64 {
+        data(nd(node)).mKind as i64
+    }
+    fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
+        let Some(player) = unit_player(unit) else { return 0.0 };
+        let upgrade = crate::units::player_upgrades::at(player as u64, kind as i32 as usize);
+        crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mBuildTimeScale).unwrap_or(0.0)
+    }
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
+        let Some(ty) = unit_class(unit).and_then(class_unit_type) else { return 0 };
+        let upgrade = crate::units::player_upgrades::at(player, ty as i32 as usize);
+        crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mAreaEffectTemplates[index] as i64).unwrap_or(0)
+    }
 }
 
-/// The people's host's statement `op` (EEUnitClassPeople.cpp `ee_units_ucp_host`), then the class host's.
-pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucp_people::{
-        EE_UNITS_UCP_AREA_CONVERSION, EE_UNITS_UCP_NODE_KIND, EE_UNITS_UCP_NODE_MAKES_UNIT, EE_UNITS_UCP_RESEARCH,
-        EE_UNITS_UCP_RESEARCH_NODE,
-    };
-    Some(match op {
-        // the unit's player's mAreaConversion (its record read in place)
-        EE_UNITS_UCP_AREA_CONVERSION => crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit)?.player().map(|p| i64::from(p.player().fields.mAreaConversion))
-        })?,
-        EE_UNITS_UCP_RESEARCH => {
-            research(tree(unit_player(unit)?), b, unit as usize);
-            0
-        }
-        EE_UNITS_UCP_RESEARCH_NODE => node_of(unit_player(unit)?, current_research(unit)?) as i64,
-        EE_UNITS_UCP_NODE_MAKES_UNIT => i64::from(data(a as usize).mMakesUnit),
-        EE_UNITS_UCP_NODE_KIND => data(a as usize).mKind as i64,
-        _ => return uc(op, unit, a),
-    })
+#[cfg(test)]
+use crate::units::cu_records::Trace;
+#[cfg(test)]
+impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
+        self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4]) as u64
+    }
+    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
+        self.record(Trace::ClassTechNode, unit, player, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn current_node(&mut self, unit: u64) -> u64 {
+        self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn unload_research_media(&mut self, unit: u64) {
+        self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+    fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
+        self.record(Trace::CitizenTechHasType, unit, 0, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn node_available(&mut self, unit: u64, node: u64) -> bool {
+        self.record(Trace::NodeAvailable, unit, node, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn node_makes_unit(&mut self, unit: u64, node: u64) -> bool {
+        self.record(Trace::NodeMakesUnit, unit, node, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64 {
+        self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4])
+    }
+    fn node_build_time(&mut self, unit: u64, node: u64) -> i32 {
+        self.record(Trace::NodeBuildTime, unit, node, 0, 0, &mut [0.0; 4]) as i32
+    }
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool) {
+        self.record(Trace::SetNodeAllowed, unit, node, i64::from(allowed), 0, &mut [0.0; 4]);
+    }
+    fn node_allowed(&mut self, unit: u64, node: u64) -> bool {
+        self.record(Trace::NodeAllowed, unit, node, 0, 0, &mut [0.0; 4]) != 0
+    }
+    fn node_kind(&mut self, unit: u64, node: u64) -> i64 {
+        self.record(Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4])
+    }
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64 {
+        self.record(Trace::UnitUpgrade, unit, target, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
+        f32::from_bits(self.record(Trace::BuildTimeScale, unit, 0, kind, 0, &mut [0.0; 4]) as u32)
+    }
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> i64 {
+        self.record(Trace::UpgradeAreaTemplate, unit, player, index as i64, 0, &mut [0.0; 4])
+    }
 }
 
-/// The buildings' host's statement `op` (EEUnitClassBuildings.cpp `ee_units_ucb_host`), then the class host's.
-pub(crate) fn ucb(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucb_gate::{EE_UNITS_UCB_SPACE_GATES, EE_UNITS_UCB_TECH_CLASS};
-    Some(match op {
-        EE_UNITS_UCB_TECH_CLASS => class_table(node_class(node_of(a as usize, b)))? as i64,
-        EE_UNITS_UCB_SPACE_GATES => i64::from(
-            available(node_of(a as usize, T::kTechGateSpace as i64))
-                && class_unit_type(b as usize)? != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64,
-        ),
-        _ => return uc(op, unit, a),
-    })
+/// Resolve one completed queue entry. A unit-producing node returns its
+/// class, including zero if the table slot is missing. All other nodes
+/// complete their research immediately, before the building stops its effect.
+pub(super) fn complete_research(unit: u64) -> Option<u64> {
+    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
+    if r.product.is_none() {
+        r.owner.research(i64::from(r.technology));
+    }
+    r.product
+}
+
+#[cfg(not(test))]
+pub(crate) fn gate_plan(index: i32, technology: i32) -> super::ucb_gate::GatePlan {
+    let Product { player, class, .. } =
+        TechnologyClass(technology).query(super::player_units::Roster::Slot(index as usize));
+    let class = class.unwrap_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology));
+    super::ucb_gate::GatePlan { player, class }
+}
+#[cfg(not(test))]
+pub(super) struct GateResearch {
+    pub editor: bool,
+}
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for GateResearch {
+    // No node is returned if placement must run first. It may update the tree.
+    type Output = Option<TechNodeId>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        if self.editor && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active()) {
+            return None;
+        }
+        let owner = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
+        let tree = owner.and_then(|pl| pl.objects.mTechnologies);
+        let node = tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32));
+        Some(node.expect("a live tech node"))
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn space_gates(node: TechNodeId, class: u64) -> bool {
+    available(Some(node))
+        && class_unit_type(class as usize)
+            .is_some_and(|kind| kind != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).
-const UCA_FIGHTERS: [i64; 3] =
-    [T::kTechInf15Watchman as i64, T::kTechInf14Guardian as i64, T::kTechInf13Sentinel as i64];
+const UCA_FIGHTERS: [i32; 3] =
+    [T::kTechInf15Watchman as i32, T::kTechInf14Guardian as i32, T::kTechInf13Sentinel as i32];
 
-/// The air host's statement `op` (EEUnitClassAir.cpp `ee_units_uca_host`), then the class host's.
-pub(crate) fn uca(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::units::uca_air::{EE_UNITS_UCA_FIGHTER_CLASS, EE_UNITS_UCA_FIGHTER_USABLE};
-    Some(match op {
-        EE_UNITS_UCA_FIGHTER_USABLE => {
-            let n = node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?);
-            i64::from(available(n) && node(n).mIsAllowed)
-        }
-        EE_UNITS_UCA_FIGHTER_CLASS => node_class(node_of(to::world_player(b), *UCA_FIGHTERS.get(c as usize)?)),
-        _ => return uc(op, unit, a),
-    })
+/// Select a carrier fighter only if the player's technology is both available and allowed.
+pub(crate) fn carrier_fighter(player: i32, priority: usize) -> Option<usize> {
+    let node = crate::tech::nodes::PlayerTechnology(*UCA_FIGHTERS.get(priority)?)
+        .query(super::player_units::Roster::Slot(player as usize));
+    (available(node) && fields(node).mIsAllowed).then(|| node_class(node) as usize)
 }
 
-/// The doppelganger host's statement `op` (EEComplexDoppelganger.cpp `ee_units_dop_host`).
-pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::dop_repair::{
-        EE_UNITS_DOP_NODE_CLASS_MISSING, EE_UNITS_DOP_NODE_DISALLOW, EE_UNITS_DOP_NODE_KIND, EE_UNITS_DOP_TECH_NODE,
+/// A missing technology drops the order. A missing class only disallows the node.
+pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
+    let Some(Product { node: Some(node), class, .. }) = super::player_units::UnitQuery::Unit(unit).read(|w, handle| {
+        let player = rec::unit_in(w, handle).and_then(|u| u.rts.mPlayer);
+        TechnologyClass(tech).read(w, rec::player_handle_in(w, player))
+    }) else {
+        return false;
     };
-    Some(match op {
-        EE_UNITS_DOP_TECH_NODE => node_of(unit_player(unit)?, b) as i64,
-        EE_UNITS_DOP_NODE_CLASS_MISSING => {
-            let c = node_class(a as usize);
-            i64::from(c < 0 || class_table(c)? == 0)
-        }
-        EE_UNITS_DOP_NODE_DISALLOW => {
-            node(a as usize).mIsAllowed = false;
-            0
-        }
-        EE_UNITS_DOP_NODE_KIND => data(a as usize).mKind as i64,
-        _ => return None,
-    })
+    if check_class && class.unwrap_or(0) == 0 {
+        to::with_node_mut(node, |f| f.mIsAllowed = false);
+    }
+    true
 }
 
-/// The active group host's statement `op` (EEActiveGroup.cpp `ee_units_ag_host`).
+/// Check the caster's unit type against a calamity node.
 #[cfg(not(test))]
-pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
-    (op == crate::units::ag_host::EE_UNITS_AG_NODE_HAS_TYPE)
-        .then(|| Some(i64::from(contains(a as usize, class_unit_type(unit_class(b)?)?))))?
+pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
+    unit_class(unit).and_then(class_unit_type).is_some_and(|kind| contains(nd(node), kind))
 }
 
-/// The ghost host's statement `op` (EEGhostUnit.cpp `ee_units_ghost_host`).
-pub(crate) fn ghost(op: i32, a: u64, b: i64) -> Option<i64> {
-    (op == crate::units::ghost_make::EE_UNITS_GHOST_TECH_CLASS)
-        .then(|| Some(class_table(node_class(node_of(a as usize, b)))? as i64))?
+pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
+    TechnologyClass(tech as i32).query(player).class.unwrap_or(0)
 }
 
-/// The unit host's statement `op` (EEUnitHost.cpp `ee_units_uh_host`).
-pub(crate) fn uh(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
-    use crate::units::uh_body::{
-        EE_UNITS_UH_NODE_HERO, EE_UNITS_UH_NODE_KIND, EE_UNITS_UH_TECH_CLASS, EE_UNITS_UH_TECH_NODE,
-        EE_UNITS_UH_TREE_NODE,
-    };
-    Some(match op {
-        EE_UNITS_UH_TECH_CLASS => class_table(node_class(node_of(a as usize, c)))? as i64,
-        EE_UNITS_UH_TREE_NODE => node_of(a as usize, c) as i64,
-        EE_UNITS_UH_TECH_NODE => node_of(a as usize, c as i32 as i64) as i64,
-        EE_UNITS_UH_NODE_KIND => data(b as usize).mKind as i64,
-        EE_UNITS_UH_NODE_HERO => {
-            let c = node_class(b as usize);
-            let hero = c > 0 && {
-                let class = class_table(c)?;
-                class != 0 && class_ai_kind(class)? == crate::unit_ids::EEUnitAIKind::kAIKindHero as u64
-            };
-            i64::from(hero)
-        }
-        _ => return None,
-    })
+#[cfg(not(test))]
+impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        wall_class(player, technology)
+    }
+    fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
+        h(node_of(player as usize, technology)) as u64
+    }
+    fn research_properties(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::units::uh_body::ResearchProperties> {
+        crate::world::game_hooks::with_world(|world| {
+            crate::units::uh_body::ResearchProperties::read(world, player, technology)
+        })
+    }
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
-pub(crate) fn goal(op: i32, a: u64, b: u64, i0: i64) -> Option<i64> {
-    use crate::units::goal_split::{
-        EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE, EE_UNITS_GOAL_HOST_X_NODE_BUILD_TIME, EE_UNITS_GOAL_HOST_X_NODE_CALAMITY,
-        EE_UNITS_GOAL_HOST_X_NODE_ID, EE_UNITS_GOAL_HOST_X_NODE_KIND, EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH,
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH, EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE,
-        EE_UNITS_GOAL_HOST_X_RESEARCH_CLASS, EE_UNITS_GOAL_HOST_X_TECH_TREE_GET,
-    };
+pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH | EE_UNITS_GOAL_HOST_X_TECH_TREE_GET => node_of(unit_player(a)?, i0) as i64,
-        EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => i64::from(tree(a as usize) != 0),
-        EE_UNITS_GOAL_HOST_X_RESEARCH_CLASS => {
-            research(tree(a as usize), class_technology(unit_class(b)?)?, 0);
+        GoalOp::PlayerTech | GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
+        GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
+        GoalOp::ResearchClass => {
+            research(tree(a as usize), class_technology(unit_class(b)?)?, None);
             0
         }
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE => i64::from(available(node_of(a as usize, i0))),
-        EE_UNITS_GOAL_HOST_X_NODE_CALAMITY => data(a as usize).mCalamity as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE => i64::from(available(a as usize)),
-        EE_UNITS_GOAL_HOST_X_NODE_ID => data(a as usize).mID as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_KIND => data(a as usize).mKind as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_BUILD_TIME => build_time(a as usize),
-        _ => return None,
-    })
-}
-
-/// The search host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_sr_host`).
-pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
-    use crate::units::uu_search::{EE_UNITS_SR_OWN_TECHNOLOGY, EE_UNITS_SR_TECH_NODE};
-    let owner = match op {
-        EE_UNITS_SR_TECH_NODE => a,
-        EE_UNITS_SR_OWN_TECHNOLOGY => unit,
-        _ => return None,
-    };
-    let technology = class_technology(unit_class(a)?)?;
-    Some(node_of(unit_player(owner)?, technology) as i64)
-}
-
-/// The unit utilities' host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_ub_host`).
-pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
-    use crate::units::uu_body::{EE_UNITS_UB_TECHNOLOGY, EE_UNITS_UB_TECH_AVAILABLE, EE_UNITS_UB_UNIT_TECHNOLOGY};
-    Some(match op {
-        EE_UNITS_UB_TECH_AVAILABLE => i64::from(available(node_of(a as usize, c))),
-        EE_UNITS_UB_TECHNOLOGY => node_of(a as usize, c) as i64,
-        EE_UNITS_UB_UNIT_TECHNOLOGY => node_of(unit_player(a)?, c) as i64,
-        // player a's mUnitClassUpgrades[c]->mModel (player_upgrades.rs; the upgrade's links record)
-        crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
-            let upgrade = crate::units::player_upgrades::at(a, c as usize);
-            crate::units::rec::with_stats(upgrade, |s| s.upgrade().model_handle() as i64)?
+        GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
+        GoalOp::NodeNewClass => {
+            let node = nd(a).expect("a live tech node");
+            crate::tech::store::with(|store, _| {
+                let effect = store
+                    .research_step(node, Some(0), None)
+                    .1
+                    .and_then(|step| step.effect)
+                    .expect("researched event effect");
+                i64::from(effect.mNewUnitClass)
+            })
         }
+        GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
+        GoalOp::NodeAvailable => i64::from(available(nd(a))),
+        GoalOp::NodeId => data(nd(a)).mID as i64,
+        GoalOp::NodeKind => data(nd(a)).mKind as i64,
+        GoalOp::NodeBuildTime => build_time(nd(a)),
         _ => return None,
     })
 }
 
-/// The unit utilities' world question 53 (`ee_units_uu_host_world`): player `b`'s space wall available.
-pub(crate) fn world(which: i32, b: u64) -> Option<u64> {
-    (which == 53).then(|| u64::from(available(node_of(b as usize, T::kTechWallSpace as i64))))
+#[cfg(not(test))]
+pub(super) fn tech_available(player: u64, technology: i64) -> bool {
+    available(node_of(player as usize, technology))
+}
+
+/// A missing technology leaves the caller's destination unchanged. A missing
+/// calamity record instead means the caster needs to be at the target.
+#[cfg(not(test))]
+pub(super) fn calamity_origin_range(unit: u64, technology: i32) -> Option<([f32; 3], u32)> {
+    let (origin, index) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let source = crate::units::rec::unit_in(world, handle)?;
+        let owner = world.player_handle(source.rts.mPlayer?);
+        if owner == 0 {
+            return None;
+        }
+        let node = crate::tech::nodes::PlayerTechnology(technology).read(world, owner)?;
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        Some((super::uu_cases::unit_position_in(world, source), index))
+    })??;
+    let class =
+        crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32));
+    Some((origin, class.map_or(0, |c| c.range as u32)))
+}
+
+pub(super) fn space_wall_available(player: u64) -> bool {
+    available(node_of(player as usize, T::kTechWallSpace as i64))
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+    #[test]
+    fn queued_research_keeps_the_original_unit_generation() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(player);
+        unit.complex.mCurrentResearch = 42;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        assert!(Research::read(&world, handle).is_none());
+        world.set_player(player, Box::new(crate::world::Player::new()));
+        let task = Research::read(&world, handle).unwrap();
+        assert_eq!(task.technology, 42);
+        assert_eq!(task.owner.unit, id);
+        let old = world.units_mut().remove(id).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        assert_ne!(replacement, task.owner.unit);
+        assert!(world.units().get(task.owner.unit).is_none());
+        assert!(ResearchOwner::read(&world, handle).is_none());
+        drop(old);
+    }
+
+    #[test]
+    fn missing_slots_do_not_trigger_the_negative_gate_fallback() {
+        let mut w = crate::World::new();
+        let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
+        assert_eq!(class_slot(&w, -1), None);
+        assert_eq!(class_slot(&w, 1), Some(0));
+        assert_eq!(class_slot(&w, i32::MAX), Some(0));
+        assert_eq!(class_slot(&w, 2), Some(class));
+    }
 }

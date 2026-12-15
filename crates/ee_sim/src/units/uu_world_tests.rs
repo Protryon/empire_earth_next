@@ -32,8 +32,11 @@ struct World {
     units: Vec<Unit>,
     acts: Vec<String>,
     near: Vec<u64>,
+    loading: bool,
     group: Vec<u64>,
     path: Option<Tile>,
+    map_reads: u32,
+    placement_reads: u32,
     sight: f32,
 }
 
@@ -92,8 +95,13 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl UuHost for World {
-    fn map(&mut self) -> u64 {
-        7
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        self.placement_reads += 1;
+        read(self)
+    }
+    fn published_map(&mut self) -> PublishedMap {
+        self.map_reads += 1;
+        PublishedMap { handle: 7, size: 16 }
     }
     fn map_tile(&mut self, _map: u64, x: i32, y: i32) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
@@ -130,10 +138,10 @@ impl UuHost for World {
         let u = self.u(obj);
         EeUnitsUuUnit {
             obj,
-            rts: &*u.rts,
-            unit: &*u.unit,
-            cx: &*u.cx,
-            class_fields: &*u.class,
+            rts: *u.rts,
+            unit: *u.unit,
+            cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
+            class_fields: Some(*u.class),
             class_obj: obj + 1,
             complex: obj,
             player: u.player,
@@ -149,13 +157,13 @@ impl UuHost for World {
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
         match self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type) {
             Some(i) => {
-                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: &*self.units[i].class, ..Default::default() }
+                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: *self.units[i].class, ..Default::default() }
             }
             None => EeUnitsUuClass::default(),
         }
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        EeUnitsUuClass { obj: class_obj, fields: &*self.u(class_obj - 1).class, ..Default::default() }
+        EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).location
@@ -233,8 +241,8 @@ impl UuHost for World {
     fn is_human(&mut self, _player: u64) -> bool {
         false
     }
-    fn unit_set_contains(&mut self, _unit_type: u32, _set: i32) -> bool {
-        false
+    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        (self.unit(obj), false)
     }
     fn player_units(&mut self, _index: i32) -> Vec<u64> {
         Vec::new()
@@ -245,8 +253,12 @@ impl UuHost for World {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn resource_users(&mut self, _unit: u64) -> i32 {
-        0
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
         min
@@ -292,11 +304,8 @@ impl UuHost for World {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn regions_size(&mut self) -> i32 {
-        4
-    }
-    fn regions_len(&mut self, _x: i32, _y: i32) -> i32 {
-        0
+    fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
+        false
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.u(unit).goal
@@ -307,9 +316,13 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn mesh_tile_is(&mut self, _which: i32, x: u32, y: u32) -> bool {
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
     }
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        self.tiles.contains_key(&(x as i32, y as i32))
+    }
+
     fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
         false
     }
@@ -358,11 +371,9 @@ impl UuWorld for World {
     fn clear_ambient(&mut self, unit: u64) {
         self.acts.push(format!("clear {}", h_of(unit)));
     }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
         self.acts.push(format!("regions {x} {y} {size} {} {add}", h_of(complex)));
-    }
-    fn loading_saved_game(&mut self) -> bool {
-        false
+        add && !self.loading
     }
     fn step_aside(&mut self, complex: u64, _player: u64, _class: u64, x: i32, y: i32, force: bool) {
         self.acts.push(format!("aside {} {x} {y} {force}", h_of(complex)));
@@ -382,17 +393,33 @@ impl UuWorld for World {
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
     }
-    fn make_wall_piece(&mut self, _class: u64, player: u64, x: i32, y: i32, corner: i32, _foundation: bool) -> u64 {
+    fn make_wall_piece(
+        &mut self,
+        _class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64 {
+        assert!(matches!(placement, WallPlacement::Foundation));
         self.acts.push(format!("piece {x} {y} {corner}"));
         self.add(x, y, 0x60, player, |c| c.mIsWall = true)
     }
     fn wall_rise(&mut self, _wall: u64) -> f32 {
         2.0
     }
-    fn map_size(&mut self) -> i32 {
-        16
-    }
-    fn find_path(&mut self, _unit: u64, from: Tile, to: Tile, b: [i32; 4], limit: u32, _walls: bool) -> Option<Tile> {
+    fn find_path(
+        &mut self,
+        _unit: u64,
+        from: Tile,
+        to: Tile,
+        search: SearchWindow,
+        limit: u32,
+        _walls: bool,
+    ) -> Option<Tile> {
+        assert_eq!(search.map, 7);
+        let b = search.bounds;
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
     }
@@ -421,12 +448,14 @@ impl UuWorld for World {
     fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
         unit_type == 0x70
     }
-    fn region_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        // regions of 4 tiles: the units whose tile is in the region
-        (0..self.units.len())
-            .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == x && self.units[i].rts.mTileY as i32 / 4 == y)
-            .map(|i| (i as u64 + 1) * 0x100)
-            .collect()
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
+            units.extend(
+                (0..self.units.len())
+                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
+                    .map(|i| (i as u64 + 1) * 0x100),
+            );
+        })
     }
     fn clear_resource_amount(&mut self, unit: u64) {
         let u = &mut self.units[(unit / 0x100) as usize - 1];
@@ -462,6 +491,7 @@ fn the_selection_bounds_follow_the_terrain_filter() {
     selection_bounds(&mut w, &[], &mut r, 0);
     assert_eq!(r, [9.0; 4]);
     selection_bounds(&mut w, &[a, b, c], &mut r, 0);
+    assert_eq!(w.placement_reads, 1);
     assert_eq!(r, [1.0, 2.0, 6.0, 6.0]);
     // filter 2: only the units that move on terrain 1 (the even ones: c) beside the first
     selection_bounds(&mut w, &[a, b, c], &mut r, 2);
@@ -533,6 +563,10 @@ fn a_footprint_is_linked_tile_by_tile_its_own_tile_first() {
     w.acts.clear();
     building_region(&mut w, fort, false);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 false"]);
+    w.acts.clear();
+    w.loading = true;
+    building_region(&mut w, fort, true);
+    assert_eq!(w.acts, vec!["regions 6 6 2 0 true"]);
     let _ = tree;
 }
 
@@ -576,14 +610,14 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut out);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut again);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }
@@ -610,6 +644,7 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut tile = [8, 10];
     w.path = Some([8, 10]);
     assert_eq!(path_length_to(&mut w, unit, &mut tile, 100, false), 10.0);
+    assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
@@ -699,45 +734,14 @@ fn the_heading_between_two_points_is_the_arctangent_of_the_ground_step() {
 
 #[test]
 fn the_sound_view_reads_the_tile_first_and_the_camera_only_when_seen() {
-    let mut calls = Vec::new();
-    let v = sound_view(
-        |w, l, _| {
-            calls.push((w, *l));
-            0.0
-        },
-        [3.0, 4.0, 5.0],
-    );
-    assert_eq!(calls, vec![(EE_UNITS_UU_SOUND_SEEN, [3.0, 4.0, 5.0])]);
+    let v = sound_view(None, || panic!("hidden source requested a projection"));
     assert_eq!(v, EeUnitsUuSoundView::default());
-
-    let mut calls = Vec::new();
-    let v = sound_view(
-        |w, _, o| {
-            calls.push(w);
-            match w {
-                EE_UNITS_UU_SOUND_CAMERA_POINT => *o = [1.0, 2.0, 3.0, 9.0],
-                EE_UNITS_UU_SOUND_CAMERA => *o = [4.0, 5.0, 6.0, 0.0],
-                _ => {}
-            }
-            match w {
-                EE_UNITS_UU_SOUND_SEEN => 1.0,
-                EE_UNITS_UU_SOUND_Y_CLIP => 70.0,
-                EE_UNITS_UU_SOUND_ZOOM => 1.5,
-                _ => 0.0,
-            }
-        },
-        [0.0; 3],
-    );
-    assert_eq!(
-        calls,
-        vec![
-            EE_UNITS_UU_SOUND_SEEN,
-            EE_UNITS_UU_SOUND_CAMERA_POINT,
-            EE_UNITS_UU_SOUND_CAMERA,
-            EE_UNITS_UU_SOUND_Y_CLIP,
-            EE_UNITS_UU_SOUND_ZOOM
-        ]
-    );
+    let v = sound_view(Some([4.0, 5.0, 6.0]), || SoundProjection {
+        screen: [1.0, 2.0, 3.0],
+        depth: 9.0,
+        y_clip: 70.0,
+        zoom: 1.5,
+    });
     assert_eq!(
         v,
         EeUnitsUuSoundView {
@@ -749,4 +753,41 @@ fn the_sound_view_reads_the_tile_first_and_the_camera_only_when_seen() {
             zoom: 1.5
         }
     );
+}
+
+#[test]
+fn sound_uses_frame_camera_but_game_clip_zoom_and_projection_mode() {
+    use crate::geom::viewport::GeViewport;
+    use crate::world::camera_targets::CameraTargets;
+    let camera = CameraTargets::default();
+    let game = GeViewport { y_clipping_plane: 70.0, ..Default::default() };
+    let frame = GeViewport {
+        perspective_scale: 1.0,
+        perspective_depth_offset: 8.0,
+        orthographic_scale: 3.0,
+        ..Default::default()
+    };
+    camera.frame.publish(frame);
+    camera.set_projection(game, false);
+    camera.set_zoom(1.5);
+    let p = project_sound(&camera, [2.0, 2.0, 4.0]);
+    assert_eq!((p.screen, p.depth, p.y_clip, p.zoom), ([1.0, 2.0, 4.0], 2.0, 70.0, 1.5));
+    let p = project_sound(&camera, [2.0, 0.0, 4.0]);
+    assert_eq!((p.screen, p.depth), ([2.0, 4.0, 8.0], 0.0));
+    camera.frame.set_depth_range(0.25, 0.75);
+    camera.set_projection(game, true);
+    let p = project_sound(&camera, [2.0, 2.0, 4.0]);
+    assert_eq!((p.screen, p.depth), ([6.0, 12.0, 0.0], 1.0));
+    let changed = camera.frame.snapshot();
+    assert_eq!((changed.near_depth, changed.far_depth), (0.25, 0.75));
+    assert_eq!(camera.projection().0, game);
+    assert_eq!(CameraTargets::default().frame.snapshot(), GeViewport::default());
+}
+
+#[test]
+fn spacing_walk_keeps_row_order_and_duplicate_region_members() {
+    let list = crate::units::uu_world::spacing_candidates([6, 7], 4, |x, y, units| {
+        units.extend([0, (10 * y + x) as u64]);
+    });
+    assert_eq!(list, [0, 0, 0, 1, 0, 2, 0, 10, 0, 11, 0, 12, 0, 20, 0, 21, 0, 22]);
 }

@@ -115,8 +115,8 @@ struct Out {
     preamble_log: Vec<u8>,
     /// the game's load failure message ("" none)
     load_failure: String,
-    /// --games: the process's stderr while a game's own is in place (-1 none)
-    process_stderr: i32,
+    /// --games: the process's stderr while a game's own is in place
+    process_stderr: Option<super::stdio::SavedStderr>,
 }
 
 #[derive(Default)]
@@ -146,7 +146,7 @@ struct Ticks {
     casts: i32,
     casts_aligned: bool,
     next_unit_sweep_ms: i32,
-    unit_sweeps: i32,
+    unit_sweep: ee_sim::units::unit_sweep::UnitSweep,
     next_minimap_ms: i32,
     app_sweeps: i32,
     swept: bool,
@@ -219,7 +219,7 @@ pub fn install(
         preamble_trace: Vec::new(),
         preamble_log: Vec::new(),
         load_failure: String::new(),
-        process_stderr: -1,
+        process_stderr: None,
     };
     if !batch && !options.trace.is_empty() {
         out.trace = Some(open(&options.trace).map_err(|_| format!("cannot write {}", options.trace))?);
@@ -252,7 +252,7 @@ pub fn install(
             casts: 0,
             casts_aligned: false,
             next_unit_sweep_ms: 300000,
-            unit_sweeps: 0,
+            unit_sweep: Default::default(),
             next_minimap_ms: 60000,
             app_sweeps: 0,
             swept: false,
@@ -300,8 +300,8 @@ impl Driver {
     pub fn marker(&self, text: &str) {
         let line = format!("{text}\n");
         let out = lock(&self.out);
-        if out.process_stderr >= 0 {
-            self.game.write(3 + out.process_stderr, line.as_bytes(), false);
+        if let Some(saved) = &out.process_stderr {
+            saved.marker(line.as_bytes());
             return;
         }
         self.game.write(2, line.as_bytes(), true);
@@ -420,13 +420,11 @@ impl Driver {
     // ------------------------------------------------------------------------------------------------ the samples
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
-    fn take_sample(&self) -> Sample {
+    fn take_sample(&self, world: Option<ee_sim::world::WorldView<'_>>) -> Sample {
         let p = self.game.physics();
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
-        // SAFETY: the caller holds the world (the physics thread inside its after-tick, or the read lock)
-        let t = crate::gamecpp::records::world_read();
-        let Some(w) = ee_sim::world::WorldView::global(&t) else { return s };
+        let Some(w) = world else { return s };
         let count = w.num_players() as usize;
         let current = w.current_player_index();
         for i in 1..count {
@@ -466,7 +464,7 @@ impl Driver {
         } else {
             0
         };
-        self.game.sweep(EE_SIM_DRIVER_SWEEP_END, arg);
+        self.game.end_sweep(arg);
         self.finish(outcome);
     }
 
@@ -541,7 +539,7 @@ impl Driver {
 
     /// After every communications tick, on the physics thread, under the world's write lock.
     pub fn after_tick(&self) {
-        self.game.sweep(EE_SIM_DRIVER_SWEEP_DIALOG, 0);
+        self.game.close_scenario_dialog();
         self.checksum_line();
         let physics = self.game.physics();
         let time = physics.game_ms;
@@ -572,9 +570,10 @@ impl Driver {
             };
             self.game.dump_state(&path);
         }
-        // SAFETY: the physics thread holds the world for write during its after-tick
-        let t = crate::gamecpp::records::world_read();
-        let world = ee_sim::world::WorldView::global(&t);
+        // The physics write lock is already held. A nested read adds only a
+        // thread-local depth and cannot release the outer guard.
+        let scope = crate::sim_world::WorldScope::read();
+        let world = scope.view();
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
@@ -627,10 +626,10 @@ impl Driver {
             // the formation, combat and other sweeps of the simulation capture, every five game minutes
             if capture && time >= ticks.next_sweep_ms {
                 ticks.next_sweep_ms += 300000;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_FIVE_MINUTES, 0);
+                self.game.capture_five_minutes(scope.token());
                 if !ticks.message_sweep_done {
                     ticks.message_sweep_done = true;
-                    self.game.sweep(EE_SIM_DRIVER_SWEEP_MESSAGES, 0);
+                    self.game.capture_messages();
                 }
             }
             // --calamities: every calamity class in turn, every five game minutes (a loaded game on the continued
@@ -646,32 +645,30 @@ impl Driver {
                 ticks.next_cast_ms += 300000;
                 let n = ticks.casts;
                 ticks.casts += 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_CALAMITIES, n);
+                self.game.cast_calamities(n);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                let n = ticks.unit_sweeps;
-                ticks.unit_sweeps += 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_UNITS, n);
+                self.game.unit_sweep(&mut ticks.unit_sweep, scope.token(), world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_MINUTE, 0);
+                self.game.capture_minute();
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_CHEATS, 0);
+                self.game.capture_cheats(world);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_STORMS, 0);
+                self.game.capture_storms();
             }
         }
         let due = time >= lock(&self.run).next_sample_ms;
         if due {
-            let s = self.take_sample();
+            let s = self.take_sample(world);
             let line = report::sample_line(&s);
             let pt = s.pt;
             {
@@ -1154,9 +1151,11 @@ impl Driver {
             t.phases.clear();
         }
         self.marker(&format!("EE-SIM GAME {index} BEGIN {}", game.id));
-        let _out = lock(&self.out);
+        let out = lock(&self.out);
         if !game.err.is_empty() {
-            self.game.set_stderr(Some(&game.err), -1);
+            if let Some(saved) = &out.process_stderr {
+                saved.redirect(Some(&game.err));
+            }
         }
     }
 
@@ -1196,8 +1195,10 @@ impl Driver {
             for mut f in [out.trace.take(), out.log.take()].into_iter().flatten() {
                 let _ = f.flush();
             }
-            if !self.opt().err.is_empty() && out.process_stderr >= 0 {
-                self.game.set_stderr(None, out.process_stderr);
+            if !self.opt().err.is_empty() {
+                if let Some(saved) = &out.process_stderr {
+                    saved.redirect(None);
+                }
             }
         }
         let outcome = lock(&self.run).outcome.clone();
@@ -1225,11 +1226,10 @@ impl Driver {
         }
     }
 
-    /// The world's player count and map (the views; no lock: the driver polls).
+    /// The world's player count and map (under a scoped shared World read guard).
     fn world_ready(&self, loaded: bool, expected: usize) -> bool {
-        // SAFETY: a poll of two members between frames (the C++ driver read them unlocked as well)
-        let t = crate::gamecpp::records::world_read();
-        let Some(w) = ee_sim::world::WorldView::global(&t) else { return false };
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(w) = scope.view() else { return false };
         let n = w.num_players() as usize;
         (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
     }
@@ -1281,11 +1281,9 @@ impl Driver {
             self.game.top_form() == FORM_GAME && p.present && p.timer_running && self.world_ready(loaded, expected)
         });
         sleep_ms(500);
-        self.game.lock(EE_SIM_DRIVER_WRITE_LOCK);
+        let scope = crate::sim_world::WorldScope::write();
         let (count, current) = {
-            // SAFETY: the driver holds the world's write lock
-            let t = crate::gamecpp::records::world_read();
-            let w = ee_sim::world::WorldView::global(&t);
+            let w = scope.view();
             let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
             let current = w.as_ref().map_or(-1, |w| w.current_player_index());
             if loaded {
@@ -1327,7 +1325,7 @@ impl Driver {
             self.game.prepare_human(options.human_out);
             lock(&self.run).results = vec![0; count];
         }
-        self.game.lock(EE_SIM_DRIVER_WRITE_UNLOCK);
+        drop(scope);
         self.note(&format!("GAME players {count} local {current}: running"));
         self.phase("loading");
         lock(&self.times).game = Some(Instant::now());
@@ -1348,9 +1346,7 @@ impl Driver {
         sleep_ms(50);
         if self.game.physics().present {
             // the final state (the physics thread has stopped between two communications ticks)
-            self.game.lock(EE_SIM_DRIVER_READ_LOCK);
-            let s = self.take_sample();
-            self.game.lock(EE_SIM_DRIVER_READ_UNLOCK);
+            let s = self.take_sample(crate::sim_world::WorldScope::read().view());
             let mut run = lock(&self.run);
             if run.samples.last().is_none_or(|l| l.game_ms != s.game_ms) {
                 run.samples.push(s);
@@ -1490,6 +1486,19 @@ impl Driver {
         self.quit(0)
     }
 
+    /// The driver starts before the game installs its World. Apply the hold to
+    /// the registered recording before any startup activity can emit a record.
+    #[cfg(not(test))]
+    pub(crate) fn prepare_recording(&self) {
+        let hold = {
+            let o = self.opt();
+            o.effect_sweep || o.group_sweep
+        };
+        if hold {
+            self.game.hold_capture();
+        }
+    }
+
     /// The process's start: the platform switches, the environment and the start line (after [`install`]).
     pub fn start_process(&self, data: &str, config: &str, ai_trace: bool, games: &str) {
         let o = self.opt().clone();
@@ -1508,9 +1517,6 @@ impl Driver {
         }
         if !o.personality.is_empty() {
             self.game.set_env("EE_AI_PERSONALITY", &o.personality);
-        }
-        if o.effect_sweep || o.group_sweep {
-            self.game.sweep(EE_SIM_DRIVER_SWEEP_HOLD, 1); // only the end sweep records (FinishGame)
         }
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
@@ -1626,11 +1632,12 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
     };
-    for unit in player.units() {
+    let mut live = Vec::new();
+    crate::gamecpp::records::visit_player_units(player, |_, unit| {
         if unit.complex_unit_handle() == 0 || unit.hit_points() <= 0 {
-            continue;
+            return;
         }
-        let Some(class) = unit.class() else { continue };
+        let Some(class) = unit.class() else { return };
         let fields = &class.unit_class().fields;
         let u = SampleUnit {
             category: class.category(),
@@ -1640,11 +1647,11 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
             hit_points: unit.hit_points() as i32,
             attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
         };
-        let value = if tree.is_some() {
-            game.unit_value(player.handle(), class.technology() as i32, class.unit_type() as u32)
-        } else {
-            0
-        };
+        live.push((u, class.technology() as i32, class.unit_type() as u32));
+    });
+    // Pricing calls into the technology tree, after releasing the arena.
+    for (u, technology, kind) in live {
+        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind) } else { 0 };
         count_unit(&mut p, &u, value);
     }
     p

@@ -1,51 +1,25 @@
-//! The goal objects whole in Rust (units behaviour lane, round 3): a goal is a Rust allocation whose head is the
-//! base goal's fields ([`EeUnitsGoalBase`], `EEUnitGoal`'s members in their order: ee/EEUnitGoal.h asserts the
-//! offsets), its kind's state the kinds' tables by the goal's address (rust_goal.rs and the combat kinds). Rust makes
-//! them ([`goal_new`]: `EEUnitGoal::EEUnitGoal` 0x23c375, the C++ `Make`), copies them (the kinds' Clone through
-//! [`goal_new`]), runs their bodies with the C++ world host registered once ([`ee_units_goal_call`]) and deletes them
-//! ([`goal_delete`]: the kind's destroy, then the allocation; the C++ `delete` is the same two steps). The goals'
-//! counter (`sGoalCounter`, 0x564480: the next goal's id, saved by the player) is Rust's.
-//!
-//! The base fields' host operations (`BASE_FIELDS`, `GOAL_ARG`, `SET_ACTIVE`, `RESET_PATH_ATTEMPTS`, `NEW_GOAL`)
-//! are answered here: [`ee_units_rust_goal`](crate::units::rust_goal::ee_units_rust_goal) wraps every host table in
-//! [`base_host_op`], which forwards the rest.
-
+//! Goal keys encode generational IDs in the world's goal arena. The arena owns both
+//! the base fields and the kind-specific state. Release each arena borrow before
+//! invoking a host callback, including destruction and cloning.
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-use std::sync::Mutex;
+use crate::units::rust_goal::GoalAction;
+#[cfg(test)]
+use crate::units::rust_goal::GoalOp;
+use std::sync::OnceLock;
 
 use crate::units::gather::GOAL_GATHER;
-use crate::units::goals;
+
 use crate::units::location::GOAL_LOCATION;
-use crate::units::rust_goal::{
-    ee_units_rust_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DESTROY,
-    EE_UNITS_GOAL_HOST_BASE_FIELDS, EE_UNITS_GOAL_HOST_FILE_OPEN, EE_UNITS_GOAL_HOST_GOAL_ARG,
-    EE_UNITS_GOAL_HOST_LOCATION_GOAL, EE_UNITS_GOAL_HOST_NEW_GATHER, EE_UNITS_GOAL_HOST_NEW_GOAL,
-    EE_UNITS_GOAL_HOST_READ, EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH, EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS,
-    EE_UNITS_GOAL_HOST_SET_ACTIVE, EE_UNITS_GOAL_HOST_SET_GOAL, EE_UNITS_GOAL_HOST_WRITE, EE_UNITS_GOAL_NEW_GATHER,
-    EE_UNITS_GOAL_NEW_LOCATION, EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
-};
+use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
 
-/// Runs `f` with a shared borrow of the simulation's [`Goals`] arena.
-pub(crate) fn with_goals<R>(f: impl FnOnce(&Goals) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.goals()))
-}
-
 /// Runs `f` with a mutable borrow of the simulation's [`Goals`] arena.
-pub(crate) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
+#[cfg(test)]
+pub(super) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.goals_mut()))
-}
-
-/// Opaque handle marker for unit goals stored in [`crate::world::goal::Goals`].
-///
-/// Goal handles carry packed generational [`crate::ids::GoalId`] keys (`GoalId::to_raw()`);
-/// they are never dereferenced as memory addresses.
-pub struct EeUnitsGoalBase {
-    _private: (),
 }
 
 /// A goal object's `mKind` in `w` (0 for none/stale).
@@ -55,17 +29,12 @@ pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
 
 /// A goal object's `mKind` (0 for none/stale).
 pub fn goal_kind_at(goal: usize) -> u8 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.kind))
+    goal_base(goal as u64).map_or(0, |base| base.kind)
 }
 
 /// A goal object's `mID` in `w` (0 for none/stale).
 pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
-}
-
-/// A goal object's `mID` (0 for none/stale).
-pub fn goal_id_at(goal: usize) -> u32 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.id))
 }
 
 /// A goal object's `mB1C` flag in `w` (false for none/stale).
@@ -75,17 +44,12 @@ pub fn goal_b1c_in(w: &World, goal: u64) -> bool {
 
 /// A goal object's `mB1C` flag (false for none/stale).
 pub fn goal_b1c(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1c))
+    goal_base(goal).is_some_and(|base| base.b1c)
 }
 
 /// A goal object's `mB1D` flag in `w` (false for none/stale).
 pub fn goal_b1d_in(w: &World, goal: u64) -> bool {
     w.goals().get_raw(goal).is_some_and(|x| x.b1d)
-}
-
-/// A goal object's `mB1D` flag (false for none/stale).
-pub fn goal_b1d(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1d))
 }
 
 /// Sets a goal object's `mB1D` flag in `w`.
@@ -95,15 +59,6 @@ pub fn goal_set_b1d_in(w: &mut World, goal: u64, value: bool) {
     }
 }
 
-/// Sets a goal object's `mB1D` flag.
-pub fn goal_set_b1d(goal: u64, value: bool) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.b1d = value;
-        }
-    });
-}
-
 /// A goal object's `mPathAttempts` in `w` (0 for none/stale).
 pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
     w.goals().get_raw(goal).map_or(0, |x| x.path_attempts)
@@ -111,7 +66,7 @@ pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
 
 /// A goal object's `mPathAttempts` (0 for none/stale).
 pub fn goal_path_attempts(goal: u64) -> i32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.path_attempts))
+    goal_base(goal).map_or(0, |base| base.path_attempts)
 }
 
 /// Sets a goal object's `mPathAttempts` in `w`.
@@ -121,13 +76,25 @@ pub fn goal_set_path_attempts_in(w: &mut World, goal: u64, value: i32) {
     }
 }
 
-/// Sets a goal object's `mPathAttempts`.
-pub fn goal_set_path_attempts(goal: u64, value: i32) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.path_attempts = value;
+/// A restart updates the command and path attempts on the same generation.
+/// Only attack goals implement the extra reset, clearing their sidestep count.
+/// This is a local field edit, so don't dispatch another read and write.
+pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>, has_host: bool) {
+    let Some(g) = goals.get_raw_mut(goal) else { return };
+    if let Some(action) = action {
+        g.action = action;
+    }
+    g.path_attempts = value;
+    if value == 0 && has_host && g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+        match &mut g.state {
+            crate::world::GoalKind::AttackUnit(attack) => attack.sidestep = 0,
+            _ => g.state = crate::world::GoalKind::AttackUnit(Default::default()),
         }
-    });
+    }
+}
+
+pub(super) fn has_host() -> bool {
+    registered().is_some()
 }
 
 /// Adds `delta` (wrapping) to a goal object's `mPathAttempts` in `w`.
@@ -137,33 +104,14 @@ pub fn goal_add_path_attempts_in(w: &mut World, goal: u64, delta: i32) {
     }
 }
 
-/// Adds `delta` (wrapping) to a goal object's `mPathAttempts`.
-pub fn goal_add_path_attempts(goal: u64, delta: i32) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.path_attempts = x.path_attempts.wrapping_add(delta);
-        }
-    });
-}
-
 /// A goal object's `mIsActive` flag in `w` (false for none/stale).
 pub fn goal_is_active_in(w: &World, goal: u64) -> bool {
     w.goals().get_raw(goal).is_some_and(|x| x.is_active)
 }
 
-/// A goal object's `mIsActive` flag (false for none/stale).
-pub fn goal_is_active(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.is_active))
-}
-
 /// A goal object's `mStartTime` in `w` (0 for none/stale).
 pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.start_time)
-}
-
-/// A goal object's `mStartTime` (0 for none/stale).
-pub fn goal_start_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.start_time))
 }
 
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
@@ -173,7 +121,7 @@ pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
 
 /// A goal object's `mCreationTime` (0 for none/stale).
 pub fn goal_creation_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.creation_time))
+    goal_base(goal).map_or(0, |base| base.creation_time)
 }
 
 /// Sets a goal object's `mAction` in `w`.
@@ -183,15 +131,6 @@ pub fn goal_set_action_in(w: &mut World, goal: u64, value: u32) {
     }
 }
 
-/// Sets a goal object's `mAction`.
-pub fn goal_set_action(goal: u64, value: u32) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.action = value;
-        }
-    });
-}
-
 /// Sets a goal object's `mStartTime` in `w`.
 pub fn goal_set_start_time_in(w: &mut World, goal: u64, value: u32) {
     if let Some(x) = w.goals_mut().get_raw_mut(goal) {
@@ -199,13 +138,11 @@ pub fn goal_set_start_time_in(w: &mut World, goal: u64, value: u32) {
     }
 }
 
-/// Sets a goal object's `mStartTime`.
-pub fn goal_set_start_time(goal: u64, value: u32) {
-    with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
-            x.start_time = value;
-        }
-    });
+/// A unit action starts its current goal at the time read from the same World.
+pub(super) fn start_current(world: &mut World, unit: u64) {
+    let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return };
+    let now = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+    goal_set_start_time_in(world, goal.to_raw(), now);
 }
 
 /// Sets a goal object's `mID` in `w`.
@@ -216,6 +153,7 @@ pub fn goal_set_id_in(w: &mut World, goal: u64, value: u32) {
 }
 
 /// Sets a goal object's `mID`.
+#[cfg(test)]
 pub fn goal_set_id(goal: u64, value: u32) {
     with_goals_mut(|g| {
         if let Some(x) = g.get_raw_mut(goal) {
@@ -242,8 +180,11 @@ pub struct GoalBaseSnapshot {
 
 /// Returns a copy of a live goal's base fields from `w`, if present.
 pub fn goal_base_in(w: &World, goal: u64) -> Option<GoalBaseSnapshot> {
-    let x = w.goals().get_raw(goal)?;
-    Some(GoalBaseSnapshot {
+    w.goals().get_raw(goal).map(snapshot)
+}
+
+fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
+    GoalBaseSnapshot {
         is_active: x.is_active,
         kind: x.kind,
         action: x.action,
@@ -253,54 +194,58 @@ pub fn goal_base_in(w: &World, goal: u64) -> Option<GoalBaseSnapshot> {
         path_attempts: x.path_attempts,
         b1c: x.b1c,
         b1d: x.b1d,
-    })
+    }
+}
+
+/// Copy the base flags and fixed fields from the same generation. A caller
+/// crossing a host callback must refresh this snapshot. Passenger manifests
+/// and exploration sets are never copied for base or movement queries.
+#[derive(Default)]
+pub(super) struct GoalOrder {
+    pub base: Option<GoalBaseSnapshot>,
+    pub body: crate::units::rust_goal::BodySnapshot,
+}
+
+impl GoalOrder {
+    #[inline]
+    pub(super) fn read(goal: u64) -> Self {
+        crate::world::game_hooks::with_world(|world| Self::read_in(world.goals(), goal))
+    }
+
+    fn from_record(record: &crate::world::Goal) -> Self {
+        Self { base: Some(snapshot(record)), body: crate::units::rust_goal::BodySnapshot::from_state(&record.state) }
+    }
+
+    #[inline]
+    fn read_in(goals: &Goals, goal: u64) -> Self {
+        if let Some(record) = goals.get_raw(goal) {
+            return Self::from_record(record);
+        }
+        // Standalone replay goals can have a body without an arena record.
+        #[cfg(test)]
+        if let Some(state) = goals.kind_state(goal) {
+            return Self { base: None, body: crate::units::rust_goal::BodySnapshot::from_state(state) };
+        }
+        Self::default()
+    }
+
+    pub(super) fn auto_waypoint(&self) -> Option<bool> {
+        self.base.filter(|b| b.kind == GOAL_LOCATION).map(|_| self.body.location().auto_waypoint)
+    }
 }
 
 /// Returns a copy of a live goal's base fields, if present.
+#[inline]
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
-    with_goals(|g| {
-        let x = g.get_raw(goal)?;
-        Some(GoalBaseSnapshot {
-            is_active: x.is_active,
-            kind: x.kind,
-            action: x.action,
-            start_time: x.start_time,
-            creation_time: x.creation_time,
-            id: x.id,
-            path_attempts: x.path_attempts,
-            b1c: x.b1c,
-            b1d: x.b1d,
-        })
-    })
+    crate::ids::GoalId::from_raw(goal)?;
+    GoalOrder::read(goal).base
 }
 
 /// `kActionIdle`
 #[cfg(test)]
 const ACTION_IDLE: u32 = 5000;
-/// Runs `f` with a scoped [`crate::world::WorldRead`] token on the simulation thread.
-#[inline]
-pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    // SAFETY: simulation calls run on the simulation thread while the world is held.
-    let t = crate::units::rec::read_token();
-    f(&t)
-}
 
-/// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
-pub(crate) fn game_time() -> u32 {
-    #[cfg(not(test))]
-    {
-        with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
-    }
-    #[cfg(test)]
-    {
-        TEST_TIME.with(|t| t.get())
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_TIME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
+pub(crate) use crate::units::rec::with_read as with_world_read;
 
 /// Allocates a new goal in `w` stamped with `time`.
 pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
@@ -310,155 +255,64 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    let time = game_time() as u32;
-    with_goals_mut(|g| g.alloc(kind, arg, time).to_raw())
+    allocate(|_| Some((GoalSeed::Bare(kind), arg, ()))).expect("a resolved goal needs no targets").0
+}
+
+/// Constructors with no external callbacks initialize the arena record at
+/// allocation. The others need an address before they can acquire references.
+pub(super) enum GoalSeed {
+    Bare(u8),
+    Ground([f32; 3]),
+    Location(crate::units::location::EeUnitsLocationGoal),
+    Explore,
+    Patrol,
+    Saved(u8),
+}
+
+impl GoalSeed {
+    pub(super) fn insert_in(self, world: &mut World, arg: bool, registered: bool) -> Option<u64> {
+        use crate::units::rust_goal::{GOAL_EXPLORE, GOAL_PATROL};
+        use crate::world::GoalKind;
+        let loading = matches!(self, Self::Saved(_));
+        let (kind, state) = match self {
+            Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::Ground(point) => (
+                crate::combat::goal_dispatch::GOAL_ATTACK_GROUND,
+                GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target: point.map(f32::to_bits) }),
+            ),
+            Self::Location(record) => (GOAL_LOCATION, GoalKind::Location(record)),
+            Self::Explore => (GOAL_EXPLORE, GoalKind::Explore(Default::default())),
+            Self::Patrol => (GOAL_PATROL, crate::units::goal_calls::empty_goal(world, GOAL_PATROL, registered)?),
+            Self::Saved(kind) => (kind, crate::units::goal_calls::empty_goal(world, kind, registered)?),
+        };
+        let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+        let goal = goal_new_in(world, kind, arg, time);
+        let goals = world.goals_mut();
+        if registered && !matches!(state, GoalKind::Empty) {
+            goals.set_kind_state(goal, state);
+        }
+        if loading {
+            goals.return_load_id(goal);
+        }
+        Some(goal)
+    }
+}
+
+/// Resolve constructor inputs and stamp the new arena entry in one borrow.
+/// A missing required target or unknown save kind consumes no goal number.
+pub(super) fn allocate<T>(prepare: impl FnOnce(&World) -> Option<(GoalSeed, bool, T)>) -> Option<(u64, T)> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let (seed, arg, inputs) = prepare(world)?;
+        Some((seed.insert_in(world, arg, registered().is_some())?, inputs))
+    })
 }
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
-type EeUnitsGoalHostOp = unsafe extern "C" fn(*mut c_void, i32, u64, u64, *mut EeUnitsGoalIo) -> i64;
-static REGISTERED: Mutex<Option<EeUnitsGoalHostOp>> = Mutex::new(None);
+type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
+static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
-fn registered() -> Option<EeUnitsGoalHostOp> {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The base fields' host operations, then `inner`'s (`context` is the wrapped table).
-///
-/// # Safety
-/// `context` points to a valid table for the call, `io` to a valid block; a goal handle names a live goal.
-pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    // SAFETY: the caller's contract
-    let (inner, io) = unsafe { (&*(context as *const EeUnitsGoalHost), &mut *io) };
-    match op {
-        EE_UNITS_GOAL_HOST_NEW_GOAL => goal_new(a as u8, b != 0) as i64,
-        EE_UNITS_GOAL_HOST_GOAL_ARG => i64::from(goal_b1c(a)),
-        EE_UNITS_GOAL_HOST_SET_ACTIVE => {
-            with_goals_mut(|goals| {
-                if let Some(g) = goals.get_raw_mut(a) {
-                    g.is_active = io.i[0] != 0;
-                }
-            });
-            0
-        }
-        EE_UNITS_GOAL_HOST_BASE_FIELDS => {
-            with_goals_mut(|goals| {
-                let Some(g) = goals.get_raw_mut(a) else { return };
-                if b == 0 {
-                    io.i[..6].copy_from_slice(&[
-                        g.action as i64,
-                        i64::from(g.b1c),
-                        g.id as i64,
-                        i64::from(g.b1d),
-                        g.start_time as i64,
-                        g.creation_time as i64,
-                    ]);
-                } else {
-                    g.action = io.i[0] as u32;
-                    g.b1c = io.i[1] != 0;
-                    g.id = io.i[2] as u32;
-                    g.b1d = io.i[3] != 0;
-                    g.start_time = io.i[4] as u32;
-                    g.creation_time = io.i[5] as u32;
-                }
-            });
-            0
-        }
-        EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS => {
-            // SetPathAttempts(0): the base goal's count, then the kind's
-            let kind = with_goals_mut(|goals| {
-                let Some(g) = goals.get_raw_mut(a) else { return 0 };
-                g.path_attempts = 0;
-                g.kind
-            });
-            let mut args = EeUnitsGoalIo::default();
-            // SAFETY: the same table, wrapped again by the dispatch
-            unsafe { ee_units_rust_goal(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, kind, a, 0, 0, &mut args, inner) };
-            0
-        }
-        // the goal calls of a unit (goals.rs): `SetGoal(b, i[0], i[1])`, a new gather goal on resource `a` and
-        // storage `b`, a forced move to the point (`SetGoal(NewLocation(&f, false, true, false, 0, false, 0), 0, 0)`),
-        // the active goal's `SetPathAttempts(0)`
-        EE_UNITS_GOAL_HOST_SET_GOAL => {
-            let index = io.i[1] as i32;
-            if index >= 0 {
-                goals::set_goal(a, b, io.i[0] != 0, index as usize, &mut goals::Goals);
-            }
-            0
-        }
-        EE_UNITS_GOAL_HOST_NEW_GATHER => {
-            let goal = goal_new(GOAL_GATHER, io.i[0] != 0);
-            invoke(goal, EE_UNITS_GOAL_NEW_GATHER, (a, b));
-            goal as i64
-        }
-        EE_UNITS_GOAL_HOST_LOCATION_GOAL => {
-            let goal = goal_new(GOAL_LOCATION, false);
-            let mut args = EeUnitsGoalIo { i: [1, 0, 0, 0, 0, 0, 0, 0], ..Default::default() };
-            args.f[..3].copy_from_slice(&io.f[..3]);
-            invoke_io(goal, EE_UNITS_GOAL_NEW_LOCATION, (0, 0), &mut args);
-            goals::set_goal(a, goal, false, 0, &mut goals::Goals);
-            0
-        }
-        EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH => {
-            let active =
-                crate::units::rec::with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
-                    .unwrap_or(0);
-            if active != 0 {
-                goal_set_path_attempts(active, 0);
-                invoke(active, EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (0, 0));
-            }
-            0
-        }
-        // the typed file calls on the context's C++ file (`GetIsOpen`, `Write`, `Read` of `i[0]`'s kind)
-        EE_UNITS_GOAL_HOST_FILE_OPEN | EE_UNITS_GOAL_HOST_WRITE | EE_UNITS_GOAL_HOST_READ => {
-            // SAFETY: a table with file calls is EEUGRust.cpp's `Goal`, whose context is an `EeUnitsGoalContext`
-            let file = unsafe { (*(inner.context as *const EeUnitsGoalContext)).file };
-            file_call(&mut ee_base::fs::cppfile::CppFile(file), op, io)
-        }
-        // the compound operations in their statements (goal_split.rs), the rest one statement of the wrapped table
-        _ => {
-            let mut h = crate::units::goal_split::FfiSplit(inner);
-            crate::units::goal_split::split(&mut h, op, a, b, io)
-                .unwrap_or_else(|| crate::units::goal_split::GoalSplitHost::raw(&mut h, op, a, b, io))
-        }
-    }
-}
-
-/// The goal file calls (the C++ `GoalOp`'s were `ReadInto<T>` and the typed `Write`s): `GetIsOpen()`; `Write` and
-/// `Read` of kind `i[0]` (0 `uint32_t`, 1 `int32_t`, 3 a float's bits, else `bool`) with the value in `i[1]`. A read
-/// starts from the old value and stores the value back whatever the status (a float as its bits, a bool as 0 or 1).
-pub fn file_call<F: GoalFile>(f: &mut F, op: i32, io: &mut EeUnitsGoalIo) -> i64 {
-    let v = io.i[1];
-    if op == EE_UNITS_GOAL_HOST_FILE_OPEN {
-        return i64::from(f.is_open());
-    }
-    if op == EE_UNITS_GOAL_HOST_WRITE {
-        return i64::from(match io.i[0] {
-            0 => f.write_u32(v as u32),
-            1 => f.write_i32(v as i32),
-            3 => f.write_f32(f32::from_bits(v as u32)),
-            _ => f.write_bool(v != 0),
-        });
-    }
-    let (status, value) = match io.i[0] {
-        0 => {
-            let mut x = v as u32;
-            (f.read_u32(&mut x), i64::from(x))
-        }
-        1 => {
-            let mut x = v as i32;
-            (f.read_i32(&mut x), i64::from(x))
-        }
-        3 => {
-            let mut x = f32::from_bits(v as u32);
-            (f.read_f32(&mut x), i64::from(x.to_bits()))
-        }
-        _ => {
-            let mut x = v != 0;
-            (f.read_bool(&mut x), i64::from(x))
-        }
-    };
-    io.i[1] = value;
-    i64::from(status)
+pub(super) fn registered() -> Option<EeUnitsGoalHostOp> {
+    REGISTERED.get().copied()
 }
 
 /// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
@@ -504,59 +358,368 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
     }
 }
 
-fn dispatch_goal(action: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo, context: *mut c_void) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context, op: f };
-    // SAFETY: `goal` is a generational `GoalId` key; callers guarantee `io` and `context` are valid for the call.
-    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, io, &host) }
+/// No callback separates allocation from initialization. Dispatch with the
+/// allocated kind, leaving all world borrows behind before the constructor.
+pub(super) fn construct_goal(spec: (u8, bool), action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> u64 {
+    let (kind, arg) = spec;
+    let goal = goal_new(kind, arg);
+    initialize(goal, kind, action, targets, io);
+    goal
+}
+
+pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) {
+    if let Some(op) = registered() {
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        crate::units::rust_goal::run_goal((action, kind), goal, targets, io, &host);
+    }
+}
+
+enum Dispatch {
+    Manifest(crate::units::load::ManifestRead, std::sync::Arc<crate::units::load::Load>),
+    Unload(crate::units::unload::Unload),
+    Explore(crate::units::explore::ExploreRead),
+    Kind(u8),
+    Build(crate::units::build::BuildRead, crate::units::build::Build),
+    Patrol(crate::units::patrol::PatrolRead, crate::units::patrol::Patrol),
+    Calamity(crate::units::calamity::CastRead, crate::units::calamity::Cast),
+    Archive(u8, crate::units::rust_goal::GoalBase),
+    Gather(crate::units::gather::GatherRead, crate::units::gather::Gather),
+    Location(crate::units::location::LocationRead, crate::units::location::EeUnitsLocationGoal),
+}
+
+fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> Dispatch {
+    record.map(GoalOrder::from_record).unwrap_or_default().dispatch(action)
+}
+
+impl GoalOrder {
+    fn dispatch(self, action: GoalAction) -> Dispatch {
+        use crate::units::rust_goal::BodySnapshot;
+        let Some(record) = self.base else { return Dispatch::Kind(0) };
+        if matches!(action, GoalAction::Save | GoalAction::Load)
+            && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT
+        {
+            return Dispatch::Archive(record.kind, record.into());
+        }
+        match (record.kind, self.body) {
+            (crate::units::build::GOAL_BUILD_REPAIR, BodySnapshot::Build(b)) => {
+                if let Some(read) = crate::units::build::BuildRead::for_action(action) {
+                    return Dispatch::Build(read, b);
+                }
+            }
+            (crate::units::rust_goal::GOAL_PATROL, BodySnapshot::Patrol(p)) => {
+                if let Some(read) = crate::units::patrol::PatrolRead::for_action(action) {
+                    return Dispatch::Patrol(read, p);
+                }
+            }
+            (crate::units::rust_goal::GOAL_CAST_CALAMITY, BodySnapshot::Calamity(c)) => {
+                if let Some(read) = crate::units::calamity::CastRead::for_action(action) {
+                    return Dispatch::Calamity(read, c);
+                }
+            }
+            (GOAL_GATHER, BodySnapshot::Gather(g)) => {
+                if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
+                    return Dispatch::Gather(read, g);
+                }
+            }
+            (GOAL_LOCATION, BodySnapshot::Location(l)) => {
+                if let Some(read) = crate::units::location::LocationRead::for_action(action) {
+                    return Dispatch::Location(read, l);
+                }
+            }
+            (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u))
+                if matches!(
+                    action,
+                    GoalAction::Clone
+                        | GoalAction::Checksum
+                        | GoalAction::Dump
+                        | GoalAction::DebugLine
+                        | GoalAction::DebugText
+                        | GoalAction::Location
+                        | GoalAction::Destination
+                        | GoalAction::Start
+                        | GoalAction::Repair
+                        | GoalAction::Evaluate
+                        | GoalAction::ReplaceUnit
+                        | GoalAction::Suits
+                        | GoalAction::UnloadSetTransport
+                        | GoalAction::UnloadCanUnload
+                        | GoalAction::UnloadForgetTransport
+                        | GoalAction::UnloadSetDestination
+                        | GoalAction::UnloadFields
+                ) =>
+            {
+                return Dispatch::Unload(u);
+            }
+            (
+                crate::units::load::GOAL_LOAD_TRANSPORT | crate::units::load::GOAL_LOAD_GARRISON,
+                BodySnapshot::Load(l),
+            ) => {
+                if let Some(read) = crate::units::load::ManifestRead::for_action(action) {
+                    return Dispatch::Manifest(read, l);
+                }
+            }
+            (crate::units::rust_goal::GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
+                if let Some(read) = search.prepare(action) {
+                    return Dispatch::Explore(read);
+                }
+            }
+            _ => {}
+        }
+        Dispatch::Kind(record.kind)
+    }
+}
+
+/// Keep the saved goal identity even when its generation has expired. Callers
+/// take only owned condition fields or a prepared operation out of the borrow.
+pub(super) struct GoalLink<'w> {
+    pub handle: u64,
+    pub record: Option<&'w crate::world::Goal>,
+}
+
+impl<'w> GoalLink<'w> {
+    pub(super) fn read(world: &'w World, id: Option<crate::ids::GoalId>) -> Self {
+        Self { handle: id.map_or(0, crate::ids::GoalId::to_raw), record: id.and_then(|id| world.goals().get(id)) }
+    }
+
+    pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
+        GoalCall::from_record(self.handle, action, self.record)
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn current_goal_call(self, action: GoalAction) -> GoalCall {
+        let goal = self.key.and_then(|id| self.world.units().get(id)).and_then(|unit| unit.complex.mGoalState);
+        GoalLink::read(self.world, goal).prepare(action)
+    }
+}
+
+/// A single operation resolved alongside its owner's goal link. Consume it
+/// immediately after releasing the world, before any intervening host call.
+pub(super) struct GoalCall {
+    goal: u64,
+    action: GoalAction,
+    dispatch: Dispatch,
+}
+
+impl GoalCall {
+    pub(super) fn from_record(goal: u64, action: GoalAction, record: Option<&crate::world::Goal>) -> Self {
+        Self { goal, action, dispatch: resolve_dispatch(record, action) }
+    }
+
+    pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
+        let Some(op) = registered() else { return 0 };
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        self.run(targets, &mut EeUnitsGoalIo::default(), &host)
+    }
+
+    fn run(self, targets: (u64, u64), io: &mut EeUnitsGoalIo, host: &EeUnitsGoalHost) -> i64 {
+        use crate::units::rust_goal::{run_goal, OpHost};
+        match self.dispatch {
+            Dispatch::Kind(kind) => run_goal((self.action, kind), self.goal, targets, io, host),
+            Dispatch::Archive(kind, base) => {
+                crate::units::rust_goal::run_record((self.action, kind), self.goal, targets, io, host, base)
+            }
+            Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut OpHost(host)),
+            Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut OpHost(host)),
+            Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut OpHost(host)),
+            Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut OpHost(host)),
+            Dispatch::Unload(u) => u.run(self.action, self.goal, targets, io, &mut OpHost(host)),
+            Dispatch::Explore(read) => read.run(targets, io, &mut OpHost(host)),
+            Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
+            Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
+        }
+    }
+}
+
+/// Resolve the goal number and the operation against the same generation.
+/// A capture writes the number even if no host can answer the operation.
+fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+    let order = if crate::ids::GoalId::from_raw(goal).is_some() { GoalOrder::read(goal) } else { GoalOrder::default() };
+    let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
+    (kind, id, GoalCall { goal, action, dispatch: order.dispatch(action) })
+}
+
+#[cfg(not(test))]
+pub(super) fn capture_location(goal: u64) -> (u8, u32, [f32; 3]) {
+    let (kind, id, call) = prepare_call(goal, GoalAction::Location);
+    (kind, id, call.location())
+}
+
+#[cfg(not(test))]
+impl GoalCall {
+    pub(super) fn location(self) -> [f32; 3] {
+        debug_assert!(self.action == GoalAction::Location);
+        let mut io = EeUnitsGoalIo::default();
+        if let Some(op) = registered() {
+            let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+            self.run((0, 0), &mut io, &host);
+        }
+        [io.f[0], io.f[1], io.f[2]]
+    }
+}
+
+fn dispatch_goal(
+    action: GoalAction,
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+    context: EeUnitsGoalContext,
+) -> i64 {
+    let Some(op) = registered() else { return 0 };
+    let host = EeUnitsGoalHost { context, op };
+    let (_, _, call) = prepare_call(goal, action);
+    call.run(targets, io, &host)
 }
 
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
-pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
+pub fn invoke(goal: u64, action: GoalAction, targets: (u64, u64)) -> i64 {
     let mut local = EeUnitsGoalIo::default();
     invoke_io(goal, action, targets, &mut local)
 }
 
-/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo` (clearing any raw list
-/// pointer so safe callers cannot supply an invalid pointer).
-pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
-    io.list = std::ptr::null();
-    io.list_len = 0;
-    dispatch_goal(action, goal, targets, io, std::ptr::null_mut())
+/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo`.
+pub(crate) fn invoke_io(goal: u64, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
+    io.list.clear();
+    dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
-/// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
-pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
-    let mut io = EeUnitsGoalIo { list: list.as_ptr(), list_len: list.len(), ..Default::default() };
-    dispatch_goal(action, goal, targets, &mut io, std::ptr::null_mut())
+pub(super) fn detach(goal: u64) -> Option<crate::world::GoalKind> {
+    match GoalUpdate::Detach.apply(goal) {
+        GoalEffect::Detached(state) => Some(state),
+        GoalEffect::Done => None,
+        _ => unreachable!("state removal cannot dispatch another destructor"),
+    }
 }
 
-/// Deletes `goal` safely: runs its kind's destroy, then removes it from the `Goals` arena.
+/// A detached reference owner stays alive until its callbacks return. Empty
+/// non-combat goals have no reference to release. Combat destructors can
+/// inspect live state, even when their specific body has not been installed.
+pub(super) fn retire_in(goals: &mut Goals, goal: u64) -> GoalEffect {
+    use crate::units::{
+        build::GOAL_BUILD_REPAIR,
+        load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
+        rust_goal::{GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
+    };
+    use crate::world::GoalKind;
+    let Some(record) = goals.get_raw_mut(goal) else {
+        return GoalEffect::Done;
+    };
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION | GOAL_EXPLORE, _)
+        | (
+            GOAL_BUILD_REPAIR
+            | GOAL_LOAD_GARRISON
+            | GOAL_LOAD_TRANSPORT
+            | GOAL_UNLOAD_TRANSPORT
+            | GOAL_CAST_CALAMITY
+            | GOAL_GATHER
+            | GOAL_PATROL,
+            GoalKind::Empty,
+        ) => {
+            goals.remove_raw(goal);
+            GoalEffect::Done
+        }
+        (GOAL_BUILD_REPAIR, GoalKind::Build(_))
+        | (GOAL_LOAD_GARRISON | GOAL_LOAD_TRANSPORT, GoalKind::Load(_))
+        | (GOAL_UNLOAD_TRANSPORT, GoalKind::Unload(_))
+        | (GOAL_CAST_CALAMITY, GoalKind::Calamity(_))
+        | (GOAL_GATHER, GoalKind::Gather(_))
+        | (GOAL_PATROL, GoalKind::Patrol(_)) => GoalEffect::Detached(std::mem::take(&mut record.state)),
+        (kind, _) => GoalEffect::Destroy(kind),
+    }
+}
+
+/// The owner never holds the arena during a reference release. A callback
+/// can inspect the base or delete and recycle its slot before deallocation.
 pub(crate) fn delete_goal(goal: u64) {
+    use crate::units::rust_goal::{run_goal, OpHost};
+    use crate::world::GoalKind;
     if goal == 0 {
         return;
     }
-    invoke(goal, EE_UNITS_GOAL_DESTROY, (0, 0));
+    let Some(op) = registered() else {
+        return dealloc(goal);
+    };
+    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+    match GoalUpdate::Delete.apply(goal) {
+        GoalEffect::Done => return,
+        GoalEffect::Detached(state) => {
+            let mut h = OpHost(&host);
+            match state {
+                GoalKind::Build(b) => crate::units::build::release(b, &mut h),
+                GoalKind::Gather(g) => crate::units::gather::release(g, &mut h),
+                GoalKind::Load(l) => crate::units::load::release(&l, &mut h),
+                GoalKind::Unload(u) => crate::units::unload::release(u, &mut h),
+                GoalKind::Calamity(c) => crate::units::calamity::release(c, &mut h),
+                GoalKind::Patrol(p) => crate::units::patrol::release(p, &mut h),
+                _ => unreachable!("only detached reference owners enter release"),
+            }
+        }
+        GoalEffect::Destroy(kind) => {
+            run_goal((GoalAction::Destroy, kind), goal, (0, 0), &mut EeUnitsGoalIo::default(), &host);
+        }
+        _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
+    }
     dealloc(goal);
 }
 
-/// One body of the goal `goal` with the registered host and no file or text context (0 when no host is
-/// registered).
-///
-/// # Safety
-/// `goal` is a live goal's handle, `io` null or a valid block.
-pub fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    let mut local = EeUnitsGoalIo::default();
-    let io = if io.is_null() { &mut local as *mut EeUnitsGoalIo } else { io };
-    dispatch_goal(op, goal, (a, b), io, std::ptr::null_mut())
+/// Only orders with no external references can be copied directly during
+/// allocation. Exploration starts a fresh search, whereas movement preserves
+/// all location flags (including formation and automatic waypoint).
+fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
+    use crate::world::GoalKind;
+    match (record.kind, &record.state) {
+        (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
+        (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
+        (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
+            Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
+        }
+        _ => None,
+    }
 }
 
-/// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the
+/// Clone a goal with its original construction argument. Release the read
+/// of the base fields before any constructor invokes its host.
+pub fn clone_goal(goal: u64) -> u64 {
+    clone_order(goal, false)
+}
+
+/// The unit host historically dispatched kind zero and a false argument
+/// for missing goal handles, unlike the queue's clone which returns zero.
+pub(super) fn clone_unit_order(goal: u64) -> u64 {
+    clone_order(goal, true)
+}
+
+fn clone_order(goal: u64, dispatch_missing: bool) -> u64 {
+    let Some(op) = registered() else { return 0 };
+    let mut deferred = None;
+    let allocated = allocate(|world| {
+        let record = world.goals().get_raw(goal)?;
+        if let Some(seed) = copy_seed(record) {
+            return Some((seed, record.b1c, ()));
+        }
+        // Referenced bodies need the host. Prepare the original state now,
+        // but create the new goal only after releasing the world.
+        deferred = Some((GoalCall::from_record(goal, GoalAction::Clone, Some(record)), record.b1c));
+        None
+    });
+    if let Some((copy, ())) = allocated {
+        return copy;
+    }
+    let (call, arg) = match deferred {
+        Some(value) => value,
+        None if dispatch_missing => (GoalCall::from_record(goal, GoalAction::Clone, None), false),
+        None => return 0,
+    };
+    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+    call.run((0, u64::from(arg)), &mut EeUnitsGoalIo::default(), &host) as u64
+}
+
+pub use crate::units::gather::gather_units;
+
+/// One body (`GoalAction`) of `goal` with the registered host over `context` (a file body's context: the
 /// goal queue's record loads and saves, goals.rs): its result.
-///
-/// # Safety
-/// `goal` is a live goal object; `context` is what the registered host's cases for `op` read.
-pub(crate) fn call_in(op: i32, goal: u64, a: u64, b: u64, context: *mut c_void) -> i64 {
+pub(crate) fn call_in(op: GoalAction, goal: u64, a: u64, b: u64, context: EeUnitsGoalContext) -> i64 {
     let mut io = EeUnitsGoalIo::default();
     dispatch_goal(op, goal, (a, b), &mut io, context)
 }
@@ -579,48 +742,18 @@ pub fn dealloc_in(w: &mut World, goal: u64) {
 /// Frees the goal object `goal` without its destroy.
 pub fn dealloc(goal: u64) {
     if goal != 0 {
-        with_goals_mut(|g| g.remove_raw(goal));
+        GoalUpdate::FreeSlot.apply(goal);
     }
 }
 
-/// `new EEUnitGoal(inKind, inArg)` (`EEUnitGoal::Make`): see [`goal_new`].
-pub fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
-    goal_new(kind, arg) as usize as *mut EeUnitsGoalBase
-}
-
-/// `EEUnitGoal::CreateGoal`'s id hand-back: the counter one lower (a loaded goal's id is its record's).
-pub fn ee_units_goal_counter_back() -> u32 {
-    with_goals_mut(Goals::counter_back)
-}
-
-/// `sGoalCounter` (the player's save).
-pub fn ee_units_goal_counter() -> u32 {
-    with_goals(Goals::counter)
-}
-
-/// `sGoalCounter = value` (the player's load).
-pub fn ee_units_goal_counter_set(value: u32) {
-    with_goals_mut(|g| g.set_counter(value));
-}
-
-/// Removes a goal object from the arena without its destroy.
-pub fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
-    dealloc(goal as usize as u64)
+#[cfg(test)]
+pub(super) fn ee_units_goal_counter() -> u32 {
+    crate::world::game_hooks::with_world(World::goal_counter)
 }
 
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
 pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(op);
-}
-
-/// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host (the goal's accessors and virtuals that write no
-/// file or text): its result.
-///
-/// # Safety
-/// `goal` is a live goal object, `io` null or a valid block.
-pub fn ee_units_goal_call(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    // SAFETY: the caller's contract
-    call(op, goal as usize as u64, a, b, io)
+    let _ = REGISTERED.set(op);
 }
 
 #[cfg(test)]
@@ -653,55 +786,291 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_action_keeps_its_generation_and_never_dispatches_to_a_replacement() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mGoalState = Some(id);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
+        world.goals_mut().remove(id);
+        let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
+        assert_ne!(other, id);
+        assert_eq!(call.goal, id.to_raw());
+        let stale = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Step);
+        assert_eq!(stale.goal, id.to_raw());
+        assert!(matches!(stale.dispatch, Dispatch::Kind(0)));
+        world.units_mut().remove(key);
+        let missing = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::FaceYaw);
+        assert_eq!(missing.goal, 0);
+        assert!(matches!(missing.dispatch, Dispatch::Kind(0)));
+    }
+
+    #[test]
+    fn current_goal_is_stamped_by_live_generation_only() {
+        let mut world = World::new();
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mGoalState = Some(goal);
+        let (_, handle) = world.units_mut().insert(unit, false);
+        world.goals_mut().get_mut(goal).unwrap().start_time = 42;
+        start_current(&mut world, handle);
+        assert_eq!(goal_start_time_in(&world, goal.to_raw()), 0);
+        world.goals_mut().remove(goal);
+        let other = world.goals_mut().alloc(GOAL_LOCATION, false, 321);
+        world.goals_mut().get_mut(other).unwrap().start_time = 17;
+        start_current(&mut world, handle);
+        assert_eq!(goal_start_time_in(&world, other.to_raw()), 17);
+    }
+
+    #[test]
+    fn attack_restart_only_resets_sidestep_at_zero_with_host() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 22).to_raw();
+        goals.set_kind_state(
+            goal,
+            GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                sidestep: 5,
+                target: 44,
+                ..Default::default()
+            }),
+        );
+        for (attempts, host, expected) in [(2, true, 5), (0, false, 5), (0, true, 0)] {
+            update_attempts(&mut goals, goal, attempts, Some(8), host);
+            let g = goals.get_raw(goal).unwrap();
+            let GoalKind::AttackUnit(a) = &g.state else { panic!() };
+            assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
+        }
+    }
+
+    #[test]
+    fn standalone_destroy_detaches_unload_and_keeps_its_base_until_free() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let id = goals.alloc(crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, false, 22);
+        goals.set_kind_state(id.to_raw(), GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(
+            GoalUpdate::Detach.apply_in(&mut goals, id.to_raw()),
+            GoalEffect::Detached(GoalKind::Unload(_))
+        ));
+        let record = goals.get(id).unwrap();
+        assert!(matches!(&record.state, GoalKind::Empty));
+        assert_eq!(record.creation_time, 22);
+        goals.set_kind_state(id.to_raw(), GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(
+            GoalUpdate::Delete.apply_in(&mut goals, id.to_raw()),
+            GoalEffect::Detached(GoalKind::Unload(_))
+        ));
+        GoalUpdate::FreeSlot.apply_in(&mut goals, id.to_raw());
+        assert!(goals.get(id).is_none());
+    }
+
+    #[test]
+    fn location_clone_preserves_flags_but_gets_a_new_base() {
+        use crate::world::GoalKind;
+        let mut world = World::new();
+        let state = crate::units::location::EeUnitsLocationGoal {
+            group_movement: true,
+            group_path_state: 9,
+            auto_waypoint: true,
+            ..Default::default()
+        };
+        let source = GoalSeed::Location(state).insert_in(&mut world, true, true).unwrap();
+        let original = world.goals_mut().get_raw_mut(source).unwrap();
+        original.path_attempts = 77;
+        let seed = copy_seed(original).unwrap();
+        let arg = original.b1c;
+        let copy = seed.insert_in(&mut world, arg, true).unwrap();
+        let copied = world.goals().get_raw(copy).unwrap();
+        assert_ne!(copied.id, world.goals().get_raw(source).unwrap().id);
+        assert_eq!((copied.b1c, copied.path_attempts), (true, 0));
+        assert!(matches!(&copied.state,GoalKind::Location(l) if *l==state));
+    }
+
+    #[test]
+    fn restarting_keeps_the_kind_and_updates_only_the_live_goal() {
+        let mut world = World::new();
+        let goal = goal_new_in(&mut world, GOAL_GATHER, true, 123);
+        update_attempts(world.goals_mut(), goal, 2, Some(71), true);
+        update_attempts(world.goals_mut(), goal, -1, None, true);
+        let g = goal_base_in(&world, goal).unwrap();
+        assert_eq!((g.action, g.path_attempts, g.creation_time), (71, -1, 123));
+        dealloc_in(&mut world, goal);
+        let other = goal_new_in(&mut world, GOAL_LOCATION, false, 321);
+        update_attempts(world.goals_mut(), goal, 42, Some(87), true);
+        let g = goal_base_in(&world, other).unwrap();
+        assert_eq!((g.action, g.path_attempts), (ACTION_IDLE, 0));
+    }
+
+    #[test]
+    fn unload_step_refreshes_the_transport_after_reading_the_unit_command() {
+        use crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT;
+        let mut goals = Goals::new();
+        let id = goals.alloc(GOAL_UNLOAD_TRANSPORT, false, 0);
+        goals.set_kind_state(id.to_raw(), crate::world::GoalKind::Unload(crate::units::unload::EMPTY));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::UnloadFields), Dispatch::Unload(_)));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_UNLOAD_TRANSPORT)));
+        assert!(matches!(
+            resolve_dispatch(goals.get(id), GoalAction::Save),
+            Dispatch::Archive(GOAL_UNLOAD_TRANSPORT, _)
+        ));
+    }
+
+    #[test]
+    fn dispatch_uses_only_live_initialized_gather_state_before_callbacks() {
+        use crate::units::gather::{Gather, GatherRead};
+
+        let mut goals = Goals::new();
+        let id = goals.alloc(GOAL_GATHER, false, 0);
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Kind(GOAL_GATHER)));
+        goals.set_kind_state(id.to_raw(), crate::world::goal::GoalKind::Gather(Gather::empty()));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Gather(GatherRead::Work, _)));
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Step), Dispatch::Kind(GOAL_GATHER)));
+        let order = GoalOrder::read_in(&goals, id.to_raw());
+        let copy = GoalCall::from_record(id.to_raw(), GoalAction::Clone, goals.get(id));
+        goals.remove(id).unwrap();
+        let replacement = goals.alloc(GOAL_LOCATION, true, 0);
+        assert_eq!(order.base.unwrap().kind, GOAL_GATHER);
+        assert!(matches!(order.body, crate::units::rust_goal::BodySnapshot::Gather(_)));
+        assert!(matches!(copy.dispatch, Dispatch::Gather(GatherRead::Clone, _)));
+        assert!(GoalOrder::read_in(&goals, id.to_raw()).base.is_none());
+        assert!(GoalOrder::read_in(&goals, replacement.to_raw()).base.unwrap().b1c);
+        assert!(matches!(resolve_dispatch(goals.get(id), GoalAction::Work), Dispatch::Kind(0)));
+    }
+
+    #[test]
+    fn build_patrol_and_cast_reads_require_matching_live_records() {
+        use crate::units::{
+            build::{Build, BuildRead, GOAL_BUILD_REPAIR},
+            calamity::{CastRead, EMPTY},
+            patrol::{Patrol, PatrolRead},
+            rust_goal::{GOAL_CAST_CALAMITY, GOAL_PATROL},
+        };
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let build = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
+        assert!(matches!(
+            resolve_dispatch(goals.get(build), GoalAction::BuildFields),
+            Dispatch::Kind(GOAL_BUILD_REPAIR)
+        ));
+        goals.set_kind_state(build.to_raw(), GoalKind::Build(Build::empty()));
+        assert!(matches!(
+            resolve_dispatch(goals.get(build), GoalAction::BuildFields),
+            Dispatch::Build(BuildRead::BuildFields, _)
+        ));
+        assert!(matches!(resolve_dispatch(goals.get(build), GoalAction::Step), Dispatch::Kind(GOAL_BUILD_REPAIR)));
+        let route = goals.alloc(GOAL_PATROL, false, 0);
+        goals.set_kind_state(route.to_raw(), GoalKind::Patrol(Patrol::empty(123)));
+        let prepared = resolve_dispatch(goals.get(route), GoalAction::PatrolGroup);
+        goals.remove(route);
+        assert!(matches!(prepared,Dispatch::Patrol(PatrolRead::PatrolGroup,p) if p.group_handle()==123));
+        assert!(matches!(resolve_dispatch(goals.get(route), GoalAction::PatrolTarget), Dispatch::Kind(0)));
+        let cast = goals.alloc(GOAL_CAST_CALAMITY, false, 0);
+        goals.set_kind_state(cast.to_raw(), GoalKind::Calamity(EMPTY));
+        assert!(matches!(
+            resolve_dispatch(goals.get(cast), GoalAction::CalamityFields),
+            Dispatch::Calamity(CastRead::CalamityFields, _)
+        ));
+        assert!(matches!(
+            resolve_dispatch(goals.get(cast), GoalAction::Load),
+            Dispatch::Archive(GOAL_CAST_CALAMITY, _)
+        ));
+    }
+
+    #[test]
+    fn location_dispatch_reads_the_point_but_leaves_codec_lookups_live() {
+        use crate::units::location::{EeUnitsLocationGoal, LocationRead};
+
+        let mut goals = Goals::new();
+        let id = goals.alloc(GOAL_LOCATION, true, 0);
+        let location = EeUnitsLocationGoal { location: [2.0, 3.0, 4.0], ..Default::default() };
+        goals.set_kind_state(id.to_raw(), crate::world::GoalKind::Location(location));
+        assert!(matches!(
+            resolve_dispatch(goals.get(id), GoalAction::Destination),
+            Dispatch::Location(LocationRead::Destination, point) if point == location
+        ));
+        let heal = goals.alloc(crate::units::rust_goal::GOAL_HEAL_UNIT, true, 0);
+        for action in [GoalAction::Save, GoalAction::Load] {
+            let Dispatch::Archive(GOAL_LOCATION, base) = resolve_dispatch(goals.get(id), action) else { panic!() };
+            assert_eq!(base.id, goals.get(id).unwrap().id);
+            assert!(base.b1c);
+            assert!(matches!(
+                resolve_dispatch(goals.get(heal), action),
+                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+            ));
+        }
+    }
+
+    #[test]
+    fn retiring_a_move_discards_the_slot_but_a_reference_owner_keeps_its_base() {
+        use crate::world::GoalKind;
+        let mut goals = Goals::new();
+        let movement = goals.alloc(GOAL_LOCATION, false, 0);
+        assert!(matches!(retire_in(&mut goals, movement.to_raw()), GoalEffect::Done));
+        assert!(goals.get(movement).is_none());
+        let empty = goals.alloc(GOAL_GATHER, true, 0);
+        assert!(matches!(GoalUpdate::Delete.apply_in(&mut goals, empty.to_raw()), GoalEffect::Done));
+        assert!(goals.get(empty).is_none());
+        let gather = goals.alloc(GOAL_GATHER, true, 0);
+        goals.set_kind_state(gather.to_raw(), GoalKind::Gather(crate::units::gather::Gather::empty()));
+        assert!(matches!(retire_in(&mut goals, gather.to_raw()), GoalEffect::Detached(GoalKind::Gather(_))));
+        let record = goals.get(gather).unwrap();
+        assert!(record.b1c && matches!(record.state, GoalKind::Empty));
+        goals.remove(gather);
+        let replacement = goals.alloc(2, false, 0);
+        assert!(matches!(retire_in(&mut goals, gather.to_raw()), GoalEffect::Done));
+        assert!(matches!(retire_in(&mut goals, replacement.to_raw()), GoalEffect::Destroy(2)));
+        assert!(goals.get(replacement).is_some());
+    }
+
+    #[test]
     fn a_new_goal_is_active_idle_and_numbered() {
-        TEST_TIME.with(|t| t.set(1234));
-        let first = goal_new(9, true);
+        let first = crate::world::game_hooks::with_world_mut(|world| goal_new_in(world, 9, true, 1234));
         let second = goal_new(1, false);
         let (f, s) = (goal_base(first).unwrap(), goal_base(second).unwrap());
         assert!(
             f.is_active && f.b1c && !f.b1d && f.kind == 9 && f.action == ACTION_IDLE as u32 && f.path_attempts == 0
         );
         assert_eq!(f.creation_time, 1234);
+        assert_eq!(s.creation_time, 0, "no physics clock installed");
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == 1);
-        // (the one test that makes goals: the counter is the process's)
         assert_eq!(ee_units_goal_counter(), s.id);
-        assert_eq!(ee_units_goal_counter_back(), f.id);
-        ee_units_goal_counter_set(s.id);
+        assert_eq!(with_goals_mut(Goals::counter_back), f.id);
+        with_goals_mut(|goals| goals.set_counter(s.id));
         dealloc(first);
         dealloc(second);
-        the_base_operations_are_answered_and_the_rest_forwarded();
     }
 
-    unsafe extern "C" fn inner_op(context: *mut c_void, op: i32, a: u64, _b: u64, _io: *mut EeUnitsGoalIo) -> i64 {
-        // SAFETY: the test's counter
-        unsafe { *(context as *mut i64) += 1 };
-        i64::from(op) * 1000 + a as i64
+    fn inner_op(service: crate::units::rust_goal::GoalService<'_>) -> i64 {
+        match service {
+            crate::units::rust_goal::GoalService::RandomContinent => 3042,
+            _ => panic!("unexpected game request: {service:?}"),
+        }
     }
-
+    #[test]
     fn the_base_operations_are_answered_and_the_rest_forwarded() {
         let goal = goal_new(1, true);
-        let mut calls = 0i64;
-        let inner = EeUnitsGoalHost { context: &mut calls as *mut i64 as *mut c_void, op: inner_op };
-        let ctx = &inner as *const EeUnitsGoalHost as *mut c_void;
+        let inner = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: inner_op };
         let mut io = EeUnitsGoalIo::default();
-        // SAFETY: the goal and table just made
-        unsafe {
-            assert_eq!(base_host_op(ctx, EE_UNITS_GOAL_HOST_GOAL_ARG, goal, 0, &mut io), 1);
-            io.i[0] = 0;
-            base_host_op(ctx, EE_UNITS_GOAL_HOST_SET_ACTIVE, goal, 0, &mut io);
-            assert!(!goal_base(goal).unwrap().is_active);
-            io.i[..6].copy_from_slice(&[7, 0, 99, 1, 5, 6]);
-            base_host_op(ctx, EE_UNITS_GOAL_HOST_BASE_FIELDS, goal, 1, &mut io);
-            let g = goal_base(goal).unwrap();
-            assert_eq!((g.action, g.b1c, g.id, g.b1d, g.start_time, g.creation_time), (7, false, 99, true, 5, 6));
-            io = EeUnitsGoalIo::default();
-            base_host_op(ctx, EE_UNITS_GOAL_HOST_BASE_FIELDS, goal, 0, &mut io);
-            assert_eq!(&io.i[..6], &[7, 0, 99, 1, 5, 6]);
-            assert_eq!(base_host_op(ctx, 3, 42, 0, &mut io), 3042);
-        }
+        use super::super::rust_goal::{GoalBase, GoalUpdate, OpHost};
+        let host = OpHost(&inner);
+        assert!(goal_b1c(goal));
+        let fields = GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6 };
+        GoalUpdate::Active(false).apply(goal);
+        GoalUpdate::Restore(fields).apply(goal);
+        assert!(!goal_base(goal).unwrap().is_active);
+        assert_eq!(host.base_fields(goal), fields);
+        let mut split = crate::units::goal_split::FfiSplit(&inner);
+        assert_eq!(
+            crate::units::goal_split::GoalSplitHost::raw(&mut split, GoalOp::RandomContinent, 0, 0, &mut io),
+            3042
+        );
+        inner.append("goal dump");
         dealloc(goal);
-        assert_eq!(calls, 1);
+        assert_eq!(inner.context.dump.into_inner(), "goal dump");
     }
 
     /// A file of a byte buffer: each call logged, reads from the front, writes appended.
@@ -773,43 +1142,46 @@ mod tests {
         }
     }
 
-    fn io2(kind: i64, value: i64) -> EeUnitsGoalIo {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = kind;
-        io.i[1] = value;
-        io
-    }
-
     #[test]
-    fn the_file_calls_go_by_kind_and_store_the_read_value() {
+    fn combat_fields_retain_wire_width_and_failed_read_values() {
+        use crate::combat::goal_objects::{load_point, save_point};
         let mut f = TestFile::default();
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_FILE_OPEN, &mut io2(0, 0)), 1);
-        for (kind, value) in [(0, -1), (1, -2), (3, i64::from(1.5f32.to_bits())), (2, 7)] {
-            assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_WRITE, &mut io2(kind, value)), 0);
-        }
-        assert_eq!(f.log, ["open", "w u32 4294967295", "w i32 -2", "w f32 1.5", "w bool true"]);
-        // reads: a u32 zero-extended, an i32 sign-extended, a float as its bits, a bool as 0 or 1
+        assert_eq!(f.write_u32(u32::MAX), 0);
+        assert_eq!(f.write_i32(-2), 0);
+        assert_eq!(save_point(&mut f, [1.5f32, 2.5, -3.0].map(f32::to_bits)), 0);
+        assert_eq!(f.write_bool(true), 0);
+        assert_eq!(
+            f.log,
+            [
+                "w u32 4294967295",
+                "w i32 -2",
+                "open",
+                "w f32 1.5",
+                "open",
+                "w f32 2.5",
+                "open",
+                "w f32 -3",
+                "w bool true"
+            ]
+        );
         f.data = [0xffu8, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff].to_vec();
-        f.data.extend_from_slice(&2.5f32.to_le_bytes());
+        let mut raw = 0;
+        assert_eq!(f.read_u32(&mut raw), 0);
+        assert_eq!(raw, u32::MAX);
+        let mut signed = 0;
+        assert_eq!(f.read_i32(&mut signed), 0);
+        assert_eq!(signed, -2);
         f.data.push(3);
-        let mut io = io2(0, 9);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0);
-        assert_eq!(io.i[1], 0xffff_ffff);
-        let mut io = io2(1, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], -2);
-        let mut io = io2(3, 9);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], i64::from(2.5f32.to_bits()));
-        let mut io = io2(2, 0);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
-        // a short read keeps the old value and passes the status on
-        let mut io = io2(1, -7);
-        assert_eq!(file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io), 0x12);
-        assert_eq!(io.i[1], -7);
-        let mut io = io2(2, 5);
-        file_call(&mut f, EE_UNITS_GOAL_HOST_READ, &mut io);
-        assert_eq!(io.i[1], 1);
+        let mut flag = false;
+        assert_eq!(f.read_bool(&mut flag), 0);
+        assert!(flag);
+        assert_eq!(f.read_bool(&mut flag), 0x12);
+        assert!(flag);
+        assert_eq!(f.read_i32(&mut signed), 0x12);
+        assert_eq!(signed, -2);
+        let mut point = [0, 1, 2];
+        f.data.extend_from_slice(&2.5f32.to_le_bytes());
+        assert_eq!(load_point(&mut f, &mut point), 0x12);
+        assert_eq!(point, [2.5f32.to_bits(), 1, 2]);
     }
 }

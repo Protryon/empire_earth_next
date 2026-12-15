@@ -12,11 +12,13 @@
 
 use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{detach, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
+use std::sync::Arc;
 
 /// `kActionFindUnexploredArea`; the triggers the goal answers
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
@@ -32,7 +34,9 @@ const GROUP_LARGE: i64 = 5;
 /// One explore goal's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Explore {
-    bad: SparseArray,
+    /// Searching mutates a private copy only if another order snapshot
+    /// still holds the rejected destinations from before the callback.
+    bad: Arc<SparseArray>,
     x: i32,
     y: i32,
     radius: u32,
@@ -40,20 +44,39 @@ pub struct Explore {
     no_nonvisible: bool,
 }
 
-/// A copy of the goal's state (no lock held across a host call).
+impl Explore {
+    pub(super) fn tile(&self) -> (i32, i32) {
+        (self.x, self.y)
+    }
+}
+
 fn get(goal: u64) -> Explore {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Explore(e)) => e.clone(),
+    match GoalOrder::read(goal).body {
+        crate::units::rust_goal::BodySnapshot::Explore(search) => search,
         _ => Explore::default(),
-    })
+    }
 }
 
 fn put(goal: u64, state: Explore) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Explore(state)));
+    GoalUpdate::Explore { state, reset_attempts: false }.apply(goal);
+}
+
+pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
+    if let Some(GoalKind::Explore(e)) = goals.kind_state_mut(goal) {
+        (e.x, e.y) = (x, y);
+    } else {
+        goals.set_kind_state(goal, GoalKind::Explore(Explore { x, y, ..Default::default() }));
+    }
 }
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    /// Publish the new search state and reset path attempts before the next action.
+    fn finish_search(&mut self, goal: u64, state: Explore) {
+        put(goal, state);
+        self.reset_path_attempts(goal);
+    }
+
     /// the unit's player's `IsHuman()`, `mSeesAll`
     fn player_human(&mut self, unit: u64) -> bool;
     fn player_sees_all(&mut self, unit: u64) -> bool;
@@ -99,13 +122,12 @@ pub fn create(goal: u64) {
 }
 
 pub fn destroy(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+    detach(goal);
 }
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    let e = get(goal);
-    (e.x, e.y)
+    get(goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -146,7 +168,7 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             }
         }
         if (cx, cy) != (e.x, e.y) {
-            e.bad.insert(point(e.x, e.y));
+            Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
         let maximum = widest(unit, host);
         let sight = lrintf(host.line_of_sight(unit)) as u32;
@@ -166,13 +188,13 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
                     continue;
                 }
                 if !host.can_stand(unit, tx, ty) {
-                    e.bad.insert(point(tx, ty));
+                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
                 if !host.path_reachable(unit, (cx, cy), (tx, ty))
                     && host.path_area_id(tx, ty) != host.path_area_id(cx, cy)
                 {
-                    e.bad.insert(point(tx, ty));
+                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
                 found = true;
@@ -220,41 +242,97 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
         e.no_nonvisible = owns;
     }
     find_next_tile(&mut e, unit, host);
-    put(goal, e);
-    host.reset_path_attempts(goal);
+    host.finish_search(goal, e);
 }
 
-/// `EvaluateCondition`: no unexplored areas left (never), searching (while the radius is not 0); the others the
-/// base goal's.
-pub fn evaluate(goal: u64, event: i64) -> bool {
+pub(super) enum ExploreRead {
+    Checksum(i64),
+    Dump(Explore),
+    Evaluate(bool),
+    Tile(i32, i32),
+    Location { tile: (i32, i32), tell_group: bool },
+}
+
+impl Explore {
+    fn checksum(&self) -> i64 {
+        let sum = (self.bad.size() as u32)
+            .wrapping_add(self.x as u32)
+            .wrapping_add(self.y as u32)
+            .wrapping_add(self.radius)
+            .wrapping_add(u32::from(self.no_unexplored))
+            .wrapping_add(u32::from(self.no_nonvisible));
+        i64::from(sum as i32)
+    }
+
+    pub(super) fn prepare(self, op: GoalAction) -> Option<ExploreRead> {
+        Some(match op {
+            GoalAction::Checksum => ExploreRead::Checksum(self.checksum()),
+            GoalAction::Dump => ExploreRead::Dump(self),
+            GoalAction::Evaluate => ExploreRead::Evaluate(self.radius != 0),
+            GoalAction::ExploreTile => ExploreRead::Tile(self.x, self.y),
+            GoalAction::Location | GoalAction::Destination => {
+                ExploreRead::Location { tile: self.tile(), tell_group: op == GoalAction::Destination }
+            }
+            _ => return None,
+        })
+    }
+
+    fn dump(&self, host: &mut dyn ExploreHost) {
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Bad Tile Array Size {}\n", self.bad.size()));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location X: {}\n", self.x));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location Y: {}\n", self.y));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Search Radius {}\n", self.radius as i32));
+        host.append(&format!(
+            "OUT OF SYNCH DUMP:  EEUGExplore No UnExplored Areas flag {}\n",
+            i32::from(self.no_unexplored)
+        ));
+        host.append(&format!(
+            "OUT OF SYNCH DUMP:  EEUGExplore No NonVisible Areas flag {}\n",
+            i32::from(self.no_nonvisible)
+        ));
+    }
+}
+
+fn condition(searching: bool, event: i64) -> bool {
     match event {
         TRIGGER_NO_UNEXPLORED_AREAS_LEFT => false,
-        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => get(goal).radius != 0,
+        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => searching,
         _ => base_condition(event),
     }
 }
 
-/// The checksum (the original adds no base goal's): the bad tiles' count, the tile, the radius, the flags.
-pub fn checksum(goal: u64) -> i64 {
-    let e = get(goal);
-    let sum = (e.bad.size() as u32)
-        .wrapping_add(e.x as u32)
-        .wrapping_add(e.y as u32)
-        .wrapping_add(e.radius)
-        .wrapping_add(u32::from(e.no_unexplored))
-        .wrapping_add(u32::from(e.no_nonvisible));
-    i64::from(sum as i32)
+impl ExploreRead {
+    pub(super) fn run(self, (unit, event): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
+        match self {
+            Self::Checksum(n) => return n,
+            Self::Dump(search) => search.dump(host),
+            Self::Evaluate(searching) => return i64::from(condition(searching, event as i64)),
+            Self::Tile(x, y) => {
+                io.i[0] = x.into();
+                io.i[1] = y.into();
+            }
+            Self::Location { tile: (x, y), tell_group } => {
+                let p = host.tile_location(x.into(), y.into());
+                io.f[..3].copy_from_slice(&p);
+                if tell_group {
+                    host.tell_group(unit, p)
+                }
+            }
+        }
+        0
+    }
 }
 
-/// The out-of-synch dump.
+pub fn evaluate(goal: u64, event: i64) -> bool {
+    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && get(goal).radius != 0, event)
+}
+
+pub fn checksum(goal: u64) -> i64 {
+    get(goal).checksum()
+}
+
 pub fn dump(goal: u64, host: &mut dyn ExploreHost) {
-    let e = get(goal);
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Bad Tile Array Size {}\n", e.bad.size()));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location X: {}\n", e.x));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location Y: {}\n", e.y));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Search Radius {}\n", e.radius as i32));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore No UnExplored Areas flag {}\n", i32::from(e.no_unexplored)));
-    host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore No NonVisible Areas flag {}\n", i32::from(e.no_nonvisible)));
+    get(goal).dump(host)
 }
 
 /// `U2DPoint<long>::Save`
@@ -284,9 +362,10 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let e = get(goal);
+    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = get(goal);
     let mut points = Vec::new();
-    e.bad.points(PointList::All(1), &mut points);
+    bad.points(PointList::All(1), &mut points);
+    drop(bad);
     let mut result = host.write_u32(points.len() as u32);
     for p in &points {
         if result != 0 {
@@ -295,13 +374,13 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
         result = save_point(p.x, p.y, host);
     }
     if result == 0 {
-        result = save_point(e.x, e.y, host);
+        result = save_point(x, y, host);
         if result == 0 {
-            result = host.write_bool(e.no_unexplored);
+            result = host.write_bool(no_unexplored);
             if result == 0 {
-                result = host.write_bool(e.no_nonvisible);
+                result = host.write_bool(no_nonvisible);
                 if result == 0 {
-                    result = host.write_u32(e.radius);
+                    result = host.write_u32(radius);
                 }
             }
         }
@@ -312,10 +391,13 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
 /// `Load`'s part after the base goal's: the bad tiles, the tile, the flags, the radius; the first failing status
 /// (a point is inserted even when its read failed, as the original did).
 pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let mut e = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) -> i32 {
     let mut count = 0u32;
     let mut result = host.read_u32(&mut count);
-    e.bad.clear();
+    e.bad = Arc::default();
     let (mut px, mut py) = (0i32, 0i32);
     for _ in 0..count {
         if result != 0 {
@@ -323,7 +405,7 @@ pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
             return result;
         }
         result = load_point(&mut px, &mut py, host);
-        e.bad.insert(point(px, py));
+        Arc::make_mut(&mut e.bad).insert(point(px, py));
     }
     if result == 0 {
         result = load_point(&mut e.x, &mut e.y, host);
@@ -341,43 +423,39 @@ pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
     result
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
     use crate::units::rust_goal::*;
     match op {
-        EE_UNITS_GOAL_NEW_EXPLORE => create(goal),
-        EE_UNITS_GOAL_DESTROY => destroy(goal),
-        EE_UNITS_GOAL_CLONE => {
+        GoalAction::NewExplore => create(goal),
+        GoalAction::Destroy => destroy(goal),
+        GoalAction::Clone => {
             let copy = host.new_goal(GOAL_EXPLORE, b != 0);
             create(copy);
             return copy as i64;
         }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => host.append("Exploring"),
-        EE_UNITS_GOAL_LOCATION | EE_UNITS_GOAL_DESTINATION => {
-            let (x, y) = tile(goal);
-            let p = host.tile_location(i64::from(x), i64::from(y));
-            io.f[..3].copy_from_slice(&p);
-            if op == EE_UNITS_GOAL_DESTINATION {
-                host.tell_group(a, p);
-            }
+        GoalAction::Checksum => return checksum(goal),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugText => host.append("Exploring"),
+        GoalAction::Location | GoalAction::Destination => {
+            return ExploreRead::Location { tile: tile(goal), tell_group: op == GoalAction::Destination }.run(
+                (a, b),
+                io,
+                host,
+            );
         }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_FIND_UNEXPLORED_AREA,
-        EE_UNITS_GOAL_START => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(evaluate(goal, b as i64)),
-        EE_UNITS_GOAL_EXPLORE_TILE => {
+        GoalAction::StartAction => return ACTION_FIND_UNEXPLORED_AREA,
+        GoalAction::Start => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Evaluate => return i64::from(evaluate(goal, b as i64)),
+        GoalAction::ExploreTile => {
             let (x, y) = tile(goal);
-            io.i[0] = i64::from(x);
-            io.i[1] = i64::from(y);
+            return ExploreRead::Tile(x, y).run((a, b), io, host);
         }
-        EE_UNITS_GOAL_EXPLORE_SET_TILE => {
-            let mut e = get(goal);
-            (e.x, e.y) = (io.i[0] as i32, io.i[1] as i32);
-            put(goal, e);
+        GoalAction::ExploreSetTile => {
+            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply(goal);
         }
         _ => {}
     }
@@ -665,12 +743,34 @@ mod tests {
     }
 
     #[test]
+    fn search_destinations_and_checksums_survive_releasing_the_goal_arena() {
+        let mut search = Explore { x: -12, y: 5, radius: 4, no_nonvisible: true, ..Default::default() };
+        Arc::make_mut(&mut search.bad).insert(point(1, 2));
+        let destination = search.clone().prepare(GoalAction::Destination).unwrap();
+        let checksum = search.clone().prepare(GoalAction::Checksum).unwrap();
+        let evaluate = search.clone().prepare(GoalAction::Evaluate).unwrap();
+        assert!(search.clone().prepare(GoalAction::Step).is_none());
+        let saved = search.clone();
+        assert!(Arc::ptr_eq(&saved.bad, &search.bad));
+        Arc::make_mut(&mut search.bad).insert(point(8, 9));
+        assert!(!saved.bad.contains(point(8, 9)));
+        drop(search);
+        let mut world = World::default();
+        let mut io = EeUnitsGoalIo::default();
+        destination.run((12, 0), &mut io, &mut world);
+        assert_eq!(io.f[..3], [-12.0, 5.0, 1.0]);
+        assert_eq!(world.log, ["tell [-12.0, 5.0, 1.0]"]);
+        assert_eq!(checksum.run((0, 0), &mut io, &mut world), -1);
+        assert_eq!(evaluate.run((0, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE as u64), &mut io, &mut world), 1);
+    }
+
+    #[test]
     fn save_load_checksum_texts() {
         let goal = 0xe0_0006u64;
         create(goal);
         let mut e = get(goal);
         for p in [(3, 4), (3, 5), (9, 1)] {
-            e.bad.insert(point(p.0, p.1));
+            Arc::make_mut(&mut e.bad).insert(point(p.0, p.1));
         }
         (e.x, e.y, e.radius, e.no_unexplored) = (11, -12, 5, true);
         put(goal, e);
@@ -705,20 +805,22 @@ mod tests {
         );
         let mut io = EeUnitsGoalIo::default();
         w.text.clear();
-        body(EE_UNITS_GOAL_DEBUG_TEXT, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugText, goal, 0, 0, &mut io, &mut w);
         assert_eq!(w.text, "Exploring");
-        body(EE_UNITS_GOAL_LOCATION, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::Location, goal, 0, 0, &mut io, &mut w);
         assert_eq!(io.f[..3], [11.0, -12.0, 1.0]);
-        body(EE_UNITS_GOAL_EXPLORE_TILE, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::ExploreTile, goal, 0, 0, &mut io, &mut w);
         assert_eq!(io.i[..2], [11, -12]);
         io.i[..2].copy_from_slice(&[4, 5]);
-        body(EE_UNITS_GOAL_EXPLORE_SET_TILE, other, 0, 0, &mut io, &mut w);
+        body(GoalAction::ExploreSetTile, other, 0, 0, &mut io, &mut w);
         assert_eq!(tile(other), (4, 5));
+        assert_eq!(get(other).bad, get(goal).bad);
+        assert_eq!(checksum(other), 3 + 4 + 5 + 5 + 1);
         // the copy starts afresh
-        let copy = body(EE_UNITS_GOAL_CLONE, goal, 0, 0, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, goal, 0, 0, &mut io, &mut w) as u64;
         assert_eq!(get(copy), Explore::default());
         w.log.clear();
-        body(EE_UNITS_GOAL_START, goal, 0x900, 0, &mut io, &mut w);
+        body(GoalAction::Start, goal, 0x900, 0, &mut io, &mut w);
         assert_eq!(w.log, ["start 900 11002"]);
         for g in [goal, other, third, copy] {
             destroy(g);

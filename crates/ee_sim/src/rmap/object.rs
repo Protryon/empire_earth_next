@@ -1,7 +1,7 @@
 //! The game's random map whole (world lane, round 1): the generator state (`EERandomMapData`, the Default generator
 //! PIMs' struct), the try (`EERandomMap`: its set-up, the generator's steps, the game's passes, the start location)
-//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The C++ keeps the generator list (its
-//! names are `UWideString`s the lobby reads) and answers the world's calls: one operation per C++ call
+//! and the retries of `EERandomMap::CreateRandomMap` are one Rust object. The UI owns the immutable generator
+//! list used by the lobby and the editor. The game answers the world's calls: one operation per C++ call
 //! ([`EeRmapCpp`], one-statement cases of `ee_rmap_cpp` / `ee_rmap_cpp_f` in `EERandomMap.cpp`).
 //!
 //! The state moved from the C++ struct field for field: the grids, the players, the teams, the lists a script builds,
@@ -15,16 +15,11 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
-use std::ffi::c_char;
-use std::sync::Mutex;
-
 use ee_base::plat_core::utf8;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::app::options_fields::EeAppOptionsFields;
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
@@ -43,9 +38,6 @@ use crate::rmap::rmv::{
 use crate::rmap::views;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
-use crate::world::heads::{GameOptionsHead, TerrainTableHead};
-use core::mem::offset_of;
-use ee_data::tables::EeDataTerrainFields;
 
 /// The world's calls (p: the C++ context, `EERMWorld`: the `EEMap`, the game's players and options; or the object a
 /// call names). Each is one statement of `ee_rmap_cpp` (`_f`: a float answer), see `EERandomMap.cpp`.
@@ -53,17 +45,15 @@ use ee_data::tables::EeDataTerrainFields;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeRmapCpp {
     // ---- the map (p: the context)
-    MapTileCount = 1,
     /// `mMap->GetF1955F4()` (float)
-    MapTileUnit,
+    MapTileUnit = 2,
     MapIsEdgeTile,
     MapPaintTerrain,
     MapSetCliffTexture,
     /// `UpdateCliffs(0, mSize, 0, mSize)`
     MapUpdateCliffs,
-    MapRaisedCorners,
     /// `mTerrainMesh.GetZ` (float)
-    MeshZ,
+    MeshZ = 8,
     MeshSetZ,
     MeshValidPoint,
     MeshValidTile,
@@ -85,20 +75,13 @@ pub enum EeRmapCpp {
     RuleMapSizeCount,
     RuleMapSizeTiles,
     RuleMapSizeScript,
-    // ---- a unit class (p: an EEUnitClass*)
-    /// the name's bytes into the sink a0
-    ClassName,
-    ClassIsLandCitizen,
-    /// `CreateUnitAtPoint(a0 player, f0, f1, a1 map, f2)`
-    ClassCreateAtPoint,
-    /// `CreateUnitAtTile(a0 player, a1, a2, a3 map, f0)`
-    ClassCreateAtTile,
     // ---- the terrain tables (p: unused, or the table)
-    TerrainCount,
+    TerrainCount = 28,
     Terrain,
     TerrainName,
     TerrainUnitCount,
     TerrainUnitClass,
+    TerrainAmbientChance,
     CliffCount,
     Cliff,
     CliffName,
@@ -108,10 +91,8 @@ pub enum EeRmapCpp {
     // ---- the game (p: unused)
     /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
     ScriptDirectory,
-    /// `ESDebugOut("%s", a0)`
-    DebugOut,
     // ---- the script search (p: the EERMFind)
-    FindNew,
+    FindNew = Self::ScriptDirectory as u32 + 2,
     FindDelete,
     /// `mDirectory.GetFirstFile("*.rmv", mFile)`
     FindFirst,
@@ -133,24 +114,8 @@ pub use EeRmapCpp as O;
 #[cfg(not(test))]
 pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
-    // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
-    unsafe {
-        let stream = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()).cast::<libc::FILE>();
-        if stream.is_null() {
-            return None;
-        }
-        let mut text = Vec::new();
-        let mut buffer = [0u8; 0x1000];
-        loop {
-            let count = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream);
-            if count == 0 {
-                break;
-            }
-            text.extend_from_slice(&buffer[..count]);
-        }
-        libc::fclose(stream);
-        Some(text)
-    }
+    let bytes = path.strip_suffix(&[0]).unwrap_or(path);
+    ee_base::plat_sys::file::safe::read_text(bytes)
 }
 
 /// The test binary's file read (the test scripts have LF line ends).
@@ -206,8 +171,13 @@ fn text(op: O, p: usize, a: &[i64]) -> Vec<u8> {
     sink.0
 }
 
-/// `gSpaceTerrain`: the terrain named "Space" (kept from one map to the next, as the C++ global).
-static SPACE_TERRAIN: AtomicI32 = AtomicI32::new(0);
+/// Preserve the last matching Space index across maps of this world.
+fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) -> i32 {
+    if let Some((_, index)) = terrains.iter().rev().find(|(name, _)| name.eq_ignore_ascii_case(b"Space")) {
+        world.rmap_space_terrain = *index;
+    }
+    world.rmap_space_terrain
+}
 
 /// `kTerrainCliff`, `kTerrainDeepWater`, `kTerrainShallowWater`, `kAIKindFortification`, the wall's mid-build
 /// animation.
@@ -246,11 +216,15 @@ pub struct RandomMap {
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
     pub unit_names: Vec<(Vec<u8>, i32, u32)>,
+    /// Sparse database slots for terrain and footprint checks. Never keep
+    /// a class address across the generator's game callbacks.
+    classes: Vec<Option<views::Class>>,
     pub teams: Vec<Team>,
     pub objects: Vec<Object>,
     pub water_points: Vec<Point>,
     pub cliff_names: Vec<(Vec<u8>, i32)>,
     pub terrain_names: Vec<(Vec<u8>, i32)>,
+    pub space_terrain: i32,
     /// Port: "Age of AI" biome texture indices (found in `initialize_values`), -1 when absent.
     pub aoi_snow: i32,
     pub aoi_grass: i32,
@@ -434,8 +408,12 @@ pub struct World {
     pub context: usize,
     /// the `EEMap*` (for the unit utilities' handles)
     pub map: usize,
-    /// the game's `EEGameOptions*`
-    pub options: usize,
+    /// `EEGameOptions::mEpochStart`
+    pub start_epoch: i32,
+    /// Publish the attempt's resource mode before setting up player positions.
+    pub set_carbon: fn(bool),
+    /// Report progress only to the loading screen for this map.
+    pub progress: fn(f32),
 }
 
 impl World {
@@ -447,16 +425,14 @@ impl World {
 /// The game passes' host over the world, the water points kept in Rust.
 struct PassHost<'a> {
     world: World,
+    classes: &'a [Option<views::Class>],
     water_points: &'a mut Vec<Point>,
 }
 
 impl GameHost for PassHost<'_> {
     fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
-        let tile = views::tile(self.world.map, x as i64, y as i64);
-        (tile != 0).then(|| {
-            let (terrain_type, height, _) = views::tile_state(tile);
-            EeRmapGameTile { terrain_type, height }
-        })
+        views::tile(self.world.map, x as i64, y as i64)
+            .map(|tile| EeRmapGameTile { terrain_type: tile.terrain_type, height: tile.height })
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         h(O::MapIsEdgeTile, self.world.context, &[x as i64, y as i64]) != 0
@@ -468,13 +444,7 @@ impl GameHost for PassHost<'_> {
         let table = h(O::Terrain, 0, &[texture as i64]) as usize;
         (table != 0).then(|| EeRmapGameTerrainInfo {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
-            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base)
-            ambient_chance: unsafe {
-                (*std::ptr::with_exposed_provenance::<EeDataTerrainFields>(
-                    table + offset_of!(TerrainTableHead, fields),
-                ))
-                .mAmbientUnitChance
-            } as i32,
+            ambient_chance: h(O::TerrainAmbientChance, 0, &[texture as i64]) as i32,
         })
     }
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32 {
@@ -506,42 +476,37 @@ impl GameHost for PassHost<'_> {
         h(O::MeshShorelines, self.world.context, &[x as i64, y as i64]);
     }
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
-        let tile = views::tile(self.world.map, x as i64, y as i64);
-        crate::units::rec::with_tile_mut(tile as u64, |t| t.set_height(height));
+        if self.world.map != 0 {
+            crate::units::rec::MapSource::Active(self.world.map as u64).edit(|map| {
+                if let Some(tile) = map.tile_mut(x as i64, y as i64) {
+                    tile.set_height(height);
+                }
+            });
+        }
     }
     fn unit_class_count(&mut self) -> u32 {
-        views::class_count()
+        self.classes.len() as u32
     }
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
-        let count = views::class_count();
-        let c = if class < count { views::class(class as i64) } else { 0 };
-        (c != 0).then(|| EeRmapGameClass {
-            tile_size: views::class_of(c).tile_size,
-            is_land_citizen: h(O::ClassIsLandCitizen, c, &[]) as u8,
-            is_wall: views::class_of(c).is_wall as u8,
-        })
+        self.classes.get(class as usize)?.as_ref().map(|c| c.placement)
     }
     fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool {
-        let c = views::class(class as i64);
-        views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
+        self.classes
+            .get(class as usize)
+            .and_then(Option::as_ref)
+            .and_then(|c| c.terrain_types.get(terrain_type as usize).copied())
+            .unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
         h(O::PlayerMaxStartingCitizens, self.world.player(player), &[]) as i32
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let c = views::class(class as i64);
-        let player = self.world.player(owner) as i64;
-        let unit = hf(O::ClassCreateAtPoint, c, &[player, self.world.map as i64], &[x, y, heading]) as usize;
-        if unit == 0 {
-            return -1;
-        }
-        let u = views::unit(unit);
+        let u = create_unit(class, self.world.player(owner), self.world.map, Site::Point(x, y), heading);
         let complex = u.complex;
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
-            if !views::unit(complex).paid_for {
-                crate::units::rec::with_unit_mut(complex as u64, |u| u.complex.mIsPaidFor = true);
-            }
+            // SetBuilt marks every part paid after completion callbacks,
+            // including units already built when they were placed.
             return -1;
         }
         let resource = u.resource_type;
@@ -551,14 +516,11 @@ impl GameHost for PassHost<'_> {
         -1
     }
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        let c = views::class(class as i64);
-        let player = self.world.player(owner) as i64;
-        hf(O::ClassCreateAtTile, c, &[player, x as i64, y as i64, self.world.map as i64], &[heading]);
+        create_unit(class, self.world.player(owner), self.world.map, Site::Tile(x, y), heading);
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
-        let c = views::class(class as i64);
         let player = self.world.player(player);
-        place_wall(self.world, c, start, end, player);
+        place_wall(self.world, class, start, end, player);
     }
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
         *out = wall_line_tiles(start, end).iter().map(|t| (t[0], t[1])).collect();
@@ -566,6 +528,50 @@ impl GameHost for PassHost<'_> {
     fn push_water_point(&mut self, point: Point) {
         self.water_points.push(point);
     }
+}
+
+enum Site {
+    Point(f32, f32),
+    Tile(i32, i32),
+}
+
+impl Site {
+    /// Match the map host's unsigned tile conversion before centering.
+    /// Its rounded float cast saturates before the wrapping correction.
+    fn coordinates(self) -> ([f32; 3], [i64; 2]) {
+        match self {
+            Self::Point(x, y) => {
+                let tile = |v: f32| {
+                    let r = v.round_ties_even() as u32;
+                    i64::from(if r as f32 > v { r.wrapping_sub(1) } else { r } as i32)
+                };
+                ([x, y, 0.0], [tile(x), tile(y)])
+            }
+            Self::Tile(x, y) => ([(x as u32 as f32) + 0.5, (y as u32 as f32) + 0.5, 0.0], [i64::from(x), i64::from(y)]),
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> views::Placement {
+    use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
+    let kind = ClassRef::at(class as usize).and_then(uc_create::ClassProfile::read).unwrap_or_default();
+    let (point, tile) = site.coordinates();
+    let unit = uc_create::place_pending_unit(
+        &mut Game::default(),
+        (kind.handle, kind),
+        player as u64,
+        point,
+        tile,
+        map as u64,
+        heading,
+    );
+    crate::units::cu_fwd_view::release_and_read(unit, views::Placement::read).unwrap_or_default()
+}
+
+#[cfg(test)]
+fn create_unit(_: u32, _: usize, _: usize, _: Site, _: f32) -> views::Placement {
+    unreachable!("unit placement requires the live simulation")
 }
 
 /// A wall line's tiles (`EERMWallLineTiles`): a point every tile along the line, truncated to tiles, the diagonal
@@ -577,37 +583,30 @@ pub fn wall_line_tiles(start: Point, end: Point) -> Vec<Tile> {
         // GE2DPoint::InterpolateTo forwards to ee_base's (not the generator's copy in rmap::math)
         let (from, to) = (Ge2DPoint::new(start.x, start.y), Ge2DPoint::new(end.x, end.y));
         from.interpolate_to(to, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        drop_tiles(0, &mut tiles);
+        let corners = Note::begin(15);
+        corners.t(&tiles);
+        uu_tiles::drop_diagonal_corners(&mut tiles);
+        corners.t(&tiles);
     } else {
         tiles.push([start.x as i32, start.y as i32]);
     }
-    drop_tiles(1, &mut tiles);
+    let repeats = Note::begin(46);
+    repeats.t(&tiles);
+    uu_tiles::drop_repeated_tiles(&mut tiles);
+    repeats.t(&tiles);
     tiles
-}
-
-/// `ee_units_uu_drop_tiles` over a Rust list (its notes in its order).
-fn drop_tiles(which: i32, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(if which == 0 { 15 } else { 46 });
-    n.t(tiles);
-    if which == 0 {
-        uu_tiles::drop_diagonal_corners(tiles);
-    } else {
-        uu_tiles::drop_repeated_tiles(tiles);
-    }
-    n.t(tiles);
 }
 
 /// `EERandomMap::PlaceWall`: drops the cliff and edge tiles of the line, places the shaped pieces on the free dry tiles
 /// and joins the player's fortifications already on it.
-pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: usize) {
+fn place_wall(world: World, class: u32, start: Point, end: Point, player: usize) {
     let c = world.context;
     let mut tiles = wall_line_tiles(start, end);
     let mut j = 0usize;
     while j < tiles.len() {
         let [x, y] = tiles[j];
         let tile = views::tile(world.map, x as i64, y as i64);
-        if tile == 0 || views::tile_state(tile).0 == TERRAIN_CLIFF || h(O::MapIsEdgeTile, c, &[x as i64, y as i64]) != 0
-        {
+        if tile.is_none_or(|t| t.terrain_type == TERRAIN_CLIFF) || h(O::MapIsEdgeTile, c, &[x as i64, y as i64]) != 0 {
             tiles.remove(j);
         } else {
             j += 1;
@@ -617,16 +616,11 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
     let mut units: Vec<u64> = Vec::new();
     let mut placed: Vec<Tile> = Vec::new();
     for (k, &[x, y]) in tiles.iter().enumerate() {
-        let tile = views::tile(world.map, x as i64, y as i64);
-        if tile == 0 {
-            continue;
-        }
-        let (terrain, _, first) = views::tile_state(tile);
-        if let Some(other) = first {
-            let u = views::unit(other);
+        let Some((terrain, occupied)) = views::wall_site(world.map, x as i64, y as i64) else { continue };
+        if let Some(u) = occupied {
             let complex = u.complex;
             if u.player == player
-                && views::class_of(u.class).ai_kind == AI_KIND_FORTIFICATION
+                && u.ai_kind == AI_KIND_FORTIFICATION
                 && complex != 0
                 && h(O::CxAnimation, complex, &[]) as i32 != ANIMATION_WALL_BUILDING
             {
@@ -636,12 +630,13 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
             if terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER {
                 continue;
             }
-            let unit =
-                hf(O::ClassCreateAtTile, class, &[player as i64, x as i64, y as i64, world.map as i64], &[3.1415927]);
-            let complex = views::unit(unit as usize).complex;
+            let unit = create_unit(class, player, world.map, Site::Tile(x, y), 3.1415927);
+            let complex = unit.complex;
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             placed.push([x, y]);
-            let raised = h(O::MapRaisedCorners, c, &[x as i64, y as i64]) as i32;
+            let raised = crate::units::rec::MapSource::Installed(world.map as u64)
+                .read(|_, m| m.raised_corners(x as u32, y as u32))
+                .unwrap_or(0);
             shape_wall(complex as u64, corners.get(k).copied().unwrap_or(0), raised);
         }
     }
@@ -709,25 +704,22 @@ impl ScriptHost for ReadHost<'_> {
 impl RandomMap {
     /// `InitializeValues`: the seeds, the map dimensions and size class, the players, the start epoch, and the unit,
     /// terrain and cliff names (spaces removed) the scripts refer to.
-    pub fn initialize_values(&mut self, world: World, seed: u32) {
+    fn initialize_values(&mut self, world: World, seed: u32) -> crate::app::map::EeAppMapDims {
         let c = world.context;
         self.sc.seed = seed as u32;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
-        let (height, width, _) = views::dimensions(world.map);
+        let dimensions = crate::units::rec::MapSource::Installed(world.map as u64)
+            .read(|_, m| views::dimensions(m))
+            .unwrap_or_default();
+        let height = i64::from(dimensions.l195610);
         self.sc.maximum_y = (height << 1) as u32;
-        self.sc.maximum_x = (width << 1) as u32;
+        self.sc.maximum_x = (i64::from(dimensions.l195614) << 1) as u32;
         self.script_directory = text(O::ScriptDirectory, 0, &[]);
-        self.sc.tile_count = h(O::MapTileCount, c, &[]) as u32;
+        self.sc.tile_count = crate::app::map::tile_count(&dimensions);
         self.clump_circles.clear();
         self.sc.player_count = (h(O::PlayerCount, c, &[]) as i32).wrapping_sub(1);
-        // SAFETY: the game's live options (`EEGameOptions`' first base)
-        self.sc.start_epoch = unsafe {
-            (*std::ptr::with_exposed_provenance::<EeAppOptionsFields>(
-                world.options + offset_of!(GameOptionsHead, fields),
-            ))
-            .mEpochStart
-        };
+        self.sc.start_epoch = world.start_epoch;
         // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
         let height = height as u32 as u32;
         let mut best: Option<(i64, i64)> = None;
@@ -741,15 +733,6 @@ impl RandomMap {
             Some((_, script)) => self.sc.map_size = script as i32,
             None => panic!("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)"),
         }
-        for i in 0..views::class_count() as i64 {
-            let class = views::class(i);
-            if class == 0 || !views::class_of(class).enabled {
-                continue;
-            }
-            let Some(name) = script_name(&text(O::ClassName, class, &[])) else { continue };
-            let size = views::class_of(class).tile_size;
-            self.unit_names.push((name, i as i32, if size <= 1 { 1 } else { size as u32 }));
-        }
         self.features.clear();
         self.terrain_names.clear();
         for i in 0..h(O::TerrainCount, 0, &[]) {
@@ -758,11 +741,13 @@ impl RandomMap {
                 continue;
             }
             let Some(name) = script_name(&text(O::TerrainName, table, &[])) else { continue };
-            if name.eq_ignore_ascii_case(b"Space") {
-                SPACE_TERRAIN.store(i as i32, Ordering::Relaxed);
-            }
             self.terrain_names.push((name, i as i32));
         }
+        // Terrain metadata comes from the game database. Finish those reads before
+        // borrowing the world for the script's class and terrain bindings.
+        let grid = crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
+            .edit(|map| views::dimensions(map))
+            .unwrap_or_default();
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
             self.terrain_names
@@ -811,6 +796,12 @@ impl RandomMap {
             let Some(name) = script_name(&text(O::CliffName, table, &[])) else { continue };
             self.cliff_names.push((name, i as i32));
         }
+        grid
+    }
+
+    pub(crate) fn bind_script_tables(&mut self, world: &mut crate::World) {
+        self.classes = views::classes(world.unit_classes(), &mut self.unit_names);
+        self.space_terrain = resolve_space_terrain(world, &self.terrain_names);
     }
 
     /// The Default generator's `SetRandomMapValues`: resets the player order, then reads the script into the map (the
@@ -886,8 +877,8 @@ impl RandomMap {
 
     /// `CreateGrids`: the grids at the power of two above the map (64 to 1024), at the initial elevation, and the
     /// player, neutral and moon rings.
-    pub fn create_grids(&mut self, world: World) {
-        let (height, width, size) = views::dimensions(world.map);
+    fn create_grids(&mut self, dimensions: crate::app::map::EeAppMapDims) {
+        let (height, width, size) = (dimensions.l195610, dimensions.l195614, dimensions.size);
         self.sc.grid_size = grid_size(height as u32, width as u32, self.sc.grid_size as u32) as u32;
         let n = (self.sc.grid_size as u32).wrapping_add(1);
         self.claimed_tiles = Grid::new(n, 0);
@@ -952,7 +943,9 @@ impl RandomMap {
 
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
     pub fn set_up(&mut self, world: World, script: &[u8], seed: u32) {
-        self.initialize_values(world, seed);
+        // The remaining setup before grid creation only reads cliff metadata,
+        // script files and generator-local random streams. It cannot resize the map.
+        let grid = self.initialize_values(world, seed);
         // Port: "Age of AI" (Grille's mapgen) has no .rmv of its own: it borrows the Default generator's script
         // for the settings (Continental) and shapes its own map inside the pipeline (land at `PlayerLandWater`,
         // rivers after `SmoothHeights`, biomes after `PaintTiles`).
@@ -961,7 +954,7 @@ impl RandomMap {
             if self.aoi { crate::rmap::game::Game::aoi_options(&self.script_directory) } else { [0, -1, 1, 1, 1] };
         let effective = if self.aoi { b"Continental" } else { script };
         self.set_random_map_values(effective);
-        self.create_grids(world);
+        self.create_grids(grid);
         self.create_valid_map(world);
         self.create_teams(world);
     }
@@ -1033,7 +1026,7 @@ impl RandomMap {
             terrain_band_offset: m.terrain_band_offset as u32,
             max_loop_count: m.max_loop_count as u32,
             tile_unit: hd(O::MapTileUnit, world.context, &[]),
-            space_terrain: SPACE_TERRAIN.load(Ordering::Relaxed),
+            space_terrain: self.space_terrain,
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
             resource_terrain_texture: std::array::from_fn(|i| m.resource_terrain_texture[i] as i32),
@@ -1051,7 +1044,7 @@ impl RandomMap {
             forest_tree_types: &forest_tree_types,
             available_animals: &animals,
         };
-        let mut host = PassHost { world, water_points: &mut self.water_points };
+        let mut host = PassHost { world, classes: &self.classes, water_points: &mut self.water_points };
         let (result, seeds) = {
             let mut game = Game::new(
                 &state,
@@ -1081,7 +1074,7 @@ impl RandomMap {
 
     /// `Generate`: the generator's steps in order with the load progress and the game's passes between them; false
     /// when the players end up cut off (the C++'s 9).
-    pub fn generate(&mut self, world: World) -> bool {
+    fn generate(&mut self, world: World) -> bool {
         let c = world.context;
         if self.sc.map_characteristics as u32 & MAP_PLANETS == MAP_PLANETS {
             let last = self.terrain_regions[self.terrain_regions.len() - 1].to as i32;
@@ -1089,16 +1082,9 @@ impl RandomMap {
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
-        let wf = crate::world::game_hooks::world_fields(crate::world::game_hooks::world_address());
-        if !wf.is_null() {
-            // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
-            unsafe { (*wf).mUsingCarbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS };
-        }
-        let progress = |value: f32| {
-            if let Some(f) = LOAD_PROGRESS.get() {
-                f(value);
-            }
-        };
+        let using_carbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS;
+        (world.set_carbon)(using_carbon);
+        let progress = world.progress;
         self.run_step(Step::PlayerPositions);
         progress(0.1);
         self.run_step(Step::NeutralPositions);
@@ -1149,11 +1135,6 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(m) = w.map_mut() {
-                m.fields.mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as u32;
-            }
-        });
         true
     }
 
@@ -1162,22 +1143,13 @@ impl RandomMap {
     pub fn create(&mut self, world: World, player: u32, script: &[u8], seed: u32) -> [f32; 3] {
         let start = ee_base::time::ee_time_get();
         self.set_up(world, script, seed);
-        self.generate(world);
-        let location = if player > 0 {
+        let complete = self.generate(world);
+        let position = (player > 0).then(|| {
             let p = self.players[player as usize - 1].position;
-            let (x, y) = (p.x + 0.5, p.y + 0.5);
-            let tile = views::tile(
-                world.map,
-                crate::rmap::math::floor_unsigned(x) as i64,
-                crate::rmap::math::floor_unsigned(y) as i64,
-            );
-            [x, y, views::tile_state(tile).1]
-        } else {
-            let size = views::dimensions(world.map).2 as i32;
-            let middle = (size as f32 + 1.0) * 0.5;
-            let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
-            [middle, middle, views::tile_state(tile).1]
-        };
+            [p.x, p.y]
+        });
+        let characteristics = complete.then_some(self.sc.map_characteristics as u32);
+        let location = views::start_location(world.map, position, characteristics);
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
@@ -1187,25 +1159,14 @@ impl RandomMap {
     }
 }
 
-/// The loading screen's progress (`gUserInterface->SetLoadProgress`): ee_game registers it at start (`ee_rust_init`;
-/// ee_sim cannot call ee_game). Unregistered (the tests, the rmap gate): no progress.
-static LOAD_PROGRESS: std::sync::OnceLock<fn(f32)> = std::sync::OnceLock::new();
-
-/// Registers the loading screen's progress (once).
-pub fn register_load_progress(f: fn(f32)) {
-    let _ = LOAD_PROGRESS.set(f);
-}
-
 fn debug_out(line: &str) {
-    let mut bytes = line.as_bytes().to_vec();
-    bytes.push(0);
-    h(O::DebugOut, 0, &[bytes.as_ptr() as usize as i64]);
+    ee_base::error::debug_out_str(line);
 }
 
 /// `EERandomMap::Initialize`: the generator list, every `.rmv` script of `Data\Random Map Scripts` that names the
 /// linked generator (Default), with its string table display name (else its name), sorted by display name (the C++'s
 /// `std::sort`); at least one.
-pub fn initialize_generators() {
+pub fn discover_generators() -> GeneratorCatalog {
     let mut list = Vec::new();
     debug_out(
         "EERandomMap::Initialize: Default random map generator detected.
@@ -1250,7 +1211,7 @@ pub fn initialize_generators() {
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    *generators() = list;
+    list.into()
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1274,14 +1235,6 @@ impl Generator {
     }
 }
 
-/// The generator list (`EERandomMap::sRandomMapGenerators`): set by [`initialize_generators`], read by the screens
-/// (their pointers stay valid until the list is set again or cleared).
-static GENERATORS: Mutex<Vec<Generator>> = Mutex::new(Vec::new());
-
-fn generators() -> std::sync::MutexGuard<'static, Vec<Generator>> {
-    GENERATORS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// `std::sort` by display name (`UWideString::operator<`: the multibyte order). A stable sort: the C++'s insertion
 /// sort for up to 32 entries is stable too.
 pub fn sort_generators(list: &mut [Generator]) {
@@ -1293,61 +1246,68 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
     list.iter().position(|g| utf8::compare(Generator::text(&g.name), name) == 0)
 }
 
-/// `EERMGetNumberOfGenerators`.
-pub fn ee_rmap_generator_count() -> u32 {
-    generators().len() as u32
-}
+/// An immutable list in script-index order. Readers retain the whole list for
+/// one operation even if the UI installs another list or shuts down.
+#[derive(Debug, Clone, Default)]
+pub struct GeneratorCatalog(std::sync::Arc<[Generator]>);
 
-/// A generator's name (`display` false) or display name as a C string ("" past the end); valid until the list
-/// changes.
-pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
-    match generators().get(index as usize) {
-        Some(g) => if display { &g.display } else { &g.name }.as_ptr().cast(),
-        None => c"".as_ptr(),
+impl From<Vec<Generator>> for GeneratorCatalog {
+    fn from(scripts: Vec<Generator>) -> Self {
+        Self(scripts.into())
     }
 }
 
-/// `EERMFindGenerator`: `Some(index)` if found, else `None`.
-pub fn find_generator_index(name: &[u8]) -> Option<u32> {
-    find_generator(&generators(), name).map(|index| index as u32)
+impl GeneratorCatalog {
+    pub fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+
+    /// The original C string interface returns an empty string past the end.
+    pub fn text(&self, index: u32, display: bool) -> std::ffi::CString {
+        self.0
+            .get(index as usize)
+            .map(|g| {
+                std::ffi::CString::new(Generator::text(if display { &g.display } else { &g.name })).unwrap_or_default()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn display_name(&self, index: u32) -> Option<String> {
+        self.0.get(index as usize).map(|g| String::from_utf8_lossy(Generator::text(&g.display)).into_owned())
+    }
+
+    pub fn find_index(&self, name: &[u8]) -> Option<u32> {
+        find_generator(&self.0, name).map(|index| index as u32)
+    }
+
+    pub fn display_by_name(&self, name: &[u8]) -> Option<std::ffi::CString> {
+        self.find_index(name).map(|i| self.text(i, true))
+    }
+
+    /// The editor selects by index and the generator resolves the resulting
+    /// script name case-insensitively. Keep that first-match behavior even for
+    /// differently cased duplicates, using the same immutable catalog.
+    pub fn script_at(&self, index: u32) -> Option<&Generator> {
+        self.script(self.0.get(index as usize).map_or(&[], |g| Generator::text(&g.name)))
+    }
+
+    /// Creating a map uses case-insensitive comparison, unlike option assignment.
+    pub fn script(&self, name: &[u8]) -> Option<&Generator> {
+        self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name) == 0)
+    }
 }
 
-/// `EERMGetGeneratorDisplayName(name)`: the named generator's display name C string, else `None`.
-pub fn generator_display_cstr(name: &[u8]) -> Option<*const c_char> {
-    let list = generators();
-    find_generator(&list, name).map(|index| list[index].display.as_ptr().cast())
-}
-
-/// `EEClearRandomMapGenerators` (the shutdown's): 0.
-pub fn ee_rmap_generators_clear() -> i32 {
-    generators().clear();
-    0
-}
-
-/// `EERandomMap::Initialize` (its directory argument is unused, as the original's).
-pub fn ee_rmap_initialize_generators() {
-    initialize_generators()
-}
-
-/// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
-/// names another generator, else the map made and its start location in `out` -> 0.
-pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
-    let found = {
-        // port: "Age of AI" (mapgen.c) is registered as its own generator (stage 1) and its map is made by our own
-        // post-processing in create(); keep the name so stages 2-7 see it. The stage-1 .rmv parameter fallback is in
-        // set_up (it runs the Default generator with Continental's parameters).
-        let list = generators();
-        // `PlatMbsICmp(mName, generator) == 0`
-        list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
-    };
+/// The selected script borrows its immutable catalog for the entire retry
+/// loop, even if a host call replaces the world's catalog. Return 7 for a
+/// missing script or an unsupported module.
+pub fn create_selected_map(world: World, player: u32, found: Option<&Generator>, seed: u32, out: &mut [f32; 3]) -> i32 {
     h(O::Verify, 0, &[found.is_some() as i64, 1340]);
     let Some(found) = found else { return 7 };
     // `PlatStrICmp(mModuleName, "Default") == 0`
     if utf8::compare_folded(Generator::text(&found.module), b"Default") != 0 {
         return 7;
     }
-    let script = Generator::text(&found.name).to_vec();
-    *out = create_random_map(world, player, &script, seed);
+    *out = create_random_map(world, player, Generator::text(&found.name), seed);
     0
 }
 
@@ -1373,6 +1333,46 @@ pub fn create_random_map(world: World, player: u32, script: &[u8], mut seed: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_placement_and_explicit_tiles_preserve_their_distinct_conversions() {
+        assert_eq!(Site::Point(1.9, 0.5).coordinates(), ([1.9, 0.5, 0.0], [1, 0]));
+        assert_eq!(Site::Point(-0.6, 3.0).coordinates(), ([-0.6, 3.0, 0.0], [-1, 3]));
+        assert_eq!(Site::Tile(-1, 3).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
+    }
+
+    #[test]
+    fn editor_generation_reads_its_installed_map_but_edits_only_the_active_map() {
+        use crate::world::game_hooks::with_world_mut;
+
+        let fixture = crate::world::view_tests::fixture();
+        let mut host = PassHost {
+            world: World { context: 0, map: fixture.map_addr, start_epoch: 0, set_carbon: |_| {}, progress: |_| {} },
+            classes: &[],
+            water_points: &mut Vec::new(),
+        };
+        let other = with_world_mut(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
+        let mut generator = RandomMap::default();
+        generator.terrain_names.push((b"Space".to_vec(), 17));
+        let grid = crate::units::rec::MapWrite::BindGenerator {
+            installed: fixture.map_addr as u64,
+            generator: &mut generator,
+        }
+        .edit(|m| views::dimensions(m))
+        .unwrap();
+        assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
+        assert_eq!(generator.space_terrain, 17);
+        assert_eq!(generator.classes.len(), 1);
+        host.set_tile_height(1, 1, 7.5);
+        assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
+        assert_eq!(views::start_location(fixture.map_addr, None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(views::start_location(fixture.map_addr, None, None), [1.5, 1.5, 1.0]);
+        let removed = with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(removed.fields.mMapCharacteristics, 17);
+        host.set_tile_height(1, 1, 7.5);
+        assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
+        assert!(host.tile(u32::MAX, 0).is_none());
+    }
 
     #[test]
     fn a_step_keeps_what_the_adapter_copied_back() {
@@ -1428,6 +1428,15 @@ mod generator_tests {
     use super::*;
 
     #[test]
+    fn space_index_is_retained_only_in_the_generating_world() {
+        let mut world = crate::World::new();
+        let names = [(b"Space".to_vec(), 2), (b"sPACE".to_vec(), 8)];
+        assert_eq!(resolve_space_terrain(&mut world, &names), 8);
+        assert_eq!(resolve_space_terrain(&mut world, &[]), 8);
+        assert_eq!(resolve_space_terrain(&mut crate::World::new(), &[]), 0);
+    }
+
+    #[test]
     fn generators_sort_by_display_name_and_keep_equal_ones_in_order() {
         let mut list = vec![
             Generator::new(b"b", b"Zulu", b"Default"),
@@ -1446,5 +1455,35 @@ mod generator_tests {
         assert_eq!(find_generator(&list, b"Continental"), Some(0));
         assert_eq!(find_generator(&list, b"continental"), None);
         assert_eq!(find_generator(&list, b"Continental2"), None);
+    }
+
+    #[test]
+    fn editor_uses_the_first_case_insensitive_match_from_one_catalog() {
+        let catalog = GeneratorCatalog(
+            [Generator::new(b"First", b"Original", b"Default"), Generator::new(b"FIRST", b"Second", b"Default")].into(),
+        );
+        assert_eq!(catalog.script_at(1).unwrap().display, b"Original\0");
+        assert!(catalog.script_at(u32::MAX).is_none());
+    }
+
+    #[test]
+    fn owned_generator_queries_survive_replacing_the_source_catalog() {
+        let mut source = GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into());
+        let catalog = source.clone();
+        assert_eq!(catalog.count(), 1);
+        let name = catalog.text(0, false);
+        let disp = catalog.text(0, true);
+        let past = catalog.text(5, true);
+        let by_name = catalog.display_by_name(b"Continental");
+        assert_eq!(catalog.find_index(b"Continental"), Some(0));
+        assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
+        source = GeneratorCatalog::default();
+        assert_eq!(source.count(), 0);
+        assert_eq!(catalog.find_index(b"continental"), None);
+        assert_eq!(catalog.script(b"continental").unwrap().name, b"Continental\0");
+        assert_eq!(name.as_bytes(), b"Continental");
+        assert_eq!(disp.as_bytes(), b"Continents");
+        assert_eq!(past.as_bytes(), b"");
+        assert_eq!(by_name.unwrap().as_bytes(), b"Continents");
     }
 }

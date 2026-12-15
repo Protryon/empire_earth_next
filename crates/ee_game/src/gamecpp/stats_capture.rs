@@ -10,7 +10,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::capture_record::{self, Record};
-use ee_sim::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
+use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
 
 /// The series of a player's statistics.
 const SERIES: usize = 31;
@@ -85,15 +85,13 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
             continue;
         }
         r.u32(1);
-        // SAFETY: the player's saved numbers, copied
-        let caps = unsafe { (*crate::gamecpp::records::pl_saved(p)).mResourceCaps };
-        for k in 2..7 {
-            r.i32(caps[k] as i32);
-        }
-        let s = ee_sim::units::player_objects::statistics_of(p as u64) as *const EeUnitsPlayerStatistics;
-        // SAFETY: the player's live statistics (its record at its address) and series
-        let (series, end_time) = unsafe { (&*(*s).mStats.as_ptr(), (*s).mEndTime) };
-        statistics(&mut r, series, end_time);
+        ee_sim::units::player::with_player(p as u64, |pl| {
+            for k in 2..7 {
+                r.i32(pl.saved.mResourceCaps[k]);
+            }
+            statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
+        })
+        .expect("statistics capture player");
     }
     r.u32(physics_seed());
     r.commit();
@@ -103,8 +101,7 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
 /// `EwPhysicsSeed` case).
 pub(crate) fn physics_seed() -> u32 {
     let physics = super::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-    // SAFETY: the live physics' generator
-    unsafe { (*(core::ptr::addr_of!((*physics).random) as *const ee_base::random::EeURandom)).seed }
+    super::records::ref_of(physics).random.seed
 }
 
 #[cfg(test)]

@@ -4,21 +4,26 @@
 //! function's body is here, over [`PatrolGroupHost`]: the group's fields, the points' units, the map's tiles, the
 //! path point's creation and death, the player's selection and the saved game's typed calls.
 //!
-//! The id counter (`0x531d8c`) is Rust's: [`next_id`], [`reset_ids`], the saved game's raise.
+//! The id counter (`0x531d8c`) is Rust's: `PatrolGroups::take_id`, `PatrolGroups::reset_ids`, the saved game's raise.
 //!
 //! Points are handles (the units' addresses). Between `Load` and `RepairPointers` a point is the saved id in the
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
-fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.patrol_groups()))
+
+fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
-fn with_patrol_groups_mut<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.patrol_groups_mut()))
+fn with_patrol_groups_mut<T, R>(
+    select: impl FnOnce(&crate::World) -> T,
+    f: impl FnOnce(&mut PatrolGroups, T) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let input = select(w);
+        f(w.patrol_groups_mut(), input)
+    })
 }
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
@@ -29,6 +34,14 @@ pub struct GroupFields {
     pub is_town_patrol: bool,
 }
 
+/// Immutable save data, gathered before any file operation.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PatrolSave {
+    pub fields: GroupFields,
+    pub ids: Vec<u32>,
+    pub next_id: u32,
+}
+
 /// The C++ the bodies call (the FFI adapter; the tests' mock).
 pub trait PatrolGroupHost {
     /// the group's `mPatrolPoints` and its replacement
@@ -36,7 +49,9 @@ pub trait PatrolGroupHost {
     fn set_points(&mut self, group: u64, points: &[u64]);
     /// the group's `mID`, `mIsLoop`, `mIsTownPatrol` and their store
     fn fields(&mut self, group: u64) -> GroupFields;
-    fn set_fields(&mut self, group: u64, fields: GroupFields);
+    fn make_loop(&mut self, group: u64);
+    /// Store the fields read so far. The counter floor is zero until a saved counter was read successfully.
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32);
     /// a point unit's `GetTileX()`, `GetTileY()` (its `GetTile()`)
     fn unit_tile(&mut self, unit: u64) -> (i64, i64);
     /// a unit's `DistanceSquaredToTileXY(x, y)`
@@ -55,8 +70,9 @@ pub trait PatrolGroupHost {
     fn remove_from_player(&mut self, unit: u64, group: u64);
     /// the player's `TrySelectUnit(unit, flag)`
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool;
-    /// a point's `mUnitID`; the world's complex unit of an id (`EEUnitCast<EEComplexUnit>(GetUnit(id))`, 0: none)
-    fn unit_id(&mut self, unit: u64) -> u32;
+    /// The route, point IDs and counter together, in file order.
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave;
+    /// The world's complex unit of an ID (0 for none).
     fn find_unit(&mut self, id: u32) -> u64;
     /// `EESaveHasLiveState(major, minor)`
     fn live_state(&mut self, major: u32, minor: u32) -> bool;
@@ -71,31 +87,22 @@ pub trait PatrolGroupHost {
 /// `kErrorOK`
 const OK: i32 = 0;
 
-static NEXT_ID: AtomicU32 = AtomicU32::new(0);
-
-/// The constructor's id: the counter's next value (`mID = sPatrolGroupID++`).
-pub fn next_id() -> u32 {
-    NEXT_ID.fetch_add(1, Ordering::Relaxed)
-}
-
-/// `ResetIDs` (0x160cdc): ids restart at 0.
-pub fn reset_ids() {
-    NEXT_ID.store(0, Ordering::Relaxed);
-}
-
-/// The counter (the saved game's copy; the tests).
-pub fn current_id() -> u32 {
-    NEXT_ID.load(Ordering::Relaxed)
+#[cfg(test)]
+fn current_id() -> u32 {
+    with_patrol_groups(|pg, _| pg.next_id)
 }
 
 /// `~EEPPatrolGroup` (0x1606cc): every point is detached and killed, the list emptied.
 pub fn destroy(group: u64, host: &mut dyn PatrolGroupHost) {
-    let points = host.points(group);
+    detach_points(host.points(group), host);
+    host.set_points(group, &[]);
+}
+
+fn detach_points(points: Vec<u64>, host: &mut dyn PatrolGroupHost) {
     for unit in points {
         host.set_patrol_group(unit, 0);
         host.kill_unit(unit, false);
     }
-    host.set_points(group, &[]);
 }
 
 /// `AddPoint` (0x160727): a point at the end at the tile's height; a point on the first point's tile closes the loop
@@ -105,9 +112,7 @@ pub fn add_point(group: u64, x: f32, y: f32, player: u32, host: &mut dyn PatrolG
     let probe = points.first().copied().unwrap_or(0);
     let (height, has) = host.tile_at(x, y, probe);
     if !points.is_empty() && has {
-        let mut f = host.fields(group);
-        f.is_loop = true;
-        host.set_fields(group, f);
+        host.make_loop(group);
     } else {
         append_point(group, [x, y, height], player, host);
     }
@@ -126,13 +131,17 @@ pub fn nearest(group: u64, x: i64, y: i64, host: &mut dyn PatrolGroupHost) -> u6
 }
 
 fn nearest_of(points: &[u64], x: i64, y: i64, host: &mut dyn PatrolGroupHost) -> u64 {
+    nearest_by(points, |unit| host.distance_squared_to_tile(unit, x, y))
+}
+
+fn nearest_by(points: &[u64], mut distance_to: impl FnMut(u64) -> f32) -> u64 {
     let Some(&first) = points.first() else {
         return 0;
     };
     let mut result = first;
     for &unit in &points[1..] {
-        let distance = host.distance_squared_to_tile(unit, x, y);
-        if host.distance_squared_to_tile(result, x, y) > distance {
+        let distance = distance_to(unit);
+        if distance_to(result) > distance {
             result = unit;
         }
     }
@@ -147,57 +156,64 @@ pub fn index_of(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> usize 
 }
 
 fn index_in(points: &[u64], unit: u64, host: &mut dyn PatrolGroupHost) -> usize {
-    if let Some(i) = points.iter().position(|&p| p == unit) {
+    point_index(points, unit, || {
+        let (x, y) = host.unit_tile(unit);
+        nearest_of(points, x, y, host)
+    })
+}
+
+fn point_index(points: &[u64], unit: u64, nearest: impl FnOnce() -> u64) -> usize {
+    if let Some(i) = points.iter().position(|&point| point == unit) {
         return i;
     }
-    let (x, y) = host.unit_tile(unit);
-    let near = nearest_of(points, x, y, host);
-    if near != 0 {
-        if let Some(i) = points.iter().position(|&p| p == near) {
-            return i;
+    let near = nearest();
+    points.iter().position(|&point| near != 0 && point == near).unwrap_or(points.len())
+}
+
+enum Direction {
+    Next,
+    Previous,
+}
+
+fn adjacent(points: &[u64], index: Option<usize>, direction: Direction, looped: impl FnOnce() -> bool) -> u64 {
+    let Some(&first) = points.first() else { return 0 };
+    let Some(index) = index else { return first };
+    match direction {
+        Direction::Next => {
+            if index + 1 < points.len() {
+                points[index + 1]
+            } else if looped() || points.len() == 1 {
+                first
+            } else {
+                0
+            }
+        }
+        Direction::Previous => {
+            if index > 0 {
+                points[index - 1]
+            } else if looped() {
+                points[points.len() - 1]
+            } else {
+                0
+            }
         }
     }
-    points.len()
 }
 
 /// `GetNext` (0x16085d): the point after the unit's (the first for none); the first again in a loop or a one-point
 /// patrol, else 0 past the end.
 pub fn next(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> u64 {
     let points = host.points(group);
-    if points.is_empty() {
-        return 0;
-    }
-    if unit == 0 {
-        return points[0];
-    }
-    let index = index_in(&points, unit, host);
-    if index + 1 < points.len() {
-        points[index + 1]
-    } else if host.fields(group).is_loop || points.len() == 1 {
-        points[0]
-    } else {
-        0
-    }
+    let index = (!points.is_empty() && unit != 0).then(|| index_in(&points, unit, host));
+    adjacent(&points, index, Direction::Next, || host.fields(group).is_loop)
 }
 
 /// `GetPrevious` (0x16098a): the point before the unit's (the first for none); the last in a loop, else 0 at the
 /// start.
 pub fn previous(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) -> u64 {
     let points = host.points(group);
-    if points.is_empty() {
-        return 0;
-    }
-    if unit == 0 {
-        return points[0];
-    }
-    let index = index_in(&points, unit, host);
-    if index > 0 {
-        points[index - 1]
-    } else if host.fields(group).is_loop {
-        points[points.len() - 1]
-    } else {
-        0
-    }
+    let index = (!points.is_empty() && unit != 0).then(|| index_in(&points, unit, host));
+    adjacent(&points, index, Direction::Previous, || host.fields(group).is_loop)
 }
 
 /// `GetLast` (0x16363e): the last point, 0 when there is none.
@@ -274,53 +290,92 @@ pub fn set_points(group: u64, tiles: &[(i64, i64)], player: u32, host: &mut dyn 
         }
     }
     host.set_points(group, &kept);
-    let mut f = host.fields(group);
-    f.is_loop = true;
-    host.set_fields(group, f);
+    host.make_loop(group);
 }
 
 fn find_on_tile(points: &[u64], tile: (i64, i64), host: &mut dyn PatrolGroupHost) -> Option<u64> {
     points.iter().copied().find(|&unit| host.unit_tile(unit) == tile)
 }
 
-/// `Load` (0x160ade): the id, the point ids (kept in the points' places for `RepairPointers`) and the loop flag;
-/// from save 0.254 the town flag and the id counter (raised to it). The first read error.
-pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
-    let mut f = host.fields(group);
-    let mut count = 0u32;
-    let mut result = host.read_u32(&mut f.id);
-    if result == OK {
-        result = host.read_u32(&mut count);
+/// File reads can fail after any word. A missing count retains the old
+/// points and a missing counter must not advance the saved ID floor.
+struct RestoredRoute {
+    fields: GroupFields,
+    points: Option<Vec<u64>>,
+    floor: u32,
+    id_read: bool,
+    result: i32,
+}
+
+impl RestoredRoute {
+    fn read(mut fields: GroupFields, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> Self {
+        let mut points = None;
+        let mut floor = 0;
+        let mut count = 0u32;
+        let mut result = host.read_u32(&mut fields.id);
+        let id_read = result == OK;
         if result == OK {
-            let mut points = Vec::new();
-            host.set_points(group, &points);
-            let mut i = 0;
-            while i < count && result == OK {
+            result = host.read_u32(&mut count);
+        }
+        if result == OK {
+            let mut ids = Vec::new();
+            for _ in 0..count {
                 let mut id = u32::MAX;
                 result = host.read_u32(&mut id);
-                if result == OK {
-                    points.push(u64::from(id));
+                if result != OK {
+                    break;
                 }
-                i += 1;
+                ids.push(u64::from(id));
             }
-            host.set_points(group, &points);
+            points = Some(ids);
             if result == OK {
-                result = host.read_bool(&mut f.is_loop);
+                result = host.read_bool(&mut fields.is_loop);
             }
             if result == OK && host.live_state(major, minor) {
-                result = host.read_bool(&mut f.is_town_patrol);
-                let mut next = 0u32;
+                result = host.read_bool(&mut fields.is_town_patrol);
                 if result == OK {
+                    let mut next = 0;
                     result = host.read_u32(&mut next);
-                }
-                if result == OK && next > current_id() {
-                    NEXT_ID.store(next, Ordering::Relaxed);
+                    if result == OK {
+                        floor = next;
+                    }
                 }
             }
         }
+        Self { fields, points, floor, id_read, result }
     }
-    host.set_fields(group, f);
-    result
+
+    /// A newly loaded route consumes a provisional number even on a failed
+    /// read. The archive still holds the only reference until it publishes
+    /// the route or releases the partially restored points.
+    fn install(self, groups: &mut PatrolGroups) -> (u64, i32) {
+        let provisional = groups.take_id();
+        let mut fields = self.fields;
+        if !self.id_read {
+            fields.id = provisional;
+        }
+        groups.next_id = groups.next_id.max(self.floor);
+        let route = EeUnitsPatrolGroup { refs: 1, points: self.points.unwrap_or_default(), fields };
+        (groups.alloc(route).to_raw(), self.result)
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for RestoredRoute {
+    type Output = (u64, i32);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.install(world.patrol_groups_mut())
+    }
+}
+
+/// `Load` (0x160ade) into an existing group. The first failed read stops the stream.
+pub fn load(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
+    let restored = RestoredRoute::read(host.fields(group), major, minor, host);
+    if let Some(points) = restored.points {
+        host.set_points(group, &points);
+    }
+    host.load_fields(group, restored.fields, restored.floor);
+    restored.result
 }
 
 /// `RepairPointers` (0x160bf2): the loaded ids back to point units, claiming those of no group or another; 3 at the
@@ -351,21 +406,19 @@ pub fn repair_pointers(group: u64, host: &mut dyn PatrolGroupHost) -> i32 {
 /// `Save` (0x160ce4): the id, the point unit ids, the loop flag; from save 0.254 the town flag and the id counter.
 /// The first write error.
 pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
-    let f = host.fields(group);
+    let PatrolSave { fields: f, ids, next_id } = host.save_snapshot(group);
     let mut result = host.write_u32(f.id);
     if result != OK {
         return result;
     }
-    let points = host.points(group);
-    result = host.write_u32(points.len() as u32);
+    result = host.write_u32(ids.len() as u32);
     if result != OK {
         return result;
     }
-    for &unit in &points {
+    for id in ids {
         if result != OK {
             break;
         }
-        let id = host.unit_id(unit);
         result = host.write_u32(id);
     }
     if result == OK {
@@ -374,7 +427,7 @@ pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
     if result == OK && host.live_state(major, minor) {
         result = host.write_bool(f.is_town_patrol);
         if result == OK {
-            result = host.write_u32(current_id());
+            result = host.write_u32(next_id);
         }
     }
     result
@@ -394,13 +447,20 @@ pub struct EeUnitsPatrolGroup {
 /// Arena of live patrol groups addressed by generational [`PatrolGroupId`].
 #[derive(Debug, Default)]
 pub struct PatrolGroups {
+    next_id: u32,
     arena: Arena<PatrolGroupId, EeUnitsPatrolGroup>,
 }
 
 impl PatrolGroups {
     /// Creates an empty patrol-group arena.
     pub fn new() -> Self {
-        Self { arena: Arena::new() }
+        Self { arena: Arena::new(), next_id: 0 }
+    }
+
+    fn take_id(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id = id.wrapping_add(1);
+        id
     }
 
     /// Inserts a patrol group into the arena and returns its [`PatrolGroupId`].
@@ -441,50 +501,155 @@ impl PatrolGroups {
     /// Clears all patrol groups.
     pub fn clear(&mut self) {
         self.arena.clear();
+        self.reset_ids();
+    }
+
+    /// `ResetIDs` (0x160cdc): restart the counter without retiring any
+    /// groups still held by the outgoing world.
+    pub(super) fn reset_ids(&mut self) {
+        self.next_id = 0;
     }
 }
 
-/// The group behind a handle, for one access (no lock outlives the closure, so a host call may come back).
-fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup) -> R) -> R {
-    with_patrol_groups_mut(|pg| f(pg.get_raw_mut(group).expect("live patrol group handle")))
+/// The record can stay visible while an external callback is clearing
+/// its points. Empty groups can be retired immediately in the initial edit.
+struct RouteEdit<'a> {
+    route: &'a mut EeUnitsPatrolGroup,
+    counter: &'a mut u32,
+    retire: bool,
 }
 
-fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup) -> R) -> Option<R> {
-    with_patrol_groups(|pg| pg.get_raw(group).map(f))
+fn with_group<R>(group: u64, edit: impl FnOnce(&mut RouteEdit<'_>) -> R) -> R {
+    edit_route(|_| PatrolGroupId::from_raw(group), |_, entry| edit(entry)).expect("live patrol group handle")
+}
+
+/// Resolve and edit before any callback can release the selected route.
+fn edit_route<R>(
+    select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
+    edit: impl FnOnce(PatrolGroupId, &mut RouteEdit<'_>) -> R,
+) -> Option<R> {
+    with_patrol_groups_mut(select, |pg, id| {
+        let id = id?;
+        let route = pg.arena.get_mut(id).expect("live patrol group handle");
+        let mut entry = RouteEdit { route, counter: &mut pg.next_id, retire: false };
+        let result = edit(id, &mut entry);
+        if entry.retire {
+            pg.remove_raw(id.to_raw());
+        }
+        Some(result)
+    })
+}
+
+/// Retain the first matching patrol before releasing its world.
+pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
+    edit_route(select, |id, entry| {
+        entry.route.retain();
+        id
+    })
+}
+
+fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -> R) -> Option<R> {
+    with_patrol_groups(|pg, world| pg.get_raw(group).map(|route| f(route, world)))
 }
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
-pub fn new_group() -> u64 {
+#[cfg(test)]
+fn new_group() -> u64 {
+    with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
+}
+
+/// New lone patrols create their first path point using the player ID
+/// from the same roster that owns the new route.
+pub(super) struct NewLone(pub u64);
+
+impl NewLone {
+    fn allocate(self, world: &mut crate::World) -> (u64, u32) {
+        let route = new_group_in(world.patrol_groups_mut());
+        let owner = world.player_by_handle(self.0).map_or(0, crate::world::Player::raw_id);
+        (route, owner)
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for NewLone {
+    type Output = (u64, u32);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.allocate(world)
+    }
+}
+
+pub(super) fn new_group_in(pg: &mut PatrolGroups) -> u64 {
     let g = EeUnitsPatrolGroup {
         refs: 1,
         points: Vec::new(),
-        fields: GroupFields { id: next_id(), is_loop: false, is_town_patrol: false },
+        fields: GroupFields { id: pg.take_id(), is_loop: false, is_town_patrol: false },
     };
-    with_patrol_groups_mut(|pg| pg.alloc(g).to_raw())
+    pg.alloc(g).to_raw()
 }
 
 /// `Reference()`
 pub fn reference(group: u64) {
-    with_group(group, |g| g.refs = g.refs.wrapping_add(1));
+    with_group(group, |entry| entry.route.retain());
 }
 
 /// `Dereference()`: at 0 the destructor's body (`~EEPPatrolGroup`), then the object freed; true when freed. A
 /// reference given back while the body runs (a point's `SetPatrolGroup(NULL)`) wraps the count past 0, as the
 /// original's `unsigned long` did, and frees nothing.
 pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
-    let left = with_group(group, |g| {
+    let points = with_group(group, |entry| {
+        let g = &mut entry.route;
         g.refs = g.refs.wrapping_sub(1);
-        g.refs
+        if g.refs != 0 {
+            return None;
+        }
+        entry.retire = g.points.is_empty();
+        Some(g.points.clone())
     });
-    if left != 0 {
-        return false;
+    let Some(points) = points else { return false };
+    if !points.is_empty() {
+        // Use a snapshot as SetPatrolGroup and Kill may re-enter the group.
+        // The original list stays readable until the final callback returns.
+        detach_points(points, host);
+        with_group(group, |entry| entry.retire = true);
     }
-    destroy(group, host);
-    with_patrol_groups_mut(|pg| pg.remove_raw(group));
     true
 }
 
 impl EeUnitsPatrolGroup {
+    pub(super) fn retain(&mut self) {
+        self.refs = self.refs.wrapping_add(1);
+    }
+
+    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
+    fn snapshot(&self, world: &crate::World) -> PatrolSave {
+        let units = world.units();
+        PatrolSave {
+            fields: self.fields,
+            ids: self.points.iter().map(|&p| units.get_by_handle(p).map_or(0, |u| u.rts.mUnitID as u32)).collect(),
+            next_id: world.patrol_groups().next_id,
+        }
+    }
+
+    pub(crate) fn closest(&self, units: &crate::world::unit::Units, [x, y]: [i32; 2]) -> u64 {
+        nearest_by(&self.points, |handle| {
+            let location = units.get_by_handle(handle).map_or([0.0; 2], |unit| {
+                let m = &unit.physical_model.location.m;
+                [m[0][3], m[1][3]]
+            });
+            crate::units::u12a_small::distance_squared_to_tile(location, x, y)
+        })
+    }
+
+    fn neighbor(&self, units: &crate::world::unit::Units, unit: u64, direction: Direction) -> u64 {
+        let index = (!self.points.is_empty() && unit != 0).then(|| {
+            point_index(&self.points, unit, || {
+                let tile = units.get_by_handle(unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                self.closest(units, tile)
+            })
+        });
+        adjacent(&self.points, index, direction, || self.fields.is_loop)
+    }
+
     /// `mID`
     pub fn id(&self) -> u32 {
         self.fields.id
@@ -497,6 +662,11 @@ impl EeUnitsPatrolGroup {
     pub fn is_town_patrol(&self) -> bool {
         self.fields.is_town_patrol
     }
+    #[cfg(test)]
+    pub(super) fn for_test(points: Vec<u64>) -> Self {
+        Self { points, ..Default::default() }
+    }
+
     /// `mPatrolPoints` (unit handles)
     pub fn points(&self) -> &[u64] {
         &self.points
@@ -505,47 +675,44 @@ impl EeUnitsPatrolGroup {
 
 /// Returns `mID` of patrol group `group` (0 if none/stale).
 pub fn group_id(group: u64) -> u32 {
-    try_group(group, EeUnitsPatrolGroup::id).unwrap_or(0)
+    try_group(group, |g, _| g.id()).unwrap_or(0)
 }
 
 /// Returns `mIsTownPatrol` of patrol group `group` (false if none/stale).
 pub fn group_is_town_patrol(group: u64) -> bool {
-    try_group(group, EeUnitsPatrolGroup::is_town_patrol).unwrap_or(false)
+    try_group(group, |g, _| g.is_town_patrol()).unwrap_or(false)
 }
 
 /// Returns `mPatrolPoints.len()` of patrol group `group` (0 if none/stale).
 pub fn group_points_len(group: u64) -> usize {
-    try_group(group, |g| g.points.len()).unwrap_or(0)
+    try_group(group, |g, _| g.points.len()).unwrap_or(0)
 }
 
 /// Returns `mPatrolPoints[index]` of patrol group `group` (0 if out of range or stale).
 pub fn group_point_at(group: u64, index: usize) -> u64 {
-    try_group(group, |g| g.points.get(index).copied().unwrap_or(0)).unwrap_or(0)
+    try_group(group, |g, _| g.points.get(index).copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// The state's side of a host: a group's points and fields are the object's own.
 pub fn group_points(group: u64) -> Vec<u64> {
-    try_group(group, |g| g.points.clone()).unwrap_or_default()
+    try_group(group, |g, _| g.points.clone()).unwrap_or_default()
 }
 pub fn set_group_points(group: u64, points: &[u64]) {
-    with_group(group, |g| g.points = points.to_vec());
+    with_group(group, |entry| entry.route.points = points.to_vec());
 }
 pub fn group_fields(group: u64) -> GroupFields {
-    try_group(group, |g| g.fields).unwrap_or_default()
+    try_group(group, |g, _| g.fields).unwrap_or_default()
 }
-pub fn set_group_fields(group: u64, fields: GroupFields) {
-    with_group(group, |g| g.fields = fields);
-}
-
-/// The object as the units' C calls take it.
-#[cfg(not(test))]
-fn vp(obj: u64) -> *mut std::ffi::c_void {
-    obj as usize as *mut std::ffi::c_void
+fn load_group_fields(group: u64, fields: GroupFields, next_id_floor: u32) {
+    with_group(group, |entry| {
+        *entry.counter = (*entry.counter).max(next_id_floor);
+        entry.route.fields = fields;
+    });
 }
 
 /// `kUnitTypePathPoint`
 #[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: usize = 0xdf;
+const UNIT_TYPE_PATH_POINT: u16 = 0xdf;
 
 /// Unit `unit`'s arena record (`f` over it; the default for none).
 #[cfg(not(test))]
@@ -584,8 +751,11 @@ impl PatrolGroupHost for Ffi {
     fn fields(&mut self, group: u64) -> GroupFields {
         group_fields(group)
     }
-    fn set_fields(&mut self, group: u64, fields: GroupFields) {
-        set_group_fields(group, fields)
+    fn make_loop(&mut self, group: u64) {
+        with_group(group, |entry| entry.route.fields.is_loop = true);
+    }
+    fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
+        load_group_fields(group, fields, next_id_floor);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
         // `GetTileX()`, `GetTileY()`
@@ -598,45 +768,30 @@ impl PatrolGroupHost for Ffi {
     }
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
-        let (height, mut cur) = crate::units::rec::with_map(0, |m| {
-            m.tile(x as i32 as i64, y as i32 as i64)
-                .map_or((0.0, 0), |tile| (tile.height(), crate::world::map::tile_cursor::first(tile)))
-        })
-        .unwrap_or((0.0, 0));
-        let mut has = false;
-        if probe != 0 {
-            while cur != 0 {
-                if crate::world::map::tile_cursor::unit(cur) == probe {
-                    has = true;
-                    break;
-                }
-                cur = crate::world::map::tile_cursor::next(cur);
-            }
-        }
-        (height, has)
+        crate::units::rec::MapSource::Active(0)
+            .read(|_, m| {
+                m.tile(x as i32 as i64, y as i32 as i64)
+                    .map_or((0.0, false), |tile| (tile.height(), probe != 0 && tile.has_unit(probe)))
+            })
+            .unwrap_or((0.0, false))
     }
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
         // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
-        let class = crate::world::unit_class::class_handle_at(UNIT_TYPE_PATH_POINT).unwrap_or(0);
-        let at = (x as i32 as u32 as u64 | ((y as i32 as u32 as u64) << 32)) as i64;
-        let owner = player as i32 as i64 * 2;
-        let created = crate::units::uck_dispatch::game::run_dispatch(
-            crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-            (class, 0),
-            (0, at, owner),
-            None,
-        ) as u64;
+        let tile = [x as i32, y as i32];
+        let created = crate::units::uck_dispatch::game::create_from_slot(
+            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            tile,
+            player as i32,
+        )
+        .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, player as i32, false))
+            as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
-        crate::units::cu_body::game::run_body(
-            crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP,
-            unit,
-            (group as i64, 0, 0),
-        );
+        crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), unit, group);
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
         with_unit_or(unit, |u| u.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw))
@@ -644,33 +799,20 @@ impl PatrolGroupHost for Ffi {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
             // SAFETY: a live unit's `Kill(true)`
-            crate::units::unit_calls::game::ee_units_unit_call(
-                crate::units::unit_calls::EE_UNITS_VC_KILL,
-                vp(unit),
-                1,
-                0,
-                0,
-                0,
-            );
+            crate::units::unit_calls::game::kill(unit, true, false, false);
         }
         let player = crate::units::rec::unit_player_handle(unit);
-        (crate::host::game().ee_rts_player_kill_unit)(vp(player), vp(unit), false);
+        crate::units::player_units::kill_unit(player, unit, false);
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
         let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::player_rest::game::run_rest(
-            player,
-            crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,
-            (group, 0, 0),
-        );
+        crate::units::player_rest::remove_patrol_group(&mut crate::units::player_rest::game::Game, player, group);
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
-        crate::units::group_host::selection_call(player, 1, (unit, 0), &[], (flag, false))
+        crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
     }
-    // `c_ulong` is 64 bits off Windows: the cast is needed there
-    #[allow(clippy::unnecessary_cast)]
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        with_unit_or(unit, |u| u.rts.mUnitID as u32)
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
+        try_group(group, EeUnitsPatrolGroup::snapshot).unwrap_or_default()
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         crate::world::game_hooks::world_complex(id)
@@ -704,12 +846,29 @@ pub fn game_dereference(group: u64) {
     dereference(group, &mut Ffi { file: 0 });
 }
 
-/// `mIsTownPatrol = value` (EETown's patrols)
+/// A town owns the initial reference, and the owner's patrol list retains
+/// the second one. Neither reference is observable before both are installed.
+pub(crate) struct TownPatrol(pub u64);
+
+impl TownPatrol {
+    fn attach(self, world: &mut crate::World) -> PatrolGroupId {
+        use super::player_lists::PlayerList;
+        let groups = world.patrol_groups_mut();
+        let fields = GroupFields { id: groups.take_id(), is_town_patrol: true, is_loop: false };
+        let route = groups.alloc(EeUnitsPatrolGroup { refs: 2, points: Vec::new(), fields });
+        let owner = world.player_by_handle_mut(self.0).expect("live town owner");
+        let lists = owner.lists.as_deref_mut().expect("live player lists");
+        lists[PlayerList::Patrols].push(route.to_raw());
+        route
+    }
+}
+
 #[cfg(not(test))]
-pub fn set_town_patrol(group: u64, value: bool) {
-    let mut f = group_fields(group);
-    f.is_town_patrol = value;
-    set_group_fields(group, f);
+impl super::player_native::PlayerMutation for TownPatrol {
+    type Output = PatrolGroupId;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.attach(world)
+    }
 }
 
 /// `AddPoint(point, player)`
@@ -727,19 +886,19 @@ pub fn game_insert_at(group: u64, x: f32, y: f32, player: u32, after: u64) {
 /// `GetNext(unit)` (0: past the end)
 #[cfg(not(test))]
 pub fn game_next(group: u64, unit: u64) -> u64 {
-    next(group, unit, &mut Ffi { file: 0 })
+    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Next)).unwrap_or(0)
 }
 
 /// `GetPrevious(unit)` (0: before the start)
 #[cfg(not(test))]
 pub fn game_previous(group: u64, unit: u64) -> u64 {
-    previous(group, unit, &mut Ffi { file: 0 })
+    try_group(group, |route, world| route.neighbor(world.units(), unit, Direction::Previous)).unwrap_or(0)
 }
 
 /// `GetLast()` (0: none)
 #[cfg(not(test))]
 pub fn game_last(group: u64) -> u64 {
-    last(group, &mut Ffi { file: 0 })
+    try_group(group, |route, _| route.points.last().copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// `RemoveUnit(unit)` (the last point gone releases the group from its player)
@@ -750,8 +909,9 @@ pub fn game_remove(group: u64, unit: u64) {
 
 /// `Load(major, minor, file)`: the first read error
 #[cfg(not(test))]
-pub fn game_load(group: u64, major: u32, minor: u32, file: u64) -> i32 {
-    load(group, major, minor, &mut Ffi { file })
+pub fn game_load(major: u32, minor: u32, file: u64) -> (u64, i32) {
+    use super::player_native::PlayerMutation;
+    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { file }).apply()
 }
 
 /// `Save(major, minor, file)`: the first write error
@@ -769,41 +929,15 @@ pub fn game_repair(group: u64) -> i32 {
 // ---- the class's members as entry points (for external callers). For each: `group` is a
 // live group's handle (`EEPPatrolGroup*`), the units live complex units.
 
+/// `GetNearest(x, y)` of the group `group` (an integer handle) to the tile `(x, y)`: the point's unit (0: no point)
 #[cfg(not(test))]
-fn g(group: *mut EeUnitsPatrolGroup) -> u64 {
-    group as usize as u64
+pub fn ee_units_pg_nearest(group: u64, (x, y): (i32, i32)) -> u64 {
+    try_group(group, |route, world| route.closest(world.units(), [x, y])).unwrap_or(0)
 }
-
+/// `Select(player, flag)` of the group `group` (stops at the first point the player cannot select)
 #[cfg(not(test))]
-fn ptr(unit: u64) -> *mut std::ffi::c_void {
-    unit as usize as *mut std::ffi::c_void
-}
-
-#[cfg(not(test))]
-fn h(unit: *mut std::ffi::c_void) -> u64 {
-    unit as usize as u64
-}
-
-/// `new EEPPatrolGroup` (one reference)
-#[cfg(not(test))]
-pub fn ee_units_pg_new() -> *mut EeUnitsPatrolGroup {
-    new_group() as usize as *mut EeUnitsPatrolGroup
-}
-/// `GetNearest(x, y)` (null: no point)
-///
-/// # Safety
-/// See above.
-#[cfg(not(test))]
-pub fn ee_units_pg_nearest(group: *mut EeUnitsPatrolGroup, x: i32, y: i32) -> *mut std::ffi::c_void {
-    ptr(nearest(g(group), i64::from(x), i64::from(y), &mut Ffi { file: 0 }))
-}
-/// `Select(player, flag)` (stops at the first point the player cannot select)
-///
-/// # Safety
-/// See above; `player` is a live `EEPlayer*`.
-#[cfg(not(test))]
-pub fn ee_units_pg_select(group: *mut EeUnitsPatrolGroup, player: *mut std::ffi::c_void, flag: bool) {
-    select(g(group), h(player), flag, &mut Ffi { file: 0 });
+pub fn ee_units_pg_select(group: u64, player: u64, flag: bool) {
+    select(group, player, flag, &mut Ffi { file: 0 });
 }
 
 #[cfg(test)]

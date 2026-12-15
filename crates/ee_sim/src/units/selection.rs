@@ -6,7 +6,7 @@
 //! selection (`mActiveGroup`, an `EESelectedGroup`) is the one these members change; `mSelectedGroup` is the network
 //! selection.
 
-use crate::units::group_obj::{self as go, GroupHost, G};
+use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 
 /// The C++ the selection's bodies call beyond the groups'.
 pub trait SelectionHost: GroupHost {
@@ -16,10 +16,8 @@ pub trait SelectionHost: GroupHost {
     fn selectable(&mut self, unit: u64) -> bool;
     /// `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player id)`
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool;
-    /// `gWorld.mExecutingLocalSelection`
-    fn executing_local_selection(&mut self) -> bool;
-    /// `EEPlayForLocalPlayer(player, unit->mStats->GetSelectionSound(-1))` (0) or `GetAcknowledgeSound(-1)` (1)
-    fn play_sound(&mut self, player: u64, unit: u64, which: u32);
+    /// Selection cues only advance during local selection. Acknowledgements are independent.
+    fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
     /// the world table's acknowledgement delay
     fn acknowledgement_delay(&mut self) -> u32;
     /// the player's `mViewedUnit` and its store (no reference counted)
@@ -38,11 +36,14 @@ pub trait SelectionHost: GroupHost {
 const TYPE_PATH_POINT: i64 = 0xdf;
 const TYPE_VOLCANO: i64 = 0x16e;
 const TYPE_FARM: i64 = 0x2a;
-const SELECTION_SOUND: u32 = 0;
-const ACKNOWLEDGE_SOUND: u32 = 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Selection,
+    Acknowledgement,
+}
 
 fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
-    h.player_selection(player, 0) as G
+    h.player_selection(player).active as G
 }
 
 /// `UpdateSelection(unit, flag)`: a unit with the flag empties the selection first; the unit becomes the viewed one
@@ -96,7 +97,7 @@ pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag
 /// `SelectUnit(id, flag, new_group)`: a selectable unit selected (a path point always; a living unit the player may
 /// see, playing its sound for the local player's own; else a visible resource other than a farm); never a volcano.
 pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool, new_group: bool) {
-    let unit = h.world_unit(id);
+    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
     update_selection(h, player, 0, true);
     if new_group {
         let g = active(h, player);
@@ -115,8 +116,8 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
         {
             let owner = u.player;
             if owner == player || h.player_id(owner) == 0 {
-                if h.executing_local_selection() && owner == player {
-                    h.play_sound(player, unit, SELECTION_SOUND);
+                if owner == player {
+                    h.play_sound(player, unit, Sound::Selection);
                 }
                 return;
             }
@@ -130,11 +131,12 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
 /// `AddUnitToSelectedGroup(id, flag)`: selected, a new selection when adding (flag) a unit of another player than
 /// the player's or the selection's.
 pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
-    let unit = h.world_unit(id);
-    if unit == 0 {
+    let Some(owner) = h.inspect(|_, records| {
+        let unit = records.member_by_id(id as u32);
+        (unit != 0).then(|| records.snapshot(unit).player)
+    }) else {
         return;
-    }
-    let owner = h.unit(unit).player;
+    };
     let owner_id = h.player_id(owner);
     let new_group = flag && {
         let first = go::first_unit(active(h, player));
@@ -158,17 +160,21 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         if unit == 0 {
             continue;
         }
-        let complex = h.unit(unit).complex;
-        let c = h.unit(complex);
-        if !go::contains(g, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+        let (complex, add) = h.inspect(|world, records| {
+            let complex = records.snapshot(unit).complex;
+            let c = records.snapshot(complex);
+            let selected = world.groups().get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
+            (complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT)
+        });
+        if add {
             go::add(h, g, complex);
             last = complex;
         } else if toggle {
             go::remove_unit(h, g, complex);
         }
     }
-    if last != 0 && h.executing_local_selection() {
-        h.play_sound(player, last, SELECTION_SOUND);
+    if last != 0 {
+        h.play_sound(player, last, Sound::Selection);
     }
 }
 
@@ -186,8 +192,8 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
         go::add(h, g, complex);
         last = complex;
     }
-    if last != 0 && h.executing_local_selection() {
-        h.play_sound(player, last, SELECTION_SOUND);
+    if last != 0 {
+        h.play_sound(player, last, Sound::Selection);
     }
 }
 
@@ -196,7 +202,10 @@ pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
     let viewed = h.viewed_unit(player);
     let complex = h.unit(unit).complex;
     if unit != viewed && complex != 0 {
-        let (a, s) = (h.player_selection(player, 0), h.player_selection(player, 1));
+        let (a, s) = {
+            let groups = h.player_selection(player);
+            (groups.active, groups.selected)
+        };
         go::remove_unit(h, a as G, complex);
         go::remove_unit(h, s as G, complex);
     } else if viewed != 0 {
@@ -207,7 +216,7 @@ pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
 
 /// `RemoveUnitFromSelectedGroup(id)`.
 pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
-    let unit = h.world_unit(id);
+    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
     if unit != 0 {
         deselect_unit(h, player, unit);
     }
@@ -228,26 +237,46 @@ pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64)
     }
     let now = h.time();
     h.set_acknowledged(player, group, now);
-    h.play_sound(player, unit, ACKNOWLEDGE_SOUND);
+    h.play_sound(player, unit, Sound::Acknowledgement);
+}
+
+/// Preserve the initial class count but re-read the player slots after every
+/// media callback. A reloaded upgrade can replace a later slot.
+#[derive(Default)]
+pub struct UpgradeCursor {
+    next: usize,
+    end: Option<usize>,
+}
+impl UpgradeCursor {
+    pub(crate) fn advance(&mut self, count: usize, slots: &[u64]) -> Option<crate::ids::StatsHandle> {
+        let end = *self.end.get_or_insert(count);
+        while self.next < end {
+            let index = self.next;
+            self.next += 1;
+            if let Some(handle) = slots.get(index).and_then(|&h| crate::ids::StatsHandle::from_u64(h)) {
+                return Some(handle);
+            }
+        }
+        None
+    }
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct UpgradeValues {
+    pub flight: i32,
+    pub hit_points: i32,
+    pub kind: i32,
+    pub unit_type: i64,
 }
 
 /// The player calls of `RefreshUpgrades` beyond the selection's.
 pub trait UpgradesHost: SelectionHost {
-    /// `EEUnitClassCount()` and the player's `GetUpgrade(i)` (0 for none)
-    fn class_count(&mut self) -> u64;
-    fn upgrade(&mut self, player: u64, class: u64) -> u64;
-    /// the upgrade's `mFlightTime`, `mMaxHitPoints`, `mAreaEffectTemplates[0]` and its class's unit type
-    fn upgrade_values(&mut self, upgrade: u64) -> (i32, i32, i32, i64);
     /// the upgrade's `Init()`
-    fn init_upgrade(&mut self, upgrade: u64);
-    /// a complex unit's `mFlightTime`
-    fn flight_time(&mut self, complex: u64) -> i32;
+    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<(UpgradeValues, UpgradeValues)>;
     /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn set_flight_time(&mut self, complex: u64, value: i32);
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32);
     fn make_area_effects(&mut self, complex: u64);
-    /// `mCivilization.AddUpgrades(mCivilization.GetPurchasedUpgrades(), GetPlayerID(), false)`
-    fn add_civilization_upgrades(&mut self, player: u64);
 }
 
 /// A value scaled from `old` to `new` as the original did: `(float)value / old * new`, rounded up (`UMCeil`).
@@ -256,28 +285,44 @@ fn rescale(value: i32, old: i32, new: i32) -> i32 {
     crate::units::load::um_ceil(scaled) as f32 as i32
 }
 
+pub(super) fn scaled_flight(value: i32, old: i32, new: i32) -> Option<i32> {
+    let result = rescale(value, old, new);
+    (result > 0).then_some(result)
+}
+
+impl super::step::UnitStep<'_> {
+    /// Re-resolve after the hit-point callback. A depleted aircraft stays depleted.
+    pub(super) fn rescale_flight_time(self, old: i32, new: i32) {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        let time = &mut unit.complex.mFlightTime;
+        if let Some(value) = scaled_flight(*time, old, new) {
+            *time = value;
+        }
+    }
+}
+
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
-/// one), then the civilization's purchased upgrades applied again.
+/// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
-    for class in 0..h.class_count() {
-        let upgrade = h.upgrade(player, class);
-        if upgrade == 0 {
-            continue;
-        }
-        let (old_flight, old_hit_points, old_kind, _) = h.upgrade_values(upgrade);
-        h.init_upgrade(upgrade);
-        let (flight, hit_points, kind, unit_type) = h.upgrade_values(upgrade);
+    let mut cursor = UpgradeCursor::default();
+    while let Some((before, after)) = h.refresh_next(player, &mut cursor) {
+        let UpgradeValues { flight: old_flight, hit_points: old_hit_points, kind: old_kind, .. } = before;
+        let UpgradeValues { flight, hit_points, kind, unit_type } = after;
         if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
             continue;
         }
         for unit in h.player_units(player) {
-            let u = h.unit(unit);
-            if u.unit_type != unit_type {
+            let Some((u, built)) = h.inspect(|_, records| {
+                let u = records.snapshot(unit);
+                if u.unit_type != unit_type {
+                    return None;
+                }
+                Some((u, u.complex != 0 && records.snapshot(u.complex).built))
+            }) else {
                 continue;
-            }
+            };
             let complex = u.complex;
-            let built = complex != 0 && h.unit(complex).built;
             if old_hit_points != hit_points && (complex == 0 || built) {
                 let v = rescale(u.hit_points as i32, old_hit_points, hit_points);
                 if v > 0 {
@@ -288,15 +333,11 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
                 continue;
             }
             if old_flight != flight {
-                let v = rescale(h.flight_time(complex), old_flight, flight);
-                if v > 0 {
-                    h.set_flight_time(complex, v);
-                }
+                h.rescale_flight_time(complex, old_flight, flight);
             }
             if old_kind != kind {
                 h.make_area_effects(complex);
             }
         }
     }
-    h.add_civilization_upgrades(player);
 }

@@ -91,7 +91,7 @@ pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
 /// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
 #[cfg(not(test))]
 pub fn clear_world(map: u64) {
-    crate::astar::cm_passes::clear(map, crate::astar::modifier_obj::influence_region_size() as i32);
+    crate::astar::cm_passes::clear(map);
 }
 
 /// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
@@ -102,32 +102,64 @@ pub fn clear_world(map: u64) {
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
 pub fn build_regions_world(map: u64) {
-    let small = {
-        let t = crate::astar::world_view::token();
-        crate::world::WorldView::global(&t).is_some_and(|w| {
-            let side: i32 = if map != 0 { w.map().map_or(0, |m| m.as_map().rts.mL195610) } else { 0 };
-            side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000
-        })
-    };
     let (inputs, ids) = crate::scenario::entry::region_inputs();
-    crate::astar::cm_passes::build_regions(
-        map,
-        crate::astar::modifier_obj::influence_region_size() as i32,
-        &inputs,
-        &ids,
-        !small,
-    );
+    crate::astar::cm_passes::build_regions(map, &inputs, &ids);
 }
 
-/// `EEAIRectangleArea::GetRandomPoint`'s choice when the area's random tile is off the map: the area's tiles
-/// (`points`, BuildPointList's order) that are on the map, walked from the back, shuffled by `EEAIRandomShuffle`
-/// (`random(min, max)` the physics' draws), the first of them; none when no tile is on the map.
-pub fn rect_on_map_point(
-    points: &[EePoint],
-    on_map: impl Fn(EePoint) -> bool,
-    random: impl FnMut(i32, i32) -> i32,
-) -> Option<EePoint> {
-    let mut tiles: Vec<EePoint> = points.iter().rev().copied().filter(|&p| on_map(p)).collect();
+/// A virtual area query can choose a specialized CP implementation. A
+/// request from that implementation must instead draw from its base tiles.
+pub(crate) enum AreaSample {
+    Town,
+    Herd,
+    Tiles { set: Option<ee_base::sparse::set::SparseArray>, on_map: bool },
+}
+
+/// Resolve the area kind and clone sparse runs in the same read. Both CP
+/// callbacks and random draws can re-enter the simulation or free the area.
+pub(crate) fn area_sample(area: u64, base_only: bool) -> AreaSample {
+    use crate::astar::objects::{area_ref_in, AreaKind};
+    crate::world::game_hooks::with_world(|world| {
+        let on_map = !base_only
+            && match world.areas().area_kind_of(area) {
+                Some(AreaKind::Herd) => return AreaSample::Herd,
+                None if world.towns().contains(area) => return AreaSample::Town,
+                Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) => true,
+                _ => false,
+            };
+        let set = area_ref_in(world.areas(), world.towns(), area).and_then(|record| {
+            let set = &record.tiles.set;
+            (set.size() > 0).then(|| set.clone())
+        });
+        AreaSample::Tiles { set, on_map }
+    })
+}
+
+pub(super) fn area_random_point(
+    set: Option<ee_base::sparse::set::SparseArray>,
+    mut draw: impl FnMut() -> f32,
+) -> crate::astar::hull::EeHullPoint {
+    let point = set.map(|set| set.random_point(&mut draw)).unwrap_or_default();
+    crate::astar::hull::EeHullPoint::new(point.x, point.y)
+}
+
+/// Resolve the map and area together. Only a failed first pick needs the
+/// whole point list, in reverse BuildPointList order for the shuffle.
+pub(super) fn rect_candidates(world: &crate::World, area: u64, first: crate::astar::hull::EeHullPoint) -> Vec<EePoint> {
+    let mut points = Vec::new();
+    let Some(map) = world.map() else { return points };
+    if map.tile(i64::from(first.x), i64::from(first.y)).is_some() {
+        return points;
+    }
+    if let Some(record) = crate::astar::objects::area_ref_in(world.areas(), world.towns(), area) {
+        record.tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
+        points.retain(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_some());
+        points.reverse();
+    }
+    points
+}
+
+/// Shuffle eligible tiles only after releasing the map borrow.
+pub(super) fn rect_on_map_point(mut tiles: Vec<EePoint>, random: impl FnMut(i32, i32) -> i32) -> Option<EePoint> {
     crate::units::uu_direct::ai_random_shuffle(&mut tiles, random);
     tiles.first().copied()
 }
@@ -143,25 +175,71 @@ mod tests {
     #[test]
     fn the_rectangles_point_is_a_shuffled_on_map_tile() {
         let p = |x, y| EePoint { x, y };
-        let points = [p(1, 1), p(2, 1), p(3, 1), p(4, 1)];
-        // the on-map tiles from the back: (4,1), (2,1), (1,1); draws (0, 1) -> 0, (0, 2) -> 2
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 5;
+        map.rts.mU19561C = 5;
+        map.reserve_tiles(25);
+        map.reset_grid(25);
+        for x in [1, 2, 4] {
+            let (idx, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, 1, Some(idx));
+        }
+        world.install_map(map);
+        let (_, h) = world.towns_mut().alloc_town(0);
+        world.towns_mut().get_mut(h).unwrap().area.tiles.set.create(&[p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
+        let candidates = rect_candidates(&world, h, crate::astar::hull::EeHullPoint::new(3, 1));
+        assert_eq!(candidates, [p(1, 1), p(2, 1), p(4, 1)]);
+        // the on-map tiles from the back: (1,1), (2,1), (4,1); draws (0, 1) -> 0, (0, 2) -> 2
         let mut draws = vec![];
-        let got = rect_on_map_point(
-            &points,
-            |q| q.x != 3,
-            |a, b| {
-                draws.push((a, b));
-                if b == 2 {
-                    2
-                } else {
-                    0
-                }
-            },
-        );
+        let got = rect_on_map_point(candidates, |a, b| {
+            draws.push((a, b));
+            if b == 2 {
+                2
+            } else {
+                0
+            }
+        });
         assert_eq!(draws, vec![(0, 1), (0, 2)]);
-        // [(4,1),(2,1),(1,1)] -> swap(1,0) -> [(2,1),(4,1),(1,1)] -> swap(2,2) -> first (2,1)
+        // [(1,1),(2,1),(4,1)] -> swap(1,0) -> [(2,1),(1,1),(4,1)] -> swap(2,2) -> first (2,1)
         assert_eq!(got, Some(p(2, 1)));
-        assert_eq!(rect_on_map_point(&points, |_| false, |_, _| 0), None);
+        let first = crate::astar::hull::EeHullPoint::new(1, 1);
+        let none = rect_candidates(&world, h, first);
+        assert_eq!(rect_on_map_point(none, |_, _| panic!("no shuffle on a valid first tile")), None);
+    }
+
+    #[test]
+    fn specialized_areas_can_draw_from_their_base_without_recursion() {
+        use crate::astar::objects;
+        let town = objects::new_town_storage(0);
+        let herd = objects::new_herd(9);
+        assert!(matches!(area_sample(town, false), AreaSample::Town));
+        assert!(matches!(area_sample(herd, false), AreaSample::Herd));
+        for h in [town, herd] {
+            assert!(matches!(area_sample(h, true), AreaSample::Tiles { on_map: false, .. }));
+        }
+        objects::delete_town_storage(town);
+        objects::delete_herd_storage(herd);
+    }
+
+    #[test]
+    fn random_draw_can_reenter_and_free_the_source_area() {
+        let h = crate::astar::objects::new_object(EeAStarCmTable::RectangleAreas);
+        crate::astar::objects::with_area(h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }]));
+        let mut draws = 0;
+        let AreaSample::Tiles { set, on_map: true } = area_sample(h, false) else { panic!("rectangle") };
+        let picked = area_random_point(set, || {
+            draws += 1;
+            if draws == 1 {
+                crate::astar::objects::free_object(h);
+            }
+            0.5
+        });
+        assert_eq!((picked.x, picked.y), (2, 7));
+        assert!(draws > 0);
+        let AreaSample::Tiles { set, on_map: false } = area_sample(h, false) else { panic!("stale area") };
+        let missing = area_random_point(set, || panic!("no draws after release"));
+        assert_eq!((missing.x, missing.y), (0, 0));
     }
 
     #[test]

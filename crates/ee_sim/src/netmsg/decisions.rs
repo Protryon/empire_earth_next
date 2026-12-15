@@ -2,16 +2,15 @@
 //! over the real players (was EEMessageCapture.cpp's `DecisionTables` and `EEMessageCaptureDecisionSweep`). A record:
 //! the decision's kind, the values' count, the values (i64 each: the inputs, then the answer).
 //!
-//! The tables are recorded once a process; the players' part at every sweep: each resource's market price both ways
+//! The tables are recorded once per recording; the players' part at every sweep: each resource's market price both ways
 //! (`EEGetTradePrice` over the world table's rates the C++ hands in), the exchange's steps and the take's test from
 //! what the player has, and every unit's disband refund (through the world views).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use crate::app::capture;
-use crate::netmsg::execute::ffi::*;
-use crate::world::{WorldRead, WorldView};
+use crate::netmsg::execute::{ffi::*, trade_price};
+use crate::units::player::PlayerQuery;
+use crate::world::{StatsView, WorldView};
 
 /// The decisions' kinds (ee/EEMessageCapture.h's `kDecision*`)
 const SELECTION_MARKS_LOCAL: u32 = 1;
@@ -120,7 +119,7 @@ impl Decisions<'_> {
         for r in RATES {
             for t in TRADES {
                 for b in 0..2u8 {
-                    self.put(TRADE_PRICE, &[bits(r), t, b as i64, ee_netmsg_trade_price(r, t, b)]);
+                    self.put(TRADE_PRICE, &[bits(r), t, b as i64, i64::from(trade_price(r, t, b != 0))]);
                 }
             }
         }
@@ -178,7 +177,7 @@ impl Decisions<'_> {
     ) {
         for r in FOOD..=IRON {
             for b in 0..2u8 {
-                let price = ee_netmsg_trade_price(rates[r], trade[r - 2], b) as i32 as i64;
+                let price = i64::from(trade_price(rates[r], trade[r - 2], b != 0));
                 self.put(TRADE_PRICE, &[index as i64, r as i64, b as i64, trade[r - 2], price]);
                 let have = caps[if b != 0 { r } else { GOLD }];
                 self.exchange(b, price, have);
@@ -197,49 +196,92 @@ impl Decisions<'_> {
     }
 }
 
-fn record(kind: u32, values: &[i64]) {
-    capture::commit(NMDC, &payload(kind, values));
-}
-
-/// One decision's record (the Rust bodies' `EE_NETMSG_OP_DECISION`).
+/// One decision record emitted by MsgHost::decision.
 pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
-    if !capture::ee_app_capture_active() {
-        return;
+    if let Some(owner) = capture::active_recording() {
+        owner.commit(NMDC, &payload(kind, values));
     }
-    record(kind, values);
 }
 
-/// The decisions' sweep (EE-SIM's capture, under the world): the tables once a process, then every player's.
-/// `rates` holds the world table's trade rates by resource (7 of them; `EEGetTradePrice`'s, 1 for gold).
-///
-/// # Safety
-/// The caller holds the world.
-pub unsafe fn ee_netmsg_capture_decision_sweep(rates: &[f32; 7]) {
-    static TABLES_DONE: AtomicBool = AtomicBool::new(false);
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let rates = *rates;
-    let mut out = record;
-    let mut d = Decisions { out: &mut out };
-    if !TABLES_DONE.swap(true, Ordering::SeqCst) {
-        d.tables();
-    }
-    let token = WorldRead::begin();
-    let Some(world) = WorldView::global(&token) else { return };
+struct PlayerDecisions {
+    index: u32,
+    trade: [i64; 5],
+    caps: [i64; 7],
+    units: Vec<(i64, i64, u8)>,
+}
+
+/// Decisions follow occupied simulation slots. Box selection instead follows
+/// the published players, which can include staged players during loading.
+fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<PlayerDecisions> {
+    let mut players = Vec::new();
     for p in 1..world.num_players() as usize {
-        let Some(player) = world.player(p) else { continue };
+        let Some(player) = world.player_in(w, p) else { continue };
         let saved = &player.player().saved;
         let trade: [i64; 5] = saved.mResourceTrade.map(|v| v as i64);
         let caps: [i64; 7] = saved.mResourceCaps.map(|v| v as i64);
         let mut units = Vec::new();
-        for u in player.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            let (Some(stats), Some(class)) = (c.stats(), c.class()) else { continue };
+        for u in player.units_in(w) {
+            let Some(c) = u.complex_unit_in(w) else { continue };
+            let stats_h = crate::ids::StatsHandle::opt_raw(c.unit_fields().mStats) as u64;
+            let (Some(stats), Some(class)) = (StatsView::from_world_handle(w, stats_h), c.class_in(w)) else {
+                continue;
+            };
             let can = class.unit_class().fields.mCanDisband;
             units.push((c.hit_points(), stats.max_hit_points(), can as u8));
         }
-        d.player(p as u32, &trade, &caps, &rates, &units);
+        players.push(PlayerDecisions { index: p as u32, trade, caps, units });
+    }
+    players
+}
+
+struct UnitSweep {
+    owner: std::sync::Arc<capture::Recording>,
+    players: Vec<PlayerDecisions>,
+    selection: Vec<(u32, Vec<u8>)>,
+    commands: Option<crate::units::group_sweep::GroupSweep>,
+}
+
+struct PlayerSweeps;
+impl PlayerQuery for PlayerSweeps {
+    type Output = Option<UnitSweep>;
+
+    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+        if !w.recording.active() {
+            return None;
+        }
+        let mut sweep =
+            UnitSweep { owner: w.recording.clone(), players: Vec::new(), selection: Vec::new(), commands: None };
+        if let Some(view) = WorldView::from_world(w) {
+            sweep.players = player_decisions(w, view);
+            sweep.selection = crate::units::pick_sweep::SelectionInputs::read(w, view).records(w);
+            sweep.commands = Some(crate::units::group_sweep::GroupSweep::read(w, view));
+        }
+        Some(sweep)
+    }
+}
+
+/// The five-minute sweep samples decisions, box selection, group fill and dry commands
+/// against one roster snapshot. Release the borrow before emitting any records.
+pub fn capture_unit_sweeps(rates: &[f32; 7]) {
+    let Some(UnitSweep { owner, players, selection, commands }) = PlayerSweeps.query(0) else {
+        return;
+    };
+    let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
+    let mut d = Decisions { out: &mut out };
+    if owner.claim_decision_tables() {
+        d.tables();
+    }
+    for p in players {
+        d.player(p.index, &p.trade, &p.caps, rates, &p.units);
+    }
+    for (tag, bytes) in selection {
+        owner.commit(tag, &bytes);
+    }
+    if let Some(commands) = commands.filter(|_| owner.active()) {
+        #[cfg(not(test))]
+        commands.run(&owner);
+        #[cfg(test)]
+        commands.visit(|_, _, _, _| {});
     }
 }
 
@@ -269,7 +311,7 @@ mod tests {
         assert_eq!(got.len(), 5 * 12 + 1);
         assert_eq!(got[0].0, TRADE_PRICE);
         assert_eq!(&got[0].1[..4], &[1, 2, 0, 0]);
-        assert_eq!(got[0].1[4], ee_netmsg_trade_price(0.5, 0, 0));
+        assert_eq!(got[0].1[4], i64::from(trade_price(0.5, 0, false)));
         // the sell's exchange is from the gold (caps[5])
         assert_eq!(got[1].1[2], 400);
         assert_eq!(got.last().unwrap().0, DISBAND_REFUND);

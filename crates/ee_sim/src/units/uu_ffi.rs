@@ -1,18 +1,13 @@
-//! The unit utilities' entry points (the C++ functions of EEFOFindNewTargetNearOldTarget.cpp forward here; their
-//! names and signatures stay the C++ callers'). Vectors cross as their C++ objects (`std::vector<U2DPoint<long> >*`,
-//! `std::vector<EEUnit*>*`), read and refilled through the host; units, classes, players, tiles and maps as their
-//! objects' addresses. Each entry point a C++ utility forwards to notes its call (UUTL, uu_note.rs: the kind, the
-//! inputs, the result, the outputs, in the C++ notes' order). Absent from a test binary.
+//! Unit utilities and UUTL captures. Wall plans and farm searches use Rust-owned
+//! vectors. Each capture retains the original order of inputs, result and outputs.
 
 #![cfg(not(test))]
-
-use std::ffi::c_void;
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu;
-use crate::units::uu_host::{set_tiles_handle, tiles_of_handle, units_of_handle, with_cpp_units, Game};
+use crate::units::uu_host::Game;
 use crate::units::uu_note::Note;
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -64,33 +59,12 @@ pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut
     n.t(tiles);
 }
 
-/// `EEGetTilesNearPoint` (34) (appended to `io`).
-pub fn ee_units_uu_get_tiles_near_point(point: [f32; 3], distance: f32, io: u64) {
-    let mut tiles = tiles_of_handle(io);
-    tiles_near_point(point, distance, &mut tiles);
-    set_tiles_handle(io, &tiles);
-}
-
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
 pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
     let n = Note::begin(34);
     n.p(p).f(distance).t(tiles);
     uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
     n.t(tiles);
-}
-
-/// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on tile vector handle `io`.
-pub(crate) fn drop_tiles_handle(which: i32, io: u64) {
-    let n = Note::begin(if which == 0 { 15 } else { 46 });
-    let mut tiles = tiles_of_handle(io);
-    n.t(&tiles);
-    if which == 0 {
-        uu_tiles::drop_diagonal_corners(&mut tiles);
-    } else {
-        uu_tiles::drop_repeated_tiles(&mut tiles);
-    }
-    set_tiles_handle(io, &tiles);
-    n.t(&tiles);
 }
 
 /// `EEGetNextTile` (30).
@@ -171,13 +145,6 @@ pub fn block_ring(
     }
     uu::block_ring(&mut Game, corners, x, y, width, height, tiles, append);
     n.t(tiles);
-}
-
-/// [`block_ring`] on a C++ tile vector handle.
-pub(crate) fn block_ring_handle(corners: i32, ring: [i32; 4], io: u64, append: bool, square: bool) {
-    let mut tiles = tiles_of_handle(io);
-    block_ring(corners, ring[0], ring[1], ring[2], ring[3], &mut tiles, append, square);
-    set_tiles_handle(io, &tiles);
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
@@ -271,18 +238,17 @@ pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) ->
     count
 }
 
-/// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44): into `io` as the C++ did.
-///
-/// # Safety
-/// `EEGetFootprintTiles` (`which` 0, 36), `EEGetResourceSpots` (1, 44) on `tiles` (as the C++ did).
-pub fn unit_tiles(which: i32, unit: u64, tiles: &mut Vec<Tile>) {
-    let n = Note::begin(if which == 0 { 36 } else { 44 });
+pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(36);
     n.u(unit).t(tiles);
-    if which == 0 {
-        uu::footprint_tiles(&mut Game, unit, tiles);
-    } else {
-        uu::resource_spots(&mut Game, unit, tiles);
-    }
+    uu::footprint_tiles(&mut Game, unit, tiles);
+    n.t(tiles);
+}
+
+pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
+    let n = Note::begin(44);
+    n.u(unit).t(tiles);
+    uu::resource_spots(&mut Game, unit, tiles);
     n.t(tiles);
 }
 
@@ -296,17 +262,6 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
     (found, units)
 }
 
-/// `EEGetFarmDropSites` (16) (appended to unit vector handle `io`).
-pub(crate) fn farm_drop_sites_handle(unit: u64, io: u64) -> bool {
-    with_cpp_units(io, |units| {
-        let n = Note::begin(16);
-        n.u(unit).us(units);
-        let found = uu::farm_drop_sites(&mut Game, unit, units);
-        n.b(found).us(units);
-        found
-    })
-}
-
 /// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
 pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let n = Note::begin(17);
@@ -318,8 +273,8 @@ pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
-pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: u64, out: &mut [i32]) {
-    let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of_handle(tiles));
+pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: &[Tile], out: &mut [i32]) {
+    let pieces = uu::pick_wall_pieces(&mut Game, map, tiles);
     for (dst, &src) in out.iter_mut().zip(&pieces) {
         *dst = src;
     }
@@ -365,11 +320,15 @@ pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) ->
 
 /// `EECanStandOn` (8).
 pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
+    u8::from(stand_check([x, y], unit, || uu::can_stand_on(&mut Game, [x, y], unit)))
+}
+
+pub(super) fn stand_check([x, y]: Tile, unit: u64, check: impl FnOnce() -> bool) -> bool {
     let n = Note::begin(8);
     n.i(x.into()).i(y.into()).u(unit);
-    let r = uu::can_stand_on(&mut Game, [x, y], unit);
+    let r = check();
     n.b(r);
-    u8::from(r)
+    r
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
@@ -634,19 +593,26 @@ pub fn dock_ship_placement(
     found
 }
 
-/// `EEFindOpenSpot` (0), `EEFindResourceSpot` (1, 27), `EEFindNextFreeTile` (2, 28), `EEGetWallSpot` (3, 29): `io`
-/// (the location) gets the spot.
-pub fn spot(which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    if which == 0 {
-        return uu_spots::find_open_spot(&mut Game, unit, target, io);
-    }
-    let n = Note::begin(26 + which as u32);
+pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(27);
     n.u(unit).u(target);
-    let found = match which {
-        1 => uu_spots::find_resource_spot(&mut Game, unit, target, io),
-        2 => uu_spots::find_next_free_tile(&mut Game, unit, target, io),
-        _ => uu_spots::wall_spot(&mut Game, unit, target, io),
-    };
+    let found = uu_spots::find_resource_spot(&mut Game, unit, target, io);
+    n.b(found).p(*io);
+    found
+}
+
+pub fn find_next_free_tile(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(28);
+    n.u(unit).u(target);
+    let found = uu_spots::find_next_free_tile(&mut Game, unit, target, io);
+    n.b(found).p(*io);
+    found
+}
+
+pub fn wall_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    let n = Note::begin(29);
+    n.u(unit).u(target);
+    let found = uu_spots::wall_spot(&mut Game, unit, target, io);
     n.b(found).p(*io);
     found
 }
@@ -658,29 +624,34 @@ pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
 
 // ---- round 2 (uu_world.rs) ----
 
-/// `EEGetSeabedDepth` (`which` 0, 51) and `EEAdjustDiveDepth` (1, 52): the point's new height.
-pub fn seabed(which: i32, unit: u64, at: [f32; 3]) -> f32 {
-    let n = Note::begin(if which == 0 { 51 } else { 52 });
+pub fn seabed_depth(unit: u64, at: [f32; 3]) -> f32 {
+    let n = Note::begin(51);
     n.u(unit).p(at);
-    let z = if which == 0 {
-        uu_world::seabed_depth(&mut Game, unit, at)
-    } else {
-        uu_world::adjust_dive_depth(&mut Game, unit, at)
-    };
+    let z = uu_world::seabed_depth(&mut Game, unit, at);
     n.p([at[0], at[1], z]);
     z
 }
 
-/// `EEGetUnitRadius` (`which` 0, 55: two complex units) and `EEGetAngleFromNorth` (1, 56: `from` and `to`).
-pub fn ee_units_uu_angle(which: i32, unit: u64, other: u64, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::begin(if which == 0 { 55 } else { 56 });
-    let r = if which == 0 {
-        n.u(unit).u(other);
-        uu_world::unit_radius(&mut Game, unit, other)
-    } else {
-        n.p(from).p(to);
-        uu_world::angle_from_north(from, to)
-    };
+pub fn adjust_dive_depth(unit: u64, at: [f32; 3]) -> f32 {
+    let n = Note::begin(52);
+    n.u(unit).p(at);
+    let z = uu_world::adjust_dive_depth(&mut Game, unit, at);
+    n.p([at[0], at[1], z]);
+    z
+}
+
+pub fn unit_radius(unit: u64, other: u64) -> f32 {
+    let n = Note::begin(55);
+    n.u(unit).u(other);
+    let r = uu_world::unit_radius(&mut Game, unit, other);
+    n.f(r);
+    r
+}
+
+pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::begin(56);
+    n.p(from).p(to);
+    let r = uu_world::angle_from_north(from, to);
     n.f(r);
     r
 }
@@ -724,16 +695,21 @@ pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
     r
 }
 
-/// `EEAddToFootprintTiles` (`which` 0, 66), `EERemoveFromFootprintTiles` (1, 67), `EEAddBuildingRegion` (2, 69),
-/// `EERemoveBuildingRegion` (3, 70).
-pub fn ee_units_uu_footprint(which: i32, unit: u64) {
-    let n = Note::begin([66, 67, 69, 70][which.clamp(0, 3) as usize]);
+pub fn footprint_link(unit: u64, add: bool) {
+    let n = Note::begin(if add { 66 } else { 67 });
     n.u(unit);
-    let foot = if which != 3 && n.on() { Some(foot_of(unit)) } else { None };
-    match which {
-        0 | 1 => uu_world::footprint_link(&mut Game, unit, which == 0),
-        _ => uu_world::building_region(&mut Game, unit, which == 2),
+    let foot = (n.on()).then(|| foot_of(unit));
+    uu_world::footprint_link(&mut Game, unit, add);
+    if let Some((x, y, size)) = foot {
+        n.foot(x, y, size);
     }
+}
+
+pub fn building_region(unit: u64, add: bool) {
+    let n = Note::begin(if add { 69 } else { 70 });
+    n.u(unit);
+    let foot = (add && n.on()).then(|| foot_of(unit));
+    uu_world::building_region(&mut Game, unit, add);
     if let Some((x, y, size)) = foot {
         n.foot(x, y, size);
     }
@@ -747,23 +723,15 @@ pub fn ee_units_uu_step_aside(unit: u64, class: u64, player: u64, x: i32, y: i32
 }
 
 /// `EEBuildWall` (73).
-///
-/// # Safety
-/// `group` is a live active group; `pieces` a live unit vector.
-pub fn ee_units_uu_build_wall(group: u64, pieces: *const c_void) {
+pub fn build_wall(group: u64, pieces: &[u64]) {
     let n = Note::begin(73);
-    let pieces = units_of_handle(pieces as usize as u64);
     if n.on() {
-        n.i(Game.group_len(group).into()).us(&pieces);
+        n.i(Game.group_len(group).into()).us(pieces);
     }
-    uu_world::build_wall(&mut Game, group, &pieces);
+    uu_world::build_wall(&mut Game, group, pieces);
 }
 
-/// `EEPlanWall` (74) (the new pieces appended to `out`).
-///
-/// # Safety
-/// `class` and `player` are live; `out` a live unit vector.
-/// `EEPlanWall` (74) into a Rust `Vec<u64>`.
+/// `EEPlanWall` (74) appends new pieces to the supplied plan.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_wall(
     start_x: f32,
@@ -772,10 +740,11 @@ pub fn plan_wall(
     end_y: f32,
     class: u64,
     player: u64,
-    foundation: bool,
+    placement: uu_world::WallPlacement<'_>,
     skip_player_checks: bool,
     pieces: &mut Vec<u64>,
 ) {
+    let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
     let n = Note::begin(74);
     n.f(start_x).f(start_y).f(end_x).f(end_y).c(class).pl(player).i(i64::from(foundation));
     n.i(i64::from(skip_player_checks)).us(pieces);
@@ -785,25 +754,11 @@ pub fn plan_wall(
         [end_x, end_y],
         class,
         player,
-        foundation,
+        placement,
         skip_player_checks,
         pieces,
     );
     n.us(pieces);
-}
-
-/// `EEPlanWall` (74) over a C++ unit vector handle.
-pub(crate) fn plan_wall_handle(
-    start: [f32; 2],
-    end: [f32; 2],
-    objs: [u64; 3],
-    foundation: bool,
-    skip_player_checks: bool,
-) {
-    let [class, player, out] = objs;
-    with_cpp_units(out, |pieces| {
-        plan_wall(start[0], start[1], end[0], end[1], class, player, foundation, skip_player_checks, pieces);
-    });
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
@@ -845,8 +800,9 @@ pub fn path_length_to(unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -
 
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
-    let view =
-        uu_world::sound_view(|w, l, o| (crate::host::game().ee_units_uu_host_sound_view)(w, Some(l), Some(o)), at);
+    let view = uu_world::sound_view(crate::units::uu_host::sound_camera(Some(at)), || {
+        uu_world::project_sound(&crate::world::game_hooks::shared().camera, at)
+    });
     let _n = Note::begin(82);
     uu_world::sound_parameters(&view, volume, at)
 }
@@ -903,12 +859,6 @@ pub fn ee_units_uu_deposit_load(unit: u64, container: u64) {
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
 
-/// A class's `IsLandBuilding()` (the dispatch table's bodies 1 and 3, EEUnitClassKinds.cpp).
-fn land_building(category: u64) -> bool {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
-    category < 256 && matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize], 1 | 3)
-}
-
 /// `EEIsUnitMovable`.
 pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     u8::from(with_unit(unit, |u| {
@@ -918,32 +868,11 @@ pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
     }))
 }
 
-/// `EEGetResourceIndex`.
-pub fn ee_units_uu_resource_index(unit: u64) -> i32 {
-    with_unit(unit, |u| {
-        let land = u.class().is_some_and(|c| land_building(c.category()));
-        uu_reads::resource_index(u.resource_type(), u.has_tile_node(), land)
-    })
-}
-
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
 pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
     let a = with_unit(unit, |u| u.location());
     let b = with_unit(other, |u| u.location());
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
-}
-
-/// `EEIsCloakedEnemyOf`.
-pub fn ee_units_uu_cloaked_enemy(unit: u64, player: u64) -> u8 {
-    crate::units::uu_host::player_read(player, |p| {
-        u8::from(with_unit(unit, |u| {
-            let on_map = u.has_tile_node();
-            let (cloakable, cloaked) = u.complex_unit().map_or((false, false), |c| (c.cloakable(), c.cloaked()));
-            let Some(owner) = u.player() else { return false };
-            let same = owner.handle() == p.handle();
-            uu_reads::is_cloaked_enemy(on_map, cloakable, cloaked, same, !same && owner.enemy(p.id() as usize) != 0)
-        }))
-    })
 }
 
 /// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
@@ -1005,29 +934,18 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 /// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
 /// never targetable.
 pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
-    crate::units::uu_host::class_read(class, |c| {
-        let flare: bool = c.unit_class().fields.mIsFlare;
-        let mut i = crate::combat::leaves::EeCombatTargetableIn {
-            attacker: i32::from(attacker != 0),
-            category: c.category() as i32,
-            unit_type: c.unit_type() as u32,
-            family: c.family() as u32,
-            can_be_attacked: i32::from(!flare),
-            ..Default::default()
-        };
-        if attacker != 0 {
-            with_unit(attacker, |a| {
-                let ac = a.class().expect("an attacker has a class");
-                let ammo: i32 = ac.unit_class().fields.mAmmoType;
-                i.ammo_type = ammo;
-                i.land_building = i32::from(land_building(ac.category()));
-                i.computer = i32::from(a.player().is_some_and(|p| p.has_computer_player()));
-            });
-        }
-        u8::from(if can_target != 0 {
-            crate::combat::leaves::can_target_class(&i)
+    let input = crate::units::uu_host::class_read(class, |c| {
+        use crate::units::uh_body::targetable_fields;
+        Some(if attacker == 0 {
+            targetable_fields(c, false, None)
         } else {
-            crate::combat::leaves::targetable(&i)
+            crate::units::uu_host::read(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
         })
+    });
+    let Some(input) = input else { return 0 };
+    u8::from(if can_target != 0 {
+        crate::combat::leaves::can_target_class(&input)
+    } else {
+        crate::combat::leaves::targetable(&input)
     })
 }

@@ -1,13 +1,11 @@
 //! The damage tables' storage (R5b.2, third round): `gDamageTable` and its two difficulty twins
 //! (`EETerrainTypeTable::LoadDamageTables`), one row per unit family of `DAMAGE_COLUMNS` attack kinds.
 //!
-//! The rows are boxed and never move until the next load or clear, so the C++ can keep `gDamageTable` as an array of
-//! row pointers into this storage (`ee_combat_damage_table_row`); `ee_combat_damage_factor` is the checked accessor.
-//! The tables are written only while the database loads, before any reader runs.
-
-use std::sync::RwLock;
+//! The family database and its difficulty variants live alongside the unit classes.
+//! Readers borrow their class table or copy the row they need before the next database load.
 
 use crate::combat::{damage_row, EeCombatDamageRowIn, DAMAGE_COLUMNS};
+use crate::world::unit_class::{CatalogUpdate, ClassQuery, UnitClassTable};
 
 /// The base table (`gDamageTable`).
 pub const EE_COMBAT_DAMAGE_BASE: u32 = 0;
@@ -16,10 +14,10 @@ pub const EE_COMBAT_DAMAGE_SCALED1: u32 = 1;
 /// The second difficulty twin (`gDamageTableScaled2`).
 pub const EE_COMBAT_DAMAGE_SCALED2: u32 = 2;
 
-type Row = Box<[f32; DAMAGE_COLUMNS]>;
+type Row = [f32; DAMAGE_COLUMNS];
 
 /// The three tables, row by row.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct DamageTables {
     tables: [Vec<Row>; 3],
 }
@@ -30,9 +28,9 @@ impl DamageTables {
         let mut out = DamageTables::default();
         for percent in rows {
             let row = damage_row(&EeCombatDamageRowIn { percent: *percent, scale, twin1, twin2 });
-            out.tables[0].push(Box::new(row.base));
-            out.tables[1].push(Box::new(row.scaled1));
-            out.tables[2].push(Box::new(row.scaled2));
+            out.tables[0].push(row.base);
+            out.tables[1].push(row.scaled1);
+            out.tables[2].push(row.scaled2);
         }
         out
     }
@@ -43,7 +41,7 @@ impl DamageTables {
 
     /// The row of a table, `None` out of range.
     pub fn row(&self, table: u32, row: usize) -> Option<&[f32; DAMAGE_COLUMNS]> {
-        self.tables.get(table as usize)?.get(row).map(|r| &**r)
+        self.tables.get(table as usize)?.get(row)
     }
 
     /// `gDamageTable[row][column]`; 0 for an index out of the table (where the C++ read past its arrays).
@@ -52,16 +50,6 @@ impl DamageTables {
             return 0.0;
         }
         self.row(EE_COMBAT_DAMAGE_BASE, row as usize).map_or(0.0, |r| r[column as usize])
-    }
-}
-
-static TABLES: RwLock<Option<DamageTables>> = RwLock::new(None);
-
-fn with<T>(f: impl FnOnce(&DamageTables) -> T, none: T) -> T {
-    let guard = TABLES.read().unwrap_or_else(|e| e.into_inner());
-    match guard.as_ref() {
-        Some(t) => f(t),
-        None => none,
     }
 }
 
@@ -88,39 +76,67 @@ fn capture(t: &DamageTables, rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: 
     }
 }
 
-/// Loads the tables from `rows` of percentages (replacing any loaded ones); returns the row count.
-pub fn load_damage_table(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) -> u32 {
+/// Build and capture before taking the world lock. Capture may call the game.
+pub fn prepare_damage_tables(rows: &[[i32; DAMAGE_COLUMNS]], scale: f32, twin1: f32, twin2: f32) -> DamageTables {
     let tables = DamageTables::build(rows, scale, twin1, twin2);
     capture(&tables, rows, scale, twin1, twin2);
-    let n = tables.rows() as u32;
-    *TABLES.write().unwrap_or_else(|e| e.into_inner()) = Some(tables);
-    n
+    tables
 }
 
-/// Frees the tables (`ClearDamageTables`). Every row pointer handed out before is invalid afterwards.
-pub fn ee_combat_damage_table_clear() {
-    *TABLES.write().unwrap_or_else(|e| e.into_inner()) = None;
+impl CatalogUpdate for DamageTables {
+    type Output = DamageTables;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        std::mem::replace(&mut world.unit_classes_mut().damage, self)
+    }
 }
 
-/// The loaded row count (0 when none).
-pub fn ee_combat_damage_table_rows() -> u32 {
-    with(|t| t.rows() as u32, 0)
+/// Publish all three tables together. Passing None at the start of a load
+/// discards the previous table even if the new database read fails.
+pub fn replace_damage_tables(next: Option<DamageTables>) {
+    drop(next.unwrap_or_default().apply());
 }
 
-/// Row `row` of table `table` (`EE_COMBAT_DAMAGE_*`): `DAMAGE_COLUMNS` floats, valid until the next load or clear;
-/// NULL out of range.
-pub fn ee_combat_damage_table_row(table: u32, row: u32) -> *const f32 {
-    with(|t| t.row(table, row as usize).map_or(std::ptr::null(), |r| r.as_ptr()), std::ptr::null())
+struct DamageFactor {
+    family: i32,
+    ammo: i32,
+}
+
+impl ClassQuery for DamageFactor {
+    type Output = f32;
+
+    fn read(self, classes: &UnitClassTable) -> f32 {
+        classes.damage_factor(self.family, self.ammo)
+    }
 }
 
 /// `gDamageTable[row][column]` (the base table): 0 out of range or before a load.
 pub fn ee_combat_damage_factor(row: i32, column: i32) -> f32 {
-    with(|t| t.factor(row, column), 0.0)
+    DamageFactor { family: row, ammo: column }.query()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ee_combat_damage_table_rows() -> u32 {
+        crate::world::unit_class::with_class_table(|classes| classes.damage.rows() as u32)
+    }
+
+    fn damage_table_row(table: u32, row: u32) -> Option<Row> {
+        crate::world::unit_class::with_class_table(|classes| classes.damage.row(table, row as usize).copied())
+    }
+
+    #[test]
+    fn family_data_survives_class_allocation_without_leaking_to_other_worlds() {
+        let mut w = crate::World::new();
+        let classes = w.unit_classes_mut();
+        classes.damage = DamageTables::build(&rows(), 0.01, 0.5, 2.0);
+        classes.assign_slots(12);
+        assert_eq!(classes.damage_factor(1, 0), 1.);
+        classes.clear();
+        assert_eq!(classes.damage_factor(1, 0), 1.);
+        assert_eq!(crate::World::new().unit_classes().damage_factor(1, 0), 0.);
+    }
 
     fn rows() -> Vec<[i32; DAMAGE_COLUMNS]> {
         (0..3).map(|r| std::array::from_fn(|c| (r * 100 + c as i32) % 250)).collect()
@@ -154,17 +170,19 @@ mod tests {
     #[test]
     fn the_c_tables_load_hand_out_stable_rows_and_clear() {
         let rows = rows();
-        let n = load_damage_table(&rows, 0.01, 0.5, 2.0);
-        assert_eq!(n, 3);
+        let tables = prepare_damage_tables(&rows, 0.01, 0.5, 2.0);
+        assert_eq!(tables.rows(), 3);
+        replace_damage_tables(Some(tables));
         assert_eq!(ee_combat_damage_table_rows(), 3);
-        let p = ee_combat_damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1);
-        assert!(!p.is_null());
-        // SAFETY: a live row of DAMAGE_COLUMNS floats
-        let v = unsafe { *p.add(5) };
-        assert_eq!(v, 2.0 * (rows[1][5] as f32 * 0.01));
+        let row = damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).expect("row in range");
+        assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
         assert_eq!(ee_combat_damage_factor(2, 7), rows[2][7] as f32 * 0.01);
-        assert!(ee_combat_damage_table_row(0, 3).is_null());
-        ee_combat_damage_table_clear();
+        assert!(damage_table_row(0, 3).is_none());
+        replace_damage_tables(Some(prepare_damage_tables(&rows[..1], 0.01, 0.5, 2.0)));
+        assert_eq!(ee_combat_damage_table_rows(), 1);
+        assert_eq!(row[5], 2.0 * (rows[1][5] as f32 * 0.01));
+        assert!(damage_table_row(EE_COMBAT_DAMAGE_SCALED2, 1).is_none());
+        replace_damage_tables(None);
         assert_eq!(ee_combat_damage_table_rows(), 0);
         assert_eq!(ee_combat_damage_factor(2, 7), 0.0);
     }

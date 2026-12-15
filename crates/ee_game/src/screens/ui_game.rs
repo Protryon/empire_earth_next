@@ -100,7 +100,7 @@ pub const EE_SCREENS_UG_OP_LOCALE: u32 = 42;
 pub const EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT: u32 = 43;
 /// `gMousePointer->mThread->Post(a, the primary surface (0x405) or NULL, NULL, true)`.
 pub const EE_SCREENS_UG_OP_POINTER_POST: u32 = 44;
-/// `gGraphics->PostSetFlag54(false)`, `PostResume()`.
+/// Invalidate the first frame before resuming graphics.
 pub const EE_SCREENS_UG_OP_GRAPHICS_START: u32 = 45;
 /// The FPU: a 0 `UMSetFloatingPointPrecision(kFPPrecision53)`; a 1 the precision and rounding put back when they
 /// changed.
@@ -109,7 +109,8 @@ pub const EE_SCREENS_UG_OP_FPU: u32 = 46;
 pub const EE_SCREENS_UG_OP_QUITTING: u32 = 47;
 /// `mThread->LockMessageQueue()` (a 1) or `UnlockMessageQueue()` (a 0).
 pub const EE_SCREENS_UG_OP_QUEUE_LOCK: u32 = 48;
-/// `mThread->Receive(message, parameter 1, parameter 2)`: its result; the three into `c` (an `[i64; 3]`).
+/// Recorded queue operation used by the golden replay.
+#[cfg(test)]
 pub const EE_SCREENS_UG_OP_RECEIVE: u32 = 49;
 /// `HandleMessage(a, b, c)`.
 pub const EE_SCREENS_UG_OP_HANDLE: u32 = 50;
@@ -242,21 +243,27 @@ pub fn save_and_test_scenario(h: &mut impl UiHost) {
 pub fn load_saved_game(h: &mut impl UiHost, file: i64) {
     if op(h, EE_SCREENS_UG_OP_LOAD_HEADER, file) != 0 {
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
-        op(h, EE_SCREENS_UG_OP_PHYSICS_POST, PHYSICS_STOP);
-        while op(h, EE_SCREENS_UG_OP_TIMER_RUNNING, 0) != 0 {
-            op(h, EE_SCREENS_UG_OP_SLEEP, 1);
-        }
+        stop_physics(h);
         op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
         op(h, EE_SCREENS_UG_OP_B13D_OFF, 0);
         op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0);
         op(h, EE_SCREENS_UG_OP_STOP_SOUNDS, 0);
         op(h, EE_SCREENS_UG_OP_SWAP_SPLASH, 0);
         op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
-        let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
-        h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
-        op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0);
+        crate::screens::game_calls::with_lobby_options(
+            h,
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 1);
+            },
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_LOCK, 0);
+            },
+            |h| {
+                op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
+                let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
+                h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
+            },
+        );
         h.op(EE_SCREENS_UG_OP_POST_LOAD, 1, 1, 0);
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 0);
     } else {
@@ -272,10 +279,15 @@ fn fpu_check(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_FPU, 1);
 }
 
+/// Receive a message and both parameters while the loop owns the queue lock.
+pub trait UiQueue: UiHost {
+    fn receive(&mut self) -> Option<[i64; 3]>;
+}
+
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
 /// message under the queue's lock, handles them in order, updates the interface (when updating and not quitting)
 /// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
-pub fn run(h: &mut impl UiHost) -> i64 {
+pub fn run(h: &mut impl UiQueue) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
     let mut last = op(h, EE_SCREENS_UG_OP_TIME, 0) as u32;
     op(h, EE_SCREENS_UG_OP_INPUT_RESUME, 0);
@@ -292,12 +304,9 @@ pub fn run(h: &mut impl UiHost) -> i64 {
     while op(h, EE_SCREENS_UG_OP_QUITTING, 0) == 0 {
         op(h, EE_SCREENS_UG_OP_QUEUE_LOCK, 1);
         loop {
-            let mut message = [0i64; 3];
-            let result = h.op(EE_SCREENS_UG_OP_RECEIVE, 0, 0, message.as_mut_ptr() as i64) as i32;
+            let message = h.receive();
             fpu_check(h);
-            if result != 0 {
-                break;
-            }
+            let Some(message) = message else { break };
             messages.push(message);
             op(h, EE_SCREENS_UG_OP_SLEEP, 1);
         }
@@ -399,6 +408,9 @@ pub const EE_SCREENS_UG_OP_CIV_EDIT: u32 = 89;
 pub const EE_SCREENS_UG_OP_CIV_CREATE: u32 = 90;
 /// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
 pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
+/// The screens' `Push` / `SwapForm` of form a by its id (the loading screen: a model-backed screen, no form).
+pub const EE_SCREENS_UG_OP_PUSH_ID: u32 = 92;
+pub const EE_SCREENS_UG_OP_SWAP_ID: u32 = 93;
 
 /// The forms (`kFormSplash`, `kFormPostGameSummary`).
 pub const EE_SCREENS_UG_FORM_SPLASH: i64 = 23;
@@ -412,6 +424,17 @@ pub const EE_SCREENS_UG_DO_ENTER_EDITOR: u32 = 4;
 pub const EE_SCREENS_UG_DO_LOAD_FROM_EDITOR: u32 = 5;
 pub const EE_SCREENS_UG_DO_RESTART: u32 = 6;
 pub const EE_SCREENS_UG_DO_CIV_BUILDER: u32 = 7;
+
+/// Synchronize queued UI requests before running the corresponding member.
+/// Both Return to Editor commands already posted PHYSICS_STOP. The timer may
+/// still be finishing a tick. Wait outside the world lock so the tick can
+/// finish before loading queues fixups for the replacement world.
+pub(crate) fn enter_editor_request(h: &mut impl UiHost, load: bool) {
+    if load {
+        wait_for_physics_stop(h);
+    }
+    enter_scenario_editor(h, load);
+}
 
 /// Runs the member `which` (`EE_SCREENS_UG_DO_*`) with its arguments.
 pub fn member(h: &mut impl UiHost, which: u32, a: i64, b: i64, c: i64) {
@@ -430,6 +453,10 @@ pub fn member(h: &mut impl UiHost, which: u32, a: i64, b: i64, c: i64) {
 /// The physics' timer stopped (message 0x402) and waited for.
 fn stop_physics(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_PHYSICS_POST, PHYSICS_STOP);
+    wait_for_physics_stop(h);
+}
+
+fn wait_for_physics_stop(h: &mut impl UiHost) {
     while op(h, EE_SCREENS_UG_OP_TIMER_RUNNING, 0) != 0 {
         op(h, EE_SCREENS_UG_OP_SLEEP, 1);
     }
@@ -440,6 +467,18 @@ fn stop_physics(h: &mut impl UiHost) {
 /// asked; then back to the main game form and the form swapped in (the post-game summary of a one-record game only
 /// popped), or one form popped.
 pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool) {
+    leave_map_to(h, (form != 0).then_some(Back::Form(form)), resize);
+}
+
+/// Where [`leave_map_to`] goes back to: a form or a model-backed loading or post-game screen by id.
+enum Back {
+    Form(i64),
+    PostGame,
+    Splash,
+}
+
+/// [`leave_map`] back to `back` (`None`: one form popped).
+fn leave_map_to(h: &mut impl UiHost, back: Option<Back>, resize: bool) {
     op(h, EE_SCREENS_UG_OP_RELEASE_SCENE, 0);
     for queue in 0..3 {
         op(h, EE_SCREENS_UG_OP_ACTIONS_CLEAR, queue);
@@ -454,16 +493,30 @@ pub fn leave_map(h: &mut impl UiHost, form: i64, resize: bool) {
     if resize {
         h.op(EE_SCREENS_UG_OP_RESIZE_MENU, 1, 0, 0);
     }
-    if form != 0 {
+    if let Some(back) = back {
         while op(h, EE_SCREENS_UG_OP_NOT_MAIN, 0) != 0 {
             op(h, EE_SCREENS_UG_OP_POP, 0);
         }
-        if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY)
-            && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0
-        {
-            op(h, EE_SCREENS_UG_OP_POP, 0);
-        } else {
-            op(h, EE_SCREENS_UG_OP_SWAP, form);
+        match back {
+            Back::PostGame => {
+                if op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0 {
+                    op(h, EE_SCREENS_UG_OP_POP, 0);
+                } else {
+                    op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY);
+                }
+            }
+            Back::Splash => {
+                op(h, EE_SCREENS_UG_OP_SWAP_ID, EE_SCREENS_UG_FORM_SPLASH);
+            }
+            Back::Form(form) => {
+                if form == op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY)
+                    && op(h, EE_SCREENS_UG_OP_ONE_RECORD, 0) != 0
+                {
+                    op(h, EE_SCREENS_UG_OP_POP, 0);
+                } else {
+                    op(h, EE_SCREENS_UG_OP_SWAP, form);
+                }
+            }
         }
     } else {
         op(h, EE_SCREENS_UG_OP_POP, 0);
@@ -488,8 +541,7 @@ pub fn cancel_game(h: &mut impl UiHost) {
         leave_map(h, 0, true);
         op(h, EE_SCREENS_UG_OP_BOOT_CLIENT, if lobby { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE });
     } else {
-        let summary = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY);
-        leave_map(h, summary, true);
+        leave_map_to(h, Some(Back::PostGame), true);
     }
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 0);
 }
@@ -544,8 +596,7 @@ pub fn enter_scenario_editor(h: &mut impl UiHost, load: bool) {
 pub fn start_loading_from_editor(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
     h.op(EE_SCREENS_UG_OP_RESIZE_MENU, 1, 1, 0);
-    let splash = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_SPLASH);
-    op(h, EE_SCREENS_UG_OP_PUSH, splash);
+    op(h, EE_SCREENS_UG_OP_PUSH_ID, EE_SCREENS_UG_FORM_SPLASH);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1);
     op(h, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0);
@@ -559,8 +610,7 @@ pub fn restart_game(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
     stop_physics(h);
     op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
-    let splash = op(h, EE_SCREENS_UG_OP_FORM, EE_SCREENS_UG_FORM_SPLASH);
-    leave_map(h, splash, false);
+    leave_map_to(h, Some(Back::Splash), false);
     op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_SERVER_LOAD, 0);
     h.op(EE_SCREENS_UG_OP_POST_LOAD, 1, 0, 0);
@@ -627,6 +677,17 @@ pub fn lag_status(on_main_game: bool, on_lobby: bool, player: u32, lagging: bool
         }
     } else {
         LagStatus::Nothing
+    }
+}
+
+/// Form 26 now hosts single-player setup only. The historical lobby button
+/// (index 0x111) has no counterpart in LAN or Internet staging, which use
+/// separate forms. Never apply the old button index to the current game form.
+pub(crate) fn publish_lag_status(host: &mut impl crate::screens::main_game::MainGameHost, status: LagStatus) {
+    const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
+    if status == LagStatus::WaitingMessage {
+        let text = host.string(IDS_WAITING_FOR_PLAYERS);
+        host.put_text(crate::screens::main_game::EE_SCREENS_TEXT_MG_CHAT_LOG, 0, &text);
     }
 }
 

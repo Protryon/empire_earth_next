@@ -1,6 +1,5 @@
-//! The placement's and resource centres' host in the game ([`PlaceHost`] over `ee_cp_place_host` and
-//! `ee_cp_center_host`, EEComputerPlayer.cpp) and the entry points the C++ classes forward to. Absent from a
-//! test binary.
+//! The live placement and resource centre host. Host methods read the
+//! simulation's typed records and return owned values to the search.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere
@@ -14,50 +13,52 @@ use super::lists;
 use super::place_capture as pc;
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
+use super::Selection;
 
 /// What the C++ hands every call: the computer player and its placement.
+#[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    /// None for placement operations that have no player.
+    pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
     /// `mPlayerID`
     pub player_id: u32,
-    /// the player's record (`static_cast<EeCpFields*>(player)`)
-    pub fields: *mut EeCpFields,
-    /// `mPlacement->mTownCenterTile`'s `mX`, `mY` (null: no placement)
-    pub town: *mut i32,
-    /// `mPlacement->mRust` (null: no placement)
-    pub placement: *mut EeCpPlacement,
+    /// owned placement object (`None`: no placement)
+    pub placement: Option<std::sync::Arc<super::placement::EeCpPlacementObj>>,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: u8,
 }
 
 impl EeCpPlaceCtx {
-    /// The player's record (the game object's, not this context's: a short-lived `&mut` per access).
-    #[allow(clippy::mut_from_ref)]
-    pub fn record(&self) -> &mut EeCpFields {
-        // SAFETY: `fields` is the live player's record (`ctx_of`); never held across a call that could reach it again
-        unsafe { &mut *self.fields }
+    /// Keep references inside a single world borrow. Resolve again after any
+    /// engine callback, since it can replace the player or its lists.
+    pub(crate) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
+        crate::units::player::with_player(self.player, |p| read(&p.computer().expect("computer player").fields))
+            .expect("registered player")
     }
+
+    pub(crate) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
+        crate::units::player::with_player_mut(self.player, |p| {
+            edit(&mut p.computer_mut().expect("computer player").fields)
+        })
+        .expect("registered player")
+    }
+
     /// The record's centres' handles, in order (taken before the forwarders run).
     pub fn center_handles(&self) -> Vec<u64> {
-        self.record().lists().handles().collect()
+        self.read_fields(|r| r.lists().handles().collect())
     }
     /// Reads or writes the placement's town centre tile (`None` when the player has no placement).
     pub(crate) fn town_tile(&self) -> Option<Tile> {
         self.town_access(None)
     }
     pub(crate) fn town_access(&self, set: Option<(usize, i32)>) -> Option<Tile> {
-        let p = self.town;
-        if p.is_null() {
-            return None;
+        let p = self.placement.as_ref()?;
+        if let Some((k, v)) = set {
+            p.town[k].store(v, std::sync::atomic::Ordering::Relaxed);
         }
-        // SAFETY: the placement's `[i32; 2]` town centre tile (live while the placement lives)
-        unsafe {
-            if let Some((k, v)) = set {
-                *p.add(k) = v;
-            }
-            Some([*p, *p.add(1)])
-        }
+        Some(p.town_tile())
     }
     pub(crate) fn set_town_tile(&self, t: Tile) {
         self.town_access(Some((0, t[0])));
@@ -65,145 +66,8 @@ impl EeCpPlaceCtx {
     }
 }
 
-/// One host operation's values.
-#[derive(Default)]
-pub struct EeCpPlaceIo {
-    /// up to six integer arguments and results
-    pub v: [i64; 6],
-    /// float results
-    pub f: [f32; 3],
-    /// UNIT_INFO's result
-    pub unit: EeCpUnitInfo,
-    /// the list an operation starts from (pairs of x, y)
-    pub input: Vec<[i64; 2]>,
-    /// the list an operation pushes onto
-    pub list: Vec<[i64; 2]>,
-}
-
-// ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EEComputerPlayer.cpp):
-pub const EE_CP_PLACE_EPOCH: i32 = 1;
-pub const EE_CP_PLACE_PASSABILITY: i32 = 2;
-/// `mUnitClassUpgrades[v0]->mRange` into `f0`
-pub const EE_CP_PLACE_RANGE: i32 = 3;
-/// `GetTechTree()->Get(v0)`: its `mData->mKind` into `v0`, whether there is one returned
-pub const EE_CP_PLACE_TECH_KIND: i32 = 4;
-pub const EE_CP_PLACE_HAS_PATHFINDING: i32 = 5;
-/// the player's units from `mFirstUnit` (pushed)
-pub const EE_CP_PLACE_OWN_UNITS: i32 = 8;
-/// player 0's units (pushed); 0 returned without a player 0
-pub const EE_CP_PLACE_NATURE_UNITS: i32 = 10;
-/// `mTowns`: (continent or -1 for a null town, the hull centre packed x << 32 | y) pushed
-pub const EE_CP_PLACE_TOWNS: i32 = 11;
-pub const EE_CP_PLACE_HAS_PLAYER0: i32 = 13;
-/// `gWorld.GetUnit(v0)`
-pub const EE_CP_PLACE_WORLD_UNIT: i32 = 14;
-/// unit `a` into `io.unit`
-pub const EE_CP_PLACE_UNIT_INFO: i32 = 15;
-pub const EE_CP_PLACE_CLASS_COUNT: i32 = 17;
-pub const EE_CP_PLACE_CLASS_EXISTS: i32 = 18;
-pub const EE_CP_PLACE_CLASS_TILE_SIZE: i32 = 19;
-pub const EE_CP_PLACE_CLASS_TERRAIN: i32 = 20;
-pub const EE_CP_PLACE_CLASS_TECHNOLOGY: i32 = 21;
-pub const EE_CP_PLACE_HAS_MAP: i32 = 22;
-/// `GetTileAtLocation(v0, v1)`'s terrain (-1: no tile)
-pub const EE_CP_PLACE_TILE_TERRAIN: i32 = 24;
-/// `GetTile(v0, v1)`'s terrain (-1: no tile)
-pub const EE_CP_PLACE_MAP_TILE_TERRAIN: i32 = 25;
-/// `GetTileAtLocation(v0, v1)`: -1 no tile, 1 its `mUnits` NULL, 0 not
-pub const EE_CP_PLACE_TILE_FREE: i32 = 26;
-pub const EE_CP_PLACE_IS_EDGE: i32 = 27;
-pub const EE_CP_PLACE_LARGEST_CONTINENT: i32 = 28;
-pub const EE_CP_PLACE_CONTINENT_FROM_ID: i32 = 29;
-pub const EE_CP_PLACE_CONTINENT_BY_ID: i32 = 30;
-pub const EE_CP_PLACE_CONTINENT_AT: i32 = 31;
-pub const EE_CP_PLACE_CONTINENT_ID: i32 = 32;
-pub const EE_CP_PLACE_CONTINENT_FLAG: i32 = 33;
-/// continent `a`'s `GetShoreNextTo(v0, tiles)` on the input tiles (the result pushed)
-pub const EE_CP_PLACE_SHORE_NEXT_TO: i32 = 34;
-pub const EE_CP_PLACE_SHORE_TILES: i32 = 35;
-/// continent (`v0` 0) or choke point (`v0` 1) `a`'s `GetHullCenter()` into `v0`, `v1`
-pub const EE_CP_PLACE_HULL_CENTER: i32 = 36;
-pub const EE_CP_PLACE_ARE_CONNECTED: i32 = 37;
-pub const EE_CP_PLACE_TILE_CONTINENT: i32 = 38;
-pub const EE_CP_PLACE_UNIT_CONTINENT: i32 = 39;
-pub const EE_CP_PLACE_CONTINENT_ID_AT: i32 = 40;
-pub const EE_CP_PLACE_CHOKE_AT: i32 = 41;
-pub const EE_CP_PLACE_HILL_AT: i32 = 42;
-pub const EE_CP_PLACE_PATH_AREA_AT: i32 = 43;
-pub const EE_CP_PLACE_UNIT_PATH_AREA: i32 = 44;
-pub const EE_CP_PLACE_CHOKE_POINTS: i32 = 45;
-/// area `a`'s `GetHullBounds()` into `v0..v3` (left, top, right, bottom)
-pub const EE_CP_PLACE_HULL_BOUNDS: i32 = 46;
-/// choke point `a`'s `GetTileSet().BuildPointList(tiles, 1)` on the input tiles
-pub const EE_CP_PLACE_CHOKE_TILES: i32 = 47;
-pub const EE_CP_PLACE_FACING_QUARTER: i32 = 49;
-pub const EE_CP_PLACE_SITE_THREAT: i32 = 50;
-/// `EEGetUnitsInRectangle(rect v0..v3, units, filter v4, true)` on the input units
-pub const EE_CP_PLACE_UNITS_IN_RECT: i32 = 52;
-pub const EE_CP_PLACE_RANDOM: i32 = 53;
-pub const EE_CP_PLACE_SPACE_DOCK_OPEN: i32 = 54;
-/// `std::sort` of the input keys: the order into `io.order`
-pub const EE_CP_PLACE_SORT: i32 = 55;
-// the centres' world (EEComputerPlayer.cpp; `a`, `b` units)
-/// unit `a`'s `DistanceSquaredToUnit(b)` into `f0`
-pub const EE_CP_CENTER_DISTANCE_TO_UNIT: i32 = 107;
-pub const EE_CP_CENTER_HAS_AREA_EFFECT: i32 = 108;
-/// unit `a`'s morale-from-buildings effect: found returned, its radius in `f0`
-pub const EE_CP_CENTER_MORALE_RADIUS: i32 = 109;
-/// the same recounted: found returned, level `v0`, maximum `v1`, radius `f0`
-pub const EE_CP_CENTER_MORALE_RECOUNT: i32 = 110;
-/// class `v0`'s upgrade's four area effect templates into `v0..v3`
-pub const EE_CP_CENTER_EFFECT_TEMPLATES: i32 = 111;
-pub const EE_CP_CENTER_TEMPLATE_RADIUS: i32 = 112;
-/// unit `a`'s `Reference()`, `Dereference()`
-pub const EE_CP_CENTER_UNIT_REFERENCE: i32 = 113;
-pub const EE_CP_CENTER_UNIT_DEREFERENCE: i32 = 114;
-/// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(v0))` as its `EEUnit*`
-pub const EE_CP_CENTER_WORLD_COMPLEX: i32 = 115;
-
-// the player's (EEComputerPlayer.cpp; `a`, `b` units or centres)
-pub const EE_CP_PLAYER_BEHAVIOR_FLOAT: i32 = 300;
-pub const EE_CP_PLAYER_BASE_POP_LIMIT: i32 = 301;
-pub const EE_CP_PLAYER_TEAM_WONDERS: i32 = 305;
-pub const EE_CP_PLAYER_NUM_PLAYERS: i32 = 307;
-/// player `v0`: -1 none, else `IsHuman()`
-pub const EE_CP_PLAYER_HUMAN: i32 = 308;
-pub const EE_CP_PLAYER_POPULATION: i32 = 309;
-pub const EE_CP_PLAYER_HANDLE: i32 = 310;
-pub const EE_CP_PLAYER_PATH_AREA_ID: i32 = 311;
-pub const EE_CP_PLAYER_UNIT_CONTINENT_AT: i32 = 312;
-pub const EE_CP_PLAYER_IS_EPOCH: i32 = 325;
-pub const EE_CP_PLAYER_UNIT_IS_BUILDING: i32 = 326;
-pub const EE_CP_PLAYER_UNIT_OBSOLETE: i32 = 328;
-pub const EE_CP_PLAYER_SEEN_BY: i32 = 329;
-pub const EE_CP_PLAYER_KILL: i32 = 330;
-pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
-
-// (the context's placement pointer is opaque to the C++, which only hands it back)
-
-/// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
-pub(crate) fn host_call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    if let Some(r) = super::place_world::place_op(ctx, op, a, b, io) {
-        return r;
-    }
-    host_cpp(ctx, op, a, b, io)
-}
-
-/// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
-/// `place_world.rs` asks: player_world.rs's in Rust, the rest EEPlayer.cpp's (player/tech round 10: the player's,
-/// the placement's and the centres' hosts were EEComputerPlayer.cpp's).
-pub(crate) fn host_cpp(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-    if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
-        return r;
-    }
-    // SAFETY: `ctx` and `io` are live for the host call.
-    (crate::host::game().ee_cp_player_host)(ctx, op, a, b, io)
-}
-
-/// An operation's empty values.
-pub(crate) fn place_io() -> EeCpPlaceIo {
-    EeCpPlaceIo::default()
-}
+use super::{place_world as pw, Owner};
+use crate::astar::{cm_queries::CmArea, world_view::registered as cm};
 
 struct Game<'a> {
     ctx: &'a EeCpPlaceCtx,
@@ -224,47 +88,9 @@ impl<'a> Game<'a> {
             self.ctx().town_tile().expect("ee_sim::cp: placement town tile")
         }
     }
-    fn io() -> EeCpPlaceIo {
-        EeCpPlaceIo::default()
-    }
-    fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
-        host_call(self.ctx, op, a, b, io)
-    }
-    fn q(&mut self, op: i32, a: u64, v: &[i64]) -> i64 {
-        let mut io = Self::io();
-        io.v[..v.len()].copy_from_slice(v);
-        self.call(op, a, 0, &mut io)
-    }
-    fn qf(&mut self, op: i32, a: u64, b: u64, v: &[i64]) -> (i64, EeCpPlaceIo) {
-        let mut io = Self::io();
-        io.v[..v.len()].copy_from_slice(v);
-        let r = self.call(op, a, b, &mut io);
-        (r, io)
-    }
-    /// An operation that pushes a list, from an input list of pairs.
-    fn list(&mut self, op: i32, a: u64, v: &[i64], input: &[[i64; 2]]) -> (i64, Vec<[i64; 2]>) {
-        let mut io = Self::io();
-        io.v[..v.len()].copy_from_slice(v);
-        io.input = input.to_vec();
-        let r = self.call(op, a, 0, &mut io);
-        (r, io.list)
-    }
-    fn tiles(&mut self, op: i32, a: u64, v: &[i64], input: &[Tile]) -> Vec<Tile> {
-        let pairs: Vec<[i64; 2]> = input.iter().map(|t| [t[0] as i64, t[1] as i64]).collect();
-        self.list(op, a, v, &pairs).1.into_iter().map(|p| [p[0] as i32, p[1] as i32]).collect()
-    }
-    fn handles(&mut self, op: i32, a: u64, v: &[i64], input: &[u64]) -> (i64, Vec<u64>) {
-        let pairs: Vec<[i64; 2]> = input.iter().map(|&u| [u as i64, 0]).collect();
-        let (r, out) = self.list(op, a, v, &pairs);
-        (r, out.into_iter().map(|p| p[0] as u64).collect())
-    }
     fn capture(&self) -> bool {
         self.ctx().capture != 0
     }
-}
-
-fn xy(t: Tile) -> [i64; 2] {
-    [t[0] as i64, t[1] as i64]
 }
 
 impl PlaceHost for Game<'_> {
@@ -275,13 +101,17 @@ impl PlaceHost for Game<'_> {
         self.ctx().player
     }
     fn epoch(&mut self) -> i32 {
-        self.q(EE_CP_PLACE_EPOCH, 0, &[]) as i32
+        Owner::Player(self.ctx.player)
+            .read(|w, p| {
+                p.objects.mTechnologies.and_then(|id| w.tech().tree(id)).map_or(0, |tree| tree.mCurrentEpoch as i32)
+            })
+            .unwrap_or_default()
     }
     fn drop_off_distance(&mut self) -> i32 {
-        self.ctx().record().mDropOffDistance as i32
+        self.ctx().read_fields(|r| r.mDropOffDistance) as i32
     }
     fn tower_spacing(&mut self) -> f32 {
-        self.ctx().record().mTowerSpacing
+        self.ctx().read_fields(|r| r.mTowerSpacing)
     }
     fn town(&mut self) -> Tile {
         self.town_slot(None)
@@ -290,17 +120,20 @@ impl PlaceHost for Game<'_> {
         self.town_slot(Some(t));
     }
     fn passability(&mut self) -> i32 {
-        self.q(EE_CP_PLACE_PASSABILITY, 0, &[]) as i32
+        crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, self.ctx.player)
+            as i32
     }
     fn range(&mut self, class: i32) -> f32 {
-        self.qf(EE_CP_PLACE_RANGE, 0, 0, &[class as i64]).1.f[0]
+        Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mRange)
     }
     fn tech_kind(&mut self, id: i32) -> Option<i32> {
-        let (r, io) = self.qf(EE_CP_PLACE_TECH_KIND, 0, 0, &[id as i64]);
-        (r != 0).then_some(io.v[0] as i32)
+        super::player_world::tech_kind(self.ctx.player, id)
     }
     fn has_pathfinding(&mut self) -> bool {
-        self.q(EE_CP_PLACE_HAS_PATHFINDING, 0, &[]) != 0
+        crate::units::player_civ::has_power(
+            self.ctx.player as usize,
+            crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
+        )
     }
     fn claim_range_on(&mut self) -> bool {
         crate::ai::personality::claim_range_on(self.ctx().player_id as u64)
@@ -308,21 +141,46 @@ impl PlaceHost for Game<'_> {
     fn claim_range(&mut self) -> i32 {
         crate::ai::personality::CLAIM_RANGE as i32
     }
+    fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
+        Owner::Player(self.ctx.player).read(pw::owned_placements_in).unwrap_or_default()
+    }
     fn own_units(&mut self) -> Vec<u64> {
-        self.handles(EE_CP_PLACE_OWN_UNITS, 0, &[], &[]).1
+        Owner::Player(self.ctx.player).units().unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type(unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
-        let (r, units) = self.handles(EE_CP_PLACE_NATURE_UNITS, 0, &[], &[]);
-        (r != 0).then_some(units)
+        Owner::Slot(0).units()
+    }
+    fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
+        use super::place_host::{existing_docks, DockInputs};
+        (pw::SiteClass(class), Owner::Slot(0)).read(|world, (dock, gaia)| {
+            let nature =
+                crate::world::PlayerView::from_player(gaia).units_in(world).map(|unit| unit.handle()).collect();
+            let docks = Owner::Player(self.ctx.player)
+                .select_in(world)
+                .map(|owner| existing_docks(class, pw::owned_placements_in(world, owner)))
+                .unwrap_or_default();
+            DockInputs { nature, docks, size: dock.fields.mTileSize }
+        })
+    }
+    fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
+        super::UnitKey::Handle(airport)
+            .read(|world, id| {
+                super::place_host::runway(airport, |handle| {
+                    let view = if handle == airport {
+                        crate::world::UnitView::from_world_id(world, id)
+                    } else {
+                        crate::world::UnitView::from_world_handle(world, handle)
+                    };
+                    view.map(|unit| pw::unit_info_in(world, unit)).unwrap_or_default()
+                })
+            })
+            .unwrap_or_default()
     }
     fn towns(&mut self) -> Vec<Option<(u16, Tile)>> {
-        let (_, list) = self.list(EE_CP_PLACE_TOWNS, 0, &[], &[]);
-        list.into_iter()
-            .map(|p| (p[0] >= 0).then(|| (p[0] as u16, [(p[1] >> 32) as i32, p[1] as u32 as i32])))
-            .collect()
+        Owner::Player(self.ctx.player).read(pw::towns_in).unwrap_or_default()
     }
     fn centers(&mut self) -> Vec<u64> {
         self.ctx().center_handles()
@@ -331,26 +189,26 @@ impl PlaceHost for Game<'_> {
         if center == 0 {
             return Vec::new();
         }
-        with_center(center, |c| c.units.clone())
+        self.with_center(center, |c| c.units.clone())
     }
     fn center_unit(&mut self, center: u64) -> u32 {
         if center == 0 {
             return u32::MAX;
         }
-        with_center(center, |c| c.main)
+        self.with_center(center, |c| c.main)
     }
     fn center_active(&mut self, center: u64) -> bool {
-        with_center(center, |c| c.active)
+        self.with_center(center, |c| c.active)
     }
     fn center_set_order(&mut self, center: u64, ids: &[u32]) {
-        with_center(center, |c| {
+        self.with_center(center, |c| {
             for (slot, &id) in c.units.iter_mut().zip(ids) {
                 *slot = id;
             }
         });
     }
     fn center_clear_units(&mut self, center: u64) {
-        with_center(center, |c| c.units.clear());
+        self.with_center(center, |c| c.units.clear());
     }
     fn center_add_unit(&mut self, center: u64, unit: u64) {
         lists::add_unit(self, center, unit);
@@ -359,7 +217,7 @@ impl PlaceHost for Game<'_> {
         if id as i32 != -1 {
             let u = self.world_complex_unit(id);
             let handle = if u != 0 { self.unit_handle(u) } else { lists::EE_CP_LISTS_NONE };
-            with_center(center, |c| c.main = handle);
+            self.with_center(center, |c| c.main = handle);
             let main = self.resolve(handle);
             if main != 0 {
                 self.unit_reference(main);
@@ -367,21 +225,32 @@ impl PlaceHost for Game<'_> {
                 return 3;
             }
         } else {
-            with_center(center, |c| c.main = lists::EE_CP_LISTS_NONE);
+            self.with_center(center, |c| c.main = lists::EE_CP_LISTS_NONE);
         }
         0
     }
+    fn with_center_mut(&mut self, center: u64, f: &mut dyn FnMut(&mut lists::CpCenter)) {
+        if let Some(c) = self.pending_centers.iter_mut().find(|cc| lists::center_addr(cc) == center) {
+            f(c);
+            return;
+        }
+        self.ctx().edit_fields(|r| {
+            if let Some(c) = r.lists_mut().center_mut(center) {
+                f(c);
+            }
+        });
+    }
     fn unit_reference(&mut self, unit: u64) {
-        self.q(EE_CP_CENTER_UNIT_REFERENCE, unit, &[]);
+        crate::units::unit_calls::shims::reference(unit as usize);
     }
     fn unit_dereference(&mut self, unit: u64) {
-        self.q(EE_CP_CENTER_UNIT_DEREFERENCE, unit, &[]);
+        crate::units::unit_calls::shims::dereference(unit as usize);
     }
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
     fn world_complex_unit(&mut self, id: u32) -> u64 {
-        self.q(EE_CP_CENTER_WORLD_COMPLEX, 0, &[id as i64]) as u64
+        crate::world::game_hooks::world_complex(id)
     }
     fn scope_open(&mut self, method: u32) -> u64 {
         let Some(s) = pc::scope_begin(self.ctx().player, method, false) else { return 0 };
@@ -406,167 +275,206 @@ impl PlaceHost for Game<'_> {
         pc::scope_end(s, false);
     }
     fn has_player0(&mut self) -> bool {
-        self.q(EE_CP_PLACE_HAS_PLAYER0, 0, &[]) != 0
+        Owner::Slot(0).read(|_, _| ()).is_some()
     }
     fn resolve(&mut self, id: u32) -> u64 {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
     }
     fn world_unit(&mut self, id: u32) -> u64 {
-        self.q(EE_CP_PLACE_WORLD_UNIT, 0, &[id as i64]) as u64
+        crate::world::game_hooks::world_unit(id)
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
             return EeCpUnitInfo::default();
         }
-        self.qf(EE_CP_PLACE_UNIT_INFO, unit, 0, &[]).1.unit
+        super::read_unit(unit, pw::unit_info_in).unwrap_or_default()
     }
-    fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        self.qf(EE_CP_CENTER_DISTANCE_TO_UNIT, a, b, &[]).1.f[0]
+    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+        use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
+        super::UnitKey::Handle(site)
+            .read(|world, id| {
+                let from = physical_xy(world.units().get(id));
+                ids.iter().any(|&id| {
+                    let target = crate::units::ffi::resolve_unit_in(world, id);
+                    distance_squared_y_first(from, target_xy(world, target)) < area
+                })
+            })
+            .unwrap_or(false)
     }
     fn class_count(&mut self) -> u32 {
-        self.q(EE_CP_PLACE_CLASS_COUNT, 0, &[]) as u32
+        pw::Grid.read(|_, grid| grid.classes.len() as u32).unwrap_or_default()
     }
     fn class_exists(&mut self, class: i32) -> bool {
-        self.q(EE_CP_PLACE_CLASS_EXISTS, 0, &[class as i64]) != 0
+        pw::SiteClass(class).read(|_, _| ()).is_some()
     }
     fn class_tile_size(&mut self, class: i32) -> i32 {
-        self.q(EE_CP_PLACE_CLASS_TILE_SIZE, 0, &[class as i64]) as i32
+        pw::SiteClass(class).read(|_, c| c.fields.mTileSize).unwrap_or_default()
     }
-    fn class_terrain(&mut self, class: i32, terrain: i32) -> bool {
-        self.q(EE_CP_PLACE_CLASS_TERRAIN, 0, &[class as i64, terrain as i64]) != 0
+    fn can_stand(&mut self, class: i32, tile: Tile) -> bool {
+        pw::Grid.read(|_, grid| grid.walkable(class)(tile)).unwrap_or_default()
+    }
+    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
+        pw::Grid.read(|_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
     fn class_technology(&mut self, class: i32) -> i32 {
-        self.q(EE_CP_PLACE_CLASS_TECHNOLOGY, 0, &[class as i64]) as i32
+        pw::SiteClass(class).read(|_, c| c.fields.mTechnology).unwrap_or_default()
     }
-    fn has_map(&mut self) -> bool {
-        self.q(EE_CP_PLACE_HAS_MAP, 0, &[]) != 0
-    }
-    fn map_flags(&mut self) -> u32 {
-        map_characteristics()
+    fn map_flags(&mut self) -> Option<u32> {
+        pw::Grid.read(|_, grid| grid.map.map(|m| m.fields.mMapCharacteristics)).flatten()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        let r = self.q(EE_CP_PLACE_TILE_TERRAIN, 0, &xy(t));
-        (r >= 0).then_some(r as i32)
-    }
-    fn map_tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        let r = self.q(EE_CP_PLACE_MAP_TILE_TERRAIN, 0, &xy(t));
-        (r >= 0).then_some(r as i32)
+        pw::Grid.read(|_, grid| grid.terrain(t)).flatten()
     }
     fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        let r = self.q(EE_CP_PLACE_TILE_FREE, 0, &xy(t));
-        (r >= 0).then_some(r != 0)
+        pw::Grid.read(|_, grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty())).flatten()
     }
     fn is_edge(&mut self, t: Tile) -> bool {
-        self.q(EE_CP_PLACE_IS_EDGE, 0, &xy(t)) != 0
+        crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, t[0], t[1])
     }
     fn largest_continent(&mut self, kind: i32) -> i32 {
-        self.q(EE_CP_PLACE_LARGEST_CONTINENT, 0, &[kind as i64]) as i32
+        cm().largest_continent(kind)
     }
     fn continent_from_id(&mut self, id: u16) -> u64 {
-        self.q(EE_CP_PLACE_CONTINENT_FROM_ID, 0, &[id as i64]) as u64
+        crate::astar::world_view::cm()
+            .and_then(|r| {
+                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
+            })
+            .unwrap_or(0)
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.q(EE_CP_PLACE_CONTINENT_BY_ID, 0, &[id as i64]) as u64
+        self.continent_from_id(id)
     }
     fn continent_at(&mut self, t: Tile) -> u64 {
-        self.q(EE_CP_PLACE_CONTINENT_AT, 0, &xy(t)) as u64
+        cm().continent_at(t[0], t[1])
     }
     fn continent_id(&mut self, continent: u64) -> u16 {
-        self.q(EE_CP_PLACE_CONTINENT_ID, continent, &[]) as u16
+        crate::astar::objects::with_continent(continent, |c| c.id).unwrap_or(0)
     }
     fn continent_flag(&mut self, a: u16, b: u16) -> bool {
-        self.q(EE_CP_PLACE_CONTINENT_FLAG, 0, &[a as i64, b as i64]) != 0
+        cm().adjacent(a as usize, b as usize)
     }
     fn shore_next_to(&mut self, continent: u64, id: u16, tiles: &mut Vec<Tile>) {
-        *tiles = self.tiles(EE_CP_PLACE_SHORE_NEXT_TO, continent, &[id as i64], tiles);
+        let shore = self.shore_tiles(continent);
+        let manager = crate::astar::world_view::cm();
+        pw::append_shore(tiles, shore, id, |[x, y], neighbor| {
+            manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, x, y, neighbor))
+        });
     }
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
-        self.tiles(EE_CP_PLACE_SHORE_TILES, continent, &[], &[])
+        crate::astar::objects::with_continent(continent, |c| {
+            c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
+        })
+        .unwrap_or_default()
     }
-    fn hull_center(&mut self, area: u64, choke: bool) -> Tile {
-        let io = self.qf(EE_CP_PLACE_HULL_CENTER, area, 0, &[choke as i64]).1;
-        [io.v[0] as i32, io.v[1] as i32]
+    fn hull_center(&mut self, area: u64, _choke: bool) -> Tile {
+        let c = crate::astar::objects::with_area(area, |a, _| a.hull_center).unwrap_or_default();
+        [c.x, c.y]
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        self.qf(EE_CP_PLACE_ARE_CONNECTED, a, b, &[flags as i64]).0 != 0
+        crate::astar::cm_queries::are_connected(a, b, flags)
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
-        self.q(EE_CP_PLACE_TILE_CONTINENT, 0, &xy(t)) as u16
+        cm().region_id(t[0], t[1], 2)
     }
     fn unit_continent(&mut self, unit: u64) -> u16 {
-        self.q(EE_CP_PLACE_UNIT_CONTINENT, unit, &[]) as u16
+        cm().unit_region_id(unit, 2)
     }
     fn continent_id_at(&mut self, t: Tile) -> u16 {
-        self.q(EE_CP_PLACE_CONTINENT_ID_AT, 0, &xy(t)) as u16
+        cm().continent_id_at(t[0], t[1])
     }
     fn choke_at(&mut self, t: Tile) -> bool {
-        self.q(EE_CP_PLACE_CHOKE_AT, 0, &xy(t)) != 0
+        cm().area_at(CmArea::ChokePoint, t[0], t[1]) != 0
     }
     fn hill_at(&mut self, t: Tile) -> bool {
-        self.q(EE_CP_PLACE_HILL_AT, 0, &xy(t)) != 0
+        cm().area_at(CmArea::Hill, t[0], t[1]) != 0
     }
     fn path_area_at(&mut self, t: Tile) -> u64 {
-        self.q(EE_CP_PLACE_PATH_AREA_AT, 0, &xy(t)) as u64
+        cm().area_at(CmArea::PathArea, t[0], t[1])
     }
     fn unit_path_area(&mut self, unit: u64) -> u64 {
-        self.q(EE_CP_PLACE_UNIT_PATH_AREA, unit, &[]) as u64
+        cm().unit_area_at(CmArea::PathArea, unit)
     }
     fn choke_points(&mut self, id: u16) -> Vec<u64> {
-        self.handles(EE_CP_PLACE_CHOKE_POINTS, 0, &[id as i64], &[]).1
+        let mut result = Vec::new();
+        if let Some(r) = crate::astar::world_view::cm() {
+            crate::astar::cm_queries::choke_points(r, id, true, &mut result);
+        }
+        result
     }
     fn hull_bounds(&mut self, area: u64) -> Rect {
-        let io = self.qf(EE_CP_PLACE_HULL_BOUNDS, area, 0, &[]).1;
-        Rect { left: io.v[0] as i32, top: io.v[1] as i32, right: io.v[2] as i32, bottom: io.v[3] as i32 }
+        let b = crate::astar::objects::with_area(area, |a, _| a.hull_bounds).unwrap_or_default();
+        Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom }
     }
     fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>) {
-        *tiles = self.tiles(EE_CP_PLACE_CHOKE_TILES, choke, &[], tiles);
+        *tiles = crate::astar::cm_io::area_tile_points(choke).into_iter().map(|p| [p.x, p.y]).collect();
     }
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_block_takes(self.ctx().player, unit_type, x, y, w, h, 0) != 0
     }
     fn facing_quarter(&mut self, t: Tile) -> i32 {
-        self.q(EE_CP_PLACE_FACING_QUARTER, 0, &xy(t)) as i32
+        crate::units::ucn_noted::facing_quarter(t[0], t[1]) as i32
     }
     fn site_threat(&mut self, t: Tile) -> bool {
-        self.q(EE_CP_PLACE_SITE_THREAT, 0, &xy(t)) != 0
+        crate::ai::next_game::next_site_threat(
+            std::ptr::with_exposed_provenance_mut(self.ctx.player as usize),
+            t[0],
+            t[1],
+            false,
+        )
+        .0 != 0
     }
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_tile_unit_of_type(t[0], t[1], unit_type as u32) != 0
     }
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
+        let bounds = (rect.left, rect.top, rect.right, rect.bottom);
         if filter == RectFilter::Any {
-            crate::units::uu_ffi::collect_units((rect.left, rect.top, rect.right, rect.bottom), |_| true, units);
-            return;
+            crate::units::uu_ffi::collect_units(bounds, |_| true, units);
+        } else {
+            pw::Grid.read(|_, grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
         }
-        let v = [rect.left as i64, rect.top as i64, rect.right as i64, rect.bottom as i64, filter as i64];
-        *units = self.handles(EE_CP_PLACE_UNITS_IN_RECT, 0, &v, units).1;
     }
     fn random(&mut self, max: i32) -> i32 {
-        self.q(EE_CP_PLACE_RANDOM, 0, &[max as i64]) as i32
+        super::herd_world::random_long(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
-        self.q(EE_CP_PLACE_SPACE_DOCK_OPEN, 0, &xy(t)) != 0
+        crate::units::uu_cloak::space_dock_site_open(
+            &mut crate::units::uu_cloak::game::Game,
+            t[0],
+            t[1],
+            self.ctx.player,
+        )
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
     fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool {
-        self.q(EE_CP_CENTER_HAS_AREA_EFFECT, 0, &[kind as i64, x as i64, y as i64, player as i64]) != 0
+        crate::world::game_hooks::area_records()
+            .find(
+                crate::tech::area_records::Search::Effect(kind),
+                ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                player,
+                None,
+            )
+            .is_some()
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
-        let (r, io) = self.qf(EE_CP_CENTER_MORALE_RADIUS, unit, 0, &[]);
-        (r != 0).then_some(io.f[0])
+        let records = crate::world::game_hooks::area_records();
+        let effect = pw::morale_effect(unit, &records)?;
+        Some(records.radius(effect.raw()))
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
-        let (r, io) = self.qf(EE_CP_CENTER_MORALE_RECOUNT, unit, 0, &[]);
-        (r != 0).then_some((io.v[0] as i32, io.v[1] as i32, io.f[0]))
+        let records = crate::world::game_hooks::area_records();
+        let effect = pw::morale_effect(unit, &records)?;
+        records.mark_dirty(effect.raw());
+        records.recount(effect);
+        Some((records.level(effect.raw()), records.max_level(effect.raw()), records.radius(effect.raw())))
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
-        let io = self.qf(EE_CP_CENTER_EFFECT_TEMPLATES, 0, 0, &[class as i64]).1;
-        [io.v[0] as u32, io.v[1] as u32, io.v[2] as u32, io.v[3] as u32]
+        Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
     }
     fn template_radius(&mut self, template: u32) -> f32 {
-        self.qf(EE_CP_CENTER_TEMPLATE_RADIUS, 0, 0, &[template as i64]).1.f[0]
+        crate::world::game_hooks::area_records().template_radius(template)
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
@@ -610,14 +518,14 @@ impl PlaceHost for Game<'_> {
 }
 
 impl PlayerHost for Game<'_> {
-    fn fields(&mut self) -> &mut EeCpFields {
-        self.ctx().record()
+    fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
+        self.ctx().edit_fields(f)
     }
     fn behavior_float(&mut self, i: i32) -> f32 {
-        self.qf(EE_CP_PLAYER_BEHAVIOR_FLOAT, 0, 0, &[i as i64]).1.f[0]
+        ee_data::tables::cp_behavior(i as usize).mFloatValue
     }
     fn base_population_limit(&mut self) -> i32 {
-        self.q(EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]) as i32
+        super::player_world::base_population_limit(self.ctx.player)
     }
     fn is_deathmatch(&mut self) -> bool {
         super::player_game::is_deathmatch()
@@ -625,36 +533,43 @@ impl PlayerHost for Game<'_> {
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as i32)
     }
-    fn num_teams(&mut self) -> u32 {
-        crate::app::teams_ffi::count() as u32
+    fn retirement_epoch(&mut self) -> Option<i32> {
+        Owner::Player(self.ctx.player)
+            .read(|w, p| {
+                if crate::world::WorldView::from_world(w).is_some_and(|v| v.loading_saved_game()) {
+                    return None;
+                }
+                Some(p.objects.mTechnologies.and_then(|id| w.tech().tree(id)).map_or(0, |tree| tree.mCurrentEpoch))
+            })
+            .flatten()
     }
-    fn team_has_wonders(&mut self, team: u32) -> bool {
-        self.q(EE_CP_PLAYER_TEAM_WONDERS, 0, &[team as i64]) != 0
+    fn human_players(&mut self, roster: super::events::HumanRoster) -> super::events::PopulationPolicy {
+        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
+        Owner::Player(self.ctx.player)
+            .read(|w, owner| {
+                roster.resolve(
+                    &owner.computer().expect("computer player").fields,
+                    |player| {
+                        (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team))
+                    },
+                    || super::place_world::human_players_in(w, super::player_game::player_count(w)),
+                )
+            })
+            .expect("registered player")
     }
-    fn team_contains(&mut self, team: u32, player: u32) -> bool {
-        crate::app::teams_ffi::ee_app_teams_contains(team as usize, player)
-    }
-    fn num_players(&mut self) -> u32 {
-        self.q(EE_CP_PLAYER_NUM_PLAYERS, 0, &[]) as u32
-    }
-    fn num_world_players(&mut self) -> u32 {
-        self.q(EE_CP_PLAYER_NUM_PLAYERS, 0, &[]) as u32
-    }
-    fn player_human(&mut self, i: u32) -> Option<bool> {
-        let r = self.q(EE_CP_PLAYER_HUMAN, 0, &[i as i64]);
-        (r >= 0).then_some(r != 0)
-    }
-    fn player_population(&mut self, i: u32) -> i32 {
-        self.q(EE_CP_PLAYER_POPULATION, 0, &[i as i64]) as i32
-    }
-    fn player_handle_at(&mut self, i: u32) -> u64 {
-        self.q(EE_CP_PLAYER_HANDLE, 0, &[i as i64]) as u64
+    fn player_population(&mut self, player: u64) -> i32 {
+        super::player_world::total_population(player, true, true) as i32
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
-        self.q(EE_CP_PLAYER_PATH_AREA_ID, 0, &xy(t)) as u16
+        let area = crate::astar::world_view::cm()
+            .map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::PathArea, t[0], t[1]));
+        if area == 0 {
+            return 0;
+        }
+        crate::astar::objects::with_path_area(area, |a| a.id).unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
-        self.q(EE_CP_PLAYER_UNIT_CONTINENT_AT, unit, &[]) as u64
+        crate::astar::world_view::registered().unit_continent_at(unit)
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
@@ -669,7 +584,7 @@ impl PlayerHost for Game<'_> {
             .position(|c| lists::center_addr(c) == center)
             .expect("ee_sim::cp: centre made by center_create");
         let c = self.pending_centers.remove(idx);
-        self.ctx().record().lists_mut().list_center(c, front);
+        self.ctx().edit_fields(|r| r.lists_mut().list_center(c, front));
     }
     fn center_is_within(&mut self, center: u64, unit: u64) -> bool {
         lists::is_within_radius(self, center, unit)
@@ -705,33 +620,32 @@ impl PlayerHost for Game<'_> {
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
         // the sort only read the centres
-        let l = self.ctx().record().lists_mut();
-        let mut boxes: Vec<Option<Box<lists::CpCenter>>> =
-            std::mem::take(&mut l.centers).into_iter().map(Some).collect();
-        for c in order {
-            let i = centers.iter().position(|&h| h == c).expect("a sorted centre");
-            l.centers.push(boxes[i].take().expect("each centre once"));
-        }
+        self.ctx().edit_fields(|r| {
+            let l = r.lists_mut();
+            let mut boxes: Vec<Option<Box<lists::CpCenter>>> =
+                std::mem::take(&mut l.centers).into_iter().map(Some).collect();
+            for c in order {
+                let i = centers.iter().position(|&h| h == c).expect("a sorted centre");
+                l.centers.push(boxes[i].take().expect("each centre once"));
+            }
+        });
     }
-    fn favorite_candidate(&mut self, class: u32, kind: i32, epoch: i32) -> Option<(i32, i32)> {
-        let (handle, enabled, ai_kind, unit_type) = world_read(|t| {
-            let c = crate::world::ClassView::by_index(t, class as usize)?;
-            Some((c.handle(), c.unit_class().fields.mIsEnabled, c.ai_kind(), c.unit_type()))
-        })?;
-        (enabled && super::player_game::favorite_screen(self.ctx(), handle, kind, epoch as i64))
-            .then_some((ai_kind as i32, unit_type as i32))
+    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)> {
+        super::player_game::favorite_candidates(self.ctx(), kind, epoch)
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        self.ctx().record().lists_mut().history.push((unit_type as u32, epoch as i32));
+        self.ctx().edit_fields(|r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
-        self.q(EE_CP_PLAYER_IS_EPOCH, 0, &[id as i64]) != 0
+        super::player_world::is_epoch(id)
     }
     fn unit_is_building(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
+        super::player_world::building(
+            super::read_unit(unit, |w, u| u.class_in(w).map_or(0, |c| c.category() as u32)).unwrap_or(0),
+        )
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        unit_view(unit, |u| {
+        crate::cp::read_unit(unit, |_, u| {
             let mut out = vec![u.current_research() as i32];
             out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
             out
@@ -739,33 +653,33 @@ impl PlayerHost for Game<'_> {
         .unwrap_or_default()
     }
     fn unit_obsolete(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_UNIT_OBSOLETE, unit, &[]) != 0
+        super::player_world::obsolete(unit)
     }
     fn seen_by(&mut self, unit: u64, player: u64) -> bool {
-        self.qf(EE_CP_PLAYER_SEEN_BY, unit, player, &[]).0 != 0
+        crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
-        self.q(EE_CP_PLAYER_KILL, unit, &[]);
+        crate::units::unit_calls::game::kill(unit, true, false, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
-        self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
+        super::read_unit(unit, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport()))
+            .unwrap_or(false)
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        unit_view(unit, |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect()).unwrap_or_default()
+        crate::cp::read_unit(unit, |w, u| {
+            u.complex_fields().mCargo.iter().map(|&id| w.units().handle_of_opt(id)).collect()
+        })
+        .unwrap_or_default()
     }
 }
 
-fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::cp::cp_world_read(f)
-}
-
-fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
-    let id = crate::cp::unit_id_of(unit)?;
-    world_read(|t| crate::world::UnitView::of_id(t, id).map(f))
-}
-
-fn with_center<R>(center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
-    lists::with_center(center, f)
+impl Game<'_> {
+    fn with_center<R>(&mut self, center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
+        if let Some(c) = self.pending_centers.iter_mut().find(|cc| lists::center_addr(cc) == center) {
+            return f(c);
+        }
+        self.ctx().edit_fields(|r| f(r.lists_mut().center_mut(center).expect("live resource centre")))
+    }
 }
 
 /// The host over a call's context, and the placement's own data (None: no placement).
@@ -773,12 +687,11 @@ fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
     Game { ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
-/// Runs `f` with the host over `ctx` and its placement state (None when null).
+/// Runs `f` with the host over `ctx` and its placement state (None when absent).
 fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game<'_>, Option<&mut EeCpPlacement>) -> R) -> R {
     let mut h = game(ctx);
-    // SAFETY: ctx's placement is live (or null) and not otherwise borrowed during the call.
-    let s = unsafe { ctx.placement.as_mut() };
-    f(&mut h, s)
+    let mut guard = ctx.placement.as_ref().map(|p| p.rust.lock().unwrap_or_else(|e| e.into_inner()));
+    f(&mut h, guard.as_deref_mut())
 }
 
 // ---- EECPPlacement's members
@@ -819,7 +732,7 @@ pub fn count_own(ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
 pub fn next_place_search(
     ctx: &EeCpPlaceCtx,
     class: i32,
-    mode: i32,
+    mode: pl::PlacementMode,
     x: i32,
     y: i32,
     first: i32,
@@ -841,24 +754,23 @@ pub fn ee_cp_wall_class(epoch: i32) -> i32 {
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
-/// The destructor's: the units to kill dereferenced (from the last), the centres deleted, the lists dropped.
-pub fn lists_free(ctx: &EeCpPlaceCtx) {
+/// Release referenced units and centres before retiring the lists and script state.
+pub(super) fn release_list_entries(ctx: &EeCpPlaceCtx) {
     let mut h = game(ctx);
-    let kill = std::mem::take(&mut ctx.record().lists_mut().kill);
+    let kill = ctx.edit_fields(|r| std::mem::take(&mut r.lists_mut().kill));
     for &id in kill.iter().rev() {
         let u = h.resolve(id);
         if u != 0 {
             h.unit_dereference(u);
         }
     }
-    let centers = std::mem::take(&mut ctx.record().lists_mut().centers);
+    let centers = ctx.edit_fields(|r| std::mem::take(&mut r.lists_mut().centers));
     lists::delete_centers(&mut h, centers);
-    ctx.record().mLists = None;
 }
 
 /// `DeleteVectorContents(mResourceCenters)` (`Clear`).
 pub fn centers_delete(ctx: &EeCpPlaceCtx) {
-    let centers = std::mem::take(&mut ctx.record().lists_mut().centers);
+    let centers = ctx.edit_fields(|r| std::mem::take(&mut r.lists_mut().centers));
     lists::delete_centers(&mut game(ctx), centers);
 }
 
@@ -881,24 +793,24 @@ pub fn centers_restore(ctx: &EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
 pub fn center_load(ctx: &EeCpPlaceCtx, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
     let mut h = game(ctx);
     let (r, c) = lists::load(&mut h, major, minor, f);
-    ctx.record().lists_mut().centers.push(c);
+    ctx.edit_fields(|r| r.lists_mut().centers.push(c));
     r
 }
 
 /// Centre `i`'s `Save` (`cp::save`'s CENTER_SAVE).
 pub fn center_save_at(ctx: &EeCpPlaceCtx, i: usize, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
     let mut h = game(ctx);
-    let c = ctx.record().lists().handle_at(i);
+    let c = ctx.read_fields(|r| r.lists().handle_at(i));
     lists::save(&mut h, c, major, minor, f)
 }
 
 /// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).
 pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
     let mut h = game(ctx);
-    let (main, active, n) = {
-        let c = &ctx.record().lists().centers[i];
+    let (main, active, n) = ctx.read_fields(|r| {
+        let c = &r.lists().centers[i];
         (c.main, c.active, c.units.len())
-    };
+    });
     let main = h.resolve(main);
     [main as i64, i64::from(active), n as i64]
 }
@@ -906,14 +818,14 @@ pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
 /// Centre `i`'s unit `j` (`EEUnit*`, 0 freed).
 pub fn center_unit(ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
     let mut h = game(ctx);
-    let id = ctx.record().lists().centers[i].units[j];
+    let id = ctx.read_fields(|r| r.lists().centers[i].units[j]);
     h.resolve(id)
 }
 
 /// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
 pub fn center_get_center_at(ctx: &EeCpPlaceCtx, i: usize, tile: &mut Tile) {
     let mut h = game(ctx);
-    let c = ctx.record().lists().handle_at(i);
+    let c = ctx.read_fields(|r| r.lists().handle_at(i));
     lists::get_center(&mut h, c, tile);
 }
 
@@ -944,12 +856,11 @@ pub fn restore_favorites(ctx: &EeCpPlaceCtx) {
     ev::restore_favorites(&mut game(ctx))
 }
 
-/// `ChooseCivilization`'s pick: the civilization's name (NUL-terminated), or null for none
-pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> *const u8 {
-    match ev::choose_civilization(&mut game(ctx), epoch, waterless, space) {
-        Some(i) => ev::CP_CIVILIZATIONS[i].as_ptr(),
-        None => std::ptr::null(),
-    }
+/// Selected file name without the table's trailing NUL.
+pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {
+    let index = ev::choose_civilization(&mut game(ctx), epoch, waterless, space)?;
+    let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
+    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
 /// `EECPRetireObsoleteUnits`
@@ -965,11 +876,4 @@ pub fn pending_epoch(ctx: &EeCpPlaceCtx) -> i32 {
 /// `AvoidsEnemies`
 pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
     ev::avoids_enemies(&mut game(ctx), unit)
-}
-
-/// `gWorld.mMap->mMapCharacteristics` (0 without a map).
-pub(crate) fn map_characteristics() -> u32 {
-    world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.as_map().fields.mMapCharacteristics)
-    })
 }

@@ -64,13 +64,7 @@ impl CzHost for Game {
         crate::units::cu_view::map_tile(i64::from(x), i64::from(y)) as u64
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        let mut cur = crate::units::host_fwd::with_tile(tile, crate::world::map::tile_cursor::first).unwrap_or(0);
-        let mut out = Vec::new();
-        while cur != 0 {
-            out.push(crate::world::map::tile_cursor::unit(cur));
-            cur = crate::world::map::tile_cursor::next(cur);
-        }
-        out
+        crate::units::host_fwd::with_tile(tile, |t| t.units().to_vec()).unwrap_or_default()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         crate::units::host_fwd::with_tile(tile, |v| v.terrain_type()).unwrap_or(0)
@@ -141,15 +135,10 @@ impl CzHost for Game {
         unit_geom::distance_squared_to_unit_of(a, b)
     }
     fn distance_to(&mut self, a: u64, b: u64) -> f32 {
-        unit_geom::with_unit(a, |x| unit_geom::with_unit(b, |y| unit_geom::distance_squared_to(x, y)))
-            .flatten()
-            .expect("live units")
+        unit_geom::complex_distance(a, b).expect("live units")
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        crate::units::host_fwd::with_world_read(|t| {
-            crate::units::host_fwd::player_view(t, player)
-                .map_or_else(Vec::new, |p| p.units().map(|u| u.handle()).collect())
-        })
+        crate::units::player_units::Roster::Player(player).handles(false)
     }
 }
 

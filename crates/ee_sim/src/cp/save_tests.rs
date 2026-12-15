@@ -6,54 +6,51 @@ use crate::cp::file::test_file::Bytes;
 #[derive(Default)]
 struct Host {
     file: Bytes,
-    tile: [i64; 2],
-    centers: Vec<u32>,
-    log: Vec<i32>,
+    sections: TestSections,
 }
-
+#[derive(Default)]
+struct TestSections {
+    tile: [i32; 2],
+    centers: Vec<u32>,
+    log: Vec<Section>,
+}
+#[derive(Debug, PartialEq)]
+enum Section {
+    PlacementSave,
+    PlacementLoad,
+    CenterSave(usize),
+    CenterLoad,
+    SetTile,
+}
 const PLACEMENT: u32 = 0x9191_9191;
-
-fn host_file(h: &mut Host) -> SaveFile<'_> {
-    SaveFile::from_fn(move |op, index, io| {
-        if op >= 400 {
-            h.log.push(op);
-        }
-        let word = |h: &mut Host| {
-            let mut w = EeUnitsPlayerSaveIo::default();
-            let r = crate::cp::file::test_file::call(&mut h.file, 1, &mut w);
-            (r, w.i as u32)
-        };
-        match op {
-            EE_CP_SAVE_PLACEMENT_SAVE => {
-                h.file.u32(PLACEMENT);
-                OK
-            }
-            EE_CP_SAVE_PLACEMENT_LOAD => {
-                let (r, w) = word(h);
-                assert_eq!(w, PLACEMENT);
-                r
-            }
-            EE_CP_SAVE_TOWN_TILE => {
-                io.i = h.tile[index as usize];
-                OK
-            }
-            EE_CP_SAVE_SET_TOWN_TILE => {
-                h.tile[index as usize] = io.i;
-                OK
-            }
-            EE_CP_SAVE_CENTER_SAVE => {
-                let c = h.centers[index as usize];
-                h.file.u32(c);
-                OK
-            }
-            EE_CP_SAVE_CENTER_LOAD => {
-                let (r, w) = word(h);
-                h.centers.push(w);
-                r
-            }
-            _ => crate::cp::file::test_file::call(&mut h.file, op, io),
-        }
-    })
+impl Sections for TestSections {
+    fn load_placement(&mut self, file: &mut SaveFile) -> i32 {
+        self.log.push(Section::PlacementLoad);
+        let (r, w) = file.read_ulong(0);
+        assert_eq!(w, PLACEMENT);
+        r
+    }
+    fn save_placement(&mut self, file: &mut SaveFile) -> i32 {
+        self.log.push(Section::PlacementSave);
+        file.write_ulong(PLACEMENT)
+    }
+    fn town_tile(&self) -> [i32; 2] {
+        self.tile
+    }
+    fn set_town_tile(&mut self, tile: [i32; 2]) {
+        self.log.push(Section::SetTile);
+        self.tile = tile
+    }
+    fn load_center(&mut self, file: &mut SaveFile) -> i32 {
+        self.log.push(Section::CenterLoad);
+        let (r, w) = file.read_ulong(0);
+        self.centers.push(w);
+        r
+    }
+    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32 {
+        self.log.push(Section::CenterSave(index));
+        file.write_ulong(self.centers[index])
+    }
 }
 
 /// A record whose every field has its own value (the k-th field: k + 1, as a word, a float k + 0.5, or a bool of
@@ -65,7 +62,7 @@ macro_rules! set_distinct {
 }
 
 fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32) -> i32 {
-    save(&mut host_file(h), f, 0, minor, time, OK)
+    save(&mut h.sections, &mut SaveFile::new(&mut h.file), f, 0, minor, time, OK)
 }
 
 /// A record with lists: `centers` centres and the history.
@@ -158,7 +155,7 @@ fn distinct_of<T: Distinct>(_: &T, k: u32) -> T {
 }
 
 fn load_into(f: &mut EeCpFields, h: &mut Host, minor: u32, out: &mut EeCpLoaded) -> i32 {
-    load(&mut host_file(h), f, 0, minor, OK, out)
+    load(&mut h.sections, &mut SaveFile::new(&mut h.file), f, 0, minor, OK, out)
 }
 
 #[test]
@@ -167,7 +164,8 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     f.mNextAttackTime = 70_000;
     f.mNextExpansionTime = 5_000; // before the clock: saved wrapped
     f.mIsEnableTimeSet = true;
-    let mut h = Host { centers: vec![11, 12, 13], ..Default::default() };
+    let mut h =
+        Host { sections: TestSections { centers: vec![11, 12, 13], ..Default::default() }, ..Default::default() };
     assert_eq!(save_of(&f, &mut h, 283, 60_000), OK);
     // the words: the two markers, 197 shared fields (some bools), the four specials, 3 centres, the history, the
     // running state
@@ -176,7 +174,7 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     let mut out = EeCpLoaded::default();
     assert_eq!(load_into(&mut g, &mut back, 283, &mut out), OK);
     assert_eq!(back.file.at, back.file.data.len(), "read to the end");
-    assert_eq!(back.centers, vec![11, 12, 13]);
+    assert_eq!(back.sections.centers, vec![11, 12, 13]);
     assert_eq!(history_of(&g), vec![(20, -1), (242, 7)]);
     // the enable-time flag is saved as false, the times relative to the clock (RestoreManagers rebases them)
     assert!(!g.mIsEnableTimeSet);
@@ -205,7 +203,7 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     want.mNextPopulationTime = 0;
     want.mLastDamagedTime = 0;
     assert_eq!(g, want);
-    assert_eq!(h.log[0], EE_CP_SAVE_PLACEMENT_SAVE);
+    assert_eq!(h.sections.log[0], Section::PlacementSave);
 }
 
 #[test]
@@ -250,7 +248,7 @@ fn a_refused_version_reads_nothing_and_every_lua_only_version_has_the_running_st
         let mut g = fresh();
         let mut out = EeCpLoaded { favorites_ok: true, ..Default::default() };
         assert_eq!(load_into(&mut g, &mut back, minor, &mut out), FAILED, "minor {minor}");
-        assert_eq!((back.file.at, back.log.len()), (0, 0), "nothing read");
+        assert_eq!((back.file.at, back.sections.log.len()), (0, 0), "nothing read");
         assert_eq!(out, EeCpLoaded::default());
     }
     // 0.281 on: the same block, the running state included (0.256 on)

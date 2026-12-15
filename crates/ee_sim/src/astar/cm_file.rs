@@ -4,7 +4,6 @@
 //! the regions are put back at the game's start (`cm_restore.rs`); a failed read keeps none.
 
 use std::ffi::c_void;
-use std::sync::Mutex;
 
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 
@@ -13,13 +12,6 @@ use crate::astar::cm::EeAStarCmRecord;
 /// `kErrorOK`, `kErrorBeyondEnd` (lle/LowLevelEngineCore.h)
 const ERROR_OK: i32 = 0;
 const ERROR_BEYOND_END: i32 = 0xa;
-
-/// The block of the save being loaded (empty: none).
-static LOADED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
-fn loaded() -> std::sync::MutexGuard<'static, Vec<u8>> {
-    LOADED.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Writes the block: its size, then its bytes (none for an empty one) -> the file's result.
 pub fn save(file: &mut impl FsWrite, bytes: &[u8]) -> i32 {
@@ -60,25 +52,17 @@ impl EeAStarCmRecord {
     }
 }
 
-/// `EELoadContinentRegions`: the save's block, kept for the start of the game.
-///
-/// # Safety
-/// `file` is the save's C++ `FSFile*`, open for reading.
-pub fn ee_astar_cm_load_regions(file: *mut c_void) -> i32 {
-    loaded().clear();
-    let (result, bytes) = load(&mut CppFile(file));
-    *loaded() = bytes;
-    result
+/// Install a block read by [`load`] into this save's destination world.
+/// A failed or empty read must discard any block staged by a previous load.
+pub fn stage_regions(world: &mut crate::World, bytes: Vec<u8>) {
+    world.cm_loaded_regions = bytes;
 }
 
-/// `EEContinentRegionsPending`: a loaded block waits.
-pub fn ee_astar_cm_regions_pending() -> bool {
-    !loaded().is_empty()
-}
-
-/// The loaded block, taken (none left).
-pub fn take_loaded() -> Vec<u8> {
-    std::mem::take(&mut *loaded())
+/// Hand a pending save block to the startup sequence once. The caller keeps
+/// the owned bytes while players and the map are prepared, without a world borrow.
+pub fn take_regions(world: &mut crate::World) -> Option<Vec<u8>> {
+    let block = std::mem::take(&mut world.cm_loaded_regions);
+    (!block.is_empty()).then_some(block)
 }
 
 #[cfg(test)]
@@ -119,6 +103,16 @@ mod tests {
     }
 
     #[test]
+    fn pending_regions_are_consumed_once() {
+        let mut loaded = crate::World::new();
+        let mut other = crate::World::new();
+        stage_regions(&mut loaded, vec![1, 2, 3]);
+        assert!(take_regions(&mut other).is_none());
+        assert_eq!(take_regions(&mut loaded), Some(vec![1, 2, 3]));
+        assert!(take_regions(&mut loaded).is_none());
+    }
+
+    #[test]
     fn a_block_reads_back_as_written() {
         let mut m = Mem { data: Vec::new(), at: 0 };
         assert_eq!(save(&mut m, b"regions"), ERROR_OK);
@@ -134,7 +128,12 @@ mod tests {
     #[test]
     fn a_short_block_keeps_nothing() {
         let mut m = Mem { data: vec![9, 0, 0, 0, 1, 2, 3], at: 0 };
-        assert_eq!(load(&mut m), (ERROR_BEYOND_END, Vec::new()));
+        let mut world = crate::World::new();
+        stage_regions(&mut world, vec![8, 9]);
+        let (result, bytes) = load(&mut m);
+        assert_eq!(result, ERROR_BEYOND_END);
+        stage_regions(&mut world, bytes);
+        assert!(take_regions(&mut world).is_none());
         let mut none = Mem { data: vec![1, 0], at: 0 };
         assert_eq!(load(&mut none).0, ERROR_BEYOND_END);
     }

@@ -287,6 +287,10 @@ pub fn clear_unit_b<H: CameraHost + ?Sized>(c: &mut EeAppCameraFields, h: &mut H
         h.dereference(id);
         h.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
     }
+    reset_target(c);
+}
+
+pub(crate) fn reset_target(c: &mut EeAppCameraFields) {
     c.mIsFollowingUnitB = false;
     c.mTargetPoint.x = NO_X;
 }

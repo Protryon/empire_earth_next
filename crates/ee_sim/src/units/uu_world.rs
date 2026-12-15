@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
 use crate::units::uu::{
-    extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line,
-    UuClassView, UuHost, UuView,
+    extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
+    PlacementRead, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::can_place_unit_on_tile;
 use crate::units::uu_tiles::{
@@ -29,6 +29,19 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, sqrt, um_arccos, um_arctan2, um_cos};
 use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
+
+/// A path search window bounded by the map from which it was computed.
+pub struct SearchWindow {
+    pub map: u64,
+    pub bounds: [i32; 4],
+}
+
+/// Builders place paid foundations. The editor and scenario scripts finish
+/// each piece immediately, before activating energy walls and marking it paid.
+pub enum WallPlacement<'a> {
+    Foundation,
+    Complete(&'a mut dyn FnMut(u64)),
+}
 
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
@@ -61,7 +74,7 @@ const PAN_DEAD_ZONE: f32 = 0.25;
 const EDGE_FALLOFF: f32 = 0.25;
 const BEHIND_LIMIT: f32 = 4.0;
 
-/// The camera's view of a sound's location (gathered by the C++ forwarder): whether the current player
+/// The camera's view of a sound's location: whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
 /// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -87,9 +100,8 @@ pub trait UuWorld: UuHost {
     /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
     /// resources and is killed (`Kill`, its player's `KillUnit`)
     fn clear_ambient(&mut self, unit: u64);
-    /// `ee_combat_regions_footprint(gWorld.mMap->mUnitRegions, x, y, size, complex, add)`; `gLoadingSavedGame`
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool);
-    fn loading_saved_game(&mut self) -> bool;
+    /// Update the footprint and return whether to clear live ambient units.
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool;
     /// `complex->StepAside(player, class, x, y, force)`
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
     /// the active group's `GetNumUnits()` and `GetUnit(i)` (as its `EEUnit*`)
@@ -103,15 +115,29 @@ pub trait UuWorld: UuHost {
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
-    fn make_wall_piece(&mut self, class: u64, player: u64, x: i32, y: i32, corner: i32, foundation: bool) -> u64;
+    fn make_wall_piece(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64;
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
     fn wall_rise(&mut self, wall: u64) -> f32;
     /// `gWorld.GetMap()->mSize`; `gPathManager.FindPath(unit, map, from, to, bounds, path, 0xb, limit, walls ?
     /// new EEAIBPGModifierWallsDoNotBlock : NULL, NULL)`: the path's first tile (None: an empty path)
-    fn map_size(&mut self) -> i32;
-    fn find_path(&mut self, unit: u64, from: Tile, to: Tile, bounds: [i32; 4], limit: u32, walls: bool)
-        -> Option<Tile>;
+    fn find_path(
+        &mut self,
+        unit: u64,
+        from: Tile,
+        to: Tile,
+        window: SearchWindow,
+        limit: u32,
+        walls: bool,
+    ) -> Option<Tile>;
     /// `inContainer->CanTake(unit, kind)` (its answer unused); `gWorld.GetGameVariant()->mDepositFactor`;
     /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
     fn can_take(&mut self, container: u64, unit: u64, kind: u32);
@@ -127,9 +153,8 @@ pub trait UuWorld: UuHost {
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
-    /// the complex units of unit region (x, y) (`EEUnitRegion(gWorld.mMap->mUnitRegions, x, y)`, its entries in
-    /// order; NULL entries as 0)
-    fn region_units(&mut self, x: i32, y: i32) -> Vec<u64>;
+    /// Nine regions around tile (x, y), retaining region and insertion order.
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
     /// clears `mResourceAmount` on `unit` when non-zero
     fn clear_resource_amount(&mut self, _unit: u64) {}
 }
@@ -176,7 +201,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
         }
     };
     for t in &tiles {
-        if h.mesh_tile_is(0, t[0] as u32, t[1] as u32) {
+        if h.valid_tile(t[0] as u32, t[1] as u32) {
             z = higher(h, z, t[0], t[1]);
             z = higher(h, z, t[0], t[1] + 1);
         } else {
@@ -184,7 +209,7 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
         }
     }
     let Some(last) = tiles.last() else { return z };
-    if h.mesh_tile_is(0, (last[0] + 1) as u32, last[1] as u32) {
+    if h.valid_tile((last[0] + 1) as u32, last[1] as u32) {
         z = higher(h, z, last[0] + 1, last[1]);
         z = higher(h, z, last[0] + 1, last[1] + 1);
     } else {
@@ -257,9 +282,28 @@ pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>,
 /// can, 3: those that can move on terrain 12). An empty list leaves the rectangle.
 pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &mut [f32; 4], filter: i32) {
     let Some(&first) = units.first() else { return };
-    let f = view(h, first);
-    let (x, y) = (f.tile_x() as f32, f.tile_y() as f32);
-    *bounds = [x, y, x, y];
+    let mut include_tile = |v: UuView, start: bool| {
+        let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
+        if start {
+            *bounds = [x, y, x, y];
+            return;
+        }
+        bounds[0] = if bounds[0] < x { bounds[0] } else { x };
+        bounds[2] = if bounds[2] > x { bounds[2] } else { x };
+        bounds[1] = if bounds[1] < y { bounds[1] } else { y };
+        bounds[3] = if bounds[3] > y { bounds[3] } else { y };
+    };
+    // Only the filtered case calls a virtual terrain test between units.
+    if !(1..=3).contains(&filter) {
+        h.read_placement(|reader| {
+            include_tile(reader.record(first), true);
+            for &u in &units[1..] {
+                include_tile(reader.record(u), false);
+            }
+        });
+        return;
+    }
+    include_tile(view(h, first), true);
     for &u in &units[1..] {
         let v = view(h, u);
         let include = match filter {
@@ -271,20 +315,19 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
         if !include {
             continue;
         }
-        let (x, y) = (v.tile_x() as f32, v.tile_y() as f32);
-        bounds[0] = if bounds[0] < x { bounds[0] } else { x };
-        bounds[2] = if bounds[2] > x { bounds[2] } else { x };
-        bounds[1] = if bounds[1] < y { bounds[1] } else { y };
-        bounds[3] = if bounds[3] > y { bounds[3] } else { y };
+        include_tile(v, false);
     }
 }
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
 /// tenth from the side.
 pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 {
-    let o = h.unit(other).location;
-    let u = h.unit(unit);
-    let heading = h.location(u.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
+    let (o, u, transform) = h.read_placement(|reader| {
+        let o = reader.record(other).0.location;
+        let u = reader.record(unit).0;
+        (o, u, reader.transform(u.complex))
+    });
+    let heading = transform.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let facing = um_arctan2(-heading.x, heading.y);
     let delta = facing - um_arctan2(o[0] - u.location[0], -(o[1] - u.location[1]));
     let mut angle = if delta < 0.0 { -delta } else { delta };
@@ -543,8 +586,7 @@ pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, add: bool) {
     if !u.on_map() {
         return;
     }
-    h.regions_footprint(u.tile_x(), u.tile_y(), class.tile_size(), u.0.complex, add);
-    if !add || h.loading_saved_game() {
+    if !h.regions_footprint(u.tile_x(), u.tile_y(), class.tile_size(), u.0.complex, add) {
         return;
     }
     let category = class.category();
@@ -596,7 +638,7 @@ pub fn step_aside_from_site<H: UuWorld + ?Sized>(h: &mut H, unit: u64, class: u6
             }
             let c = h.unit(o.complex);
             let valid = UuView(o).is_valid();
-            if !valid || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_null() {
+            if !valid || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
                 continue;
             }
             let cc = UuView(c).class();
@@ -713,7 +755,7 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     end: [f32; 2],
     class: u64,
     player: u64,
-    foundation: bool,
+    mut placement: WallPlacement<'_>,
     skip_player_checks: bool,
     out: &mut Vec<u64>,
 ) {
@@ -727,10 +769,10 @@ pub fn plan_wall<H: UuWorld + ?Sized>(
     let mut placed = Vec::new();
     for (i, &[x, y]) in tiles.iter().enumerate() {
         let mut flag = None;
-        if (!foundation || h.can_produce(player, class))
+        if (!matches!(placement, WallPlacement::Foundation) || h.can_produce(player, class))
             && can_place_unit_on_tile(h, player, 0, unit_type as i32, x, y, skip_player_checks, false, &mut flag)
         {
-            let piece = h.make_wall_piece(class, player, x, y, corners[i], foundation);
+            let piece = h.make_wall_piece(class, player, x, y, corners[i], &mut placement);
             placed.push([x, y]);
             out.push(piece);
         } else if h.map_tile(map, x, y) != 0 {
@@ -772,11 +814,13 @@ pub fn editor_can_place<H: UuWorld + ?Sized>(
     x: i32,
     y: i32,
 ) -> bool {
-    let map = h.map();
-    let c = h.class_of_type(unit_type);
+    let (map, c, tile) = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let c = reader.class_at(unit_type as usize).unwrap_or_default();
+        (map, c, reader.tile_handle(map, [x, y]))
+    });
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
-    let tile = h.map_tile(map, x, y);
     let mut edges = false;
     if tile != 0 && !result {
         if h.editor_transport_takes(player, unit_type) {
@@ -806,40 +850,46 @@ pub fn editor_can_place<H: UuWorld + ?Sized>(
     if !edges && !result {
         return false;
     }
-    h.map_tile(map, x + 1, y) != 0
-        && h.map_tile(map, x - 1, y) != 0
-        && h.map_tile(map, x, y + 1) != 0
-        && h.map_tile(map, x, y - 1) != 0
+    h.read_placement(|reader| {
+        reader.tile_handle(map, [x + 1, y]) != 0
+            && reader.tile_handle(map, [x - 1, y]) != 0
+            && reader.tile_handle(map, [x, y + 1]) != 0
+            && reader.tile_handle(map, [x, y - 1]) != 0
+    })
+}
+
+pub(super) fn spacing_candidates(
+    [x, y]: [i32; 2],
+    size: i32,
+    mut collect: impl FnMut(i32, i32, &mut Vec<u64>),
+) -> Vec<u64> {
+    let (rx, ry) = (x / size, y / size);
+    let mut units = Vec::new();
+    for ty in ry - 1..=ry + 1 {
+        for tx in rx - 1..=rx + 1 {
+            collect(tx, ty, &mut units);
+        }
+    }
+    units
 }
 
 /// `EEIsEditorSpacingClear` (0x24f6f7): whether no unit in the nine unit regions around the tile stands closer to
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
 pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
-    let size = h.regions_size();
-    let (rx, ry) = (x / size, y / size);
-    let mut result = true;
-    let mut ty = ry - 1;
-    while result && ty <= ry + 1 {
-        let mut tx = rx - 1;
-        while result && tx <= rx + 1 {
-            for u in h.region_units(tx, ty) {
-                if !result {
-                    break;
-                }
-                if u == 0 {
-                    continue;
-                }
-                let p = h.position(u);
-                let other = view(h, u).class();
-                let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
-                result = !(near && !h.unit_set_contains(other.unit_type(), class.overlap_unit_set()));
-            }
-            tx += 1;
+    for u in h.spacing_candidates(x, y) {
+        if u == 0 {
+            continue;
         }
-        ty += 1;
+        let p = h.position(u);
+        let (record, overlap) = h.inspect_unit(u, Some(Overlap::Set(class.overlap_unit_set())));
+        let other = UuView(record).class();
+        let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
+        if near && !overlap {
+            return false;
+        }
     }
-    result
+    true
 }
 
 // ---- the walls on a line ----
@@ -964,13 +1014,15 @@ pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile
     if left <= 0 {
         left = 0;
     }
-    let edge = h.map_size().wrapping_sub(1);
+    let map = h.published_map();
+    let edge = map.size.wrapping_sub(1);
     let b = margin.wrapping_add(bottom);
     bottom = if b < edge { b } else { edge };
     let r = margin.wrapping_add(right);
     right = if r < edge { r } else { edge };
     let limit = if limit > 0x32 { 0x32 } else { limit };
-    match h.find_path(unit, from, to, [left, top, right, bottom], limit, walls) {
+    let window = SearchWindow { map: map.handle, bounds: [left, top, right, bottom] };
+    match h.find_path(unit, from, to, window, limit, walls) {
         Some(first) if first == to => {
             *tile = first;
             let dy = first[1].wrapping_sub(from[1]);
@@ -987,34 +1039,30 @@ pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile
 
 // ---- the sound ----
 
-/// The view's reads of [`EeUnitsUuSoundView`] (`EE_UNITS_UU_SOUND_*`, the C++ host `ee_units_uu_host_sound_view`):
-/// whether the current player sees the location's tile, `EEGetCameraPoint` (the screen point and depth into the four
-/// outputs), the camera's position, the viewport's y clipping plane, the camera control's zoom.
-pub const EE_UNITS_UU_SOUND_SEEN: i32 = 0;
-pub const EE_UNITS_UU_SOUND_CAMERA_POINT: i32 = 1;
-pub const EE_UNITS_UU_SOUND_CAMERA: i32 = 2;
-pub const EE_UNITS_UU_SOUND_Y_CLIP: i32 = 3;
-pub const EE_UNITS_UU_SOUND_ZOOM: i32 = 4;
+/// Values maintained by the renderer and camera control.
+pub struct SoundProjection {
+    pub screen: [f32; 3],
+    pub depth: f32,
+    pub y_clip: f32,
+    pub zoom: f32,
+}
 
-/// `EEComputeSoundParameters`' view of `location`, read in the C++ forwarder's order over `host(which, location,
-/// out)` (its answer, `out` four floats it may write): the tile first, the camera's reads only when it is seen.
-pub fn sound_view(
-    mut host: impl FnMut(i32, &[f32; 3], &mut [f32; 4]) -> f32,
-    location: [f32; 3],
-) -> EeUnitsUuSoundView {
-    let mut v = EeUnitsUuSoundView::default();
-    let mut out = [0.0f32; 4];
-    v.seen = u8::from(host(EE_UNITS_UU_SOUND_SEEN, &location, &mut out) != 0.0);
-    if v.seen != 0 {
-        host(EE_UNITS_UU_SOUND_CAMERA_POINT, &location, &mut out);
-        v.screen = [out[0], out[1], out[2]];
-        v.depth = out[3];
-        host(EE_UNITS_UU_SOUND_CAMERA, &location, &mut out);
-        v.camera = [out[0], out[1], out[2]];
-        v.y_clip = host(EE_UNITS_UU_SOUND_Y_CLIP, &location, &mut out);
-        v.zoom = host(EE_UNITS_UU_SOUND_ZOOM, &location, &mut out);
-    }
-    v
+/// Use the frame's inverse transform and scales, but the live game
+/// clipping plane, projection mode and camera zoom.
+pub fn project_sound(camera: &crate::world::camera_targets::CameraTargets, at: [f32; 3]) -> SoundProjection {
+    let frame = camera.frame.snapshot();
+    let point = frame.camera_inverse.apply_point(vec3(at));
+    let (y_clip, orthographic) = camera.clipping_and_mode();
+    let (p, depth) = frame.normalize_camera_point(point, !orthographic);
+    let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
+    SoundProjection { screen: [p.x * scale, p.y * scale, p.z * scale], depth, y_clip, zoom: camera.zoom() }
+}
+
+/// Project only sources on a tile the player can see.
+pub fn sound_view(camera: Option<[f32; 3]>, project: impl FnOnce() -> SoundProjection) -> EeUnitsUuSoundView {
+    let Some(camera) = camera else { return EeUnitsUuSoundView::default() };
+    let SoundProjection { screen, depth, y_clip, zoom } = project();
+    EeUnitsUuSoundView { seen: 1, screen, depth, camera, y_clip, zoom }
 }
 
 /// `EEComputeSoundParameters` (0x2449ca): the volume, pan and pitch (always 1) of a sound at `location`, as the

@@ -1,12 +1,5 @@
-//! The unit utilities' line of fire over its C++ statements (the units' lane, round 8; were
-//! EEFOFindNewTargetNearOldTarget.cpp): `EEIsLineToUnitBlocked` (its CBLB record), its host's shot start height
-//! (the weapon tag point's data at the frame: CBWP), the target's top and the walls, and `EEGetTileLine` (CBTL).
-//! The walk is ee_combat's `line_blocked`, the height `weapon_height`, the rasteriser `tile_line`; each C++ read is
-//! one `EE_UNITS_LF_*` statement of `ee_units_lf_host` (EEFOFindNewTargetNearOldTarget.cpp), asked in the
-//! original's order.
-
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
+//! Line of fire and its capture records. A single arena read supplies the inputs for each
+//! walk. Only the detailed, non-melee path needs to resolve graphic assets.
 
 use crate::app::capture_record::Record;
 use crate::combat::geometry::{
@@ -14,74 +7,21 @@ use crate::combat::geometry::{
     EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
 };
 use crate::combat::walks::{line_blocked, EeCombatLineIn, EeCombatTargetTop, LineHost};
-
-// ---- the statements (`a`, `b` objects, `c`, `d` values or pointers, `f` floats out)
-/// unit `a`'s `GetTileX()`
-pub const EE_UNITS_LF_TILE_X: i32 = 1;
-/// unit `a`'s `GetTileY()`
-pub const EE_UNITS_LF_TILE_Y: i32 = 2;
-/// unit `a`'s `GetUnitClass()->mSkipsLineOfFireCheck`
-pub const EE_UNITS_LF_SKIPS_CHECK: i32 = 3;
-/// unit `a`'s `GetHitPoints()`
-pub const EE_UNITS_LF_HIT_POINTS: i32 = 4;
-/// unit `a`'s `GetUnitClass()->mIsMelee`
-pub const EE_UNITS_LF_MELEE: i32 = 5;
-/// unit `a`'s `GetUnitID()`
-pub const EE_UNITS_LF_UNIT_ID: i32 = 6;
-/// unit `a`'s `GetComplexUnit()`
-pub const EE_UNITS_LF_COMPLEX: i32 = 7;
-/// the 16 floats at `c` = complex unit `a`'s `mPhysicalModel.GetLocation().mMatrix`
-pub const EE_UNITS_LF_LOCATION: i32 = 8;
-/// unit `a`'s `GetModel()`
-pub const EE_UNITS_LF_MODEL: i32 = 9;
-/// model `a`'s `mTagPoints[complex unit b's mAnimation]`
-pub const EE_UNITS_LF_TAG_LIST: i32 = 10;
-/// complex unit `a`'s `mPhysicalModel.GetFrame()`
-pub const EE_UNITS_LF_FRAME: i32 = 11;
-/// complex unit `a`'s `mWeaponTagPoint`
-pub const EE_UNITS_LF_WEAPON_INDEX: i32 = 12;
-/// `f[0] =` complex unit `a`'s `mPhysicalModel.GetScale()`
-pub const EE_UNITS_LF_SCALE: i32 = 13;
-/// model `a`'s `GetNumParts()`
-pub const EE_UNITS_LF_NUM_PARTS: i32 = 14;
-/// model `a`'s `FindTurretPart(list b's GetTagPoint(c)->mModel, the unsigned long at d)`
-pub const EE_UNITS_LF_FIND_TURRET: i32 = 15;
-/// `f[0] =` complex unit `a`'s `mTurretAngles[c]`
-pub const EE_UNITS_LF_TURRET_ANGLE: i32 = 16;
-/// `*(list a's mPoints.begin() + c)`
-pub const EE_UNITS_LF_LIST_POINT_AT: i32 = 17;
-/// list `a`'s `mPoints.size()`
-pub const EE_UNITS_LF_LIST_SIZE: i32 = 18;
-/// list `a`'s `GetTagPoint(c)`
-pub const EE_UNITS_LF_LIST_TAG_POINT: i32 = 19;
-/// the point at `d` = model `a`'s `mModels[complex unit b's mAnimation]->GetBoundingBox(c).GetTopRightBack()`
-pub const EE_UNITS_LF_BOX_TOP: i32 = 20;
-/// the point at `d` = tag point `a`'s `mModel->GetTagPoint(its mIndex, c)`
-pub const EE_UNITS_LF_POINT_LOCAL: i32 = 21;
-/// tag point `a`'s `mModel`
-pub const EE_UNITS_LF_POINT_MODEL: i32 = 22;
-/// the 16 floats at `d` = model `a`'s `GetInternalTransform(c).mMatrix`
-pub const EE_UNITS_LF_INTERNAL_TRANSFORM: i32 = 23;
-/// model `a`'s `GetParentModel()`
-pub const EE_UNITS_LF_PARENT: i32 = 24;
-/// `f[0] =` unit `a`'s `mStats->GetScale()`
-pub const EE_UNITS_LF_STATS_SCALE: i32 = 25;
-/// complex unit `a`'s `mIsBuilt`
-pub const EE_UNITS_LF_BUILT: i32 = 26;
-/// complex unit `a`'s `mStats->mMaxHitPoints`
-pub const EE_UNITS_LF_MAX_HIT_POINTS: i32 = 27;
-/// `f[0] =` complex unit `a`'s `mPhysicalModel.GetLocation().GetZ()`
-pub const EE_UNITS_LF_Z: i32 = 28;
+use crate::geom::graphic::{GraphicPart, Tag};
+use crate::units::rec::unit_in;
 
 /// `EE_COMBAT_TAG(a, b, c, d)`: the first letter in the low byte.
 pub(crate) const TAG_CBLB: u32 = u32::from_le_bytes(*b"CBLB");
 pub(crate) const TAG_CBWP: u32 = u32::from_le_bytes(*b"CBWP");
 pub(crate) const TAG_CBTL: u32 = u32::from_le_bytes(*b"CBTL");
 
-/// The line of fire's C++ statements and the Rust it calls.
 pub trait LfHost {
-    /// one statement (`EE_UNITS_LF_*`)
-    fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64;
+    fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
+    fn model(&mut self, unit: u64) -> u64;
+    fn part(&mut self, model: u64, animation: usize) -> GraphicPart;
+    fn box_top(&mut self, model: u64, animation: usize, frame: u32) -> [f32; 3];
+    fn sound_frame(&mut self, unit: u64) -> u32;
+    fn tag_chain(&mut self, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
     /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
     /// `EESimCaptureRecord::Active()`
@@ -90,14 +30,19 @@ pub trait LfHost {
     fn commit(&mut self, record: &Record);
 }
 
-fn op<H: LfHost + ?Sized>(h: &mut H, code: i32, a: u64) -> i64 {
-    h.lf(code, a, 0, 0, 0, &mut [0.0; 4])
+pub(super) fn location(unit: Option<&crate::world::Unit>) -> [f32; 16] {
+    let Some(u) = unit else {
+        return [0.; 16];
+    };
+    let m = &u.physical_model.location.m;
+    std::array::from_fn(|i| m[i / 4][i % 4])
 }
 
-fn opf<H: LfHost + ?Sized>(h: &mut H, code: i32, a: u64, c: i64) -> f32 {
-    let mut f = [0.0; 4];
-    h.lf(code, a, 0, c, 0, &mut f);
-    f[0]
+pub(super) fn stats<'a>(
+    w: &'a crate::World,
+    unit: Option<&crate::world::Unit>,
+) -> Option<&'a crate::world::unit_class_upgrade::UnitClassUpgrade> {
+    w.upgrade(crate::ids::StatsHandle::opt_u64(unit?.unit.mStats))
 }
 
 /// `EEGetTileLine(x1, y1, x2, y2, &tiles, ends, thin)`: the tiles (ee_combat's rasteriser); CBTL records them.
@@ -130,47 +75,46 @@ pub fn tile_line_recorded<H: LfHost + ?Sized>(
 /// (the tag point, the model chain's transforms, the turret's yaw, the box); the arithmetic is ee_combat's
 /// `weapon_height`; CBWP records it.
 fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
-    let complex = op(h, EE_UNITS_LF_COMPLEX, unit) as u64;
-    let mut i = EeCombatWeaponIn::default();
-    let mut chain: Vec<[f32; 16]> = Vec::new();
-    h.lf(EE_UNITS_LF_LOCATION, complex, 0, i.location.as_mut_ptr() as i64, 0, &mut [0.0; 4]);
+    let (complex, matrix) = h.records(|w| {
+        let complex = unit_in(w, unit).and_then(|u| w.units().get(u.unit.mComplexUnit?));
+        (complex.map_or(0, crate::world::Unit::as_handle), location(complex))
+    });
+    let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
+    let mut chain = Vec::new();
     if bare {
         i.kind = EE_COMBAT_WEAPON_KIND_BARE;
     } else {
-        let model = op(h, EE_UNITS_LF_MODEL, unit) as u64;
-        let list = h.lf(EE_UNITS_LF_TAG_LIST, model, complex, 0, 0, &mut [0.0; 4]) as u64;
-        let frame = op(h, EE_UNITS_LF_FRAME, complex) as u32;
-        let index = op(h, EE_UNITS_LF_WEAPON_INDEX, complex) as u32;
-        i.list_present = i32::from(list != 0);
-        i.scale = opf(h, EE_UNITS_LF_SCALE, complex, 0);
-        let mut point = 0u64;
-        if op(h, EE_UNITS_LF_NUM_PARTS, model) as u32 > 0 {
+        let model = h.model(unit);
+        let (slot, frame, index, scale) = h.records(|w| {
+            let Some(u) = unit_in(w, complex) else { return (0, 0, 0, 1.) };
+            (
+                u.complex.mAnimation as usize,
+                u.physical_model.frame,
+                u.complex.mWeaponTagPoint as usize,
+                u.physical_model.scale,
+            )
+        });
+        let part = h.part(model, slot);
+        i.list_present = i32::from(part.tag_count.is_some());
+        i.scale = scale;
+        let tag = part.points.get(index).copied();
+        if part.turrets > 0 {
             i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-            let mut part: u32 = 0;
-            let found =
-                h.lf(EE_UNITS_LF_FIND_TURRET, model, list, index as i64, &mut part as *mut u32 as i64, &mut [0.0; 4]);
-            if found as i32 == 0 {
+            if let Some(turret) = part.turret_for(index) {
                 i.turret = 1;
-                i.yaw = opf(h, EE_UNITS_LF_TURRET_ANGLE, complex, part as i64);
+                i.yaw = h.records(|w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]));
             }
-            point = h.lf(EE_UNITS_LF_LIST_POINT_AT, list, 0, index as i64, 0, &mut [0.0; 4]) as u64;
-        } else if list != 0 && op(h, EE_UNITS_LF_LIST_SIZE, list) as u64 > u64::from(index) {
+        } else if part.tag_count.is_some() && tag.is_some() {
             i.kind = EE_COMBAT_WEAPON_KIND_POINT;
-            point = h.lf(EE_UNITS_LF_LIST_TAG_POINT, list, 0, index as i64, 0, &mut [0.0; 4]) as u64;
         } else {
             i.kind = EE_COMBAT_WEAPON_KIND_BOX;
-            h.lf(EE_UNITS_LF_BOX_TOP, model, complex, frame as i64, i.top.as_mut_ptr() as i64, &mut [0.0; 4]);
+            i.top = h.box_top(model, slot, frame);
         }
-        if point != 0 {
-            h.lf(EE_UNITS_LF_POINT_LOCAL, point, 0, frame as i64, i.point.as_mut_ptr() as i64, &mut [0.0; 4]);
-            let mut link = op(h, EE_UNITS_LF_POINT_MODEL, point) as u64;
-            while link != 0 {
-                let mut step = [0.0f32; 16];
-                h.lf(EE_UNITS_LF_INTERNAL_TRANSFORM, link, 0, frame as i64, step.as_mut_ptr() as i64, &mut [0.0; 4]);
-                chain.push(step);
-                i.chain += 1;
-                link = op(h, EE_UNITS_LF_PARENT, link) as u64;
-            }
+        if let Some(tag) = tag.filter(|_| i.kind != EE_COMBAT_WEAPON_KIND_BOX) {
+            let data = h.tag_chain(tag, frame);
+            i.point = data.point;
+            chain = data.transforms;
+            i.chain = chain.len() as i32;
         }
     }
     let height = weapon_height(&i, &chain);
@@ -201,23 +145,30 @@ fn weapon_in_bytes(r: &mut Record, i: &EeCombatWeaponIn) {
 
 /// The target's top (nothing for a target without a complex unit).
 fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
-    let mut t = EeCombatTargetTop::default();
-    let complex = op(h, EE_UNITS_LF_COMPLEX, target) as u64;
-    if complex == 0 {
-        return t;
-    }
-    let frame = op(h, EE_UNITS_LF_FRAME, complex) as u32;
-    t.present = 1;
-    let model = op(h, EE_UNITS_LF_MODEL, target) as u64;
-    let mut top = [0.0f32; 3];
-    h.lf(EE_UNITS_LF_BOX_TOP, model, complex, frame as i64, top.as_mut_ptr() as i64, &mut [0.0; 4]);
-    t.box_top = top[2];
-    t.scale = opf(h, EE_UNITS_LF_STATS_SCALE, target, 0);
-    t.built = i32::from(op(h, EE_UNITS_LF_BUILT, complex) != 0);
-    t.hit_points = op(h, EE_UNITS_LF_HIT_POINTS, complex) as i32 as i32;
-    t.max_hit_points = op(h, EE_UNITS_LF_MAX_HIT_POINTS, complex) as i32 as i32;
-    t.z = opf(h, EE_UNITS_LF_Z, complex, 0);
-    t
+    let Some((complex, frame)) = h.records(|w| {
+        let u = w.units().get(unit_in(w, target)?.unit.mComplexUnit?)?;
+        Some((u.as_handle(), u.physical_model.frame))
+    }) else {
+        return Default::default();
+    };
+    let model = h.model(target);
+    let (slot, mut top) = h.records(|w| {
+        let u = unit_in(w, complex);
+        (
+            u.map_or(0, |u| u.complex.mAnimation as usize),
+            EeCombatTargetTop {
+                present: 1,
+                scale: stats(w, unit_in(w, target)).map_or(0., |s| s.fields.mScale),
+                built: i32::from(u.is_some_and(|u| u.complex.mIsBuilt)),
+                hit_points: u.map_or(0, |u| u.unit.mHitPoints),
+                max_hit_points: stats(w, u).map_or(0, |s| s.fields.mMaxHitPoints),
+                z: u.map_or(0., |u| u.physical_model.location.m[2][3]),
+                box_top: 0.,
+            },
+        )
+    });
+    top.box_top = h.box_top(model, slot, frame)[2];
+    top
 }
 
 /// The line of fire's world (the C++'s `EELineOfFireHost`): the shooter, the target, the blocker written.
@@ -248,23 +199,30 @@ impl<H: LfHost + ?Sized> LineHost for Line<'_, H> {
 /// `EEIsLineToUnitBlocked(unit, target, &blocker, &x, &y)`: whether a wall on the tile line blocks the unit's shot;
 /// the blocker (when one was asked), the last tile reached. CBLB records it.
 pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> (bool, Option<u64>, i32, i32) {
-    let i = EeCombatLineIn {
-        from_x: op(h, EE_UNITS_LF_TILE_X, unit) as i32,
-        from_y: op(h, EE_UNITS_LF_TILE_Y, unit) as i32,
-        to_x: op(h, EE_UNITS_LF_TILE_X, target) as i32,
-        to_y: op(h, EE_UNITS_LF_TILE_Y, target) as i32,
-        skips_check: op(h, EE_UNITS_LF_SKIPS_CHECK, unit) as i32,
-        target_alive: i32::from(op(h, EE_UNITS_LF_HIT_POINTS, target) as i32 > 0),
-        bare: op(h, EE_UNITS_LF_MELEE, unit) as i32,
-    };
+    let i = h.records(|w| {
+        let from = unit_in(w, unit);
+        let to = unit_in(w, target);
+        let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
+        EeCombatLineIn {
+            from_x: from.map_or(0, |u| u.rts.mTileX),
+            from_y: from.map_or(0, |u| u.rts.mTileY),
+            to_x: to.map_or(0, |u| u.rts.mTileX),
+            to_y: to.map_or(0, |u| u.rts.mTileY),
+            skips_check: i32::from(class.is_some_and(|c| c.fields.mSkipsLineOfFireCheck)),
+            target_alive: i32::from(to.is_some_and(|u| u.unit.mHitPoints > 0)),
+            bare: i32::from(class.is_some_and(|c| c.fields.mIsMelee)),
+        }
+    });
     let mut line = Line { h, unit, target, blocker: None };
     let out = line_blocked(&i, &mut line);
     let blocker = line.blocker;
     let blocked = out.blocked != 0;
     if h.capture() {
-        let id = |h: &mut H, u: u64| if u == 0 { -1 } else { op(h, EE_UNITS_LF_UNIT_ID, u) as i32 };
         let mut r = Record::new(TAG_CBLB);
-        let ids = [id(h, unit), id(h, target)];
+        let (ids, b) = h.records(|w| {
+            let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
+            ([id(unit), id(target)], blocker.map_or(-1, id))
+        });
         ids.iter().for_each(|&v| r.i32(v));
         for v in [i.from_x, i.from_y, i.to_x, i.to_y] {
             r.i32(v);
@@ -273,7 +231,6 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
         r.i32(out.x);
         r.i32(out.y);
         r.i32(i32::from(blocker.is_some()));
-        let b = blocker.map_or(-1, |b| id(h, b));
         r.i32(b);
         h.commit(&r);
     }
@@ -297,33 +254,32 @@ pub(crate) mod game {
     use super::*;
 
     pub(super) struct Game;
-
     impl LfHost for Game {
-        fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
-            // SAFETY: inside the C++ call that handed over its live objects
-            unsafe {
-                match op {
-                    crate::units::uu_fill::EE_UNITS_LF_ALLIED => {
-                        // unit `a`'s player not at war with unit `b`'s
-                        i64::from(crate::units::cu_view::units_enemy_state(a, b) == 0)
-                    }
-                    crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => {
-                        (*crate::units::rec::stats(a)).mWonderUnitSet as i64
-                    }
-                    _ => {
-                        if let Some(v) = crate::units::uu_cases::lf(op, a, f) {
-                            return v;
-                        }
-                        if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
-                            return v;
-                        }
-                        if let Some(v) = crate::units::host_fwd::lf(op, a, b, c, d, f) {
-                            return v;
-                        }
-                        0
-                    }
-                }
-            }
+        fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+            crate::combat::world_views::read_world(read)
+        }
+        fn model(&mut self, unit: u64) -> u64 {
+            crate::units::host_fwd::unit_model(unit)
+        }
+        fn part(&mut self, model: u64, animation: usize) -> GraphicPart {
+            crate::world::game_hooks::shared().graphics.part(
+                model,
+                animation,
+                crate::geom::graphic::Tags::WeaponWithTurrets,
+            )
+        }
+        fn box_top(&mut self, model: u64, animation: usize, frame: u32) -> [f32; 3] {
+            let assets = crate::world::game_hooks::shared();
+            let source = assets.graphics.model(model, animation);
+            let p = assets.models.frame(source, frame).bounds.top_right_back;
+            [p.x, p.y, p.z]
+        }
+        fn sound_frame(&mut self, unit: u64) -> u32 {
+            let model = self.model(unit);
+            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0]).unwrap_or(0)
+        }
+        fn tag_chain(&mut self, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
+            crate::world::game_hooks::shared().models.tag_chain(tag, frame)
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)
@@ -342,12 +298,12 @@ pub(crate) mod game {
         if let Some(w) = wall {
             *blocker = w;
         }
-        *x = last_x as i32;
-        *y = last_y as i32;
+        *x = last_x;
+        *y = last_y;
         u8::from(blocked)
     }
 }
 
 #[cfg(test)]
 #[path = "uu_line_tests.rs"]
-mod tests;
+pub(super) mod tests;

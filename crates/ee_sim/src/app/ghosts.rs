@@ -1,26 +1,94 @@
 //! EEWorld's ghost units (game core lane, round 15; was the C++'s `EEWorld::mGhostUnits`, a
 //! `std::vector<EEGhostUnit*>` at +0x9c0 whose standard-library size moved every later member of the world): the
-//! placement ghosts of the build gate and the scenario editor, in the order they were added. The ghosts are C++
-//! objects (EEGhostUnit); the list holds their addresses. The ghosts' own lock (`mGhostUnitsLock`) stays the callers'
-//! to hold around a walk, as before; the list's mutex only keeps each call whole.
+//! placement ghosts of the build gate and the scenario editor, in the order they were added. The ghosts are the
+//! world's (`World::ghost`); the list holds their ids. The ghosts' own lock (`mGhostUnitsLock`) stays the callers'
+//! to hold around a walk, as before; world borrows end before media callbacks.
 
-use core::ffi::c_void;
-use std::sync::{Mutex, MutexGuard};
+use crate::ids::GhostId;
+use crate::units::ghost_body::Placement;
+use crate::units::obj_fields::{GhostKey, GhostSnapshot};
+use crate::world::game_hooks::{with_world, with_world_mut};
 
-static GHOSTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-fn ghosts() -> MutexGuard<'static, Vec<usize>> {
-    GHOSTS.lock().unwrap_or_else(|e| e.into_inner())
+/// [`count`] operating directly on `w`.
+pub fn count_in(w: &crate::World) -> usize {
+    w.app_ghosts.len()
 }
 
 /// The number of ghosts (`EEWorld::GetNumGhostUnits`).
 pub fn count() -> usize {
-    ghosts().len()
+    status().0
 }
 
-/// The ghost `i` (an `EEGhostUnit*`), 0 past the end.
-pub fn at(i: usize) -> usize {
-    ghosts().get(i).copied().unwrap_or(0)
+/// The draw pass fixes the upper bound before any media callbacks. Resolve
+/// the first slot with that bound, then sample subsequent slots lazily as
+/// a callback may have replaced or removed a pending placement.
+pub fn draw_records() -> impl Iterator<Item = GhostSnapshot> {
+    let (end, first) = inspect(GhostKey::Index(0), |list| {
+        if !list.changed {
+            return (0, None);
+        }
+        (list.count, list.snapshot())
+    });
+    first.into_iter().chain((1..end).filter_map(|index| GhostKey::Index(index).snapshot()))
+}
+
+/// The ordered suffix for indexed placement, or a single handle for an
+/// unpublished ghost. Reading a slot never assumes its generation is live.
+pub(crate) struct Window<'w> {
+    world: &'w crate::World,
+    count: usize,
+    changed: bool,
+    slots: &'w [GhostId],
+}
+
+impl Window<'_> {
+    pub(crate) fn snapshot(&self) -> Option<GhostSnapshot> {
+        GhostKey::Handle(self.slots.first()?.to_raw()).snapshot_in(self.world)
+    }
+    pub(crate) fn placeable(&self) -> bool {
+        self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
+    }
+    pub(crate) fn placement(&self) -> Option<Placement> {
+        Placement::read(self.world, self.slots.first()?.to_raw())
+    }
+}
+
+pub(crate) fn inspect<R>(key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
+    with_world(|world| {
+        let handle;
+        let slots = match key {
+            GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
+            GhostKey::Handle(raw) => {
+                handle = GhostId::from_raw(raw);
+                handle.as_slice()
+            }
+        };
+        read(Window { world, count: count_in(world), changed: world.ghost_units_changed, slots })
+    })
+}
+
+/// A gate needs three parts, ordinary placements need one.
+pub(crate) fn parts<const N: usize>(index: usize) -> (usize, [Option<GhostId>; N]) {
+    inspect(GhostKey::Index(index), |list| (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied())))
+}
+
+pub fn status() -> (usize, bool) {
+    inspect(GhostKey::Index(0), |list| (list.count, list.changed))
+}
+
+/// Updates the draw flag separately from list membership, as in ghost placement.
+pub fn set_changed(changed: bool) {
+    with_world_mut(|w| w.ghost_units_changed = changed);
+}
+
+/// [`at`] operating directly on `w`.
+pub fn at_in(w: &crate::World, i: usize) -> Option<GhostId> {
+    w.app_ghosts.get(i).copied()
+}
+
+/// The ghost `i` (`mGhostUnits[i]`), None past the end.
+pub fn at(i: usize) -> Option<GhostId> {
+    parts::<1>(i).1[0]
 }
 
 /// `mGhostUnits.size()`.
@@ -28,34 +96,212 @@ pub fn ee_app_ghost_count() -> usize {
     count()
 }
 
-/// `mGhostUnits[i]`; NULL past the end.
-pub fn ee_app_ghost_at(i: usize) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(at(i))
+/// Append a placement after its final edit.
+pub fn push_in(w: &mut crate::World, ghost: GhostId) {
+    w.app_ghosts.push(ghost);
 }
 
-/// `mGhostUnits.push_back(ghost)` (EEWorld::AddGhostUnit).
-pub fn ee_app_ghost_push(ghost: *mut c_void) {
-    ghosts().push(ghost as usize);
+/// Take the last placement ghost, including a stale entry.
+pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
+    w.app_ghosts.pop()
 }
 
-/// `mGhostUnits.back()` then `pop_back()`: the last ghost taken off the list (NULL when there is none).
-pub fn ee_app_ghost_pop() -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(ghosts().pop().unwrap_or(0))
+/// A ghost is registered before its first media callback and removed after
+/// its last one. Both boundaries need the current player, class and camera.
+pub(crate) enum MediaStep {
+    Create { kind: usize, player: u64 },
+    DestroyNext { finished: Option<GhostId> },
+}
+
+impl MediaStep {
+    fn prepare(self, w: &mut crate::World) -> Option<(GhostId, Placement)> {
+        let mut id = match self {
+            Self::Create { kind, player } => {
+                let mut obj = crate::units::obj_fields::GhostObj::default();
+                obj.reset();
+                obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
+                obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+                w.register_ghost(obj)
+            }
+            Self::DestroyNext { finished } => {
+                if let Some(id) = finished {
+                    w.remove_ghost(id);
+                }
+                pop_in(w)?
+            }
+        };
+        // A destructor can reenter, remove a ghost, or append another one.
+        // A newly registered ghost is always live and is not yet on the list.
+        loop {
+            if let Some(p) = Placement::read(w, id.to_raw()) {
+                return Some((id, p));
+            }
+            if matches!(self, Self::Create { .. }) {
+                return None;
+            }
+            id = pop_in(w)?;
+        }
+    }
+
+    pub(crate) fn begin(self) -> Option<(GhostId, Placement)> {
+        with_world_mut(|w| self.prepare(w))
+    }
+}
+
+/// Clear placement ghosts in reverse order. The count check precedes the
+/// recursive lock, and each removal releases its world borrow before callbacks.
+/// A hostless fixture only drops the list, without invoking game media operations.
+pub fn clear() {
+    if count() == 0 {
+        return;
+    }
+    let _guard = crate::world::game_hooks::shared().ghost_units.lock();
+    let mut destroyed = None;
+    while let Some((ghost, placement)) = (MediaStep::DestroyNext { finished: destroyed.take() }).begin() {
+        #[cfg(not(test))]
+        if crate::world::game_hooks::is_installed() {
+            crate::units::ghost_more::destroy(placement);
+            destroyed = Some(ghost);
+        }
+        #[cfg(test)]
+        let _ = (ghost, placement);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::obj_fields::{with_ghost_mut, GhostEdit};
+
+    #[test]
+    fn draw_freezes_bounds_but_resolves_each_remaining_record_after_callbacks() {
+        let add = |x| {
+            let id = with_world_mut(|w| w.register_ghost(Default::default()));
+            with_ghost_mut(GhostEdit::Publish(id.to_raw()), |g| g.fields.mTileX = x).unwrap();
+            id
+        };
+        add(1);
+        let b = add(2);
+        assert!(draw_records().next().is_none());
+        set_changed(true);
+        let mut records = draw_records();
+        assert_eq!(records.next().unwrap().fields.mTileX, 1);
+        with_ghost_mut(b.to_raw(), |g| {
+            g.fields.mTileX = 7;
+            g.fields.mCanPlace = true;
+        });
+        assert!(inspect(GhostKey::Index(1), |list| list.placeable()));
+        assert_eq!(inspect(GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
+        add(3);
+        assert_eq!(records.next().unwrap().fields.mTileX, 7);
+        assert!(records.next().is_none());
+        with_world_mut(|w| {
+            let first = at_in(w, 0).unwrap();
+            w.remove_ghost(first).unwrap();
+        });
+        assert_eq!(draw_records().map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        set_changed(false);
+        clear();
+    }
+
+    #[test]
+    fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
+        let id = with_world_mut(|w| w.register_ghost(Default::default()));
+        let publish = GhostEdit::Publish(id.to_raw());
+        with_ghost_mut(publish, |g| g.fields.mTileX = 23).unwrap();
+        let replacement = with_world_mut(|w| {
+            assert_eq!(w.ghost(at_in(w, 0).unwrap()).unwrap().fields.mTileX, 23);
+            w.remove_ghost(id).unwrap();
+            w.register_ghost(Default::default())
+        });
+        assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
+        assert_eq!(at(1), Some(id));
+        clear();
+        with_world_mut(|w| {
+            assert!(w.remove_ghost(replacement).is_some());
+        });
+    }
+
+    #[test]
+    fn ghost_sections_belong_to_individual_worlds_and_allow_reentrant_clears() {
+        use crate::world::game_hooks::{shared, WorldAccess};
+        let first = shared();
+        let other = WorldAccess::new(crate::World::new());
+        let _guard = first.ghost_units.lock();
+        assert!(std::sync::Arc::ptr_eq(&first.ghost_units, &shared().ghost_units));
+        assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
+        with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
+        clear();
+        assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn creation_captures_the_staged_owner_before_publication() {
+        let mut w = crate::World::new();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 9;
+        let player = w.register_unplaced_player(owner);
+        let (id, snapshot) = MediaStep::Create { kind: 1, player }.prepare(&mut w).unwrap();
+        assert_eq!(snapshot.player_id, Some(9));
+        assert_eq!(snapshot.player, player);
+        assert!(w.ghost(id).is_some());
+        assert_eq!(count_in(&w), 0);
+        push_in(&mut w, id);
+        let (last, placement) = MediaStep::DestroyNext { finished: None }.prepare(&mut w).unwrap();
+        assert_eq!(last, id);
+        assert_eq!(placement.player_id, Some(9));
+        assert!(MediaStep::DestroyNext { finished: Some(last) }.prepare(&mut w).is_none());
+        assert!(w.ghost(id).is_none());
+    }
+
+    #[test]
+    fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
+        let mut w = crate::World::new();
+        let first = w.register_ghost(Default::default());
+        let last = w.register_ghost(Default::default());
+        push_in(&mut w, first);
+        push_in(&mut w, last);
+        push_in(&mut w, last);
+        w.ghost_mut(last).unwrap().fields.mNoMedia = true;
+        let next_live = |w: &mut crate::World, finished| MediaStep::DestroyNext { finished }.prepare(w);
+        let (removed, snapshot) = next_live(&mut w, None).unwrap();
+        assert_eq!(removed, last);
+        assert!(w.remove_ghost(last).is_some());
+        let extra = w.register_ghost(Default::default());
+        push_in(&mut w, extra);
+        assert!(snapshot.no_media);
+        assert!(!w.ghost(extra).unwrap().fields.mNoMedia);
+        assert_eq!(next_live(&mut w, Some(last)).map(|(id, _)| id), Some(extra));
+        assert!(w.ghost(extra).is_some());
+        assert_eq!(next_live(&mut w, Some(extra)).map(|(id, _)| id), Some(first));
+        assert!(w.ghost(extra).is_none());
+        assert_eq!(next_live(&mut w, Some(first)).map(|(id, _)| id), None);
+        assert!(w.ghost(first).is_none());
+    }
 
     #[test]
     fn the_ghosts_keep_their_order_and_pop_from_the_back() {
+        let (a, b) = (GhostId::from_parts(0, 1), GhostId::from_parts(1, 1));
         assert_eq!(ee_app_ghost_count(), 0);
-        assert!(ee_app_ghost_pop().is_null());
-        ee_app_ghost_push(std::ptr::with_exposed_provenance_mut(0x10));
-        ee_app_ghost_push(std::ptr::with_exposed_provenance_mut(0x20));
-        assert_eq!((count(), at(0), at(1), at(2)), (2, 0x10, 0x20, 0));
-        assert_eq!(ee_app_ghost_pop() as usize, 0x20);
-        assert_eq!(ee_app_ghost_pop() as usize, 0x10);
+        let mut w = crate::World::new();
+        assert!(pop_in(&mut w).is_none());
+        with_ghost_mut(GhostEdit::Publish(a.to_raw()), |_| ());
+        with_ghost_mut(GhostEdit::Publish(b.to_raw()), |_| ());
+        assert_eq!((count(), at(0), at(1), at(2)), (2, Some(a), Some(b), None));
+        push_in(&mut w, a);
+        push_in(&mut w, b);
+        assert_eq!(pop_in(&mut w), Some(b));
+        assert_eq!(pop_in(&mut w), Some(a));
+        set_changed(true);
+        let (count_at_gate, gate) = parts::<3>(0);
+        assert_eq!(count_at_gate, 2);
+        assert_eq!(gate, [Some(a), Some(b), None]);
+        assert_eq!(parts::<3>(1).1, [Some(b), None, None]);
+        assert_eq!(parts::<3>(usize::MAX).1, [None; 3]);
+        assert_eq!(status(), (2, true));
+        clear();
+        assert_eq!(status(), (0, true));
+        set_changed(false);
         assert_eq!(count(), 0);
     }
 }

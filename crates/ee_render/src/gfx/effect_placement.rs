@@ -26,7 +26,8 @@ pub struct EeGfxDecalEffect {
 }
 
 /// The C++'s answers (`context`: none).
-pub struct EeGfxDecalHost {
+pub struct EeGfxDecalHost<'a> {
+    pub(super) token: &'a ee_sim::world::WorldRead,
     pub context: *mut c_void,
     /// a graphic effect's numbers (`EEGraphicEffect*`)
     pub effect: fn(context: *mut c_void, effect: *mut c_void) -> EeGfxDecalEffect,
@@ -36,8 +37,6 @@ pub struct EeGfxDecalHost {
     pub record: fn(context: *mut c_void, effect: *mut c_void) -> *mut EeGfxEffectRecord,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
     pub height: fn(context: *mut c_void, point: *const Ge3DPoint) -> f32,
-    /// the effect placed at a point (`gEffectManager->CreatePlacedEffect(point, effect, NULL)`)
-    pub place: fn(context: *mut c_void, effect: *mut c_void, point: *const Ge3DPoint),
 }
 
 /// The placement's questions (the tests' log).
@@ -50,7 +49,7 @@ pub trait DecalHost {
     fn place(&mut self, effect: *mut c_void, point: &Ge3DPoint);
 }
 
-impl DecalHost for &EeGfxDecalHost {
+impl DecalHost for &EeGfxDecalHost<'_> {
     fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
         (self.effect)(self.context, effect)
     }
@@ -64,7 +63,7 @@ impl DecalHost for &EeGfxDecalHost {
         (self.height)(self.context, point)
     }
     fn place(&mut self, effect: *mut c_void, point: &Ge3DPoint) {
-        (self.place)(self.context, effect, point)
+        crate::gfx::effect_obj::place(self.token, effect as u64, *point);
     }
 }
 
@@ -190,13 +189,13 @@ pub const EE_GFX_TRACK_GIRAFFE: u32 = 1;
 pub const EE_GFX_TRACK_HORSE: u32 = 2;
 
 /// `impact` over a host table.
-pub fn ee_gfx_decal_impact(host: &EeGfxDecalHost, effect: *mut c_void, location: &Ge3DPoint) {
+pub fn ee_gfx_decal_impact(host: &EeGfxDecalHost<'_>, effect: *mut c_void, location: &Ge3DPoint) {
     impact(&mut &*host, effect, location)
 }
 
 /// `track` over a host table.
 pub fn ee_gfx_decal_track(
-    host: &EeGfxDecalHost,
+    host: &EeGfxDecalHost<'_>,
     effect: *mut c_void,
     position: &Ge3DPoint,
     kind: u32,

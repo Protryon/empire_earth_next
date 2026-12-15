@@ -3,6 +3,27 @@ use crate::tech::contagion::EE_CONTAGION_SKIPS_SPREAD;
 use crate::tech::contagion_save::ContagionNumber;
 use std::collections::BTreeMap;
 
+#[test]
+fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
+    let mut world = crate::World::new();
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(pid, Box::new(crate::world::Player::new()));
+    let (id, owner) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.rts.mUnitID = 27;
+    part.rts.mPlayer = Some(pid);
+    part.unit.mHitPoints = 1;
+    part.unit.mComplexUnit = Some(id);
+    let (part_id, unit) = world.units_mut().insert(part, false);
+    let snapshot = unit_in(&world, unit);
+    assert_eq!(snapshot, ContagionUnit { alive: true, complex: owner, id: 27, player: world.player_handle(pid) });
+    world.units_mut().get_mut(part_id).unwrap().unit.mHitPoints = 0;
+    assert!(!unit_in(&world, unit).alive);
+    world.units_mut().remove(part_id);
+    assert_eq!(unit_in(&world, unit), ContagionUnit::default());
+    assert!(snapshot.alive);
+}
+
 /// A fake world: units by handle, a log of the world calls, a byte file.
 #[derive(Default)]
 struct World {
@@ -63,7 +84,7 @@ impl ContagionWorld for World {
     fn random(&mut self) -> f32 {
         self.random
     }
-    fn distance_squared(&mut self, _unit: u64, _other: u64) -> f32 {
+    fn held_distance_squared(&mut self, _unit: u64, _other: u64) -> f32 {
         self.distance
     }
     fn unit_by_id(&mut self, id: u32) -> u64 {
@@ -275,4 +296,19 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     assert_eq!(h.units, vec![1, 4]);
     assert!(w.log.contains(&"event 4 68 1".to_string()) && w.log.contains(&"infect 4".to_string()));
     assert_eq!(h.fields.mTimeSinceLastUpdate, 0.0);
+}
+
+#[test]
+fn held_distance_uses_the_complex_link_and_handles_missing_units() {
+    let mut world = crate::World::new();
+    let [source, held, near] = [99., 3., 7.].map(|x| {
+        let mut u = Box::new(crate::world::unit::Unit::new(true));
+        u.physical_model.location.m[0][3] = x;
+        world.units_mut().insert(u, true)
+    });
+    world.units_mut().get_mut(source.0).unwrap().unit.mComplexUnit = Some(held.0);
+    assert_eq!(held_distance_in(&world, source.1, near.1), 16.);
+    assert_eq!(held_distance_in(&world, source.1, 0), 9.);
+    world.units_mut().remove(held.0);
+    assert_eq!(held_distance_in(&world, source.1, near.1), 49.);
 }

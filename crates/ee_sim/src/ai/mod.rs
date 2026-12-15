@@ -37,34 +37,47 @@ pub mod names;
 pub mod names_db;
 pub mod next_game;
 pub mod next_save;
+mod next_scan;
 pub mod next_state;
+mod next_sync;
 pub mod next_value;
 pub mod personality;
+mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
+mod units_area;
 pub mod units_bind;
+pub mod units_command;
+mod units_events;
 pub mod units_lua;
+mod units_research;
 pub mod units_save;
 pub mod units_state;
+mod wall_scan;
 
 #[cfg(test)]
 mod golden;
 #[cfg(test)]
 mod golden_lua;
 
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
+/// AI services owned by one simulation world. Some callers run while the world
+/// is already borrowed, so these short operations use their own locks.
+#[derive(Debug, Default)]
+pub struct Session {
+    pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
+    traces: trace_line::Traces,
+    reflexes: reflex_times::ReflexTimes,
+    inbox: chat::Inbox,
+    names: names_db::Tables,
+    llm: llm::Client,
 }
 
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+impl Session {
+    pub(crate) fn clear(&self) {
+        self.inbox.clear();
+        self.llm.clear();
+    }
 }
 
 /// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
@@ -80,8 +93,6 @@ pub struct CpHandle(pub(crate) u64);
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    pub(crate) const NULL: Self = Self(0);
-
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)
@@ -134,17 +145,8 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
-/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
-    ai_world(|w| unit_id_in(w, handle))
-}
-
 /// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
 #[cfg(not(test))]
 pub fn reset_cp_states(cp: u64) {
-    crate::cp::objects::with_objects(cp, |o| o.mEngine = 1);
-    let me = CpHandle(cp);
-    next_game::free_next_state(me);
-    units_bind::free_state(me);
+    next_game::retire_scripts(CpHandle(cp), units_state::Retirement::Reset);
 }

@@ -194,8 +194,11 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl UuHost for Mock {
-    fn map(&mut self) -> u64 {
-        MAP
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        read(self)
+    }
+    fn published_map(&mut self) -> PublishedMap {
+        PublishedMap { handle: MAP, size: 0 }
     }
     fn map_tile(&mut self, _map: u64, x: i32, y: i32) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
@@ -233,10 +236,10 @@ impl UuHost for Mock {
         let u = self.u(obj);
         EeUnitsUuUnit {
             obj,
-            rts: &*u.rts,
-            unit: &*u.unit,
-            cx: &*u.cx,
-            class_fields: &*u.class,
+            rts: *u.rts,
+            unit: *u.unit,
+            cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
+            class_fields: Some(*u.class),
             class_obj: obj + 1,
             complex: obj,
             player: u.player,
@@ -251,13 +254,13 @@ impl UuHost for Mock {
         let found = self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type);
         match found {
             Some(i) => {
-                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: &*self.units[i].class, ..Default::default() }
+                EeUnitsUuClass { obj: (i as u64 + 1) * 0x100 + 1, fields: *self.units[i].class, ..Default::default() }
             }
             None => EeUnitsUuClass::default(),
         }
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        EeUnitsUuClass { obj: class_obj, fields: &*self.u(class_obj - 1).class, ..Default::default() }
+        EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).position
@@ -338,8 +341,8 @@ impl UuHost for Mock {
     fn is_human(&mut self, _player: u64) -> bool {
         false
     }
-    fn unit_set_contains(&mut self, _unit_type: u32, _set: i32) -> bool {
-        false
+    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
+        (self.unit(obj), false)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         (0..self.units.len())
@@ -353,8 +356,12 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn resource_users(&mut self, _unit: u64) -> i32 {
-        0
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
         self.draws.pop().unwrap_or(min)
@@ -394,11 +401,8 @@ impl UuHost for Mock {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn regions_size(&mut self) -> i32 {
-        4
-    }
-    fn regions_len(&mut self, x: i32, y: i32) -> i32 {
-        i32::from(self.regions.contains(&(x, y)))
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
+        crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
     fn goal_kind(&mut self, _unit: u64) -> i32 {
         -1
@@ -409,9 +413,13 @@ impl UuHost for Mock {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x + 0.5, y + 0.5)
     }
-    fn mesh_tile_is(&mut self, _which: i32, x: u32, y: u32) -> bool {
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
     }
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        self.tiles.contains_key(&(x as i32, y as i32))
+    }
+
     fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
         false
     }
@@ -784,4 +792,151 @@ fn a_resource_spot_prefers_the_units_path_area() {
     let mut at3 = [0.0; 3];
     assert!(wall_spot(&mut m, me, mine, &mut at3));
     assert_eq!(at2, at3);
+}
+
+#[test]
+fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation() {
+    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::units::player_views::unit_info;
+    use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
+
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    world.set_player(owner, player);
+    let class = ClassId::new(3);
+    let mut c = UnitClass::new();
+    c.fields.mWeight = 4;
+    c.fields.mIsWall = true;
+    world.unit_classes_mut().insert(class, c);
+    let mut upgrade = UnitClassUpgrade::new(Some(class));
+    upgrade.fields.mAttack = 45.0;
+    let stats = world.register_upgrade(upgrade);
+    let mut link = Box::new(Unit::new(true));
+    link.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    link.unit.mStats = StatsHandle::from_u64(stats);
+    link.complex.mIsBuilt = true;
+    link.physical_model.location.m[0][3] = 5.5;
+    let (complex, cx) = world.units_mut().insert(link, true);
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.rts.mPlayer = Some(owner);
+    unit.unit.mUnitClass = Some(class);
+    unit.unit.mComplexUnit = Some(complex);
+    let (id, obj) = world.units_mut().insert(unit, false);
+    let linked = world.units_mut().get_mut(complex).unwrap();
+    linked.complex.mContainer = Some(id);
+    linked.complex.mPreviousPart = Some(id);
+
+    let utility = unit_record(&world, obj);
+    let mut placed = UnitClass::new();
+    placed.fields.mOverlapUnitSet = 2;
+    world.unit_classes_mut().insert(ClassId::new(4), placed);
+    assert!(!inspect_unit(&world, obj, Some(Overlap::Class(4))).1);
+    for _ in 0..2 {
+        crate::app::unit_sets::load_record_in(&mut world, &[0; 184]);
+    }
+    let mut row = [0; 184];
+    row[0x68] = 2;
+    crate::app::unit_sets::load_record_in(&mut world, &row);
+    assert!(inspect_unit(&world, obj, Some(Overlap::Class(4))).1);
+    assert!(inspect_unit(&world, obj, Some(Overlap::Set(2))).1);
+    assert!(!inspect_unit(&world, obj, Some(Overlap::Set(-1))).1);
+    let bookkeeping = unit_info(&world, obj);
+    assert_eq!(utility.player_id, 2);
+    assert_eq!(utility.complex, cx);
+    assert_eq!(utility.location[0], 5.5);
+    assert_eq!(utility.stats_attack, 45.0);
+    assert_eq!(bookkeeping.container, obj);
+    assert!(!bookkeeping.first_part);
+    assert!(bookkeeping.built && bookkeeping.wall);
+    assert_eq!(bookkeeping.population, 4);
+
+    world.units_mut().remove(complex);
+    assert_eq!(unit_record(&world, obj).complex, 0);
+    assert!(!unit_info(&world, obj).built);
+    assert_eq!(unit_record(&crate::World::new(), obj).obj, 0);
+    assert_eq!(utility.complex, cx);
+}
+
+#[test]
+fn ship_clearance_distinguishes_missing_center_and_missing_corner() {
+    use crate::units::uu_place::naval_occupied;
+    let mut visits = Vec::new();
+    assert!(!naval_occupied([8, 8], 2, |x, y| {
+        visits.push((x, y));
+        if x == 4 && y == 4 {
+            -1
+        } else {
+            0
+        }
+    }));
+    assert_eq!(visits, [(4, 4), (3, 3), (5, 3), (5, 5), (3, 5)]);
+    assert!(naval_occupied([8, 8], 2, |x, y| if x == 3 && y == 3 { -1 } else { 0 }));
+    assert!(!naval_occupied([0, 0], 4, |x, y| {
+        assert_eq!((x, y), (0, 0));
+        0
+    }));
+}
+
+#[test]
+fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UU_TYPE_FARM;
+    world.unit_classes_mut().insert(id, class);
+    let mut farm = Box::new(crate::world::Unit::new(true));
+    farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    farm.unit.mUnitClass = Some(id);
+    farm.unit.mHitPoints = 5;
+    farm.complex.mIsBuilt = true;
+    let (key, f) = world.units_mut().insert(farm, true);
+    let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    piece.unit.mComplexUnit = Some(key);
+    let (_, u) = world.units_mut().insert(piece, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), Some(f));
+    let mut worker = Box::new(crate::world::Unit::new(true));
+    worker.complex.mGatheredResource = Some(key);
+    let (_, h) = world.units_mut().insert(worker, true);
+    world.units_mut().set_gathering(h, true);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), None);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), Some(f));
+    world.units_mut().remove(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), None);
+}
+
+#[test]
+fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published_maps() {
+    use crate::world::{Map, Unit};
+    let mut w = crate::World::new();
+    let mut live = Box::new(Unit::new(false));
+    live.rts.mUnitID = 92;
+    let (_, first) = w.units_mut().insert(live, false);
+    let mut duplicate = Box::new(Unit::new(false));
+    duplicate.rts.mUnitID = 92;
+    let (_, second) = w.units_mut().insert(duplicate, false);
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(4, 5, Some(slot));
+    let tile = map.tile_mut(4, 5).unwrap();
+    for unit in [first, 0, u64::MAX, second] {
+        tile.add_unit_raw(unit);
+    }
+    let map = w.install_map(map);
+    assert_eq!(crate::units::uu_cases::View(&w).map_handle(), 0);
+    assert_eq!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]), [second, 0, 0, first]);
+    assert!(crate::units::uu_cases::View(&w).occupants(map, [-1, 5]).is_empty());
+    let mut units = vec![second, first];
+    sort_unique_by_id_descending(&mut crate::units::uu_cases::View(&w), &mut units);
+    assert_eq!(units, [second]);
+    w.install_map(Box::new(Map::new(2.0)));
+    assert!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]).is_empty());
 }

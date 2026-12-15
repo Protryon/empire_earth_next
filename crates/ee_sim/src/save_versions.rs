@@ -3,6 +3,9 @@
 //! the Rust callers call them directly.
 #![allow(non_snake_case)]
 
+/// File version written by both the game and scenario capture serializers.
+pub const CURRENT: (u32, u32) = (0, 283);
+
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
 /// on the rust branch until the merge of main ce3df9e4, whose 0.253 is the next engine's AI id (EEPPlayerHelper)

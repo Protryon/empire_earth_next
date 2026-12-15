@@ -23,7 +23,7 @@
 //!   favourite types' history, the units to kill, the danger zones);
 //! - `place_capture`: TEST ONLY, the PLCE and CPEV capture scopes (was EECPPlaceCapture.cpp);
 //! - `player_game`: `EEComputerPlayer`'s members in the game (the events, the tick, the start, the load and save's
-//!   C++ parts, the favourite screener, the hero count) over `ee_cp_player_host`; `player_ops`: their rules;
+//!   C++ parts, the favourite screener, the hero count); `player_ops`: their rules;
 //! - `ffi`: the C ABI the C++ calls (`rust/sim/cp.h`).
 
 pub mod events;
@@ -67,24 +67,62 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-/// Single shared-read boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
-}
-
 /// Simulation-thread [`crate::world::WorldRead`] helper for `cp`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
     crate::units::rec::with_read(f)
 }
 
-/// Single exclusive-write boundary into the simulation's owned [`crate::World`] for `cp`.
-#[cfg_attr(test, allow(dead_code))]
-#[track_caller]
-pub(crate) fn cp_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+/// One uninterrupted change to computer-player records. Return any pending
+/// releases or random inputs before the game can re-enter the simulation.
+pub(crate) trait Change: Sized {
+    type Output;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output;
+
+    #[cfg(not(test))]
+    fn apply(self) -> Self::Output {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
+}
+
+/// Loading and save capture resolve slots in the installed roster only.
+/// Direct player handles (e.g. herd save) may also refer to a staged player.
+pub(crate) enum Owner {
+    Player(u64),
+    Installed(u64),
+    Slot(u32),
+}
+
+/// Borrow all inputs to a CP query together. A projection may borrow the
+/// selected player, class or map, but only owned results can leave the read.
+pub(crate) trait Selection: Sized {
+    type Matched<'w>;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>>;
+
+    fn read<R>(self, read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| self.select_in(world).map(|matched| read(world, matched)))
+    }
+}
+
+impl<A: Selection, B: Selection> Selection for (A, B) {
+    type Matched<'w> = (A::Matched<'w>, B::Matched<'w>);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        Some((self.0.select_in(world)?, self.1.select_in(world)?))
+    }
+}
+
+impl Selection for Owner {
+    type Matched<'w> = &'w crate::world::Player;
+
+    fn select_in(self, world: &crate::World) -> Option<&crate::world::Player> {
+        match self {
+            Self::Player(handle) => world.player_by_handle(handle),
+            Self::Installed(handle) => world.player(world.player_id_of_addr(handle as usize)?),
+            Self::Slot(index) => world.player(crate::ids::PlayerId::from_index(index as usize)?),
+        }
+    }
 }
 
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
@@ -94,10 +132,82 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
-/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `cp` boundary.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
-    cp_world(|w| unit_id_in(w, handle))
+/// A host argument is a handle. Across a callback retain the generational
+/// key instead, so a replacement at the same address cannot be mistaken for it.
+enum UnitKey {
+    Handle(u64),
+    Id(crate::ids::UnitId),
+}
+
+impl From<u64> for UnitKey {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
+    }
+}
+
+impl From<crate::ids::UnitId> for UnitKey {
+    fn from(id: crate::ids::UnitId) -> Self {
+        Self::Id(id)
+    }
+}
+
+impl Selection for UnitKey {
+    type Matched<'w> = crate::ids::UnitId;
+
+    fn select_in(self, world: &crate::World) -> Option<crate::ids::UnitId> {
+        match self {
+            Self::Handle(handle) => unit_id_in(world, handle),
+            Self::Id(id) => Some(id),
+        }
+    }
+}
+
+#[cfg(not(test))]
+struct EditUnit<F>(UnitKey, F);
+
+#[cfg(not(test))]
+impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> Change for EditUnit<F> {
+    type Output = u64;
+
+    fn apply_in(self, world: &mut crate::World) -> u64 {
+        self.0.edit_in(world, self.1)
+    }
+}
+
+impl UnitKey {
+    fn edit_in(
+        self,
+        world: &mut crate::World,
+        change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>,
+    ) -> u64 {
+        let Some(unit) = self.select_in(world).and_then(|id| world.units_mut().get_mut(id)) else { return 0 };
+        let detached = change(unit);
+        world.units().handle_of_opt(detached)
+    }
+
+    /// Resolve detached links in the same arena as the edit. Dereferencing
+    /// them is a separate step because it can run destruction callbacks.
+    #[cfg(not(test))]
+    fn detach(self, change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>) -> u64 {
+        EditUnit(self, change).apply()
+    }
+
+    #[cfg(not(test))]
+    fn edit(self, change: impl FnOnce(&mut crate::world::Unit)) {
+        self.detach(|unit| {
+            change(unit);
+            None
+        });
+    }
+}
+
+/// Read a unit and its links together. Only owned facts may cross this
+/// boundary. Run script, placement and goal callbacks after the read ends.
+fn read_unit<R>(
+    key: impl Into<UnitKey>,
+    read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
+) -> Option<R> {
+    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
 }
 
 /// Shared-read helper for a live player handle inside `cp`.
@@ -112,8 +222,38 @@ pub(crate) fn cp_class_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> 
     crate::units::rec::class_view(t, handle)
 }
 
-/// Shared-read helper for a live tile handle inside `cp`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_tile_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::TileView<'t>> {
-    crate::units::rec::tile_view(t, handle)
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use crate::world::{Player, Unit};
+
+    #[test]
+    fn saves_can_read_unplaced_owners_but_rosters_and_captures_cannot() {
+        let mut world = crate::World::new();
+        let player = world.register_unplaced_player(Box::new(Player::new()));
+        let slot = crate::ids::PlayerId::from_index(2).unwrap();
+        world.stage_player(slot, player as usize);
+        assert_eq!(Owner::Player(player).select_in(&world).unwrap().as_handle(), player);
+        assert!(Owner::Slot(2).select_in(&world).is_none());
+        assert!(Owner::Installed(player).select_in(&world).is_none());
+        world.install_player_from_handle(slot, player);
+        assert_eq!(Owner::Slot(2).select_in(&world).unwrap().as_handle(), player);
+        assert_eq!(Owner::Installed(player).select_in(&world).unwrap().as_handle(), player);
+    }
+
+    #[test]
+    fn unit_edits_reject_reused_ids_and_resolve_links_before_release() {
+        let mut world = crate::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (holder, link) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().complex.mHolder = Some(holder);
+        assert_eq!(UnitKey::Handle(handle).edit_in(&mut world, |u| u.complex.mHolder.take()), link);
+        assert_eq!(world.units().get(id).unwrap().complex.mHolder, None);
+        world.units_mut().remove(holder);
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert_ne!(replacement, holder);
+        assert_eq!(UnitKey::Id(holder).edit_in(&mut world, |_| unreachable!()), 0);
+        world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(holder);
+        assert_eq!(UnitKey::Id(id).edit_in(&mut world, |u| u.complex.mLastAttacker.take()), 0);
+    }
 }

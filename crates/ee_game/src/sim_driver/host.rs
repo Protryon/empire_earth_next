@@ -2,10 +2,6 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
-#[cfg(not(test))]
-use std::ffi::c_void;
-use std::ffi::CString;
-
 /// The physics' clock and state (`gPhysics`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -38,31 +34,10 @@ pub struct EeSimDriverSwitches {
     pub scenario_dialogs: bool,
 }
 
-/// The sweeps and capture hooks of the game (`kind`, ee/EESimCapture.h and the sweeps EESim.cpp calls).
-pub const EE_SIM_DRIVER_SWEEP_FIVE_MINUTES: i32 = 1;
-pub const EE_SIM_DRIVER_SWEEP_MESSAGES: i32 = 2;
-pub const EE_SIM_DRIVER_SWEEP_CALAMITIES: i32 = 3;
-pub const EE_SIM_DRIVER_SWEEP_UNITS: i32 = 4;
-pub const EE_SIM_DRIVER_SWEEP_MINUTE: i32 = 5;
-pub const EE_SIM_DRIVER_SWEEP_CHEATS: i32 = 6;
-pub const EE_SIM_DRIVER_SWEEP_STORMS: i32 = 7;
-/// the end of a game: `arg` 0 only the flush; else 1 + the flags (2 effect, 4 group, 8 app, 16 missile sweep)
-pub const EE_SIM_DRIVER_SWEEP_END: i32 = 8;
-/// `EESimCaptureRecord::Hold(arg != 0)`
-pub const EE_SIM_DRIVER_SWEEP_HOLD: i32 = 9;
-/// --scenario: a shown dialog message ends now
-pub const EE_SIM_DRIVER_SWEEP_DIALOG: i32 = 10;
-
 /// The lists a load or scenario screen shows (`which`).
 pub const EE_SIM_DRIVER_LIST_LOAD: i32 = 0;
 pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
-
-/// The world lock (`op`).
-pub const EE_SIM_DRIVER_WRITE_LOCK: i32 = 0;
-pub const EE_SIM_DRIVER_WRITE_UNLOCK: i32 = 1;
-pub const EE_SIM_DRIVER_READ_LOCK: i32 = 2;
-pub const EE_SIM_DRIVER_READ_UNLOCK: i32 = 3;
 
 /// The game as the driver sees it.
 pub trait Game: Send + Sync {
@@ -76,7 +51,6 @@ pub trait Game: Send + Sync {
     fn control_with_event(&self, form: u32, code: u32) -> i32;
     fn physics(&self) -> EeSimDriverPhysics;
     fn editor_up(&self) -> bool;
-    fn lock(&self, op: i32);
     fn prepare_human(&self, human_out: bool);
     fn dump_after_load(&self, path: &str);
     fn checksum_fields(&self) -> String;
@@ -97,24 +71,33 @@ pub trait Game: Send + Sync {
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_active(&self) -> bool;
-    fn sweep(&self, kind: i32, arg: i32);
+    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead);
+    fn capture_messages(&self);
+    fn cast_calamities(&self, n: i32);
+    fn capture_minute(&self);
+    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>);
+    fn capture_storms(&self);
+    fn end_sweep(&self, arg: i32);
+    fn hold_capture(&self);
+    fn close_scenario_dialog(&self);
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    );
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
     fn engine_choice(&self, name: &str) -> i32;
     fn engine_ids(&self) -> Vec<String>;
     fn set_env(&self, name: &str, value: &str);
-    fn dup_stderr(&self) -> i32;
-    fn set_stderr(&self, file: Option<&str>, fd: i32);
+    fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn rng_trace(&self, ms: i32, path: &str);
     fn tick_hook(&self);
     fn quit(&self, code: i32) -> !;
     fn wonders(&self, player: u64) -> i32;
     fn unit_value(&self, player: u64, technology: i32, unit_type: u32) -> i32;
-}
-
-fn c(text: &str) -> CString {
-    CString::new(text.replace('\0', "")).expect("no NUL")
 }
 
 /// The game as a [`Game`] (each call takes the locks it needs).
@@ -150,9 +133,6 @@ impl Game for CppGame {
     }
     fn editor_up(&self) -> bool {
         super::sim_host::editor_up()
-    }
-    fn lock(&self, op: i32) {
-        super::sim_host::world_lock(op)
     }
     fn prepare_human(&self, human_out: bool) {
         super::sim_host::prepare_human(human_out)
@@ -216,8 +196,48 @@ impl Game for CppGame {
     fn capture_active(&self) -> bool {
         ee_sim::app::capture::ee_app_capture_active()
     }
-    fn sweep(&self, kind: i32, arg: i32) {
-        super::sim_host::sweep(kind, arg)
+    fn unit_sweep(
+        &self,
+        sweep: &mut ee_sim::units::unit_sweep::UnitSweep,
+        token: &ee_sim::world::WorldRead,
+        world: Option<ee_sim::world::WorldView<'_>>,
+    ) {
+        sweep.run(token, world, |unit| {
+            ee_sim::units::cu_body::game::set_built_with_input(
+                unit,
+                true,
+                false,
+                true,
+                crate::gamecpp::unit_ai_host::replant,
+            );
+        });
+    }
+    fn capture_five_minutes(&self, token: &ee_sim::world::WorldRead) {
+        super::sim_host::capture_five_minutes(token)
+    }
+    fn capture_messages(&self) {
+        crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep()
+    }
+    fn cast_calamities(&self, n: i32) {
+        crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(n)
+    }
+    fn capture_minute(&self) {
+        super::sim_host::capture_minute()
+    }
+    fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>) {
+        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(world)
+    }
+    fn capture_storms(&self) {
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep()
+    }
+    fn end_sweep(&self, arg: i32) {
+        super::sim_host::end_sweep(arg)
+    }
+    fn hold_capture(&self) {
+        ee_sim::app::capture::ee_app_capture_hold(true)
+    }
+    fn close_scenario_dialog(&self) {
+        super::sim_host::close_scenario_dialog()
     }
     fn rules_add(&self, text: &str) -> Result<(), String> {
         super::sim_host::rules_add(text)
@@ -226,7 +246,7 @@ impl Game for CppGame {
         super::sim_host::rules_problems()
     }
     fn engine_choice(&self, name: &str) -> i32 {
-        unsafe { crate::cp_engine::ee_cp_engine_choice_by_name(c(name).as_ptr()) as i32 }
+        crate::cp_engine::choice_by_name(name.as_bytes()) as i32
     }
     fn engine_ids(&self) -> Vec<String> {
         super::sim_host::engine_ids()
@@ -234,11 +254,15 @@ impl Game for CppGame {
     fn set_env(&self, name: &str, value: &str) {
         super::stdio::set_env(name, value)
     }
-    fn dup_stderr(&self) -> i32 {
-        super::stdio::dup_stderr()
-    }
-    fn set_stderr(&self, file: Option<&str>, fd: i32) {
-        super::stdio::set_stderr(file, fd)
+    fn dup_stderr(&self) -> Option<super::stdio::SavedStderr> {
+        #[cfg(not(test))]
+        {
+            super::stdio::SavedStderr::capture()
+        }
+        #[cfg(test)]
+        {
+            None
+        }
     }
     fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
         super::stdio::write(stream, bytes, flush)
@@ -247,11 +271,8 @@ impl Game for CppGame {
         super::stdio::rng_trace(ms, path)
     }
     fn tick_hook(&self) {
-        // --dump-tick: the physics' after-tick hook (gPhysicsAfterTickHook, gamecpp globals.rs) to the driver's
         #[cfg(not(test))]
-        let hook: extern "C" fn() = super::ffi::ee_sim_driver_tick_dump;
-        #[cfg(not(test))]
-        crate::gamecpp::globals::set!(gPhysicsAfterTickHook, hook as *mut c_void);
+        let _ = crate::rts::physics::rust::AFTER_TICK.set(super::ffi::ee_sim_driver_tick_dump);
     }
     fn quit(&self, code: i32) -> ! {
         super::stdio::quit(code)

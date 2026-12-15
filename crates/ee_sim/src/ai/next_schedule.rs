@@ -1,107 +1,219 @@
 //! The computer players' schedule (was EEArtificialIntelligence.cpp, the AI Thread cluster's round 8): the game's
 //! computer players collected after a game is set up, and the physics tick's AI step: the game log's tick, the sim
 //! hash (EE_AI_TRACE), the next engine's micro step, then one computer player's Update per interval (1000 ms over
-//! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`. What only C++
-//! holds is one `ee_ai_next_host` case each (EE_AI_NEXT_HOST_* from 66).
+//! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`.
 
 use super::*;
-
-/// `EEGameLogTick(a)`
-pub const EE_AI_NEXT_HOST_GAME_LOG_TICK: i32 = 66;
+use crate::cp::player_game::ScheduledPlayer;
+use crate::cp::Change;
+use crate::units::player_native::PlayerMutation;
+use crate::units::world_save::SavedSchedule;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
-struct Schedule {
+#[derive(Debug)]
+pub(crate) struct Schedule {
     players: Vec<u64>,
     interval: u32,
-    next_time: u32,
-    next_player: u32,
+    cursor: SavedSchedule,
 }
 
-static SCHEDULE: Mutex<Schedule> =
-    Mutex::new(Schedule { players: Vec::new(), interval: 1000, next_time: 0, next_player: 0 });
+impl Schedule {
+    pub(crate) const fn new() -> Self {
+        Self { players: Vec::new(), interval: 1000, cursor: SavedSchedule { next_time: 0, next_player: 0 } }
+    }
+}
 
-fn schedule() -> std::sync::MutexGuard<'static, Schedule> {
-    SCHEDULE.lock().unwrap_or_else(|e| e.into_inner())
+/// Setup rebuilds the roster. A saved cursor is validated later, at the
+/// original first-tick position, against that rebuilt roster.
+enum ScheduleChange {
+    Collect,
+    Restore(SavedSchedule),
+}
+
+impl Change for ScheduleChange {
+    type Output = Result<(), &'static str>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        match self {
+            Self::Collect => {
+                let players = crate::ai::next_sync::computer_players(WorldView::from_world(world));
+                let schedule = &mut world.ai_schedule;
+                if !players.is_empty() {
+                    schedule.interval = 1000 / players.len() as u32;
+                }
+                schedule.players = players;
+                schedule.cursor = SavedSchedule::default();
+                Ok(())
+            }
+            Self::Restore(saved) => {
+                let schedule = &mut world.ai_schedule;
+                schedule.cursor.restore(saved, schedule.players.len())
+            }
+        }
+    }
 }
 
 /// `CollectComputerPlayers` (after a game is set up): the players' computer players in slot order.
 pub fn ee_ai_collect_computer_players() {
-    let players: Vec<u64> = crate::ai::ai_world_read(|t| {
-        WorldView::global(t).map_or(Vec::new(), |w| {
-            (0..w.num_players())
-                .filter_map(|i| w.player(i as usize))
-                .map(|p| computer(&p))
-                .filter(|&c| c != 0)
-                .collect()
-        })
-    });
-    let mut s = schedule();
-    if !players.is_empty() {
-        s.interval = 1000 / players.len() as u32;
-    }
-    s.players = players;
-    s.next_player = 0;
-    s.next_time = 0;
+    ScheduleChange::Collect.apply().expect("collecting seats always resets the cursor");
 }
 
-fn computer(p: &PlayerView<'_>) -> u64 {
-    p.computer_player_handle()
+enum Work {
+    Restore(MicroDeadline),
+    Run(CpHandle, LuaHost),
+    Strategy(u64, Option<ScheduledPlayer>),
 }
 
-/// `Update` (the physics tick): the game log's tick, the sim hash, the micro step, then the computer player whose
-/// turn it is.
-pub fn ee_ai_update() {
-    let time = now();
-    host(EE_AI_NEXT_HOST_GAME_LOG_TICK, CpHandle::NULL, time as i64, 0, 0);
-    let count = schedule().players.len();
-    if crate::ai::personality::trace_hash_on() && count > 0 {
-        trace::ee_ai_trace_hash(time);
-    }
-    ee_ai_next_micro_tick(time);
-    let (player, ready) = {
-        let s = schedule();
-        let ready = time >= s.next_time && !s.players.is_empty();
-        (s.players.get(s.next_player as usize).copied().unwrap_or(0), ready)
-    };
-    if !ready {
-        return;
-    }
-    let active = player != 0 && crate::cp::player_game::ctx_of(player).record().mActive;
-    if active {
-        let me = CpHandle(player);
-        if trace_on() {
-            // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
-            let start = std::time::Instant::now();
-            crate::cp::player_game::ee_cp_pl_update(player, time);
-            let microseconds = start.elapsed().as_micros() as i64;
-            trace::ee_ai_trace_profile(player_id(me), time, microseconds);
-        } else {
-            crate::cp::player_game::ee_cp_pl_update(player, time);
+/// Advance as many seats as possible without entering the host. Lua callbacks
+/// can replace the VM, its units or another seat, so never scan ahead of one.
+struct NextSeat<'a> {
+    time: u32,
+    scan: &'a mut crate::ai::units_bind::MicroScan,
+    pending: Option<MicroDeadline>,
+}
+
+impl PlayerMutation for NextSeat<'_> {
+    type Output = Option<Work>;
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        let live = |w: &mut crate::World, cp: CpHandle| {
+            let player = w.player_by_handle_mut(cp.0).expect("registered player");
+            LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects)
+        };
+        if let Some(cp) = self.pending.and_then(|deadline| deadline.apply(w)) {
+            if let Some(lua) = live(w, cp).apply(|s| s.lua.take()) {
+                return Some(Work::Run(cp, lua));
+            }
         }
+        while let Some(deadline) = self.scan.next(w, self.time as i32) {
+            let state = live(w, deadline.player);
+            match state.apply(|s| micro_vm(s, deadline.due)) {
+                MicroVm::Wait => continue,
+                MicroVm::Restore => return Some(Work::Restore(deadline)),
+                MicroVm::Ready => {
+                    if let Some(cp) = deadline.apply(w) {
+                        let lua = live(w, cp).apply(|s| s.lua.take()).expect("ready micro VM");
+                        return Some(Work::Run(cp, lua));
+                    }
+                }
+            }
+        }
+        let s = &w.ai_schedule;
+        if self.time < s.cursor.next_time || s.players.is_empty() {
+            return None;
+        }
+        let player = s.players.get(s.cursor.next_player as usize).copied().unwrap_or(0);
+        Some(Work::Strategy(player, ScheduledPlayer::active_in(w, player)))
     }
-    let mut s = schedule();
-    s.next_player += 1;
-    if s.next_player as usize == s.players.len() {
-        s.next_player = 0;
-    }
-    s.next_time = s.interval.wrapping_add(time);
 }
 
-/// The save's part (EEPWorldHelper: `EE_UNITS_WORLD_AI_SCHEDULE`): the next player and time -> the player count.
-///
-/// # Safety
-/// `next_player` and `next_time` are writable.
-pub fn ee_ai_schedule_get(next_player: &mut i64, next_time: &mut i64) -> i64 {
-    let s = schedule();
-    *next_player = s.next_player as i64;
-    *next_time = s.next_time as i64;
-    s.players.len() as i64
+/// One game-log tick. Unit checksums must precede the physics counter sample.
+pub struct Tick {
+    time: u32,
+    session: Arc<Session>,
 }
 
-/// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
-pub fn ee_ai_schedule_set(next_player: i64, next_time: i64) -> i64 {
-    let mut s = schedule();
-    s.next_player = next_player as u32;
-    s.next_time = next_time as u32;
-    0
+impl Tick {
+    /// A restored player may have a micro step before the first scheduled strategy update.
+    /// Leave the game catalog unloaded when there is no computer player at all.
+    pub fn begin(time: u32, log: bool, seed: &u32, inputs: &i32) -> Option<Self> {
+        trace::SyncRequest::Tick { time, log, seed, inputs }.sample().tick
+    }
+
+    /// A scheduled player can be temporarily absent from the live slots.
+    /// Conversely a restored micro script may need work before collection.
+    pub(super) fn start_in(w: &crate::World, time: u32, log: bool) -> Option<(Self, bool)> {
+        let session = &w.ai_session;
+        if log {
+            crate::ai::personality::set_trace_on(session);
+        }
+        let scheduled = !w.ai_schedule.players.is_empty();
+        if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
+            return None;
+        }
+        let trace_hash = scheduled && crate::ai::personality::trace_hash_on(session);
+        Some((Self { time, session: session.clone() }, trace_hash))
+    }
+
+    /// Advance micro scripts, then prepare this interval's player, if due.
+    pub fn prepare(self, scripts: ScriptInputs<'_>) -> Option<Turn<'_>> {
+        let Self { time, session } = self;
+        let mut scan = crate::ai::units_bind::MicroScan::new();
+        let mut pending = None;
+        let (player, seat) = loop {
+            let work = NextSeat { time, scan: &mut scan, pending }.apply()?;
+            pending = match work {
+                Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
+                Work::Run(cp, lua) => micro_script(&session, time, cp, lua),
+                Work::Strategy(player, seat) => break (player, seat),
+            }
+        };
+        let profile = (seat.is_some() && trace_on(&session)).then(std::time::Instant::now);
+        let update = seat.map(|seat| crate::cp::player_game::Update::prepare(seat, scripts));
+        Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
+    }
+}
+
+/// A scheduled turn, including inactive players whose slot still advances.
+#[must_use = "finish the scheduled turn after loading any selected civilization"]
+pub struct Turn<'a> {
+    time: u32,
+    session: Arc<Session>,
+    player: CpHandle,
+    profile: Option<std::time::Instant>,
+    update: Option<crate::cp::player_game::Update>,
+    scripts: ScriptInputs<'a>,
+}
+
+pub(crate) struct FinishSeat {
+    pub(crate) clear_kills: Option<u64>,
+    pub(crate) time: u32,
+}
+
+impl PlayerMutation for FinishSeat {
+    type Output = ();
+    fn apply_in(self, w: &mut crate::World) {
+        let schedule = &w.ai_schedule;
+        let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
+        let active = self.clear_kills.map(|player| {
+            let p = w.player_by_handle_mut(player).expect("registered player");
+            &mut p.computer_mut().expect("computer player").fields
+        });
+        w.ai_schedule.cursor = crate::cp::player_ops::finish_turn(active, cursor, seats, interval, self.time);
+    }
+}
+
+impl Turn<'_> {
+    pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
+        self.update.as_ref()?.civilization_file()
+    }
+
+    pub fn finish(self) {
+        let Self { time, session, player, profile, update, scripts } = self;
+        if let Some(update) = update {
+            update.finish(time, scripts, profile.is_some());
+            // Unprofiled updates already committed their cursor with the kill list.
+            let Some(start) = profile else { return };
+            let microseconds = start.elapsed().as_micros() as i64;
+            trace::ee_ai_trace_profile(&session, player_id(player), time, microseconds);
+        }
+        FinishSeat { clear_kills: None, time }.apply();
+    }
+}
+
+/// Save only the cursor. The roster itself is rebuilt at setup.
+pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
+    world.ai_schedule.cursor
+}
+
+/// Run at the original first-tick position. Validate and restore in one
+/// World edit, leaving any diagnostic output until after that edit ends.
+pub fn queue_restore(saved: SavedSchedule) {
+    crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
+        let warning = ScheduleChange::Restore(saved).apply_in(world).err()?;
+        Some(Box::new(move || {
+            ee_base::error::debug_out(warning.as_bytes());
+            None
+        }))
+    }))
+    .queue();
 }

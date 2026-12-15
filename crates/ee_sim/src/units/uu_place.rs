@@ -5,7 +5,9 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
-use crate::units::uu::{can_stand_on, tile_units_standing, units_on, units_on_tiles, UuClassView, UuHost, UuView};
+use crate::units::uu::{
+    can_stand_on, tile_units_standing, units_on, units_on_tiles, PlacementRead, UuClassView, UuHost, UuView,
+};
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -41,9 +43,12 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     ignore_owner: bool,
     flag: &mut Option<bool>,
 ) -> bool {
-    let map = h.map();
-    let tile = h.map_tile(map, x, y);
-    let cls = UuClassView(h.class_of_type(unit_type).fields, 0);
+    let (map, tile, cls) = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let tile = reader.tile_handle(map, [x, y]);
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        (map, tile, UuClassView(class.fields, 0))
+    });
     let mut result = tile != 0;
     if tile == 0 {
         return result;
@@ -75,11 +80,12 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
         result = h.tile_visible_to(tile, player);
     }
     if result {
-        if h.map_tile(map, x + 1, y) == 0
-            || h.map_tile(map, x - 1, y) == 0
-            || h.map_tile(map, x, y - 1) == 0
-            || h.map_tile(map, x, y + 1) == 0
-        {
+        if h.read_placement(|reader| {
+            reader.tile_handle(map, [x + 1, y]) == 0
+                || reader.tile_handle(map, [x - 1, y]) == 0
+                || reader.tile_handle(map, [x, y - 1]) == 0
+                || reader.tile_handle(map, [x, y + 1]) == 0
+        }) {
             result = false;
         } else {
             let terrain = h.tile_terrain(tile);
@@ -129,6 +135,16 @@ pub fn block_takes<H: UuHost + ?Sized>(
 
 // ---- a ship's path ----
 
+/// A missing center (-1) is not positive. Missing corners still block the path.
+/// Tile division must truncate toward zero even at the map edges.
+pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(i32, i32) -> i32) -> bool {
+    count(x / size, y / size) > 0
+        || count((x - 2) / size, (y - 2) / size) != 0
+        || count((x + 2) / size, (y - 2) / size) != 0
+        || count((x + 2) / size, (y + 2) / size) != 0
+        || count((x - 2) / size, (y + 2) / size) != 0
+}
+
 /// `EEAdjustNavalPath`'s smoothing (0x23df77): the indices of the path points kept: the first, every point the line
 /// from the last kept one would cut too close to land (or past a unit, or when chasing a target within range of the
 /// path's end, or within the first four, or after three dropped), and the last. `path` is the points' (x, y).
@@ -138,7 +154,6 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
     if count <= 0 {
         return kept;
     }
-    let size = h.regions_size();
     kept.push(0);
     let mut start_y = floor(path[0][1]);
     let mut start_x = floor(path[0][0]);
@@ -158,12 +173,7 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
             point = [x, y];
-            let occupied = h.regions_len(x / size, y / size) > 0
-                || h.regions_len((x - 2) / size, (y - 2) / size) != 0
-                || h.regions_len((x + 2) / size, (y - 2) / size) != 0
-                || h.regions_len((x + 2) / size, (y + 2) / size) != 0
-                || h.regions_len((x - 2) / size, (y + 2) / size) != 0;
-            if occupied {
+            if h.naval_occupied(x, y) {
                 break 'test true;
             }
             let mut blocked = false;
@@ -349,7 +359,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 units_on(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    sort_unique(h, &mut units);
+                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
                 }
                 m.set_orientation(RotationOrder::Ypr, yaw - HALF_PI, 0.0, 0.0);
                 let mut direction = m.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
@@ -366,7 +376,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 units_on(h, &across, &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    sort_unique(h, &mut units);
+                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
                 }
                 let mut blocked = false;
                 for &u in &units {
@@ -410,13 +420,5 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.
 fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
-    h.mesh_tile_is(0, ux, uy) && h.mesh_tile_is(1, ux, uy) && !h.shore_tile(floor(x), floor(y))
-}
-
-/// `EESortUnique(units, EEUUUnitIDGreater, EEUUUnitIDSame)`.
-fn sort_unique<H: UuHost + ?Sized>(h: &mut H, units: &mut Vec<u64>) {
-    let mut keyed: Vec<(u32, u64)> = units.iter().map(|&u| (UuView(h.unit(u)).id(), u)).collect();
-    crate::units::msvc_sort::sort_by(&mut keyed, |a, b| a.0 > b.0);
-    keyed.dedup_by(|b, a| a.0 == b.0);
-    *units = keyed.into_iter().map(|(_, u)| u).collect();
+    h.valid_tile(ux, uy) && h.space_tile(ux, uy) && !h.shore_tile(floor(x), floor(y))
 }

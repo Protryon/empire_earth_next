@@ -8,7 +8,9 @@
 //! The group and the point are reference-counted C++ objects held by handle (their addresses); between `Load` and
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::detach;
+use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -24,20 +26,44 @@ pub struct Patrol {
     forward: bool,
 }
 
+impl Patrol {
+    pub(super) fn target_handle(&self) -> u64 {
+        self.target.object()
+    }
+
+    pub(super) fn empty(group: u64) -> Self {
+        Self { group: Held::Object(group), target: Held::None, forward: true }
+    }
+}
+
 fn get(goal: u64) -> Patrol {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Patrol(p)) => *p,
+    use crate::units::rust_goal::BodySnapshot;
+    match crate::units::goal_obj::GoalOrder::read(goal).body {
+        BodySnapshot::Patrol(state) => state,
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
-    })
+    }
 }
 
 fn put(goal: u64, state: Patrol) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Patrol(state)));
+    GoalUpdate::Patrol(state).apply(goal);
+}
+
+pub(super) fn order_point(world: &crate::World, goal: u64) -> u64 {
+    let Some(GoalKind::Patrol(p)) = world.goals().kind_state(goal) else { return 0 };
+    match p.target.object() {
+        0 => world
+            .patrol_groups()
+            .get_raw(p.group.object())
+            .and_then(|route| route.points().last().copied())
+            .unwrap_or(0),
+        point => point,
+    }
 }
 
 /// The patrol group's calls (the FFI adapter; the tests' mock).
 pub trait PatrolHost: GoalHost {
     /// a new, empty patrol group (`new EEPPatrolGroup`: one reference, the goal's)
+    #[cfg(test)]
     fn new_group(&mut self) -> u64;
     /// the group's `GetNext(unit)`, `GetPrevious(unit)`, `GetNumPoints()`, `mID`, `GetNearest(x, y)`
     fn group_next(&mut self, group: u64, unit: u64) -> u64;
@@ -52,10 +78,35 @@ pub trait PatrolHost: GoalHost {
     fn group_point(&mut self, group: u64, index: u32) -> u64;
 }
 
-/// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
+struct NewPatrol(u64);
+
+impl NewPatrol {
+    fn attach(self, world: &mut crate::World) {
+        let state = super::goal_calls::empty_goal(world, super::rust_goal::GOAL_PATROL, true);
+        let _ = world.goals_mut().replace_kind_state(self.0, state);
+    }
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for NewPatrol {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        self.attach(world);
+    }
+}
+
+/// `EEUGPatrol(inArg)`: the route and the goal's first reference are
+/// installed together, just as for direct creation through GoalSeed.
+#[cfg(not(test))]
+pub fn create_empty(goal: u64, _: &mut dyn PatrolHost) {
+    use super::player_native::PlayerMutation;
+    NewPatrol(goal).apply();
+}
+
+#[cfg(test)]
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
-    put(goal, Patrol { group: Held::Object(group), target: Held::None, forward: true });
+    put(goal, Patrol::empty(group));
 }
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
@@ -71,7 +122,11 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
 
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
-    let Some(GoalKind::Patrol(p)) = with_goals_mut(|g| g.take_kind_state(goal)) else { return };
+    let Some(GoalKind::Patrol(p)) = detach(goal) else { return };
+    release(p, host);
+}
+
+pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost) {
     if let Held::Object(g) = p.group {
         host.dereference(g, true);
     }
@@ -82,11 +137,17 @@ pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
 
 /// The current point (`mTarget`; 0: none or not resolved), the group (`mPatrolGroup`), the direction.
 pub fn target(goal: u64) -> u64 {
-    get(goal).target.object()
+    get(goal).target_handle()
+}
+
+impl Patrol {
+    pub(super) fn group_handle(&self) -> u64 {
+        self.group.object()
+    }
 }
 
 pub fn group(goal: u64) -> u64 {
-    get(goal).group.object()
+    get(goal).group_handle()
 }
 
 pub fn forward(goal: u64) -> bool {
@@ -95,15 +156,20 @@ pub fn forward(goal: u64) -> bool {
 
 /// `SetPatrolGroup(inGroup)`: the old group released, the new one referenced.
 pub fn set_group(goal: u64, group: u64, host: &mut dyn PatrolHost) {
+    change_group(goal, Held::of(group), host);
+}
+
+fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
     let mut p = get(goal);
     if let Held::Object(old) = p.group {
         host.dereference(old, true);
     }
-    if group != 0 {
-        host.reference(group, true);
+    if let Held::Object(new) = group {
+        host.reference(new, true);
     }
-    p.group = Held::of(group);
+    p.group = group;
     put(goal, p);
+    p
 }
 
 /// `Clone`'s start point: the point before the current one (none without a group).
@@ -157,7 +223,9 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
         }
     };
     // (the direction is the goal's even when no point follows)
-    put(goal, p);
+    if next == 0 || current != 0 {
+        put(goal, p);
+    }
     if next == 0 {
         return;
     }
@@ -221,10 +289,7 @@ pub fn load(goal: u64, host: &mut dyn PatrolHost) -> i32 {
     if result != 0 {
         return result;
     }
-    set_group(goal, 0, host);
-    let mut p = get(goal);
-    p.group = Held::Saved(id);
-    put(goal, p);
+    let mut p = change_group(goal, Held::Saved(id), host);
     let mut point = 0u32;
     let mut result = host.read_u32(&mut point);
     if result == 0 {
@@ -315,44 +380,76 @@ pub fn debug_text(goal: u64, host: &mut dyn PatrolHost) {
     host.append(" )\n");
 }
 
-/// The goal's body `op` (rust_goal.rs `EE_UNITS_GOAL_*`).
-pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
+/// These operations consume the current body immediately. None can read
+/// the goal after first invoking a callback.
+pub(super) enum PatrolRead {
+    Clone,
+    Location,
+    Destination,
+    PatrolTarget,
+    PatrolGroup,
+}
+impl PatrolRead {
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
+        Some(match action {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Location => Self::Location,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::PatrolTarget => Self::PatrolTarget,
+            GoalAction::PatrolGroup => Self::PatrolGroup,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn run(self, p: Patrol, (a, b): (u64, u64), io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
+        use crate::units::rust_goal::*;
+        match self {
+            Self::Clone => {
+                let group = p.group.object();
+                let start = if group != 0 { host.group_previous(group, p.target.object()) } else { 0 };
+                let copy = host.new_goal(GOAL_PATROL, b != 0);
+                create(copy, group, start, host);
+                return copy as i64;
+            }
+            Self::Location | Self::Destination => {
+                let target = p.target_handle();
+                if target != 0 {
+                    let p = host.unit_position(target);
+                    io.f[..3].copy_from_slice(&p);
+                }
+                if matches!(self, Self::Destination) {
+                    host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
+                }
+            }
+            Self::PatrolTarget => return p.target_handle() as i64,
+            Self::PatrolGroup => return p.group_handle() as i64,
+        }
+        0
+    }
+}
+
+/// The goal's body `op` (rust_goal.rs `GoalAction`).
+pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn PatrolHost) -> i64 {
     use crate::units::rust_goal::*;
+    if let Some(read) = PatrolRead::for_action(op) {
+        return read.run(get(goal), (a, b), io, host);
+    }
     match op {
-        EE_UNITS_GOAL_PATROL_NEW_EMPTY => create_empty(goal, host),
-        EE_UNITS_GOAL_NEW_PATROL => create(goal, a, b, host),
-        EE_UNITS_GOAL_DESTROY => destroy(goal, host),
-        EE_UNITS_GOAL_PATROL_SET_GROUP => set_group(goal, a, host),
-        EE_UNITS_GOAL_CLONE => {
-            let group = self::group(goal);
-            let start = if group != 0 { clone_target(goal, host) } else { 0 };
-            let copy = host.new_goal(GOAL_PATROL, b != 0);
-            create(copy, group, start, host);
-            return copy as i64;
-        }
-        EE_UNITS_GOAL_CHECKSUM => return checksum(goal, host),
-        EE_UNITS_GOAL_DUMP => dump(goal, host),
-        EE_UNITS_GOAL_DEBUG_LINE => debug_line(goal, host),
-        EE_UNITS_GOAL_DEBUG_TEXT => debug_text(goal, host),
-        EE_UNITS_GOAL_LOCATION | EE_UNITS_GOAL_DESTINATION => {
-            let target = target(goal);
-            if target != 0 {
-                let p = host.unit_position(target);
-                io.f[..3].copy_from_slice(&p);
-            }
-            if op == EE_UNITS_GOAL_DESTINATION {
-                host.tell_group(a, [io.f[0], io.f[1], io.f[2]]);
-            }
-        }
-        EE_UNITS_GOAL_START_ACTION => return ACTION_GET_NEXT_PATROL_POINT,
-        EE_UNITS_GOAL_STEP => step(goal, a, host),
-        EE_UNITS_GOAL_START => start(goal, a, host),
-        EE_UNITS_GOAL_SAVE => return i64::from(save(goal, host)),
-        EE_UNITS_GOAL_LOAD => return i64::from(load(goal, host)),
-        EE_UNITS_GOAL_REPAIR => return i64::from(repair(goal, host)),
-        EE_UNITS_GOAL_EVALUATE => return i64::from(base_condition(b as i64)),
-        EE_UNITS_GOAL_PATROL_TARGET => return target(goal) as i64,
-        EE_UNITS_GOAL_PATROL_GROUP => return self::group(goal) as i64,
+        GoalAction::PatrolNewEmpty => create_empty(goal, host),
+        GoalAction::NewPatrol => create(goal, a, b, host),
+        GoalAction::Destroy => destroy(goal, host),
+        GoalAction::PatrolSetGroup => set_group(goal, a, host),
+        GoalAction::Checksum => return checksum(goal, host),
+        GoalAction::Dump => dump(goal, host),
+        GoalAction::DebugLine => debug_line(goal, host),
+        GoalAction::DebugText => debug_text(goal, host),
+        GoalAction::StartAction => return ACTION_GET_NEXT_PATROL_POINT,
+        GoalAction::Step => step(goal, a, host),
+        GoalAction::Start => start(goal, a, host),
+        GoalAction::Save => return i64::from(save(goal, host)),
+        GoalAction::Load => return i64::from(load(goal, host)),
+        GoalAction::Repair => return i64::from(repair(goal, host)),
+        GoalAction::Evaluate => return i64::from(base_condition(b as i64)),
         _ => {}
     }
     0
@@ -453,6 +550,19 @@ mod tests {
         fn append_class_name(&mut self, _u: u64) {}
     }
 
+    #[test]
+    fn the_empty_patrol_and_its_goal_share_the_same_world() {
+        let mut world = crate::World::new();
+        let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        NewPatrol(goal).attach(&mut world);
+        let Some(GoalKind::Patrol(state)) = world.goals().kind_state(goal) else { panic!("patrol state") };
+        let route = world.patrol_groups().get_raw(state.group.object()).unwrap();
+        assert!(route.points().is_empty());
+        assert!(state.forward);
+        assert_eq!(state.target_handle(), 0);
+        assert_eq!(world.patrol_groups().len(), 1);
+    }
+
     impl PatrolHost for World {
         fn new_group(&mut self) -> u64 {
             self.log.push("new group".into());
@@ -511,6 +621,24 @@ mod tests {
     }
 
     #[test]
+    fn order_uses_current_point_then_last_live_route_point() {
+        let mut w = crate::World::new();
+        let route = crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![11, 22, 33]);
+        let group = w.patrol_groups_mut().alloc(route).to_raw();
+        let goal = w.goals_mut().alloc(9, false, 0).to_raw();
+        let mut p = Patrol { group: Held::Object(group), target: Held::Object(11), forward: false };
+        w.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
+        assert_eq!(order_point(&w, goal), 11);
+        p.target = Held::None;
+        w.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
+        assert_eq!(order_point(&w, goal), 33);
+        w.patrol_groups_mut().remove_raw(group);
+        assert_eq!(order_point(&w, goal), 0);
+        assert!(matches!(w.goals_mut().take_kind_state(goal),Some(GoalKind::Patrol(old)) if old==p));
+        assert_eq!(order_point(&w, goal), 0);
+    }
+
+    #[test]
     fn the_patrol_walks_and_turns_back() {
         let goal = 0x7a7e_0001u64;
         let mut w = world();
@@ -555,8 +683,8 @@ mod tests {
         let goal = 0x7a7e_0006u64;
         let mut w = world();
         let mut io = EeUnitsGoalIo::default();
-        body(EE_UNITS_GOAL_NEW_PATROL, goal, G, 0x102, &mut io, &mut w);
-        body(EE_UNITS_GOAL_DUMP, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::NewPatrol, goal, G, 0x102, &mut io, &mut w);
+        body(GoalAction::Dump, goal, 0, 0, &mut io, &mut w);
         assert_eq!(
             w.text,
             "OUT OF SYNCH DUMP:  EEUGPatrol - Patrol Group ID is 7\n\
@@ -564,17 +692,17 @@ mod tests {
              OUT OF SYNCH DUMP:  EEUGPatrol - Going Forward Flag is 1\n"
         );
         w.text.clear();
-        body(EE_UNITS_GOAL_DEBUG_LINE, goal, 0, 0, &mut io, &mut w);
-        body(EE_UNITS_GOAL_DEBUG_TEXT, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugLine, goal, 0, 0, &mut io, &mut w);
+        body(GoalAction::DebugText, goal, 0, 0, &mut io, &mut w);
         assert_eq!(w.text, "pat 3:Patrol\nPatrol Points: 3Patrol Points: ( {0,0} {10,0} {20,0}  )\n");
-        assert_eq!(body(EE_UNITS_GOAL_START_ACTION, goal, 0, 0, &mut io, &mut w), 8020);
-        assert_eq!(body(EE_UNITS_GOAL_EVALUATE, goal, 0x900, 9014, &mut io, &mut w), 1);
-        assert_eq!(body(EE_UNITS_GOAL_EVALUATE, goal, 0x900, 2003, &mut io, &mut w), 0);
-        body(EE_UNITS_GOAL_DESTINATION, goal, 0x900, 0, &mut io, &mut w);
+        assert_eq!(body(GoalAction::StartAction, goal, 0, 0, &mut io, &mut w), 8020);
+        assert_eq!(body(GoalAction::Evaluate, goal, 0x900, 9014, &mut io, &mut w), 1);
+        assert_eq!(body(GoalAction::Evaluate, goal, 0x900, 2003, &mut io, &mut w), 0);
+        body(GoalAction::Destination, goal, 0x900, 0, &mut io, &mut w);
         assert_eq!(io.f[..3], [10.0, 0.0, 0.0]);
         assert_eq!(w.log.last().unwrap(), "tell 900 [10.0, 0.0, 0.0]");
         // the copy starts at the point before the current one, in the same group
-        let copy = body(EE_UNITS_GOAL_CLONE, goal, 0, 1, &mut io, &mut w) as u64;
+        let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w) as u64;
         assert_eq!((group(copy), target(copy)), (G, 0x101));
         // no group: no text past the count
         let empty = 0x7a7e_0007u64;

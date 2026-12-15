@@ -71,7 +71,7 @@ pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::pm::with_manager;
+    use crate::astar::pm::with_path_host;
     use crate::astar::pm_capture::{capture_close, capture_open, capture_word};
 
     /// `EEPathCaptureUnitID`: the unit's id, 0xffffffff for none.
@@ -109,11 +109,8 @@ mod game {
         }
         let mut path: Vec<EePoint> = Vec::new();
         let mut seen: Vec<EePoint> = Vec::new();
-        // the bounded machine's path operation fills the lists (path_search.rs)
-        let path_handle = core::ptr::from_mut(&mut path) as usize as u64;
-        let seen_handle = if visited { core::ptr::from_mut(&mut seen) as usize as u64 } else { 0 };
         let window = [b.bottom, b.left, b.right, b.top];
-        with_manager(|_, host| {
+        with_path_host(|host| {
             crate::astar::pm_bounded::find_path(
                 host,
                 unit,
@@ -121,11 +118,11 @@ mod game {
                 from,
                 to,
                 window,
-                path_handle,
+                &mut path,
                 i64::from(kind),
                 i64::from(revs),
                 modifier,
-                seen_handle,
+                visited.then_some(&mut seen),
             )
         });
         if capture {
@@ -176,7 +173,7 @@ mod game {
             // SAFETY: the caller's contract
             put(&bounded_inputs(unit_id(unit), kind, from, to, margin));
         }
-        let (reached, path) = with_manager(|_, host| {
+        let (reached, path) = with_path_host(|host| {
             crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin)
         })
         .unwrap_or_default();

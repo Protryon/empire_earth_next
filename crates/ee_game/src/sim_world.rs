@@ -1,89 +1,481 @@
-//! Game-side ownership of the simulation [`ee_sim::World`] (Phase 3 object model).
+//! Game-side ownership of the simulation [`ee_sim::World`] via [`WorldCell`].
 //!
-//! `ee_game` owns the single [`World`] instance and passes `&mut World` into simulation ticks and command entry points
-//! (and `&World` to read-only observers such as render, HUD and editor).
-//!
-//! Transitional C-style callbacks in `ee_game` and `ee_sim` (registered via `ee_sim::world::game_hooks`) reach the
-//! same single [`World`] through [`with_world`] (shared read) and [`with_world_mut`] (exclusive write). Neither lock
-//! is held across opaque host callbacks, so same-thread re-entry cannot deadlock and never synthesizes a temporary
-//! `World::new()`.
+//! `ee_game` owns the single [`WorldCell`], unifying the former `gWorld.mLock` read-write thread lock
+//! and `sim_world`'s world mutex into one synchronized cell. Threads acquire a shared read guard
+//! ([`read_lock`] / [`read_unlock`]) or exclusive write guard ([`write_lock`] / [`write_unlock`])
+//! around their frame, UI, preload, or physics-tick scope; transitional hooks ([`with_world`] and
+//! [`with_world_mut`]) assert in debug builds that the calling thread holds a [`WorldCell`] guard while
+//! [`WorldAccess`] rejects nested leaf borrows. The inner mutex serializes transitional leaf mutations
+//! made under shared UI/session read scopes.
 
 use std::cell::Cell;
 use std::panic::Location;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
 
+use ee_sim::world::game_hooks::WorldAccess;
 use ee_sim::World;
 
-struct SimWorldOwner {
-    world: Mutex<World>,
+/// Reentry reaches the owner's borrow check instead of blocking on a mutex
+/// already held by the same thread. Other threads still wait for the callback.
+type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
+
+fn owned_world() -> WorldStore {
+    let mut world = World::new();
+    // The cache may contain assets loaded before the game hooks were registered.
+    // Bind this session to its existing slots before the first shared borrow.
+    std::sync::Arc::get_mut(&mut world.shared).expect("new world's shared records").models =
+        ee_render::model_cache::cache().model_reader();
+    WorldStore::new(WorldAccess::new(world))
 }
 
-static WORLD: OnceLock<SimWorldOwner> = OnceLock::new();
+#[derive(Default)]
+struct GateState {
+    readers: u32,
+    writer_active: bool,
+    writers_waiting: u32,
+}
+
+/// Cross-platform read-write gate matching `EeTsLock`'s reader-batch join semantics across Linux,
+/// Windows, and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
+/// readers to join an *already-active* reader batch (`readers > 0`) so Graphics Pass 0
+/// (`LOCK_UI -> WorldCell::read_lock`) and `UpdateInterface` (`WorldCell::read_lock -> LOCK_UI`)
+/// cannot deadlock behind a queued Physics writer on Windows `SRWLOCK`.
+struct RwGate {
+    state: Mutex<GateState>,
+    cvar: Condvar,
+}
+
+impl RwGate {
+    fn new() -> Self {
+        Self { state: Mutex::new(GateState::default()), cvar: Condvar::new() }
+    }
+
+    fn enter_read(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.readers += 1;
+    }
+
+    fn try_enter_read(&self) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
+            return false;
+        }
+        st.readers += 1;
+        true
+    }
+
+    fn leave_read(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(st.readers > 0, "RwGate::leave_read with zero active readers");
+        st.readers -= 1;
+        if st.readers == 0 {
+            self.cvar.notify_all();
+        }
+    }
+
+    fn enter_write(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.writers_waiting += 1;
+        while st.writer_active || st.readers > 0 {
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.writers_waiting -= 1;
+        st.writer_active = true;
+    }
+
+    fn leave_write(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(st.writer_active, "RwGate::leave_write with no active writer");
+        st.writer_active = false;
+        self.cvar.notify_all();
+    }
+}
+
+/// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
+pub struct WorldCell {
+    gate: RwGate,
+    #[cfg(not(test))]
+    world: WorldStore,
+    #[cfg(not(test))]
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    lock_ready: AtomicBool,
+    enforce_guard: AtomicBool,
+    #[cfg(not(test))]
+    has_teams: AtomicBool,
+}
+
+impl WorldCell {
+    fn new() -> Self {
+        #[cfg(not(test))]
+        let world = owned_world();
+        #[cfg(not(test))]
+        let shared = world.lock().shared();
+        Self {
+            gate: RwGate::new(),
+            #[cfg(not(test))]
+            shared,
+            #[cfg(not(test))]
+            world,
+            lock_ready: AtomicBool::new(false),
+            enforce_guard: AtomicBool::new(false),
+            #[cfg(not(test))]
+            has_teams: AtomicBool::new(false),
+        }
+    }
+}
+
+static WORLD: OnceLock<WorldCell> = OnceLock::new();
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+struct LockCounts {
+    reads: u32,
+    writing: bool,
+}
 
 thread_local! {
-    static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
+    static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
+    static COUNTS: Cell<LockCounts> = const { Cell::new(LockCounts { reads: 0, writing: false }) };
+    #[cfg(test)]
+    static TEST_ENFORCE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-struct HeldGuard;
+pub(crate) fn cell() -> &'static WorldCell {
+    WORLD.get_or_init(WorldCell::new)
+}
 
-impl HeldGuard {
-    fn enter(caller: &'static Location<'static>) -> Self {
-        if let Some(prev) = HELD.with(Cell::get) {
-            panic!("nested World access on same thread: inner at {caller}, outer already held at {prev}");
+/// Records that remain available during drawing and reentrant teardown.
+pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+    #[cfg(not(test))]
+    {
+        std::sync::Arc::clone(&cell().shared)
+    }
+    #[cfg(test)]
+    {
+        ee_sim::world::game_hooks::shared()
+    }
+}
+
+/// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
+pub fn mark_lock_ready(ready: bool) {
+    cell().lock_ready.store(ready, Ordering::Release);
+}
+
+/// Returns whether `gWorld`'s lock lifecycle has been initialized.
+pub fn is_lock_ready() -> bool {
+    cell().lock_ready.load(Ordering::Acquire)
+}
+
+/// Enables or disables debug-build enforcement that every [`with_world`] / [`with_world_mut`] hook
+/// runs on a thread already holding a [`WorldCell`] read or write guard.
+pub fn set_enforce_guard(enforce: bool) {
+    cell().enforce_guard.store(enforce, Ordering::Release);
+}
+
+fn guard_enforced(owner: &WorldCell) -> bool {
+    #[cfg(test)]
+    if let Some(override_val) = TEST_ENFORCE_OVERRIDE.with(Cell::get) {
+        return override_val;
+    }
+    owner.enforce_guard.load(Ordering::Acquire)
+}
+
+/// Acquires a shared read guard on [`WorldCell`] for the calling thread.
+///
+/// Re-entrant on threads that already hold a read guard or a write guard (incrementing the
+/// per-thread read count without re-entering [`RwGate`], avoiding writer-starvation and
+/// read-under-write deadlocks).
+pub fn read_lock() {
+    let c = COUNTS.with(Cell::get);
+    if !c.writing && c.reads == 0 {
+        cell().gate.enter_read();
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
+    } else {
+        COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads + 1, writing: c.writing }));
+    }
+}
+
+/// Attempts to acquire a shared read guard on [`WorldCell`] without blocking.
+///
+/// Returns `true` (with one read guard acquired that must be paired with [`read_unlock`]) if no
+/// writer is active or waiting on a fresh reader batch; returns `false` without blocking otherwise.
+pub fn try_read_lock() -> bool {
+    let c = COUNTS.with(Cell::get);
+    if !c.writing && c.reads == 0 {
+        if !cell().gate.try_enter_read() {
+            return false;
         }
-        HELD.with(|c| c.set(Some(caller)));
-        Self
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
+        true
+    } else {
+        COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads + 1, writing: c.writing }));
+        true
     }
 }
 
-impl Drop for HeldGuard {
+/// Returns whether [`World`] currently has at least one team (`!World::teams.is_empty()`),
+/// mirrored atomically on every mutable [`WorldCell`] borrow so `sv_send_thread` never blocks on
+/// [`WorldCell`] while holding `send_ct_lock`.
+#[cfg(not(test))]
+pub fn has_teams() -> bool {
+    cell().has_teams.load(Ordering::Acquire)
+}
+
+/// Test-build [`has_teams`] reading the thread-local fallback [`World`].
+#[cfg(test)]
+pub fn has_teams() -> bool {
+    with_world(World::has_teams)
+}
+
+/// Releases one shared read guard on [`WorldCell`] for the calling thread.
+pub fn read_unlock() {
+    let c = COUNTS.with(Cell::get);
+    assert!(c.reads > 0, "WorldCell::read_unlock called without matching read_lock");
+    if c.writing || c.reads > 1 {
+        COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads - 1, writing: c.writing }));
+    } else {
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: false }));
+        cell().gate.leave_read();
+    }
+}
+
+/// Acquires an exclusive write guard on [`WorldCell`] for the calling thread.
+pub fn write_lock() {
+    let c = COUNTS.with(Cell::get);
+    assert!(!c.writing, "attempted recursive WorldCell::write_lock on same thread");
+    assert!(c.reads == 0, "attempted WorldCell::write_lock while holding WorldCell::read_lock on same thread");
+    cell().gate.enter_write();
+    COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
+}
+
+/// Releases the exclusive write guard on [`WorldCell`] for the calling thread.
+pub fn write_unlock() {
+    let c = COUNTS.with(Cell::get);
+    assert!(c.writing, "WorldCell::write_unlock called without matching write_lock");
+    assert!(c.reads == 0, "WorldCell::write_unlock called while nested read_lock is still held");
+    COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: false }));
+    cell().gate.leave_write();
+}
+
+/// Returns `(read_depth, write_depth)` held on [`WorldCell`] by the calling thread.
+pub fn held_depths() -> (i32, i32) {
+    let c = COUNTS.with(Cell::get);
+    (c.reads as i32, i32::from(c.writing))
+}
+
+/// Returns whether the calling thread currently holds a read or write guard on [`WorldCell`].
+pub fn is_locked_on_current_thread() -> bool {
+    let c = COUNTS.with(Cell::get);
+    c.writing || c.reads > 0
+}
+
+/// Thread-bound access to the published game records. The token and all views
+/// borrowed from it expire before the corresponding lock can be released.
+pub(crate) struct WorldScope {
+    token: ee_sim::world::WorldRead,
+    _guard: Option<AccessMode>,
+}
+
+enum AccessMode {
+    Reader,
+    Writer,
+}
+
+impl Drop for AccessMode {
     fn drop(&mut self) {
-        HELD.with(|c| c.set(None));
+        match self {
+            Self::Reader => read_unlock(),
+            Self::Writer => write_unlock(),
+        }
     }
 }
 
-fn owner() -> &'static SimWorldOwner {
-    WORLD.get_or_init(|| SimWorldOwner { world: Mutex::new(World::new()) })
+impl WorldScope {
+    pub(crate) fn read() -> Self {
+        Self::read_if(is_lock_ready())
+    }
+
+    fn read_if(ready: bool) -> Self {
+        let guard = ready.then(|| {
+            read_lock();
+            AccessMode::Reader
+        });
+        Self::new(guard)
+    }
+
+    pub(crate) fn write() -> Self {
+        Self::write_if(is_lock_ready())
+    }
+
+    fn write_if(ready: bool) -> Self {
+        let guard = ready.then(|| {
+            write_lock();
+            AccessMode::Writer
+        });
+        Self::new(guard)
+    }
+
+    /// Borrow published records during a synchronous physics callback.
+    /// The caller already owns the simulation thread or a game lock.
+    /// In particular StopAndReset updates timing before the writer enters
+    /// the gate, while the UI may be waiting for that acknowledgement.
+    /// Never reacquire the gate here. Arena accesses still require their
+    /// normal guards and this scope cannot escape the callback.
+    #[track_caller]
+    pub(crate) fn with_current<R>(body: impl FnOnce(&Self) -> R) -> R {
+        debug_assert!(!in_render_draw_pass(), "unlocked draw callback entered the world");
+        body(&Self::new(None))
+    }
+
+    fn new(guard: Option<AccessMode>) -> Self {
+        Self { token: ee_sim::world::WorldRead::begin(), _guard: guard }
+    }
+
+    pub(crate) fn token(&self) -> &ee_sim::world::WorldRead {
+        &self.token
+    }
+
+    pub(crate) fn view(&self) -> Option<ee_sim::world::WorldView<'_>> {
+        self.token().view()
+    }
 }
 
-/// Runs `f` with shared read access to the game's [`World`], tracking `caller` for nesting checks.
-pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
-    let _held = HeldGuard::enter(caller);
-    let guard = owner().world.lock().unwrap_or_else(|e| e.into_inner());
-    f(&guard)
+/// RAII guard marking Graphics Passes 1–3 (`scene_starting`, `render_scene`, `frame_done`), during
+/// which the graphics thread holds no [`World`] lock and must never read [`World`].
+pub struct RenderDrawPassGuard {
+    prev: bool,
 }
 
-/// Runs `f` with exclusive mutable access to the game's [`World`], tracking `caller` for nesting checks.
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-    let _held = HeldGuard::enter(caller);
-    let mut guard = owner().world.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+impl Drop for RenderDrawPassGuard {
+    fn drop(&mut self) {
+        let prev = self.prev;
+        IN_RENDER_DRAW_PASS.with(|c| c.set(prev));
+    }
+}
+
+/// Marks the current thread as executing Graphics Passes 1–3 until the returned guard drops.
+pub fn enter_render_draw_pass() -> RenderDrawPassGuard {
+    let prev = IN_RENDER_DRAW_PASS.with(|c| {
+        let old = c.get();
+        c.set(true);
+        old
+    });
+    RenderDrawPassGuard { prev }
+}
+
+fn in_render_draw_pass() -> bool {
+    IN_RENDER_DRAW_PASS.with(Cell::get)
+}
+
+impl WorldCell {
+    fn check_access(&self, caller: &'static Location<'static>) {
+        debug_assert!(
+            !in_render_draw_pass(),
+            "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+        );
+        debug_assert!(
+            !guard_enforced(self) || is_locked_on_current_thread(),
+            "entered World hook without holding WorldCell read or write guard at {caller}"
+        );
+    }
+
+    fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+        self.check_access(caller);
+        #[cfg(not(test))]
+        {
+            self.world.lock().read(caller, f)
+        }
+        #[cfg(test)]
+        {
+            ee_sim::world::game_hooks::with_world_at(caller, f)
+        }
+    }
+
+    fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+        self.check_access(caller);
+        #[cfg(not(test))]
+        {
+            self.world.lock().write(caller, |world| {
+                let out = f(world);
+                self.has_teams.store(world.has_teams(), Ordering::Release);
+                out
+            })
+        }
+        #[cfg(test)]
+        {
+            ee_sim::world::game_hooks::with_world_mut_at(caller, f)
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl ee_sim::world::game_hooks::GameWorld for WorldCell {
+    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
+        self.inspect(caller, f);
+    }
+    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut World)) {
+        self.update(caller, f);
+    }
+    fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        std::sync::Arc::clone(&self.shared)
+    }
+    fn recording(&self) -> std::sync::Arc<ee_sim::app::capture::Recording> {
+        self.world.lock().recording()
+    }
 }
 
 /// Runs `f` with shared read access to the game's [`World`].
 #[track_caller]
 pub fn with_world<R>(f: impl FnOnce(&World) -> R) -> R {
-    with_world_at(Location::caller(), f)
+    cell().inspect(Location::caller(), f)
 }
 
 /// Runs `f` with exclusive mutable access to the game's [`World`].
 #[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
-    with_world_mut_at(Location::caller(), f)
-}
-
-/// Resets the game's [`World`] state between games.
-pub fn reset_world() {
-    with_world_mut(World::clear);
+    cell().update(Location::caller(), f)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn scoped_access_releases_only_its_own_locks_on_unwind() {
+        let _inactive = WorldScope::write_if(false);
+        assert_eq!(held_depths(), (0, 0));
+        let result = std::panic::catch_unwind(|| {
+            let _outer = WorldScope::write_if(true);
+            let _reader = WorldScope::read_if(true);
+            assert_eq!(held_depths(), (1, 1));
+            panic!("leave the scope early");
+        });
+        assert!(result.is_err());
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    struct ScopedEnforce(Option<bool>);
+    impl ScopedEnforce {
+        fn enable() -> Self {
+            let prev = TEST_ENFORCE_OVERRIDE.with(|c| c.replace(Some(true)));
+            Self(prev)
+        }
+    }
+    impl Drop for ScopedEnforce {
+        fn drop(&mut self) {
+            let prev = self.0;
+            TEST_ENFORCE_OVERRIDE.with(|c| c.set(prev));
+        }
+    }
 
     #[test]
     fn world_persists_wp_d_arenas_and_resets() {
-        reset_world();
+        let _w = WorldScope::write_if(true);
+        with_world_mut(World::clear);
         let (goal_id, group_id) = with_world_mut(|w| {
             let gid = w.goals_mut().alloc(6, true, 500);
             let grid = w.groups_mut().alloc(ee_sim::world::Group { units: vec![42, 99], ..Default::default() });
@@ -93,11 +485,249 @@ mod tests {
             assert_eq!(w.goal_kind(goal_id), Some(6));
             assert_eq!(w.group_len(group_id), Some(2));
         });
-        reset_world();
+        with_world_mut(World::clear);
         with_world(|w| {
             assert!(w.goals().is_empty());
             assert!(w.groups().is_empty());
             assert!(w.patrol_groups().is_empty());
         });
+    }
+
+    #[test]
+    fn world_cell_tracks_recursive_reads_and_reads_under_write() {
+        assert_eq!(held_depths(), (0, 0));
+        assert!(!is_locked_on_current_thread());
+        {
+            let _r1 = WorldScope::read_if(true);
+            assert_eq!(held_depths(), (1, 0));
+            assert!(is_locked_on_current_thread());
+            {
+                let _r2 = WorldScope::read_if(true);
+                assert_eq!(held_depths(), (2, 0));
+                let _enforced = ScopedEnforce::enable();
+                with_world(|w| {
+                    let _ = w.goals().len();
+                });
+            }
+            assert_eq!(held_depths(), (1, 0));
+        }
+        assert_eq!(held_depths(), (0, 0));
+
+        {
+            let _w = WorldScope::write_if(true);
+            assert_eq!(held_depths(), (0, 1));
+            {
+                let _r = WorldScope::read_if(true);
+                assert_eq!(held_depths(), (1, 1));
+                let _enforced = ScopedEnforce::enable();
+                with_world(|w| {
+                    let _ = w.goals().len();
+                });
+                with_world_mut(|w| {
+                    let _ = w.goals_mut().len();
+                });
+            }
+            assert_eq!(held_depths(), (0, 1));
+        }
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn physics_callback_borrows_the_outer_writer_even_when_it_unwinds() {
+        let outer = WorldScope::write_if(true);
+        let _enforced = ScopedEnforce::enable();
+        let result = std::panic::catch_unwind(|| {
+            WorldScope::with_current(|scope| {
+                let _ = scope.token();
+                assert_eq!(held_depths(), (0, 1));
+                panic!("abort the callback");
+            })
+        });
+        assert_eq!(result.unwrap_err().downcast_ref::<&str>().copied(), Some("abort the callback"));
+        assert_eq!(held_depths(), (0, 1));
+        drop(outer);
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn physics_timing_does_not_take_the_gate_while_processing_stop() {
+        assert_eq!(held_depths(), (0, 0));
+        WorldScope::with_current(|_| assert_eq!(held_depths(), (0, 0)));
+        assert_eq!(held_depths(), (0, 0));
+    }
+
+    #[test]
+    fn world_cell_allows_concurrent_readers_across_threads() {
+        let barrier = Arc::new(Barrier::new(2));
+        let b2 = Arc::clone(&barrier);
+        let handle = std::thread::spawn(move || {
+            let _r = WorldScope::read_if(true);
+            b2.wait();
+            with_world(|w| w.goals().len())
+        });
+        let _r = WorldScope::read_if(true);
+        barrier.wait();
+        let _ = with_world(|w| w.goals().len());
+        let _ = handle.join().expect("reader thread panicked");
+    }
+
+    #[test]
+    fn with_world_mut_under_read_guard_succeeds_during_wave1_transition() {
+        let _r = WorldScope::read_if(true);
+        let _enforced = ScopedEnforce::enable();
+        with_world_mut(|w| {
+            let _ = w.goals_mut().len();
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "attempted WorldCell::write_lock while holding WorldCell::read_lock")]
+    fn write_lock_under_read_lock_panics() {
+        let _r = WorldScope::read_if(true);
+        write_lock();
+    }
+
+    #[test]
+    #[should_panic(expected = "attempted recursive WorldCell::write_lock")]
+    fn recursive_write_lock_panics() {
+        let _w = WorldScope::write_if(true);
+        write_lock();
+    }
+
+    #[test]
+    fn a_world_rejects_nested_reads_and_writes_and_recovers_after_unwind() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        let world = owned_world();
+        let outer = Location::caller();
+        let inner = Location::caller();
+        for write in [false, true] {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                world.lock().read(outer, |_| {
+                    if write {
+                        world.lock().write(inner, |_| ());
+                    } else {
+                        world.lock().read(inner, |_| ());
+                    }
+                });
+            }));
+            let panic = result.unwrap_err().downcast::<String>().unwrap();
+            assert!(panic.contains(&format!("inner at {inner}, outer already held at {outer}")));
+            world.lock().write(outer, World::clear);
+        }
+    }
+
+    #[test]
+    fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
+        let first = owned_world();
+        let second = owned_world();
+        let caller = Location::caller();
+        first.lock().write(caller, |_| {
+            second.lock().read(caller, |_| ());
+            std::thread::scope(|scope| {
+                scope.spawn(|| assert!(first.try_lock().is_none()));
+            });
+        });
+        assert!(first.try_lock().is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "nested World access on same thread")]
+    fn nested_with_world_panics() {
+        let _r = WorldScope::read_if(true);
+        with_world(|_| {
+            with_world(|_| {});
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "entered World hook without holding WorldCell read or write guard")]
+    fn unguarded_with_world_panics_when_enforced() {
+        let _enforced = ScopedEnforce::enable();
+        with_world(|_| {});
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "entered World hook without holding WorldCell read or write guard")]
+    fn unguarded_with_world_mut_panics_when_enforced() {
+        let _enforced = ScopedEnforce::enable();
+        with_world_mut(|_| {});
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "Graphics Passes 1-3 (unlocked draw) entered World")]
+    fn render_draw_pass_entering_world_panics() {
+        let _r = WorldScope::read_if(true);
+        let _draw = enter_render_draw_pass();
+        with_world(|_| {});
+    }
+
+    #[test]
+    fn reader_joins_active_batch_while_writer_waits_without_deadlock() {
+        use std::sync::{Arc, Barrier};
+        let gate = Arc::new(RwGate::new());
+        let r1_held = Arc::new(Barrier::new(2));
+        let release_r1 = Arc::new(Barrier::new(2));
+        let w_done = Arc::new(AtomicBool::new(false));
+
+        let g1 = Arc::clone(&gate);
+        let b1 = Arc::clone(&r1_held);
+        let br1 = Arc::clone(&release_r1);
+        let t_r1 = std::thread::spawn(move || {
+            g1.enter_read();
+            b1.wait();
+            br1.wait();
+            g1.leave_read();
+        });
+        r1_held.wait();
+
+        let gw = Arc::clone(&gate);
+        let wd = Arc::clone(&w_done);
+        let t_w = std::thread::spawn(move || {
+            gw.enter_write();
+            wd.store(true, Ordering::Release);
+            gw.leave_write();
+        });
+        while gate.state.lock().unwrap().writers_waiting == 0 {
+            std::thread::yield_now();
+        }
+
+        // Second reader joins active reader batch (`readers == 1`) even while writer is queued.
+        let gr2 = Arc::clone(&gate);
+        let t_r2 = std::thread::spawn(move || {
+            gr2.enter_read();
+            gr2.leave_read();
+        });
+        t_r2.join().expect("second reader must join active batch without deadlocking behind waiting writer");
+        assert!(!w_done.load(Ordering::Acquire));
+
+        release_r1.wait();
+        t_r1.join().unwrap();
+        t_w.join().unwrap();
+        assert!(w_done.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn try_read_lock_returns_false_without_blocking_when_writer_holds_gate() {
+        let gate = Arc::new(RwGate::new());
+        gate.enter_write();
+        assert!(!gate.try_enter_read());
+        gate.leave_write();
+        assert!(gate.try_enter_read());
+        gate.leave_read();
+    }
+
+    #[test]
+    fn has_teams_tracks_world_team_state() {
+        let _w = WorldScope::write_if(true);
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+        assert!(!has_teams());
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Append(vec![vec![1]]));
+        assert!(has_teams());
+        ee_sim::app::teams_ffi::change(ee_sim::app::teams_ffi::TeamChange::Clear);
+        assert!(!has_teams());
     }
 }

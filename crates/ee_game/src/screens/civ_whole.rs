@@ -11,8 +11,7 @@
 //! every upgrade has a key, else the legacy binary form ([`legacy_file`]); `EELoadCivilization`, the AI's and the
 //! campaign's `EEApplyCivilizationFile` stays C++ (the simulation's; the server's upgrade request is gamecpp message.rs').
 
-use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::screens::civ_edit::Editable;
 use crate::screens::civ_list;
@@ -61,7 +60,7 @@ pub const EE_SCREENS_CBW_FORM_ID: u32 = 19;
 /// (a form, b control index, c mode) the control's display mode (by index).
 pub const EE_SCREENS_CBW_DISPLAY_INDEX: u32 = 20;
 
-// the upgrade list box's (p the `EECBUIListBox*`; the base classes' members, not its overrides)
+// The upgrade list operations use the control id as the list handle.
 /// -> `GetNumLines()`.
 pub const EE_SCREENS_CBW_L_COUNT: u32 = 30;
 /// (a line) -> the line.
@@ -90,29 +89,11 @@ pub const EE_SCREENS_CBW_L_DIRTY: u32 = 41;
 pub const EE_SCREENS_CBW_L_FLAG: u32 = 42;
 /// (a flag, b value) the list's flag set.
 pub const EE_SCREENS_CBW_L_SET_FLAG: u32 = 43;
-/// `UIControl::DrawTextA()`, then -> `GetDrawCount()`.
-pub const EE_SCREENS_CBW_L_DRAW_BEGIN: u32 = 44;
-/// (a line) -> the drawn copy's line (`mCopyLineArray`).
-pub const EE_SCREENS_CBW_L_COPY_LINE: u32 = 45;
-/// (a line, b flags [`EE_SCREENS_CBW_DRAW_RIGHT`] | [`EE_SCREENS_CBW_DRAW_BOLD`], c colour, text) the text drawn in
-/// the line's rectangle -> `DrawClippedText`'s result.
-pub const EE_SCREENS_CBW_L_DRAW: u32 = 46;
-/// -> `DrawScrollBarText()`.
-pub const EE_SCREENS_CBW_L_DRAW_END: u32 = 47;
 
-/// The list's flags: upgrade lines only selectable (`mSelectUpgradesOnly`), points shown (`mShowPoints`), lines
-/// sorted (`mSortLines`), the points shown as of the last `CopyData` (`mCopiedShowPoints`).
+/// The list's flags: upgrade lines only selectable, points shown and lines sorted.
 pub const EE_SCREENS_CBW_FLAG_UPGRADES_ONLY: i64 = 0;
 pub const EE_SCREENS_CBW_FLAG_SHOW_POINTS: i64 = 1;
 pub const EE_SCREENS_CBW_FLAG_SORT: i64 = 2;
-pub const EE_SCREENS_CBW_FLAG_COPIED_POINTS: i64 = 3;
-/// A line's text right aligned at the rectangle's top right (else left at its top left); in bold.
-pub const EE_SCREENS_CBW_DRAW_RIGHT: i64 = 1;
-pub const EE_SCREENS_CBW_DRAW_BOLD: i64 = 2;
-/// The colours: the header colour as of the last `CopyData` (`mC148`), black, dark blue (0, 0, 0.39).
-pub const EE_SCREENS_CBW_COLOUR_HEADER: i64 = 0;
-pub const EE_SCREENS_CBW_COLOUR_BLACK: i64 = 1;
-pub const EE_SCREENS_CBW_COLOUR_DARK_BLUE: i64 = 2;
 
 // the game's
 /// (a string id) -> `gResource->GetString`'s result and the text.
@@ -230,15 +211,15 @@ pub(crate) const FORM_NAME: i64 = 15;
 pub(crate) const FORM_SAVE: i64 = 16;
 pub(crate) const FORM_LOAD: i64 = 17;
 pub(crate) const FORM_CHOICE: i64 = 35;
-const CTL_NAME_TITLE: i64 = 0xc4;
-const CTL_POINTS_LEFT_LABEL: i64 = 0xd1;
-const CTL_POINTS_LEFT: i64 = 0xd2;
-const CTL_POINTS_SPENT: i64 = 0xce;
-const CTL_ACCEPT: i64 = 0x1c0;
-const CTL_NEW_NAME: i64 = 0x19a;
-const CTL_SAVE_LIST: i64 = 0x1a4;
-const CTL_LOAD_LIST: i64 = 0x1a9;
-const CTL_SAVE_NAME: i64 = 0x232;
+pub(crate) const CTL_NAME_TITLE: i64 = 0xc4;
+pub(crate) const CTL_POINTS_LEFT_LABEL: i64 = 0xd1;
+pub(crate) const CTL_POINTS_LEFT: i64 = 0xd2;
+pub(crate) const CTL_POINTS_SPENT: i64 = 0xce;
+pub(crate) const CTL_ACCEPT: i64 = 0x1c0;
+pub(crate) const CTL_NEW_NAME: i64 = 0x19a;
+pub(crate) const CTL_SAVE_LIST: i64 = 0x1a4;
+pub(crate) const CTL_LOAD_LIST: i64 = 0x1a9;
+pub(crate) const CTL_SAVE_NAME: i64 = 0x232;
 pub(crate) const LIST_AVAILABLE: i64 = 0xcb;
 pub(crate) const LIST_BOUGHT: i64 = 0xcc;
 const MAIN_BUTTON: i64 = 0;
@@ -344,28 +325,20 @@ fn with_state<R>(f: impl FnOnce(&mut CbState) -> R) -> R {
 
 /// The edited civilization (the original's `gEditableCivilization`): made by the builder's open paths and the
 /// campaign's save, deleted by the builder form's close event, the campaign and the world's reset.
-static EDITABLE: AtomicPtr<Editable> = AtomicPtr::new(core::ptr::null_mut());
+static EDITABLE: Mutex<Option<Arc<Editable>>> = Mutex::new(None);
 
-/// The edited civilization, if any. It lives until [`free_editable`]; nothing in this module frees it while a
-/// reference is held (the close event that frees it runs from the UI thread's queue, never inside these calls).
-pub(crate) fn editable() -> Option<&'static Editable> {
-    let p = EDITABLE.load(Ordering::Acquire);
-    // SAFETY: a Box::into_raw of set_editable, freed only by free_editable (see above)
-    unsafe { p.as_ref() }
+/// Each reader retains the edit it started with even when another callback
+/// closes the form or opens a new edit.
+pub(crate) fn editable() -> Option<Arc<Editable>> {
+    EDITABLE.lock().unwrap().clone()
 }
 
-/// The edited civilization replaced (the original leaked the one before: kept so).
 pub(crate) fn set_editable(e: Editable) {
-    EDITABLE.store(Box::into_raw(Box::new(e)), Ordering::Release);
+    *EDITABLE.lock().unwrap() = Some(Arc::new(e));
 }
 
-/// `delete gEditableCivilization; gEditableCivilization = NULL`.
 pub(crate) fn free_editable() {
-    let p = EDITABLE.swap(core::ptr::null_mut(), Ordering::AcqRel);
-    if !p.is_null() {
-        // SAFETY: made by set_editable
-        drop(unsafe { Box::from_raw(p) });
-    }
+    *EDITABLE.lock().unwrap() = None;
 }
 
 // ---------------------------------------------------------------------------------------------- the files
@@ -796,7 +769,7 @@ pub fn write_civilization<H: CbHost + ?Sized>(h: &mut H, close: bool) {
             r = h.v(EE_SCREENS_CBW_F_OPEN, 0, 1, 0, 0);
             if r == 0 {
                 let e = editable();
-                let name = e.map(|e| e.name()).unwrap_or_default();
+                let name = e.as_ref().map(|e| e.name()).unwrap_or_default();
                 let upgrades = e.map(|e| e.copy_upgrade_ids(h)).unwrap_or_default();
                 let bytes = keyed_text(h, &name, &upgrades).unwrap_or_else(|| legacy_file(&name, &upgrades));
                 r = h.vt(EE_SCREENS_CBW_F_WRITE, 0, 0, 0, &bytes);
@@ -929,7 +902,7 @@ pub fn open_form<H: CbHost + ?Sized>(h: &mut H) -> i32 {
     let name = if found != 0 { campaign } else { e.name() };
     r = set_name(h, &name);
     if r == 0 {
-        show_edit_points(h, e);
+        show_edit_points(h, &e);
         let directory = user_directory(h);
         h.vt(EE_SCREENS_CBW_F_DIRECTORY, 0, 0, 0, &directory);
         set_blinking(h, false);
@@ -996,7 +969,7 @@ pub fn buy_upgrade<H: CbHost + ?Sized>(h: &mut H, upgrade: u32) -> i32 {
     if e.add_upgrade(h, chosen) {
         let r = move_to(h, true, upgrade);
         if r == 0 {
-            show_edit_points(h, e);
+            show_edit_points(h, &e);
         }
         r
     } else {
@@ -1020,7 +993,7 @@ pub fn return_upgrade<H: CbHost + ?Sized>(h: &mut H) -> i32 {
     e.remove_upgrade(h, upgrade);
     let r = move_to(h, false, 0);
     if r == 0 {
-        show_edit_points(h, e);
+        show_edit_points(h, &e);
     }
     r
 }
@@ -1063,7 +1036,7 @@ pub fn ask_accept<H: CbHost + ?Sized>(h: &mut H, form: usize) -> i32 {
 /// campaign's map, else "Custom Civilization" unless a premade one was loaded).
 pub fn accept_changes<H: CbHost + ?Sized>(h: &mut H) {
     let e = editable();
-    let choices = can_change(h) && e.is_some_and(|e| e.has_choices(h));
+    let choices = can_change(h) && e.as_ref().is_some_and(|e| e.has_choices(h));
     if !choices {
         close(h, false);
         return;
@@ -1110,11 +1083,13 @@ fn keep(text: Vec<u8>) {
 }
 
 /// One of the builder's events' ops (`civ_builder.rs`'s `EE_SCREENS_GAME_CB_*` / `EE_SCREENS_OP_CB_SHOW`) on the
-/// event's form and entity; `None` for another op (the screens' host's).
-pub fn event_call<H: CbHost + ?Sized>(h: &mut H, form: usize, entity: usize, op: u32, a: u32) -> Option<u32> {
+/// event's form id. Returns `None` for an unknown op.
+pub fn event_call<H: CbHost + ?Sized>(h: &mut H, form: usize, op: u32, a: u32) -> Option<u32> {
     use crate::screens::civ_builder::*;
-    let _ = entity;
     Some(match op {
+        crate::screens::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION => {
+            h.v(EE_SCREENS_CBW_MULTIPLAYER, 0, 0, 0, 0) as u32
+        }
         EE_SCREENS_GAME_CB_SHOW_NAME_DIALOG => show_name_dialog(h) as u32,
         EE_SCREENS_GAME_CB_TYPED => {
             keep(Vec::new());
@@ -1203,6 +1178,34 @@ pub fn event_put_text<H: CbHost + ?Sized>(h: &mut H, which: u32, text: &[u8]) ->
         EE_SCREENS_TEXT_CB_LOAD => load_civilization(h, text) as u32,
         _ => return None,
     })
+}
+
+/// The builder displays resource strings through a 1024-byte buffer including
+/// its terminator. Keep the byte boundary even for multibyte names.
+pub(super) enum LabelValue<'a> {
+    Percent(f32),
+    FileName(&'a [u8]),
+}
+
+pub(super) fn format_label(format: &[u8], value: LabelValue<'_>) -> Vec<u8> {
+    use super::editor_selt::{c_format, EeScreensSeltArg};
+    let mut bytes = match value {
+        LabelValue::Percent(n) => super::editor_tabsx::c_float_text(format, f64::from(n)),
+        LabelValue::FileName(name) => {
+            let name = name.split(|&b| b == 0).next().unwrap_or_default();
+            c_format(format, &[EeScreensSeltArg::Text(name)])
+        }
+    };
+    bytes.truncate(1023);
+    bytes
+}
+
+#[test]
+fn civilization_labels_preserve_resource_format_and_buffer_bounds() {
+    assert_eq!(format_label(b"%6.2g%%", LabelValue::Percent(12.5)), b"    12%");
+    assert_eq!(format_label(b"%6.2g%%", LabelValue::Percent(100.0)), b" 1e+02%");
+    assert_eq!(format_label(b"('%s') %%", LabelValue::FileName(b"40%\0file")), b"('40%') %");
+    assert_eq!(format_label(b"%s", LabelValue::FileName(&[b'a'; 1025])), vec![b'a'; 1023]);
 }
 
 #[cfg(test)]
