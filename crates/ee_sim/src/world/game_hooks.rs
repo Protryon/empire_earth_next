@@ -154,12 +154,6 @@ pub fn shared() -> Arc<SharedWorld> {
     }
 }
 
-pub fn environment() -> Option<Arc<super::environment::Environment>> {
-    #[cfg(not(any(test, feature = "test-world")))]
-    hooks()?;
-    Some(Arc::clone(&shared().environment))
-}
-
 pub fn area_records() -> Arc<AreaRecords> {
     Arc::clone(&shared().areas)
 }
