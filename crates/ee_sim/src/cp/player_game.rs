@@ -1485,11 +1485,18 @@ pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
 
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
+pub fn ee_cp_pl_load(
+    player: u64,
+    major: u32,
+    minor: u32,
+    file: u64,
+    game: impl crate::tech::nodes::TechGame + 'static,
+) -> i32 {
     let cp = Cp::of(player);
     let r = crate::units::player_save::player_load(
         player,
         crate::units::player_save::SaveFile { file: file as usize, major, minor },
+        game,
     );
     let mut stream = Stream(file as usize);
     let mut c = SaveCtx { cp, file, major, minor };

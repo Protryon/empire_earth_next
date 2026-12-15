@@ -87,7 +87,6 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
     }
     fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<(EventClass, StatsHandle)> {
-        crate::world::game_hooks::tech_host()?;
         MediaTarget { effect, id }.query(player)
     }
     fn make_area_effects(&mut self, complex: u64) {

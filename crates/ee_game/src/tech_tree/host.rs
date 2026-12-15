@@ -130,6 +130,7 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
         .expect("active world game variant")
 }
 
+#[derive(Debug)]
 pub struct Game;
 impl TechGame for Game {
     #[cfg(test)]
