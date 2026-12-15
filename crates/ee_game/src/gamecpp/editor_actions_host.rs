@@ -10,13 +10,6 @@ use ee_base::math::types::GeTransformation;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-}
-
 #[derive(Default)]
 struct SeaxScratch {
     longs: [i32; 4],
@@ -151,15 +144,6 @@ pub(crate) fn seax(
             {
                 let u = sep_unit(iv(0));
                 ee_sim::units::eu_body::game::move_to(u as u64, (-10000, -10000), true);
-            }
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_GHOST_FOR => {
-            #[cfg(not(test))]
-            {
-                let u = sep_unit(iv(0));
-                let Some((pl, ut)) = rec::owner_and_type(u) else { return 0 };
-                sys::ee_units_ghost_create(ut as i64, std::ptr::with_exposed_provenance_mut(pl), fv(0), 1);
             }
             0
         }

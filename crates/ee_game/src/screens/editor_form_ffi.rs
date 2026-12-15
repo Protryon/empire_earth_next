@@ -15,7 +15,7 @@ impl EditorFormHost for Host {
 
     fn preview_placement(&mut self, session: &ee_sim::world::game_hooks::SharedWorld) {
         crate::gamecpp::ghost_preview::preview_at(
-            Some(session),
+            session,
             ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
         );
     }
