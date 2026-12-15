@@ -21,21 +21,16 @@ fn read<R>(unit: Unit, query: impl FnOnce(&crate::world::UnitView<'_>) -> Option
 }
 
 fn projected_room(world: &crate::World, airport: u64, slot: &Slot) -> i32 {
-    let complex = |handle| {
-        world
-            .units()
-            .get_by_handle(handle)
-            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-    };
-    let airport = complex(airport);
+    let airport = world
+        .units()
+        .get_by_handle(airport)
+        .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
     slot.room(
         airport.map_or(0, |a| a.complex.mCargoRoom),
         |plane| {
             airport.is_some_and(|a| a.complex.mCargo.iter().any(|&id| world.units().handle_of_opt(id) == plane as u64))
         },
-        |plane| {
-            complex(plane as u64).and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |class| class.fields.mWeight)
-        },
+        |plane| Live.weight(world, plane),
     )
 }
 
@@ -52,10 +47,24 @@ fn update_clearance(plane: &mut crate::world::Unit, requested: bool) -> bool {
     requested
 }
 
-impl AtcHost for Live {
-    fn weight(&mut self, unit: Unit) -> i32 {
-        read(unit, |u| Some(u.class()?.unit_class().fields.mWeight as i32)).unwrap_or_default()
+impl PlaneRecords for Live {
+    fn weight(&self, world: &crate::World, unit: Unit) -> i32 {
+        world
+            .units()
+            .get_by_handle(unit as u64)
+            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            .and_then(|u| world.class(u.unit.mUnitClass?))
+            .map_or(0, |c| c.fields.mWeight)
     }
+    fn slot_room(&self, world: &crate::World, slot: &Slot) -> i32 {
+        projected_room(world, slot.airport_ptr() as u64, slot)
+    }
+    fn set_clearance(&mut self, units: &mut crate::world::Units, unit: Unit, requested: bool) -> bool {
+        units.get_by_handle_mut(unit as u64).is_some_and(|u| update_clearance(u, requested))
+    }
+}
+
+impl AtcHost for Live {
     fn capacity(&mut self, unit: Unit) -> i32 {
         read(unit, |u| Some(u.class()?.unit_class().fields.mTransportCapacity as i32)).unwrap_or_default()
     }
@@ -83,20 +92,8 @@ impl AtcHost for Live {
             units.release_holder(id).expect("live unit");
         });
     }
-    fn set_clearance(&mut self, unit: Unit, requested: bool) -> bool {
-        rec::with_unit_mut(unit as u64, |u| update_clearance(u, requested)).unwrap_or_default()
-    }
     fn hit_points(&mut self, unit: Unit) -> i32 {
         read(unit, |u| Some(u.hit_points() as i32)).unwrap_or_default()
-    }
-    fn slot_room(&mut self, control: AtcRef, index: usize) -> i32 {
-        let airport = control.with(|a| a.slots[index].airport_ptr());
-        crate::units::player_units::UnitQuery::Unit(airport as u64)
-            .read(|world, airport| {
-                let slot = &world.atcs().get(control.id()).expect("live AtcId").slots[index];
-                projected_room(world, airport, slot)
-            })
-            .unwrap_or_default()
     }
     fn family(&mut self, unit: Unit) -> i64 {
         read(unit, |u| Some(u.class()?.family() as i64)).unwrap_or_default()
@@ -172,8 +169,9 @@ mod tests {
 
     #[test]
     fn an_absent_unit_has_no_weight_or_clearance() {
-        assert_eq!(Live.weight(std::ptr::null_mut()), 0);
-        assert!(!Live.set_clearance(std::ptr::null_mut(), true));
+        let mut world = crate::World::new();
+        assert_eq!(Live.weight(&world, std::ptr::null_mut()), 0);
+        assert!(!Live.set_clearance(world.units_mut(), std::ptr::null_mut(), true));
     }
 
     #[test]
@@ -195,14 +193,16 @@ mod tests {
         let unit = world.units_mut().get_mut(a).unwrap();
         unit.complex.mCargoRoom = 9;
         slot.landing.push_back(Item::new(plane as Unit, 1));
-        assert_eq!(projected_room(&world, airport, &slot), 2);
+        assert_eq!(Live.weight(&world, plane as Unit), 7);
+        assert_eq!(Live.slot_room(&world, &slot), 2);
         world.units_mut().get_mut(a).unwrap().complex.mCargo.push(Some(p));
         assert_eq!(projected_room(&world, airport, &slot), 9);
         slot.takeoff.push_back(Item::new(plane as Unit, 0));
         assert_eq!(projected_room(&world, airport, &slot), 16);
         let unit = world.units_mut().get_mut(p).unwrap();
         unit.unit.mHitPoints = 1;
-        assert!(update_clearance(unit, true));
+        assert!(Live.set_clearance(world.units_mut(), plane as Unit, true));
+        let unit = world.units_mut().get_mut(p).unwrap();
         unit.unit.mHitPoints = 0;
         assert!(!update_clearance(unit, true));
         assert!(unit.complex.mIsClearanceGranted);
