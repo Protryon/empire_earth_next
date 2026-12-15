@@ -159,10 +159,10 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         if unit == 0 {
             continue;
         }
-        let (complex, add) = h.inspect(|groups, records| {
+        let (complex, add) = h.inspect(|world, records| {
             let complex = records.snapshot(unit).complex;
             let c = records.snapshot(complex);
-            let selected = groups.get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
+            let selected = world.groups().get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
             (complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT)
         });
         if add {
