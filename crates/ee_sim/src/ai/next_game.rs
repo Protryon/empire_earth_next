@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::too_many_arguments)]
 
-use super::next_scan::next_matching;
+use super::next_scan::Scan;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 
@@ -280,15 +280,18 @@ fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
 
 /// Visit living complex units in list order. The visitor must only read the
 /// supplied world and local data. Walks that invoke the host run separately.
-fn visit_living(player: &PlayerView<'_>, mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>)) {
-    crate::ai::ai_world(|world| {
-        for u in player.units_in(world) {
-            if hp(&u) > 0 {
-                if let Some(c) = u.complex_unit_in(world) {
-                    visit(world, u, c);
-                }
+fn visit_living(
+    token: &WorldRead,
+    player: &PlayerView<'_>,
+    mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>),
+) {
+    Scan::new(token, player).next_matching(|world, u| {
+        if hp(&u) > 0 {
+            if let Some(c) = u.complex_unit_in(world) {
+                visit(world, u, c);
             }
         }
+        None::<()>
     });
 }
 
@@ -565,7 +568,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
 fn assigned(g: &G<'_>, resource: u64) -> i32 {
     let mut n = 0;
-    visit_living(&g.me, |world, u, c| {
+    visit_living(g.t, &g.me, |world, u, c| {
         if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
             return;
         }
@@ -613,7 +616,7 @@ fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
 /// the size
 fn ready_drops(g: &G<'_>, food: bool) -> Vec<i32> {
     let mut out = Vec::new();
-    visit_living(&g.me, |world, u, complex| {
+    visit_living(g.t, &g.me, |world, u, complex| {
         let Some(c) = u.class_in(world) else { return };
         let t = c.unit_type();
         if t != TYPE_TOWN_CENTER && t != TYPE_CAPITOL && t != TYPE_SETTLEMENT && !(food && t == TYPE_GRANARY) {
@@ -797,8 +800,8 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
     let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
-        let mut cursor = o.first_unit();
-        while let Some((u, k)) = next_matching(&mut cursor, |world, u| {
+        let mut cursor = Scan::new(g.t, &o);
+        while let Some((u, k)) = cursor.next_matching(|world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0
                 || !g.seen(&u.tile_in(world)?)
@@ -868,7 +871,7 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
     let key = g.me.player().computer().and_then(|cp| cp.objects.mUnitsState);
     v.free_soldiers = 0;
     v.free_strength = 0;
-    visit_living(&g.me, |world, u, _| {
+    visit_living(g.t, &g.me, |world, u, _| {
         if !u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) {
             return;
         }
@@ -950,8 +953,8 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
     let mut built: BTreeMap<i32, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
-    let mut cursor = g.me.first_unit();
-    while let Some((u, c, k)) = next_matching(&mut cursor, |world, u| {
+    let mut cursor = Scan::new(g.t, &g.me);
+    while let Some((u, c, k)) = cursor.next_matching(|world, u| {
         if hp(&u) <= 0 {
             return None;
         }
@@ -1039,7 +1042,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         let Some(o) = g.enemy(p) else { continue };
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
-        visit_living(&o, |world, u, _| {
+        visit_living(g.t, &o, |world, u, _| {
             if !u.tile_in(world).is_some_and(|tile| g.seen(&tile)) {
                 return;
             }
@@ -1285,9 +1288,9 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     if town.is_some() {
         let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
         if let Some(gaia) = g.world.player(0) {
-            let mut cursor = gaia.first_unit();
+            let mut cursor = Scan::new(g.t, &gaia);
             while v.hunt < HUNT_MAX {
-                let Some(a) = next_matching(&mut cursor, |world, a| {
+                let Some(a) = cursor.next_matching(|world, a| {
                     if a.class_in(world)?.family() != FAMILY_ANIMAL
                         || a.resource_type() as i32 != RESOURCE_FOOD
                         || a.resource_amount() <= 0
@@ -1490,7 +1493,7 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
         if !is_own && p > 0 && g.is_ally(&o) {
             continue;
         }
-        visit_living(&o, |world, u, c| {
+        visit_living(g.t, &o, |world, u, c| {
             if u.stats().is_none()
                 || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
                 || xy(&u).0 == NO_TILE
