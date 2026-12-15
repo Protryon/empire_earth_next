@@ -272,7 +272,7 @@ mod tests {
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
         let pool = create_init(false, |unit| {
-            assert!(crate::units::rec::unit_id(unit).is_some());
+            assert!(crate::units::rec::with_unit(unit, |_| ()).is_some());
             observed = Some((unit, args));
         });
         assert_eq!(observed, Some((pool, args)));

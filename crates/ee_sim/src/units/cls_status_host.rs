@@ -118,7 +118,7 @@ impl StatusHost for ClsGame {
         crate::units::player_rest::game::CloakChange::Cloaked(on).apply(unit);
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        crate::units::uca_air::opacity_chain(unit, opacity);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(unit);
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {
         ee_units_st_cloak_detection(class, unit);

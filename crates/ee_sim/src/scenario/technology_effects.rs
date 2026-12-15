@@ -145,7 +145,7 @@ mod live {
                 ADD_EPOCH_BOUND,
                 || self.tree(),
                 |tree, start, tech| {
-                    trees::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, tech, 0);
+                    trees::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, tech, None);
                 },
             ) {
                 self.make_available();
@@ -172,7 +172,7 @@ mod live {
             let data = store::data_fields(self.node()).expect("live node data");
             let tree = self.tree();
             allow_wonders(tree, &data);
-            trees::walk_tree(tree, EeTechTreeOp::Research, self.technology(), 0, 0);
+            trees::walk_tree(tree, EeTechTreeOp::Research, self.technology(), 0, None);
         }
 
         fn remove(&self) {
@@ -196,7 +196,7 @@ mod live {
                     100000,
                 );
             }
-            trees::walk_tree(self.tree(), EeTechTreeOp::MakeObsolete, self.technology(), 0, 0);
+            trees::walk_tree(self.tree(), EeTechTreeOp::MakeObsolete, self.technology(), 0, None);
         }
     }
 

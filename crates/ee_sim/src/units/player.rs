@@ -141,10 +141,10 @@ pub trait PlayerHost {
         super::rec::update_node(node, |n| n.mIsAvailable)
     }
     fn set_available(&mut self, tech: i32, on: bool) {
-        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::SetNodeAvailable, tech, i32::from(on), 0);
+        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::SetNodeAvailable, tech, i32::from(on), None);
     }
     fn research(&mut self, tech: i32) {
-        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::Research, tech, 0, 0);
+        tree::walk_tree(self.live().read(PlayerTree), EeTechTreeOp::Research, tech, 0, None);
     }
     fn allow(&mut self, tech: i64, on: bool) {
         let node = self.node(tech as i32);

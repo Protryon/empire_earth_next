@@ -55,10 +55,11 @@ pub(crate) fn release_and_read<R>(
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
     use super::cu_records::{release, Release};
-    match with_unit_id_mut(unit, |units, id| release(units, id, inspect))?? {
+    let (id, released) = with_unit_id_mut(unit, |units, id| (id, release(units, id, inspect)))?;
+    match released? {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Last { complex: true } => {
-            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
+            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, id);
         }
         Release::Last { complex: false } => eu_more::last_dereference(&mut Simple, unit),
     }
@@ -389,7 +390,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
     }
     fn free_node(&mut self, unit: u64) {
-        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_life::free_node(&mut crate::units::cu_body::game::Game::default(), unit, id);
     }
     fn reset_rts(&mut self, unit: u64) {
         eu_more::Lifecycle::rts_reset(&mut Simple, unit);

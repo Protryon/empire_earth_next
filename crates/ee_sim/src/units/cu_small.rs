@@ -9,6 +9,7 @@ use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Field, Link, Query};
 use crate::units::eu_more::{BaseDestruction, Game as UnitLifecycle, UnitRecords};
+#[cfg(test)]
 use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
@@ -20,8 +21,7 @@ pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
-pub fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let Some(id) = rec::unit_id(unit) else { return };
+pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: crate::ids::UnitId) {
     h.free_node(unit);
     h.clear_references(unit);
     destroy_complex(h, &mut UnitLifecycle, id, unit);
@@ -414,16 +414,17 @@ mod tests {
         clear(&mut r, 1);
         assert_eq!(ops(&r), [Trace::ResetComplex, Trace::ResetUnit, Trace::ResetRts, Trace::SetInvalidate]);
         let unit = crate::units::eu_more::allocate_unit(true, true);
-        let id = rec::unit_id(unit).unwrap();
-        rec::with_unit_mut(unit, |u| {
+        let id = rec::with_units_mut(|units| {
+            let id = units.id_of_handle(unit).unwrap();
+            let u = units.get_mut(id).unwrap();
             u.add_contact_head(2);
             u.push_owned_goal_queue(Box::default());
-        })
-        .unwrap();
+            id
+        });
         let mut r = Rec { live: Some(unit), ..Rec::default() };
-        last_dereference(&mut r, unit);
+        last_dereference(&mut r, unit, id);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
-        assert!(rec::unit_id(unit).is_none());
+        assert!(rec::with_unit(unit, |_| ()).is_none());
         assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
     }
 
