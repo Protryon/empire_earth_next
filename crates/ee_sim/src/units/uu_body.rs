@@ -1540,7 +1540,9 @@ pub mod game {
             let goal = host_fwd::calamity_goal(unit);
             let mut target = [0.; 3];
             goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut target, true);
-            let (origin, range) = tech_cases::calamity_origin_range(unit, goal_calls::calamity_type(goal))?;
+            let tech_cases::Caster { origin, class, .. } =
+                tech_cases::Caster::read(unit, goal_calls::calamity_type(goal))?;
+            let range = class.map_or(0, |row| row.range as u32);
             Some(Cast { target, origin, range })
         }
 
