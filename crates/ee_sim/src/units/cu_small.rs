@@ -34,6 +34,11 @@ pub(super) struct ModelPlacement {
 }
 
 impl ModelPlacement {
+    #[cfg(test)]
+    pub(super) fn cleared() -> Self {
+        Self { model: None, collision: CollisionModelId::NULL }
+    }
+
     #[cfg(not(test))]
     pub(super) fn replace(mut model: Option<ModelHandle>, next: Option<ModelHandle>) -> Self {
         let collision = crate::world::game_hooks::shared().models.set_placed_model(&mut model, next);
@@ -70,7 +75,7 @@ fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, id: crate::ids::UnitId, unit:
                 let empty = {
                     let _ = model;
                     _h.clear_model(unit);
-                    ModelPlacement { model: None, collision: CollisionModelId::NULL }
+                    ModelPlacement::cleared()
                 };
                 placement = Some(empty);
             }
@@ -372,7 +377,7 @@ mod tests {
         u.push_owned_goal_queue(Box::default());
         assert!(matches!(detach(units, id, &mut effects, None), Some(Detached::Model(m)) if m == old));
         assert_eq!(units.get(id).unwrap().contacts(), &[7]);
-        let cleared = || Some(ModelPlacement { model: None, collision: CollisionModelId::NULL });
+        let cleared = || Some(ModelPlacement::cleared());
         assert!(matches!(detach(units, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
         let u = units.get(id).unwrap();
         assert!(u.contacts().is_empty());
