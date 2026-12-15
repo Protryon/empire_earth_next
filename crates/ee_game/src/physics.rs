@@ -163,7 +163,7 @@ mod sys {
         ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
     }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
-    pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
+    pub(crate) use ee_sim::units::us_check::game::check_store;
 }
 
 /// The physics' calls, answered in Rust (game core round 27: were EEPhysics.cpp's `ee_physcpp` cases, one C++
@@ -265,7 +265,7 @@ mod sys {
     pub fn physics_set_speed(_: usize, _: f32) {
         panic!("no engine in the tests")
     }
-    pub fn ee_units_us_check(_: u64) -> u64 {
+    pub fn check_store(_: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
     pub fn checksum(_: u64, _: u32) -> i64 {
@@ -331,11 +331,6 @@ fn unit_step(unit: P) {
         sys::ee_units_cu_ai_step(unit as u64);
     }
     sys::update_after_ai(unit as u64);
-}
-
-/// TEST ONLY: the unit store's check at message `at` (0: the tick's)
-fn unit_store_check(at: u64) {
-    sys::ee_units_us_check(at);
 }
 
 /// `gContinentManagerChecksum`
@@ -1208,9 +1203,8 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
 fn tick(p: P) {
     if ee_sim::app::capture::ee_app_capture_active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
-        unit_store_check(0);
         let ticks = get!(p, mNumTicksDone) as u32;
-        ee_sim::world::check::ee_world_view_check(ticks);
+        sys::check_store(0, Some(ticks));
     }
     if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
         // a loaded game goes on from the saved seed
@@ -1448,7 +1442,7 @@ fn drain_input(p: P) {
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(input);
             if ee_sim::app::capture::ee_app_capture_active() {
-                unit_store_check(u64::from(crate::lle::nemsg::message_type(input)));
+                sys::check_store(u64::from(crate::lle::nemsg::message_type(input)), None);
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
                 hook(input, 0);

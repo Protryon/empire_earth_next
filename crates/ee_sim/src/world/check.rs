@@ -1,6 +1,6 @@
 //! TEST ONLY: the world views' check (the simulation capture's VWCK record). Every physics tick while the capture
 //! runs, [`digest`] folds a fixed list of the world's, every player's, every listed unit's and every map tile's
-//! fields, read through the views, into an FNV-1a 64 of 32-bit words, and `ee_world_view_check` writes it. The list
+//! fields, read through the views, into an FNV-1a 64 of 32-bit words, and `tick_record` encodes it. The list
 //! and its order are those of the C++ fold over the members that checked the views every tick until the game's
 //! leaves round 1 (`EEWorldViewCheck.cpp`, deleted; it stopped EE-SIM when the two differed, and they never did): a
 //! `long` as its low 32 bits, a `bool` as 0 or 1, a float as its bits, a missing object as 0xffffffff. The record
@@ -272,25 +272,20 @@ pub fn digest(w: &WorldView) -> EeWorldViewDigest {
 }
 
 /// The record's tag ("VWCK").
+#[cfg(not(test))]
 const EE_WORLD_VIEW_CHECK_TAG: u32 = 0x4b43_5756;
 
-/// TEST ONLY: the VWCK record of this tick (`ticks`: the physics' ticks done), a no-op unless the capture runs and
-/// keeps VWCK: the tick, the players', units' and tiles' counts, the digest's low and high words.
-pub fn ee_world_view_check(ticks: u32) {
-    let Some((owner, d)) = crate::world::game_hooks::with_world(|sim_world| {
-        let owner = &sim_world.recording;
-        if !owner.keeps(EE_WORLD_VIEW_CHECK_TAG) {
-            return None;
-        }
-        let digest = WorldView::from_world(sim_world)
-            .map_or_else(EeWorldViewDigest::default, |w| digest_opt(Some(sim_world), &w));
-        Some((owner.clone(), digest))
-    }) else {
-        return;
-    };
-    let mut rec = crate::app::capture_record::Record::for_recording(EE_WORLD_VIEW_CHECK_TAG, owner);
+/// Assemble VWCK alongside the store check, using the same physics snapshot.
+/// The caller publishes it after USCK and outside the World borrow.
+#[cfg(not(test))]
+pub(crate) fn tick_record(world: &crate::World, ticks: u32) -> Option<crate::app::capture_record::Record> {
+    if !world.recording.keeps(EE_WORLD_VIEW_CHECK_TAG) {
+        return None;
+    }
+    let d = WorldView::from_world(world).map_or_else(EeWorldViewDigest::default, |w| digest_opt(Some(world), &w));
+    let mut rec = crate::app::capture_record::Record::for_recording(EE_WORLD_VIEW_CHECK_TAG, world.recording.clone());
     for v in [ticks, d.players, d.units, d.tiles, d.digest as u32, (d.digest >> 32) as u32] {
         rec.u32(v);
     }
-    rec.commit();
+    Some(rec)
 }

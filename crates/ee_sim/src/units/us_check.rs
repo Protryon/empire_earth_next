@@ -225,10 +225,18 @@ pub mod game {
         }
     }
 
-    /// TEST ONLY: `EEUnitStoreCheck(where)`.
-    pub fn ee_units_us_check(at: u64) -> u64 {
-        let report = crate::world::game_hooks::with_world_mut(inspect);
-        report.publish(&mut Capture, at)
+    /// At tick boundaries capture both checks. Input messages only need USCK,
+    /// including messages whose numeric type happens to be zero.
+    pub fn check_store(at: u64, tick: Option<u32>) {
+        let (report, view) = crate::world::game_hooks::with_world_mut(|world| {
+            let report = inspect(world);
+            let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
+            (report, view)
+        });
+        report.publish(&mut Capture, at);
+        if let Some(record) = view {
+            record.commit();
+        }
     }
 }
 
