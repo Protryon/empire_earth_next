@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 
 use crate::screens::area_effect_obj as obj;
-use crate::screens::game_cpp::Cpp;
+use crate::screens::game_cpp::AreaCpp;
 
 fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
@@ -38,7 +38,7 @@ impl Record {
 }
 
 /// A media's table index (-1 for none, -2 when the table does not hold it).
-fn media_index<C: Cpp + ?Sized>(c: &mut C, media: usize) -> i64 {
+fn media_index<C: AreaCpp + ?Sized>(c: &mut C, media: usize) -> i64 {
     if media == 0 {
         return -1;
     }
@@ -53,7 +53,7 @@ fn media_index<C: Cpp + ?Sized>(c: &mut C, media: usize) -> i64 {
 }
 
 /// An effect as its owner's id and its index in the owner's own list (the last match), and its kind.
-fn reference<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
+fn reference<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     let owner = c.aeh_owner(effect);
     let mut index: i64 = -1;
     if owner != 0 {
@@ -68,14 +68,14 @@ fn reference<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     r.u32(if owner != 0 { c.aes_unit_id(owner) as u32 } else { 0xffff_ffff });
     r.i32(index);
     let t = c.ae_template(effect);
-    r.i32(obj::tfields(t).mKind as i64);
+    r.i32(obj::tfields(c.records(), t).mKind as i64);
 }
 
 /// An own effect's state.
-fn own<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
+fn own<C: AreaCpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     let t = c.ae_template(effect);
-    let tf = obj::tfields(t);
-    let e = obj::fields(effect);
+    let tf = obj::tfields(c.records(), t);
+    let e = obj::fields(c.records(), effect);
     r.i32(tf.mKind as i64);
     r.i32(tf.mID as i64);
     r.i32(e.mPlayer as i64);
@@ -99,20 +99,14 @@ fn own<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, effect: usize) {
     r.i32(count as i64);
     let owner = c.aeh_owner(effect);
     if owner != 0 {
-        r.u32(ee_sim::world::game_hooks::area_records().covers(
-            effect,
-            e.mPlayer,
-            owner as u64,
-            ee_base::math::types::Ge2DPoint { x, y },
-        ) as u32);
+        r.u32(c.records().covers(effect, e.mPlayer, owner as u64, ee_base::math::types::Ge2DPoint { x, y }) as u32);
     } else {
         r.u32(2);
     }
 }
 
 /// AETP: every template.
-fn templates<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
-    let records = ee_sim::world::game_hooks::area_records();
+fn templates<C: AreaCpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
     for i in 0..c.aec_template_count() {
         let t = c.aec_template_at(i);
         let mut r = Record::default();
@@ -120,7 +114,7 @@ fn templates<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
         r.u32((t != 0) as u32);
         if t != 0 {
             let (f, indices, media) =
-                records.capture_template(ee_sim::ids::AreaTemplateHandle::from_raw(t).expect("live area template"));
+                c.records().capture_template(ee_sim::ids::AreaTemplateHandle::from_raw(t).expect("live area template"));
             for v in [f.mKind, f.mID, f.mShape, f.mMode] {
                 r.i32(v as i64);
             }
@@ -152,7 +146,7 @@ fn templates<C: Cpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
 
 /// AEFX after a tick of `elapsed` (the templates' records first, once).
 /// `commit` writes a record (tag, payload).
-pub(crate) fn tick<C: Cpp + ?Sized>(
+pub(crate) fn tick<C: AreaCpp + ?Sized>(
     c: &mut C,
     elapsed: f32,
     templates_done: &AtomicBool,
@@ -255,6 +249,7 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("aeh_owner", &[30]).answer("aes_own_count", &[2, 2, 2]).answer("aes_own_at", &[40, 41]);
         let t = crate::screens::area_effect_store::fixture::template(
+            &fake.areas,
             ee_sim::tech::area_effect::EeAreaEffectTemplateFields { mKind: 3, ..Default::default() },
         );
         fake.answer("aes_unit_id", &[77]).answer("ae_template", &[t.id as i64]);
