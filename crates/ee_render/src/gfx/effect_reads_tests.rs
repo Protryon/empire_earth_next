@@ -255,6 +255,16 @@ fn the_kept_objects_members_and_records() {
 }
 
 #[test]
+fn swept_endpoints_resolve_physical_positions_and_defer_missing_tiles() {
+    let w = world(0x1a);
+    ee_sim::world::game_hooks::with_world(|sim| {
+        let [placed, orphan] = [0, 1].map(|i| UnitView::from_world_id(sim, w.unit_ids[i]).unwrap());
+        assert_eq!(try_unit_position_in(sim, &placed), Some(Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 }));
+        assert_eq!(try_unit_position_in(sim, &orphan), None);
+    });
+}
+
+#[test]
 fn the_unit_reads_its_physical_model() {
     let w = world(0x1a);
     let r = refs(&w);

@@ -294,15 +294,15 @@ pub(crate) fn animation(c: &UnitView<'_>) -> usize {
 
 /// `EEUnit::GetPosition` / `EEComplexUnit::GetPosition`
 pub(crate) fn unit_position_in(world: &ee_sim::World, u: &UnitView<'_>) -> Ge3DPoint {
+    try_unit_position_in(world, u).expect("the unit's tile")
+}
+
+pub(crate) fn try_unit_position_in(world: &ee_sim::World, u: &UnitView<'_>) -> Option<Ge3DPoint> {
     if u.is_complex() {
-        return position(&physical(u).location);
+        return Some(position(&physical(u).location));
     }
     let (x, y) = u.tile_xy();
-    Ge3DPoint {
-        x: x as i32 as f32 + 0.5,
-        y: y as i32 as f32 + 0.5,
-        z: u.tile_in(world).expect("the unit's tile").height(),
-    }
+    Some(Ge3DPoint { x: x as i32 as f32 + 0.5, y: y as i32 as f32 + 0.5, z: u.tile_in(world)?.height() })
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
