@@ -169,22 +169,7 @@ impl CastOrder {
             row.start(&env, cast);
         }
         if recording.active() {
-            let (kind, id, x, y) = match order.target {
-                CastTarget::Global => (0, 0, 0, 0),
-                CastTarget::Location(x, y) => (1, 0, x, y),
-                CastTarget::Unit(id) => (2, id, 0, 0),
-            };
-            super::capture_rec::ee_tech_capture_calamity(
-                &recording,
-                kind,
-                order.class,
-                order.caster,
-                id,
-                x,
-                y,
-                order.player,
-                ok,
-            );
+            super::capture_rec::calamity(&recording, order, ok);
         }
         ok
     }

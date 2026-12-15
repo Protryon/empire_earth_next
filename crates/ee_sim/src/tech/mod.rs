@@ -65,6 +65,7 @@ pub mod nodes;
 pub mod nodes_capture;
 pub mod pricing;
 pub mod store;
+pub mod sweep;
 pub mod tech_ids;
 pub mod tree;
 pub mod tree_objects;
