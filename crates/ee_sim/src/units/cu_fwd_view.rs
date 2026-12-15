@@ -656,16 +656,8 @@ impl Relocation for LiveUnit {
     }
     fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
         use crate::units::{cu_view, rec};
-        const AIR: u8 = 1;
         let unit = self.0;
-        rec::with_unit_mut(unit, |u| set_moved_coordinates(u, to));
-        if to.0 != crate::units::eu_body::OFF_MAP
-            && rec::with_unit_class(unit, |_, c| {
-                let k = &c.fields;
-                k.mIsObstacle && k.mDomains & AIR == 0 && !k.mIsProjectile && k.mMaxVelocity == 0.0
-            })
-            .unwrap_or(false)
-        {
+        if crate::units::cu_records::Change::MoveCoordinates(to).commit(unit) {
             crate::units::hidden::ee_units_update_hidden(unit);
         }
         let has_map = rec::with_unit_and_class(unit, |w, _, _| {
@@ -706,14 +698,7 @@ impl Relocation for LiveUnit {
 
 impl LiveUnit {
     pub(super) fn selected(&self) -> bool {
-        let (complex, selected_group) = crate::units::host_fwd::with_world_unit(self.0, |w, u| {
-            let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
-            let group =
-                u.rts.mPlayer.and_then(|pid| w.player(pid)).map_or(null_mut(), |p| p.objects.mSelectedGroup.cast());
-            (complex, group)
-        })
-        .unwrap_or((0, null_mut()));
-        crate::units::group_host::ee_units_group_contains(selected_group, p(complex))
+        crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::cu_view::current_player()
