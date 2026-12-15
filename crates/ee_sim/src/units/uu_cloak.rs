@@ -385,6 +385,39 @@ impl PlanetTarget {
     }
 }
 
+/// A sweep resumes on the member whose region was last queried. No references
+/// into the unit store or map survive a recorded region lookup.
+#[derive(Default)]
+pub struct LandSweep(Option<(PlanetTarget, u16)>);
+
+pub struct PendingPlanet {
+    target: PlanetTarget,
+    query: LandQuery,
+    manager: crate::astar::world_view::RegisteredManager,
+}
+
+impl LandSweep {
+    pub fn next_in(self, world: &mut crate::World) -> Option<PendingPlanet> {
+        let handle = self.0.map_or(0, |(target, _)| target.member_handle);
+        let capture = world.shared.recording.active();
+        super::step::UnitStep::new(world, handle, capture).planet_step(PlanetScope::Sweep, self.0).continue_value()
+    }
+}
+
+impl PendingPlanet {
+    pub fn resolve(self) -> LandSweep {
+        let planet = match self.query {
+            LandQuery::Fixed(id) => id,
+            LandQuery::Region(x, y) => self
+                .manager
+                .record()
+                .expect("the continent manager's record is registered")
+                .region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE),
+        };
+        LandSweep(Some((self.target, planet)))
+    }
+}
+
 impl super::step::UnitStep<'_> {
     /// The publication decides whether this is space, but the original
     /// dock-tile probe searches the active terrain during map replacement.
@@ -392,7 +425,7 @@ impl super::step::UnitStep<'_> {
         mut self,
         scope: PlanetScope,
         previous: Option<(PlanetTarget, u16)>,
-    ) -> std::ops::ControlFlow<Option<u16>, (PlanetTarget, LandQuery)> {
+    ) -> std::ops::ControlFlow<Option<u16>, PendingPlanet> {
         use std::ops::ControlFlow::{Break, Continue};
         let target = match scope {
             PlanetScope::Sweep => {
@@ -416,7 +449,8 @@ impl super::step::UnitStep<'_> {
         if let (PlanetScope::Single, LandQuery::Fixed(id)) = (scope, &query) {
             return Break(target.commit(self.world, *id));
         }
-        Continue((target, query))
+        let manager = crate::astar::world_view::RegisteredManager::in_world(self.world);
+        Continue(PendingPlanet { target, query, manager })
     }
 
     /// Apply the prior result and walk over ineligible units in the same
@@ -444,7 +478,7 @@ impl super::step::UnitStep<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{host_fwd, rec};
+    use crate::units::rec;
     pub struct Game;
 
     impl CkHost for Game {
@@ -490,37 +524,18 @@ pub mod game {
         }
     }
 
-    /// Commit to the original generation after each recorded region query.
-    fn assign_planets(mut unit: u64, scope: PlanetScope) -> Option<u16> {
-        use std::ops::ControlFlow::{Break, Continue};
-        let mut previous = None;
-        loop {
-            let (target, query) =
-                match crate::units::step::UnitStep::live(unit, |step| step.planet_step(scope, previous)) {
-                    Break(result) => return result,
-                    Continue(next) => next,
-                };
-            let planet = match query {
-                LandQuery::Fixed(id) => id,
-                LandQuery::Region(x, y) => host_fwd::cm().region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE),
-            };
-            previous = Some((target, planet));
-            unit = target.member_handle;
-        }
-    }
-
+    /// Commit to the original generation after the recorded region query.
     pub(crate) fn set_land_planet(unit: u64) -> Option<u16> {
+        use std::ops::ControlFlow::{Break, Continue};
         if unit == 0 {
             return None;
         }
-        assign_planets(unit, PlanetScope::Single)
-    }
-
-    /// Update the planet of every air unit, space dock, space turret and orbital station.
-    pub fn update_land_continents() {
-        // Resolve the head in the first step's exclusive borrow, before any region callbacks.
-        if crate::world::game_hooks::is_installed() {
-            assign_planets(0, PlanetScope::Sweep);
+        let mut previous = None;
+        loop {
+            match crate::units::step::UnitStep::live(unit, |step| step.planet_step(PlanetScope::Single, previous)) {
+                Break(result) => return result,
+                Continue(next) => previous = next.resolve().0,
+            }
         }
     }
 }
@@ -555,20 +570,17 @@ mod tests {
         assert!(UnitStep::new(&mut world, 0, false).next_planet_target(None).is_none());
         world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
-        let std::ops::ControlFlow::Continue((job, LandQuery::Fixed(1))) =
-            UnitStep::new(&mut world, 0, false).planet_step(PlanetScope::Sweep, None)
-        else {
-            panic!("eligible first unit")
-        };
-        assert_eq!((job.member_handle, job.complex), (a, first));
+        let job = LandSweep::default().next_in(&mut world).expect("eligible first unit");
+        assert_eq!((job.target.member_handle, job.target.complex), (a, first));
+        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
-        let job = UnitStep::new(&mut world, a, false).next_planet_target(Some((job, 4))).unwrap();
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
-        assert_eq!(job.member_handle, b);
+        let job = job.resolve().next_in(&mut world).unwrap();
+        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
+        assert_eq!(job.target.member_handle, b);
         world.units_mut().remove(second);
-        let (new, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 7;
-        assert!(UnitStep::new(&mut world, replacement, false).next_planet_target(Some((job, 6))).is_none());
+        assert!(job.resolve().next_in(&mut world).is_none());
         assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
     }
 

@@ -1008,13 +1008,21 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         }
     }
     wf(w).mLoadingPlayerMedia = false;
-    direct::update_land_continents();
+    update_land_continents(owner);
     wf(w).mUserPaused = false;
     wf(w).mLagStatus = 0;
     if !locked {
         crate::gamecpp::app_direct::world_write_lock(w, false);
     }
     super::str_free(civ_name);
+}
+
+/// `EEUpdateLandContinents()`.
+pub(crate) fn update_land_continents(owner: &crate::sim_world::WorldCell) {
+    let mut sweep = ee_sim::units::uu_cloak::LandSweep::default();
+    while let Some(query) = owner.update(std::panic::Location::caller(), |world| sweep.next_in(world)) {
+        sweep = query.resolve();
+    }
 }
 
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
@@ -1513,13 +1521,6 @@ pub(crate) mod direct {
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
-    }
-    /// `EEUpdateLandContinents()`.
-    pub fn update_land_continents() {
-        #[cfg(not(test))]
-        crate::screens::ui_manager_ffi::ee_screens_update_land_continents();
-        #[cfg(test)]
-        panic!("no C++ in the tests (the land continents)")
     }
 }
 
