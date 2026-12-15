@@ -421,20 +421,22 @@ mod live {
         use crate::world::unit_arrays::VecMember;
         let run = host.ctx.run_mut().expect("effect run");
         let object = ScenarioElementId::from_raw(run.ctx.object as u64);
-        let class = match copy_from {
+        let class = views::read_world(|world| match copy_from {
             Some(index) => {
                 let id = object
-                    .and_then(|oid| store::with_object(oid, |o| o.mUnits.as_slice()[index as usize]))
+                    .and_then(|oid| {
+                        world.scenario().element(oid)?.as_object().map(|o| o.mUnits.as_slice()[index as usize])
+                    })
                     .unwrap_or_default();
-                rec::unit_class_handle(world_unit(id))
-            }
-            None => views::with_read(|t| {
-                usize::try_from(unit_type)
-                    .ok()
-                    .and_then(|i| crate::world::ClassView::by_index(t, i))
+                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                crate::world::UnitView::from_world_handle(world, handle)
+                    .and_then(|u| u.class_in(world))
                     .map_or(0, |k| k.handle())
-            }),
-        };
+            }
+            None => {
+                usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)).unwrap_or(0)
+            }
+        });
         let point = &mut run.state.mCreateLocation;
         if !entry::ee_scenario_en_find_placement::<G>(
             host.scene,
