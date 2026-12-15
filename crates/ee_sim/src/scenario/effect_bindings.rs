@@ -7,7 +7,6 @@ use ee_base::math::types::Ge3DPoint;
 /// type, leaving the scenario run and its mutable state in the simulation.
 pub trait ScenarioServices {
     fn remove_player(won: bool, player: u32);
-    fn update_active_units();
     fn set_time_of_day(hour: f32);
     fn set_game_speed(speed: f32);
     fn redraw_minimap();

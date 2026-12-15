@@ -1174,7 +1174,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     let view = frame.world;
     let r = p;
-    crate::gamecpp::world::ee_gamecpp_world_update_active(ee_sim::app::active::Lists::Session(frame.owner));
+    ee_sim::app::active::Lists::Session(frame.owner).update_active_units();
     if get!(r, mCivTimerRuns) {
         update_civ_timer(p, view);
     }

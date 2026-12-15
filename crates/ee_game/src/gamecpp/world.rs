@@ -1174,12 +1174,6 @@ fn active_clear(owner: &crate::sim_world::WorldCell) {
     });
 }
 
-/// Resolve the held generation at each transition, even after the unit is invalidated.
-pub fn ee_gamecpp_world_update_active(lists: Lists<'_>) {
-    lists.queue_born(|cx| super::unit_dereference(cx as P));
-    lists.update(&mut |id, delta| lists.adjust_holders(id, delta, super::unit_dereference));
-}
-
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
 pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
