@@ -611,16 +611,48 @@ pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.h.write_record(s.unit, Change::Field(Field::ClearShiftQueued));
 }
 
+/// A detached list still owns each peer reference. We can unlink its
+/// first reciprocal contact immediately, but releasing either reference
+/// may change every later peer, even recursively clearing a pending list.
+struct ContactDrain {
+    first: u64,
+    reciprocal: bool,
+    pending: std::vec::IntoIter<u64>,
+}
+
+impl ContactDrain {
+    fn begin(peers: Vec<u64>, unlink: impl FnOnce(u64) -> bool) -> Option<Self> {
+        let mut pending = peers.into_iter();
+        let first = pending.find(|&peer| peer != 0)?;
+        Some(Self { first, reciprocal: unlink(first), pending })
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    fn detach_contacts(self) -> Option<ContactDrain> {
+        let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
+        ContactDrain::begin(peers, |peer| {
+            self.world.units_mut().get_by_handle_mut(peer).is_some_and(|other| other.remove_contact(self.handle))
+        })
+    }
+}
+
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    // Each detached entry owns its peer reference until released. A nested clear (including
-    // one triggered by the reciprocal release) cannot consume the same references twice.
-    for other in s.h.take_contacts(unit) {
-        if other != 0 {
-            remove_contact_unit(s.h, other, unit);
-            s.h.dereference(s.unit, other);
-        }
+    #[cfg(not(test))]
+    let drain = crate::units::step::UnitStep::live(unit, |step| step.detach_contacts());
+    #[cfg(test)]
+    let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
+        unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
+    });
+    let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
+    if reciprocal {
+        h.dereference(first, unit);
+    }
+    h.dereference(unit, first);
+    for peer in pending.filter(|&peer| peer != 0) {
+        remove_contact_unit(h, peer, unit);
+        h.dereference(unit, peer);
     }
 }
 

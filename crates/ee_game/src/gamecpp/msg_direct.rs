@@ -97,13 +97,10 @@ pub(crate) fn main_group_reset(group: P) {
     crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset.set(true));
 }
 
-/// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).
+/// Show commands for the group's currently selected unit.
 pub(crate) fn game_ui_show_commands(group: P) {
     #[cfg(not(test))]
-    {
-        let unit = crate::screens::main_group_ffi::selected_unit(group);
-        crate::screens::main_group_calls::ffi::ee_screens_mg_show_commands(group, unit);
-    }
+    crate::screens::main_group_ffi::show_selected_commands(group);
     #[cfg(test)]
     let _ = group;
 }
@@ -275,8 +272,7 @@ pub(crate) fn can_buy_civilization() -> bool {
 
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
 pub(crate) fn group_formation_type(group: P) -> i32 {
-    let formation = ee_sim::units::group_obj::formation_of(group as u64);
-    ee_sim::formations::units::with_formation_fields(formation, |f| f.mType)
+    ee_sim::units::group_obj::formation_type(group as u64)
 }
 
 // ---- the goals (stored in ee_sim::world::goal::Goals)

@@ -309,7 +309,7 @@ mod tests {
         last_dereference(&mut r, unit);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
         assert!(rec::unit_id(unit).is_none());
-        assert!(!rec::with_units(|units| units.contains(id)));
+        assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
     }
 
     #[test]

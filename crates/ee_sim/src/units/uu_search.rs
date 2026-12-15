@@ -523,7 +523,7 @@ pub mod game {
             rec::with_unit_and_class(unit, search_stats).unwrap_or_default()
         }
         fn candidate(&mut self, unit: u64, t: u64) -> Candidate {
-            rec::with_world_unit(unit, |w, observer| candidate(w, observer, t)).unwrap_or_default()
+            rec::with_world_unit(unit, |w, _, observer| candidate(w, observer, t)).unwrap_or_default()
         }
         fn tick_random(&mut self) -> i32 {
             rec::current_tick().random
@@ -532,7 +532,9 @@ pub mod game {
             host_fwd::unit_location(unit)
         }
         fn neighbor(&mut self, unit: u64, prev: bool) -> u64 {
-            rec::with_units(|units| neighbor(units, unit, prev))
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|w, handle| neighbor(w.units(), handle, prev))
+                .unwrap_or(0)
         }
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)

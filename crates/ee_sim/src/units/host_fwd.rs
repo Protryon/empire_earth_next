@@ -224,7 +224,7 @@ pub(super) enum ModelLookup {
 
 impl ModelLookup {
     pub(super) fn read(self, unit: u64) -> Option<UnitModel> {
-        let (mut model, foundation) = with_world_unit(unit, |w, u| {
+        let (mut model, foundation) = with_world_unit(unit, |w, _, u| {
             let foundation = match self {
                 Self::Clock => {
                     crate::world::view::UnitView::from_world_handle(w, unit)?.is_complex() && u.complex.mIsFoundation
@@ -276,7 +276,7 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
-    with_world_unit(unit, super::uu_cases::unit_position_in).unwrap_or_default()
+    with_world_unit(unit, |w, _, u| super::uu_cases::unit_position_in(w, u)).unwrap_or_default()
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.

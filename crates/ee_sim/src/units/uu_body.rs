@@ -1134,7 +1134,7 @@ pub mod game {
         }
         fn announce(&mut self, unit: u64, acquired: &[u8]) {
             let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
-            let sender = crate::units::rec::with_world_unit(unit, |world, unit| {
+            let sender = crate::units::rec::with_world_unit(unit, |world, _, unit| {
                 let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
                 let c = player.objects.mColor;
                 Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))

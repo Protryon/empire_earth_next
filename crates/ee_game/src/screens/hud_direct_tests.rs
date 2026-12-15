@@ -68,8 +68,8 @@ fn call_text_is_copied_before_the_next_operation() {
 
 #[test]
 fn cursor_snapshot_preserves_the_previous_target() {
-    let null = core::ptr::null_mut();
-    let mut read = EeScreensCursorRead::new(null, null, null);
+    let token = ee_sim::world::WorldRead::begin();
+    let mut read = EeScreensCursorRead::empty(&token);
     let previous = read.target;
     let mut item = 0u8;
     let target = core::ptr::from_mut(&mut item).cast::<c_void>();
@@ -138,8 +138,8 @@ fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
 #[test]
 fn the_cursor_reads_answer_zero_without_units() {
     use crate::screens::cursor::*;
-    let null = core::ptr::null_mut();
-    let read = EeScreensCursorRead::new(null, null, null);
+    let token = ee_sim::world::WorldRead::begin();
+    let read = EeScreensCursorRead::empty(&token);
     let mut f = [1.0f32; 3];
     for op in [
         EE_SCREENS_CURSOR_OP_FIRST,

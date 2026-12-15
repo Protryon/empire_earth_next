@@ -61,7 +61,7 @@ fn cast_destination(target: TaskTarget, unit: impl FnOnce(u32) -> u64) -> (u64, 
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::ids::{TechNodeId, TechTreeId};
+    use crate::ids::TechNodeId;
     use crate::scenario::{
         entry::ScenarioGame, host::EeScenarioHost, unit_effects::complex_unit, world_views::read_unit,
     };
@@ -77,17 +77,18 @@ mod live {
         calamity_cast_world::check([state.mCalamity, 0, target], &[p.x, p.y, p.z], tile, true) == 0
     }
 
-    fn tree(player: u32) -> usize {
-        tree_objects::player_tree(tree_objects::world_player(player.into()))
-    }
+    use crate::units::{player::PlayerQuery, player_units::Roster};
 
     fn node(player: u32, id: i32) -> TechNodeId {
-        tree_objects::tree_get(tree(player), id).expect("the tree's tech node")
+        crate::tech::nodes::PlayerTechnology(id).query(Roster::Slot(player as usize)).expect("the tree's tech node")
     }
 
-    fn node_ids(player: u32) -> Vec<i32> {
-        let Some(tree) = TechTreeId::from_raw(tree(player) as u64) else { return Vec::new() };
-        tech::with(|s| {
+    struct NodeIds;
+    impl PlayerQuery for NodeIds {
+        type Output = Vec<i32>;
+        fn read(self, w: &crate::World, player: u64) -> Vec<i32> {
+            let Some(tree) = crate::tech::nodes::active_tree(w, player) else { return Vec::new() };
+            let s = w.tech();
             let mut ids = Vec::new();
             for &epoch in s.tree_fields(tree).epochs() {
                 if let Some(lists) = s.lists(epoch) {
@@ -95,7 +96,10 @@ mod live {
                 }
             }
             ids
-        })
+        }
+    }
+    fn node_ids(player: u32) -> Vec<i32> {
+        NodeIds.query(Roster::Slot(player as usize))
     }
 
     fn selected_kind(handle: u64) -> u32 {

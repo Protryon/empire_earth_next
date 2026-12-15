@@ -64,8 +64,13 @@ impl UcHost for Citizen {
 }
 
 impl CitizenHost for Citizen {
-    fn queue_requires_idle(&self, _: u64) -> bool {
-        self.goals.iter().copied().rev().any(idle_for_goal)
+    fn prepare_research(&mut self, unit: u64) -> Option<bool> {
+        if !self.living(unit) {
+            return None;
+        }
+        let stop = self.goals.iter().copied().rev().any(idle_for_goal);
+        self.edit_unit(unit, UnitEdit::ClearResourceAmount);
+        Some(stop)
     }
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
@@ -540,6 +545,16 @@ fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     assert_eq!(queued_kind(&world, &unit, 1), 0);
     assert_eq!(queued_kind(&world, &unit, 0), 1);
     assert_eq!(queued_kind(&world, &unit, 3), 0);
+    use crate::units::step::UnitStep;
+    unit.unit.mHitPoints = 0;
+    unit.unit.mResourceAmount = 9;
+    let (id, handle) = world.units_mut().insert(Box::new(unit), true);
+    assert_eq!(UnitStep::new(&mut world, handle, false).prepare_research(), None);
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
+    assert_eq!(UnitStep::new(&mut world, handle, false).prepare_research(), Some(true));
+    let unit = world.units().get(id).unwrap();
+    assert_eq!(unit.unit.mResourceAmount, 0);
     assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [a, 0, b]);
 }
 

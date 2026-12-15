@@ -86,9 +86,8 @@ pub trait WorldHost: SaveIo {
     fn forest_size(&self, forest: u64) -> usize;
     fn ai_schedule(&self) -> SavedSchedule;
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
-    fn tile_count(&self) -> u32;
-    fn tile_units(&self, index: u32) -> Vec<u64>;
-    fn set_tile_units(&mut self, index: u32, units: &[u64]);
+    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists;
+    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]);
     fn region_order(&self) -> Vec<u32>;
     fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32;
     /// Complex ghosts precede simple ghosts. Return their count with the list.
@@ -484,23 +483,106 @@ fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) {
     h.write_ulong(saved.next_time);
 }
 
+/// A sparse snapshot in grid order. Saves need only crowded tiles. Loads
+/// inspect every requested index, even a single unit or a missing tile.
+#[derive(Default)]
+pub struct TileLists(std::collections::BTreeMap<u32, Vec<u64>>);
+
+impl TileLists {
+    fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [u64]) -> Self {
+        let mut tiles = Self::default();
+        if let Some(saved) = saved {
+            for (index, _) in saved {
+                if *index >= count {
+                    break;
+                }
+                tiles.0.insert(*index, units(*index).to_vec());
+            }
+        } else {
+            for index in 0..count {
+                let list = units(index);
+                if list.len() >= 2 {
+                    tiles.0.insert(index, list.to_vec());
+                }
+            }
+        }
+        tiles
+    }
+
+    pub fn capture(map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
+        super::rec::MapSource::Installed(map)
+            .read(|map| {
+                Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
+                    map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn apply(map: u64, changes: &[(u32, Vec<u64>)]) {
+        super::rec::MapSource::Installed(map).edit(|map| {
+            for (index, units) in changes {
+                if let Some(tile) = map.tile_by_grid_index_mut(*index as usize) {
+                    for (slot, &unit) in units.iter().enumerate() {
+                        tile.set_unit_at(slot, unit);
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Version 0.283 saves the entire grid, including holes, in row-major runs.
+/// The published map can be different from the most recently installed one.
+pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
+    super::rec::MapSource::Installed(map)
+        .read(|map| {
+            let size = map.size() as i32;
+            let mut runs = Vec::new();
+            for i in 0..size * size {
+                let kind = map.tile_by_grid_index(i as usize).map_or(-1, |tile| tile.terrain_type());
+                match runs.last_mut() {
+                    Some((count, prev)) if *prev == kind => *count += 1,
+                    _ => runs.push((1, kind)),
+                }
+            }
+            (size, runs)
+        })
+        .unwrap_or_default()
+}
+
+pub fn restore_terrain(map: u64, types: &[i32]) {
+    super::rec::MapSource::Installed(map).edit(|map| {
+        let size = map.size() as i32;
+        if types.len() as i32 != size.wrapping_mul(size) {
+            return;
+        }
+        for (i, &kind) in types.iter().enumerate() {
+            if kind >= 0 {
+                if let Some(tile) = map.tile_by_grid_index_mut(i) {
+                    tile.set_terrain_type(kind);
+                }
+            }
+        }
+    });
+}
+
 /// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
 fn save_tile_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let count = h.tile_count();
-    let mut tiles: Vec<(u32, Vec<u32>)> = Vec::new();
-    for i in 0..count {
-        let units = h.tile_units(i);
-        if units.len() < 2 {
-            continue;
-        }
-        let ids = units.iter().map(|&u| if u == 0 { u32::MAX } else { h.unit_id(u) }).collect();
-        tiles.push((i, ids));
-    }
+    let TileLists(nodes) = h.tile_lists(None);
+    let tiles: Vec<_> = nodes
+        .into_iter()
+        .map(|(index, units)| {
+            let ids: Vec<_> =
+                units.into_iter().map(|unit| if unit == 0 { u32::MAX } else { h.unit_id(unit) }).collect();
+            (index, ids)
+        })
+        .collect();
     h.write_ulong(tiles.len() as u32);
-    for (index, ids) in &tiles {
-        h.write_ulong(*index);
+    for (index, ids) in tiles {
+        h.write_ulong(index);
         h.write_ulong(ids.len() as u32);
-        for &id in ids {
+        for id in ids {
             h.write_ulong(id);
         }
     }
@@ -676,18 +758,18 @@ fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, 
 
 /// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
 fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
-    let count = h.tile_count();
+    let TileLists(mut lists) = h.tile_lists(Some(tiles));
+    let mut changes = Vec::new();
     let mut other: u32 = 0;
     for (index, ids) in tiles {
-        if count == 0 || *index >= count {
+        let Some(nodes) = lists.get_mut(index) else {
             break;
-        }
-        let nodes = h.tile_units(*index);
+        };
         let mut units: Vec<u64> = Vec::new();
         if nodes.len() == ids.len() {
             for &id in ids {
                 let mut found = 0u64;
-                for &unit in &nodes {
+                for &unit in nodes.iter() {
                     if found != 0 {
                         break;
                     }
@@ -705,8 +787,10 @@ fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)
             other += 1;
             continue;
         }
-        h.set_tile_units(*index, &units);
+        nodes.copy_from_slice(&units);
+        changes.push((*index, units));
     }
+    h.set_tile_lists(&changes);
     if other != 0 {
         h.debug(&format!(
             "EEPWorldHelper: {other} tiles hold other units than the saved ones: their order is the load's\n"

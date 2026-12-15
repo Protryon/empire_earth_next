@@ -248,7 +248,7 @@ fn make_producers(
 ) {
     for (i, &ty) in PRODUCER_TYPES.iter().enumerate() {
         let Some((class, origin)) =
-            crate::units::rec::with_world_unit(anchor, |w, unit| producer_plan(w, unit, producers[i], ty as usize))
+            crate::units::rec::with_world_unit(anchor, |w, _, unit| producer_plan(w, unit, producers[i], ty as usize))
                 .flatten()
         else {
             continue;

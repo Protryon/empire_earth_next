@@ -353,12 +353,16 @@ pub(super) fn initialize(goal: u64, kind: u8, action: GoalAction, targets: (u64,
 
 enum Dispatch {
     Kind(u8),
+    Archive(u8, crate::units::rust_goal::GoalBase),
     Gather(crate::units::gather::GatherRead, crate::units::gather::Gather),
     Location(crate::units::location::LocationRead, crate::units::location::EeUnitsLocationGoal),
 }
 
 fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> Dispatch {
     let Some(record) = record else { return Dispatch::Kind(0) };
+    if matches!(action, GoalAction::Save | GoalAction::Load) && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT {
+        return Dispatch::Archive(record.kind, snapshot(record).into());
+    }
     match (record.kind, &record.state) {
         (GOAL_GATHER, crate::world::GoalKind::Gather(g)) => {
             if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
@@ -373,6 +377,30 @@ fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> 
         _ => {}
     }
     Dispatch::Kind(record.kind)
+}
+
+/// Keep the saved goal identity even when its generation has expired. Callers
+/// take only owned condition fields or a prepared operation out of the borrow.
+pub(super) struct GoalLink<'w> {
+    pub handle: u64,
+    pub record: Option<&'w crate::world::Goal>,
+}
+
+impl<'w> GoalLink<'w> {
+    pub(super) fn read(world: &'w World, id: Option<crate::ids::GoalId>) -> Self {
+        Self { handle: id.map_or(0, crate::ids::GoalId::to_raw), record: id.and_then(|id| world.goals().get(id)) }
+    }
+
+    pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
+        GoalCall::from_record(self.handle, action, self.record)
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn current_goal_call(self, action: GoalAction) -> GoalCall {
+        let goal = self.key.and_then(|id| self.world.units().get(id)).and_then(|unit| unit.complex.mGoalState);
+        GoalLink::read(self.world, goal).prepare(action)
+    }
 }
 
 /// A single operation resolved alongside its owner's goal link. Consume it
@@ -398,6 +426,9 @@ impl GoalCall {
         use crate::units::rust_goal::{run_goal, OpHost};
         match self.dispatch {
             Dispatch::Kind(kind) => run_goal((self.action, kind), self.goal, targets, io, host),
+            Dispatch::Archive(kind, base) => {
+                crate::units::rust_goal::run_record((self.action, kind), self.goal, targets, io, host, base)
+            }
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
         }
@@ -670,6 +701,28 @@ mod tests {
     }
 
     #[test]
+    fn a_prepared_action_keeps_its_generation_and_never_dispatches_to_a_replacement() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mGoalState = Some(id);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
+        world.goals_mut().remove(id);
+        let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
+        assert_ne!(other, id);
+        assert_eq!(call.goal, id.to_raw());
+        let stale = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Step);
+        assert_eq!(stale.goal, id.to_raw());
+        assert!(matches!(stale.dispatch, Dispatch::Kind(0)));
+        world.units_mut().remove(key);
+        let missing = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::FaceYaw);
+        assert_eq!(missing.goal, 0);
+        assert!(matches!(missing.dispatch, Dispatch::Kind(0)));
+    }
+
+    #[test]
     fn current_goal_is_stamped_by_live_generation_only() {
         let mut world = World::new();
         let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 123);
@@ -786,8 +839,15 @@ mod tests {
             resolve_dispatch(goals.get(id), GoalAction::Destination),
             Dispatch::Location(LocationRead::Destination, point) if point == location
         ));
+        let heal = goals.alloc(crate::units::rust_goal::GOAL_HEAL_UNIT, true, 0);
         for action in [GoalAction::Save, GoalAction::Load] {
-            assert!(matches!(resolve_dispatch(goals.get(id), action), Dispatch::Kind(GOAL_LOCATION)));
+            let Dispatch::Archive(GOAL_LOCATION, base) = resolve_dispatch(goals.get(id), action) else { panic!() };
+            assert_eq!(base.id, goals.get(id).unwrap().id);
+            assert!(base.b1c);
+            assert!(matches!(
+                resolve_dispatch(goals.get(heal), action),
+                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+            ));
         }
     }
 

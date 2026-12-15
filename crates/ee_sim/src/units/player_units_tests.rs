@@ -770,7 +770,7 @@ fn pending_entries_are_reloaded_after_each_add() {
     pl.lists = Some(lists);
     let player = with_world_mut(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
-    visit_pending(player, |unit| {
+    visit_pending(player, PendingPass::Add { release: false }, |_, unit| {
         seen.push(unit);
         if unit == 11 {
             crate::units::player::with_player_mut(player, |p| {
@@ -785,6 +785,42 @@ fn pending_entries_are_reloaded_after_each_add() {
         assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
     });
     with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+}
+
+#[test]
+fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
+    use crate::units::player_lists::PlayerList;
+    use crate::world::game_hooks::with_world_mut;
+    use PendingPass::{Add, Release};
+    let mut pl = Box::new(crate::world::Player::new());
+    let groups = pl.group_lists.get_or_insert_with(Default::default);
+    groups.pending.push(20);
+    pl.lists = Some(Box::default());
+    pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(1);
+    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let mut seen = Vec::new();
+    let add = Add { release: true };
+    visit_pending(player, add, |pass, u| {
+        seen.push((pass, u));
+        crate::units::player::with_player_mut(player, |p| {
+            let groups = p.group_lists.as_ref().unwrap();
+            assert_eq!(groups.running, [20]);
+            assert_eq!(groups.pending.is_empty(), pass == Release);
+            if pass == Release && u == 1 {
+                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
+            }
+        });
+    });
+    assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
+    assert_eq!(pending_unit(player, 0), None);
+    crate::units::player::with_player_mut(player, |p| p.group_lists.as_mut().unwrap().pending.push(21));
+    visit_pending(player, add, |_, _| panic!("no units queued"));
+    with_world_mut(|w| {
+        let p = w.take_player_by_addr(player as usize).unwrap();
+        let groups = p.group_lists.as_ref().unwrap();
+        assert_eq!(groups.running, [20, 21]);
+        assert!(groups.pending.is_empty());
+    });
 }
 
 #[test]

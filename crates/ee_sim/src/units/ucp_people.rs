@@ -44,8 +44,24 @@ pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index
     crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
 }
 
+impl crate::units::step::UnitStep<'_> {
+    // Only the preparation is atomic. Research may kill the unit, so its
+    // later health check must resolve the record again after the callbacks.
+    fn prepare_research(self) -> Option<bool> {
+        let u = self.world.units().get(self.key?)?;
+        if u.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let stop = u
+            .owned_goal_queue(0)
+            .is_some_and(|q| (0..q.goals.len()).rev().any(|index| idle_for_goal(queued_kind(self.world, u, index))));
+        UnitEdit::ClearResourceAmount.apply_in(self.world, self.handle)?;
+        Some(stop)
+    }
+}
+
 trait CitizenHost: UcHost {
-    fn queue_requires_idle(&self, unit: u64) -> bool;
+    fn prepare_research(&mut self, unit: u64) -> Option<bool>;
     fn research(&mut self, unit: u64, technology: i64);
     fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia;
     fn epoch_sound(&self, unit: u64, thunder: bool) -> u64;
@@ -67,11 +83,7 @@ fn idle_for_goal(kind: u8) -> bool {
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
 fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, technology: i64) {
-    if !h.living(unit) {
-        return;
-    }
-    let stop = h.queue_requires_idle(unit);
-    h.edit_unit(unit, UnitEdit::ClearResourceAmount);
+    let Some(stop) = h.prepare_research(unit) else { return };
     if stop {
         h.start_unit_action(unit, ACTION_IDLE);
         h.unit_action_changed(unit);
@@ -476,12 +488,8 @@ pub mod game {
     use crate::units::{audio, cu_body, host_fwd, rec};
 
     impl CitizenHost for Game {
-        fn queue_requires_idle(&self, unit: u64) -> bool {
-            crate::units::rec::with_world_unit(unit, |world, u| {
-                u.owned_goal_queue(0)
-                    .is_some_and(|q| (0..q.goals.len()).rev().any(|index| idle_for_goal(queued_kind(world, u, index))))
-            })
-            .unwrap_or(false)
+        fn prepare_research(&mut self, unit: u64) -> Option<bool> {
+            crate::units::step::UnitStep::live(unit, |step| step.prepare_research())
         }
         fn research(&mut self, unit: u64, technology: i64) {
             crate::units::tech_cases::research_unit(unit, technology);

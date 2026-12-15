@@ -511,13 +511,38 @@ impl UnitAlert {
         Some(DeferredAdd { tile, from, kind, player, text, force: false })
     }
 
-    /// Delivery may change sight or enqueue another alert. Release the
-    /// source records first, then use the normal deferred event path.
+    /// Resolve the source and reserve its owner's list in one operation.
+    /// Reentrant alerts are queued on the same placeholder as direct adds.
+    fn begin(self, world: &mut crate::World, handle: u64) -> Option<(ListAccess, DeferredAdd)> {
+        let unit = crate::units::rec::unit_in(world, handle)?;
+        let owner = unit.rts.mPlayer?;
+        let add = self.prepare(world, unit)?;
+        let access = ListAccess::take(world.player_mut(owner)?, Some(add))?;
+        Some((access, add))
+    }
+
     #[cfg(not(test))]
     pub(super) fn post(self, unit: u64) {
-        if let Some(add) = crate::units::rec::with_world_unit(unit, |w, u| self.prepare(w, u)).flatten() {
-            add_event(add.player, add);
+        use super::player_native::PlayerMutation;
+        if unit != 0 {
+            if let Some((access, add)) = (PostAlert { alert: self, unit }).apply() {
+                access.deliver(add);
+            }
         }
+    }
+}
+
+#[cfg(not(test))]
+struct PostAlert {
+    alert: UnitAlert,
+    unit: u64,
+}
+
+#[cfg(not(test))]
+impl super::player_native::PlayerMutation for PostAlert {
+    type Output = Option<(ListAccess, DeferredAdd)>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        self.alert.begin(world, self.unit)
     }
 }
 
@@ -618,64 +643,76 @@ impl EeUnitsPlayerEventList {
     }
 }
 
-/// Runs `body` on player `p`'s event list taken out of the World: the body runs host calls that take the World
-/// themselves, so the list cannot stay borrowed from it. The World keeps a placeholder meanwhile; an add on `p` made
-/// during the body (a host call's) is queued on it and made once the list is back, so none is lost. None for no
-/// such player or no list. Only an add succeeds while the list is already out.
-fn with_list_out(p: u64, add: Option<DeferredAdd>, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
-    // Check for reentry and take the list in one borrow. A missing list is distinct
-    // from a successful deferred add, for which the caller must not process it again.
-    enum Access {
-        Queued,
-        Owned(EeUnitsPlayerEventList),
-    }
-    let access = crate::units::player::with_player_mut(p, |pl| {
+/// Only additions may succeed while the player's list is out. Distinguish
+/// queued work from a missing list so it never runs twice.
+enum ListAccess {
+    Queued,
+    Owned { owner: u64, list: EeUnitsPlayerEventList },
+}
+
+impl ListAccess {
+    fn take(pl: &mut crate::world::Player, add: Option<DeferredAdd>) -> Option<Self> {
         if let Some(queue) = pl.events.deferred.as_mut() {
             queue.push(add?);
-            return Some(Access::Queued);
+            return Some(Self::Queued);
         }
         pl.events.alerts.as_ref()?;
         let list = std::mem::take(&mut pl.events);
         pl.events.deferred = Some(Vec::new());
-        Some(Access::Owned(list))
-    })??;
-    let Access::Owned(mut list) = access else { return Some(()) };
-    body(&mut list);
-    let deferred = crate::units::player::with_player_mut(p, |pl| {
-        let deferred = pl.events.deferred.take();
-        pl.events = list;
-        deferred
-    })
-    .flatten()
-    .unwrap_or_default();
-    for add in deferred {
-        add_event(p, add);
+        Some(Self::Owned { owner: pl.as_handle(), list })
     }
+
+    fn deliver(self, add: DeferredAdd) {
+        let DeferredAdd { tile, from, kind, player, text, force } = add;
+        self.run(|list| list.process(player, |events, h| events.add(h, tile, from, kind, text, force)))
+    }
+
+    fn run(self, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
+        let Self::Owned { owner, mut list } = self else { return };
+        body(&mut list);
+        let deferred = crate::units::player::with_player_mut(owner, |pl| {
+            let deferred = pl.events.deferred.take();
+            pl.events = list;
+            deferred
+        })
+        .flatten()
+        .unwrap_or_default();
+        for add in deferred {
+            add_event(owner, add);
+        }
+    }
+}
+
+/// Read or edit the list outside the World so alerts can call back into it.
+fn with_list_out(p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
+    let access = crate::units::player::with_player_mut(p, |pl| ListAccess::take(pl, None))??;
+    access.run(body);
     Some(())
 }
 
 fn add_event(p: u64, add: DeferredAdd) -> Option<()> {
-    let DeferredAdd { tile, from, kind, player, text, force } = add;
-    with_list_out(p, Some(add), |list| list.process(player, |events, h| events.add(h, tile, from, kind, text, force)))
+    let access = crate::units::player::with_player_mut(p, |pl| ListAccess::take(pl, Some(add)))??;
+    access.deliver(add);
+    Some(())
 }
 
 pub(crate) fn clear(p: u64, owned: bool) -> Option<()> {
-    with_list_out(p, None, |list| list.process(if owned { p } else { 0 }, |events, h| events.clear(h)))
+    with_list_out(p, |list| list.process(if owned { p } else { 0 }, |events, h| events.clear(h)))
 }
 
 #[cfg(not(test))]
 pub(crate) fn show(p: u64, show: bool) {
-    with_list_out(p, None, |list| list.process(p, |events, h| events.show(h, show)));
+    with_list_out(p, |list| list.process(p, |events, h| events.show(h, show)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn repair(p: u64) {
-    with_list_out(p, None, |list| list.process(p, |events, h| events.repair(h)));
+    with_list_out(p, |list| list.process(p, |events, h| events.repair(h)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn tick(p: u64, elapsed: f32) {
-    with_list_out(p, None, |list| list.process(p, |events, h| events.tick(h, elapsed)));
+    with_list_out(p, |list| list.process(p, |events, h| events.tick(h, elapsed)));
 }
 
 /// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;

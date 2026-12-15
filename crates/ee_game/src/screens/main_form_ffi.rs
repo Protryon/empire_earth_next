@@ -32,17 +32,13 @@ impl FormHost for Host<'_> {
         }) {
             return value;
         }
-        if let Some(r) = crate::screens::hud_views::main_form(op, a) {
+        if let Some(r) = crate::screens::hud_views::main_form(&self.0.token, op, a) {
             return r;
         }
         if op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_UNIT
             || op == crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_FIRST_FIELD
         {
-            let (picked, first) = (
-                crate::gamecpp::records::unit_handle_opt(self.0.o.mPicked) as u64,
-                crate::gamecpp::records::unit_handle_opt(self.0.o.mFirst) as u64,
-            );
-            if let Some(r) = crate::screens::hud_views::mouse_mode(op, a, picked, first) {
+            if let Some(r) = crate::screens::hud_views::mouse_mode(self.0, op, a) {
                 return r;
             }
         }

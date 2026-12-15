@@ -186,21 +186,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn goal_kind(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
-    fn goal_forced_move(&mut self, goal: u64) -> bool {
-        crate::units::goal_calls::ee_units_location_goal_of(goal).forced_move
+    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, unit| crate::units::uai_cond::NearbySearch::read(world, unit, goal))?
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
         crate::units::goal_obj::goal_b1c(goal)
-    }
-    fn search_timer(&mut self, unit: u64) -> i32 {
-        with_unit(unit, |u| u.complex.mTargetSearchTimer).unwrap_or(0)
-    }
-    fn contact_heading(&mut self, unit: u64) -> f32 {
-        with_unit(unit, |u| u.complex.mInitialContactHeading).unwrap_or(0.0)
-    }
-    fn contact_location(&mut self, unit: u64) -> [f32; 3] {
-        let loc = with_unit(unit, |u| u.complex.mInitialContactLocation).unwrap_or_default();
-        [loc.x, loc.y, loc.z]
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, [x, y], radius)
@@ -248,14 +239,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         crate::units::uai_fwd_view::notice_foreign(crate::units::cu_fwd_view::owner(unit), target);
     }
     fn restart_search(&mut self, unit: u64) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            let interval = rec::unit_in(w, unit)
-                .and_then(|u| w.class(u.unit.mUnitClass?))
-                .map_or(0, |cls| cls.fields.mTargetSearchInterval);
-            if let Some(u) = rec::unit_mut_in(w, unit) {
-                u.complex.mTargetSearchTimer = interval;
-            }
-        });
+        crate::units::cu_records::Change::RestartSearch.commit(unit);
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
