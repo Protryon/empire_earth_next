@@ -91,6 +91,7 @@ struct CaptureStream<W> {
     filters: Filters,
     placement: crate::cp::place_capture::Scopes,
     decision_tables_done: bool,
+    civ_manager_done: bool,
     economy: crate::units::player_econ::EconCapture,
     combat: [crate::combat::capture_fold::Folder; 6],
 }
@@ -102,6 +103,7 @@ impl<W> CaptureStream<W> {
             filters: Default::default(),
             placement: Default::default(),
             decision_tables_done: false,
+            civ_manager_done: false,
             economy: Default::default(),
             combat: crate::combat::capture_fold::folders(),
         }
@@ -144,6 +146,11 @@ impl Recording {
                 folder.flush(s.filters.keeps(folder.tag, current().id()), &mut s.writer);
             }
         });
+    }
+
+    /// Reserve the first upgrade's manager header before its nested file loads.
+    pub(crate) fn claim_civ_manager(&self) -> bool {
+        self.with_stream(|s| !std::mem::replace(&mut s.civ_manager_done, true)).unwrap_or(false)
     }
 
     pub(crate) fn claim_decision_tables(&self) -> bool {
@@ -306,6 +313,18 @@ mod tests {
         assert_eq!(&bytes[16..24], &stats.to_le_bytes());
         assert_eq!(&bytes[24..32], &events.to_le_bytes());
         assert_eq!(&bytes[48..52], &73u32.to_le_bytes());
+    }
+
+    #[test]
+    fn civilization_header_is_claimed_once_for_each_recording() {
+        for _ in 0..2 {
+            let bytes = recorded(|owner| {
+                assert!(owner.claim_civ_manager());
+                owner.commit(7, b"nested");
+                assert!(!owner.claim_civ_manager());
+            });
+            assert_eq!(bytes, record_bytes(7, b"nested"));
+        }
     }
 
     #[test]

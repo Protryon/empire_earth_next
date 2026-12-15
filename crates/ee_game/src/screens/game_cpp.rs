@@ -1841,7 +1841,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
-    fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
     fn civh_hit_points(player: i32, kind: i64, factor: f32) = civ_direct2::civh_hit_points;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
@@ -2001,22 +2000,10 @@ shims! {
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
-    fn civc_class_upgrade(player: usize, kind: i64) -> usize = civ_direct::civc_class_upgrade;
-    fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;
     fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
     fn civc_name_length() -> u32 = str_direct::civc_name_length;
-    fn civc_civ(player: usize) -> usize = civ_direct::civc_civ;
-    fn civc_civ_purchased_count(civ: usize) -> usize = civ_direct::civc_civ_purchased_count;
-    fn civc_civ_purchased_at(civ: usize, index: usize) -> u32 = civ_direct::civc_civ_purchased_at;
-    fn civc_civ_deferred_count(civ: usize) -> usize = civ_direct::civc_civ_deferred_count;
-    fn civc_civ_deferred_at(civ: usize, index: usize) -> u32 = civ_direct::civc_civ_deferred_at;
-    fn civc_civ_name(civ: usize, out: EeScreensShimOut) = civ_direct2::civc_civ_name;
-    fn civc_civ_available(civ: usize) -> u32 = civ_direct::civc_civ_available;
-    fn civc_civ_max(civ: usize) -> u32 = civ_direct::civc_civ_max;
-    fn civc_civ_no_points(civ: usize) -> bool = civ_direct::civc_civ_no_points;
-    fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
