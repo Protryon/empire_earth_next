@@ -287,7 +287,10 @@ pub mod game {
         }
     }
 
-    pub(crate) struct Game {
+    // A town borrows only the area sampler. Herd edits also own the
+    // media registrations from the same world as the edited fields.
+    pub(crate) struct Game<A = std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        pub(crate) assets: A,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
     }
@@ -303,7 +306,7 @@ pub mod game {
         MapSource::Active(0).read(|_, map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
 
-    impl AreaHost for Game {
+    impl<A> AreaHost for Game<A> {
         fn has_map(&mut self) -> bool {
             MapSource::Active(0).read(|_, _| ()).is_some()
         }
@@ -448,7 +451,7 @@ pub mod game {
             stand(u, x, y, members)
         }
         fn media(&mut self, media: u64, load: bool) {
-            crate::units::upgrade_media::object_media(media as usize, load);
+            self.assets.object_media(media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
             ee_data::db_tables::animals().handle(index)

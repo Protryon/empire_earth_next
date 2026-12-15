@@ -50,7 +50,7 @@ pub(crate) fn ui_close_form() {
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
 pub(crate) fn ui_update_jit() {
     if let Some(ui) = crate::screens::ui_objects::ui() {
-        ui.posts.update_jit();
+        ui.posts.refresh_group();
     }
 }
 

@@ -26,13 +26,18 @@ pub struct Appearance {
     enemy: bool,
 }
 
+pub struct DockTile {
+    kind: i64,
+    edge: bool,
+    free_camera: bool,
+}
 pub trait CkHost {
-    fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)>;
+    fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile>;
     fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
-        self.dock_tile(x, y).map(|(kind, _)| kind)
+        self.dock_tile(x, y).map(|t| t.kind)
     }
     fn land(&mut self, terrain: i64) -> bool;
-    fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
+    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
     fn create_cloak(&mut self, unit: u64) -> EffectCreated;
     fn set_cloak(&mut self, unit: u64, handle: u32);
@@ -217,7 +222,7 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
             let t = h.dock_tile(tx, ty);
             if tx == left || ty == bottom || tx == right || ty == top {
                 match t {
-                    Some((kind, false)) => {
+                    Some(DockTile { kind, edge: false, .. }) => {
                         if h.land(kind) {
                             blocking += 1;
                         }
@@ -226,9 +231,9 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
                 }
             } else {
                 let placeable = match t {
-                    Some((t, _)) => {
-                        let p = h.can_place(player, [tx, ty], point);
-                        if h.land(t) {
+                    Some(t) => {
+                        let p = h.can_place(t.free_camera, player, [tx, ty], point);
+                        if h.land(t.kind) {
                             inner = inner.wrapping_add(1);
                         }
                         p
@@ -445,15 +450,19 @@ pub mod game {
     pub struct Game;
 
     impl CkHost for Game {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            rec::MapSource::Active(0).read(|_, m| dock_tile(m, x, y)).flatten()
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            rec::MapSource::Active(0)
+                .read(|w, m| {
+                    dock_tile(m, x, y).map(|(kind, edge)| DockTile { kind, edge, free_camera: w.shared.camera.free() })
+                })
+                .flatten()
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
-                host_fwd::free_camera(),
+                free_camera,
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
                 tile,
@@ -584,13 +593,14 @@ mod tests {
         destroyed: Vec<u32>,
     }
     impl CkHost for Mock {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            self.tiles.get(&(x.into(), y.into())).map(|&kind| (kind, false))
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            self.tiles.get(&(x.into(), y.into())).map(|&kind| DockTile { kind, edge: false, free_camera: false })
         }
         fn land(&mut self, t: i64) -> bool {
             t == 1
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+            assert!(!free_camera);
             self.placed.push((player, tile, point));
             true
         }
@@ -702,7 +712,10 @@ mod tests {
     #[test]
     fn the_land_continent_is_searched_in_rings() {
         let mut h = grid(|x, y| if (x, y) == (7, 5) { 1 } else { TERRAIN_SPACE });
-        assert_eq!(LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y)), LandQuery::Region(7, 5));
+        assert_eq!(
+            LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y).map(|t| (t.kind, t.edge))),
+            LandQuery::Region(7, 5)
+        );
         let mut count = 0;
         let none = LandQuery::search(true, [5, 5], |_, _| {
             count += 1;

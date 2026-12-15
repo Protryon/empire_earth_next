@@ -62,7 +62,15 @@ pub(crate) struct GameEffects;
 #[cfg(not(test))]
 impl ee_sim::world::effects::Effects for GameEffects {
     fn create(&self, request: &EffectRequest) -> EffectCreated {
-        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.token(), request))
+        crate::sim_world::WorldScope::with_current(|scope| {
+            RenderEffects::create(
+                ee_render::gfx::effect_reads::EffectScope {
+                    world: scope.token(),
+                    session: &crate::sim_world::shared(),
+                },
+                request,
+            )
+        })
     }
     fn destroy(&self, handle: EffectHandle) {
         RenderEffects::destroy(handle)

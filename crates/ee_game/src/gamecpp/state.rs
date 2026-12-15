@@ -610,7 +610,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
-    tail(st).mEffectManager = Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())).cast();
+    tail(st).mEffectManager = super::persistent::new_effect_manager().cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     tail(st).mEnvironmentManager = super::app_direct_ops::st_new_environment_manager() as *mut _;
     let mut i: u32 = 0;

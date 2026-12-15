@@ -174,7 +174,7 @@ mod live {
         host::EeScenarioHost,
         lists::ScenarioElementKind,
         manager_compose,
-        world_views::{self, camera_command, ScenarioCameraCommand as Camera},
+        world_views::{self, ScenarioCameraCommand as Camera},
     };
     use crate::world::unit_arrays::VecMember;
 
@@ -306,16 +306,22 @@ mod live {
         }
 
         fn camera_reset(&mut self) {
-            camera_command(Camera::ResetPath);
+            if let Some(camera) = G::camera() {
+                (camera.command)(Camera::ResetPath);
+            }
         }
 
         fn camera_turn_reset(&mut self) {
-            camera_command(Camera::TurnReset);
+            if let Some(camera) = G::camera() {
+                (camera.command)(Camera::TurnReset);
+            }
         }
 
         fn camera_zoom(&mut self, level: f32) {
             self.camera_mode();
-            camera_command(Camera::SetZoom(level));
+            if let Some(camera) = G::camera() {
+                (camera.command)(Camera::SetZoom(level));
+            }
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
@@ -331,7 +337,9 @@ mod live {
         }
 
         fn camera_mode(&mut self) {
-            camera_command(Camera::SetMode(3));
+            if let Some(camera) = G::camera() {
+                (camera.command)(Camera::SetMode(3));
+            }
         }
 
         fn camera_move(

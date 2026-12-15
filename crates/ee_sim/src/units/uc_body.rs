@@ -557,11 +557,11 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected horse weather check {unit}")
     }
-    fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
+    fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
             let model = crate::units::host_fwd::unit_model_state(unit);
-            model
+            if model
                 .assets
                 .graphics
                 .part(
@@ -570,24 +570,24 @@ pub trait UcHost {
                     crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
                 )
                 .tag_count
-                .is_some()
-        }
-        #[cfg(test)]
-        panic!("unexpected breath tag read {unit} {state}")
-    }
-    fn horse_breath(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            let graphic_effect = crate::units::host_fwd::graphic_effect(
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32,
-            );
+                .is_none()
+                || !self.cold_enough_for_breath(unit)
+                || !self.seen_by_current(unit)
+            {
+                return;
+            }
+            let graphic_effect = model
+                .assets
+                .graphic_effects
+                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
+                as u64;
             self.create_effect_at(EffectRequest {
                 graphic_effect,
                 place: EffectPlace::BetweenUnits { from: unit, to: unit },
             });
         }
         #[cfg(test)]
-        panic!("unexpected horse breath {unit}")
+        panic!("unexpected horse breath {unit} {state}")
     }
     fn animation_state(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
@@ -905,8 +905,7 @@ pub trait UcHost {
         {
             use crate::units::uc_host_fwd::{class_links, unit_effect};
             unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            let fx = class_links(class)?.mTrailEffect.raw() as u64;
-            Some(crate::units::uc_view::effect_fields(fx).mTime1 as i32)
+            Some(crate::units::uc_view::ClassEffect::trail(class)?.fields().mTime1 as i32)
         }
         #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
@@ -914,8 +913,8 @@ pub trait UcHost {
     fn ripple_times(&mut self, class: u64) -> [u32; 2] {
         #[cfg(not(test))]
         {
-            let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return [0; 2] };
-            let fx = crate::units::uc_view::effect_fields(links.mRippleEffect.raw() as u64);
+            let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(class) else { return [0; 2] };
+            let fx = ripple.fields();
             [fx.mTime1, fx.mTime2 as u32]
         }
         #[cfg(test)]
@@ -995,17 +994,17 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected death class {class} {unit}")
     }
-    fn death_sound(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| {
-            Some(crate::units::rec::unit_view(t, unit)?.stats()?.links().mDeathSound.raw() as u64)
-        })
-        .unwrap_or_default()
-    }
-    fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
+    fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
-        crate::units::audio::play(sound, crate::units::audio::Playback::Spatial(parameters));
+        {
+            use crate::units::cu_records::RecordQuery;
+            crate::units::audio::UnitCue::Death.live(unit)
+        }
         #[cfg(test)]
-        panic!("unexpected sound {sound} {parameters:?}")
+        panic!("unexpected death sound for {unit}")
+    }
+    fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
+        sound.play(crate::units::audio::Playback::Spatial(parameters));
     }
     fn building_disabled(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)

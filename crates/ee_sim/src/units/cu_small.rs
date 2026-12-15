@@ -21,9 +21,17 @@ pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
-pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: crate::ids::UnitId) {
-    h.free_node(unit);
-    h.clear_references(unit);
+pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending: super::cu_life::PendingModelRelease) {
+    let id = pending.key;
+    #[cfg(test)]
+    {
+        h.free_node(unit);
+        h.clear_references(unit);
+    }
+    #[cfg(not(test))]
+    if !pending.free(unit, true) {
+        return;
+    }
     destroy_complex(h, &mut UnitLifecycle, id, unit);
 }
 
@@ -193,9 +201,53 @@ pub fn release_heal_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `HoldUnit(other)`: the other unit referenced, held by this one and kept in the growth order.
 pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    h.reference_other(unit, other);
-    h.hold_peer(unit, other);
-    h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
+    #[cfg(test)]
+    {
+        h.reference_other(unit, other);
+        h.hold_peer(unit, other);
+        h.write_record(unit, Change::Link(Link::HoldByGrowth, other));
+    }
+    #[cfg(not(test))]
+    if let Some(transfer) = super::step::UnitStep::live(other, |step| HoldTransfer::begin(step, unit)) {
+        h.dereference(other, transfer.previous);
+        super::step::UnitStep::live(other, |step| transfer.finish(step));
+    }
+}
+
+/// The previous holder may run a destructor before the new link is published.
+/// Keep both generations across that callback, including a missing peer.
+struct HoldTransfer {
+    peer: Option<crate::ids::UnitId>,
+    holder: Option<crate::ids::UnitId>,
+    unit: u64,
+    previous: u64,
+}
+
+impl HoldTransfer {
+    fn begin(mut step: super::step::UnitStep<'_>, unit: u64) -> Option<Self> {
+        let peer = step.retain();
+        let holder = step.world.units().id_of_handle(unit);
+        let previous = Query::Holder.get(step.world, step.handle) as u64;
+        let transfer = Self { peer, holder, unit, previous };
+        if previous != 0 && previous != unit {
+            return Some(transfer);
+        }
+        transfer.finish(step);
+        None
+    }
+
+    fn finish(self, step: super::step::UnitStep<'_>) {
+        if self.peer != step.key || self.holder != step.world.units().id_of_handle(self.unit) {
+            return;
+        }
+        if self.previous != self.unit {
+            Change::Link(Link::Holder, self.unit).apply(step.world, step.handle);
+            if let Some(id) = self.holder {
+                step.world.units_mut().add_holder(id);
+            }
+        }
+        Change::Link(Link::HoldByGrowth, step.handle).apply(step.world, self.unit);
+    }
 }
 
 /// `ClearAllGoalQueues()`.
@@ -268,7 +320,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
     text
 }
 
-/// PayInsurance's notice for `player`: [`insurance_text`] in the chat log.
+/// Post [`insurance_text`] to the chat log before playing the insurance cue.
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
     h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
@@ -422,7 +474,8 @@ mod tests {
             id
         });
         let mut r = Rec { live: Some(unit), ..Rec::default() };
-        last_dereference(&mut r, unit, id);
+        let pending = super::super::step::UnitStep::live(unit, super::super::cu_life::PendingModelRelease::free_parts);
+        last_dereference(&mut r, unit, pending);
         assert_eq!(ops(&r), [Trace::FreeNode, Trace::ClearReferences, Trace::ClearModel]);
         assert!(rec::with_unit(unit, |_| ()).is_none());
         assert!(rec::with_world_unit(rec::UnitKey::Id(id), |_, _, _| ()).is_none());
@@ -525,6 +578,29 @@ mod tests {
     }
 
     #[test]
+    fn transferring_a_held_unit_keeps_the_old_link_visible_until_its_release() {
+        use crate::units::step::UnitStep;
+        use crate::world::Unit;
+        let mut world = crate::World::new();
+        let (child, young) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (old, first) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (parent, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert!(HoldTransfer::begin(UnitStep::new(&mut world, young, false), first).is_none());
+        assert_eq!(world.units().holders(child), Some(2));
+        assert_eq!(world.units().holders(old), Some(2));
+        assert_eq!(world.units().get(old).unwrap().complex.mHeldUnits, [Some(child)]);
+        let transfer = HoldTransfer::begin(UnitStep::new(&mut world, young, false), next).unwrap();
+        assert_eq!(transfer.previous, first);
+        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(old));
+        assert_eq!(world.units_mut().release_holder(old), Some(1));
+        transfer.finish(UnitStep::new(&mut world, young, false));
+        assert_eq!(world.units().get(child).unwrap().complex.mHolder, Some(parent));
+        assert_eq!(world.units().get(parent).unwrap().complex.mHeldUnits, [Some(child)]);
+        assert_eq!(world.units().holders(parent), Some(2));
+        assert_eq!(world.units().holders(child), Some(3));
+    }
+
+    #[test]
     fn holding_queues_and_parts() {
         let mut r = Rec::default();
         hold_unit(&mut r, 1, 7);
@@ -566,7 +642,7 @@ mod tests {
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
         insurance_chat(&mut r, 1, 0x60, 3, 100);
-        assert_eq!(ops(&r), [Trace::SInsuranceChatLine]);
+        assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
         let text = insurance_text(3, 100);
         assert_eq!(text.last(), Some(&0));

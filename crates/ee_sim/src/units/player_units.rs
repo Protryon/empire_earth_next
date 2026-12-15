@@ -335,6 +335,15 @@ impl UnitQuery {
     /// Queue panel notifications only after the group borrow is gone.
     #[cfg(not(test))]
     pub(crate) fn selected_panel_owner(self) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        self.selected_panel_for(0)
+    }
+
+    /// Loading cargo also affects a selected passenger in the same active group.
+    #[cfg(not(test))]
+    pub(super) fn selected_panel_for(
+        self,
+        passenger: u64,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
         self.read(|world, unit| {
             let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
             let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
@@ -342,7 +351,8 @@ impl UnitQuery {
                 return None;
             }
             let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
-            world.groups().get_raw(group as u64)?.units.contains(&unit).then(|| world.shared.clone())
+            let members = &world.groups().get_raw(group as u64)?.units;
+            (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
         })
         .flatten()
     }
@@ -628,6 +638,7 @@ pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::chec
 /// Resolve the header slot or staged player, then follow generational links
 /// in the same world. No borrowed unit escapes into the next callback.
 pub enum Roster {
+    Current,
     Player(u64),
     Slot(usize),
 }
@@ -641,6 +652,7 @@ impl super::player::PlayerQuery for UnitList {
     type Output = Vec<u64>;
     fn read(self, w: &crate::World, _: u64) -> Self::Output {
         let player = match self.source {
+            Roster::Current => crate::world::WorldView::from_world(w).and_then(|w| w.current_player()),
             Roster::Player(handle) => w.player_by_handle(handle).map(crate::world::PlayerView::from_player),
             Roster::Slot(slot) => crate::world::WorldView::from_world(w).and_then(|header| header.player(slot)),
         };
@@ -664,6 +676,9 @@ impl Roster {
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
         match self {
+            Self::Current => {
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
+            }
             Self::Player(handle) => handle,
             Self::Slot(index) => crate::world::WorldView::from_world(world)
                 .and_then(|header| header.player(index))
@@ -804,8 +819,7 @@ impl PlayerMutation for RecountRoster<'_> {
 
 #[cfg(not(test))]
 pub fn recount_roster(players: &[u64]) {
-    // The old per-player path did nothing until the player host was installed.
-    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+    if players.iter().any(|&p| p != 0) {
         RecountRoster(players).apply();
     }
 }
@@ -964,7 +978,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
     pub fn unit_placed(&mut self, x: u64) {
-        if self.h.play_state().loading || !self.h.play_state().game_screen {
+        let state = self.h.play_state();
+        if state.loading || !state.game_screen {
             return;
         }
         let u = self.unit(x);
@@ -1104,7 +1119,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if self.unit(c).wall {
             self.h.changes().remove_site(c);
         }
-        if self.h.play_state().loading || !self.h.play_state().game_screen {
+        let state = self.h.play_state();
+        if state.loading || !state.game_screen {
             return;
         }
         self.h.changes().join_town(c);

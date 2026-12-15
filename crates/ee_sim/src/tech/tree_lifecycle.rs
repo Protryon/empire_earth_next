@@ -1,0 +1,232 @@
+//! Player trees own epoch and node records, but share class data and buttons
+//! with the database. Never hold the tech store over a media callback.
+use super::*;
+use crate::tech::store::TechStore;
+
+pub const PREHISTORIC_AGE: i32 = 30145;
+
+impl TechStore {
+    /// Database and player trees start with the current catalog's epoch count.
+    pub fn initialize_tree(&mut self, tree: TechTreeId) {
+        let count = self.epochs.count;
+        *self.tree_fields_mut(tree) = EeTechTreeFields {
+            mEndEpoch: count - 1,
+            mEpochNameID: PREHISTORIC_AGE,
+            mEpochsBeforeWonders: 1,
+            ..Default::default()
+        };
+        self.grow_epochs(tree, count.max(0) as usize);
+    }
+
+    pub fn grow_epochs(&mut self, tree: TechTreeId, count: usize) {
+        while self.tree_fields(tree).epochs().len() < count {
+            let e = self.new_node(true);
+            self.tree_fields_mut(tree).epochs_mut().push(e);
+        }
+    }
+
+    pub(crate) fn create_player_tree(&mut self) -> TechTreeId {
+        let id = self.new_tree();
+        self.initialize_tree(id);
+        id
+    }
+
+    fn begin_copy(&mut self, tree: TechTreeId) -> Option<ReplaceEpoch> {
+        let source = self.global_tree();
+        assert_ne!(tree, source);
+        let src = self.tree_fields(source);
+        let (cur, start, end, idx, player, n) =
+            (src.mCurrentEpoch, src.mStartEpoch, src.mEndEpoch, src.mPlayerIndex, src.mPlayer, src.epochs().len());
+        let dst = self.tree_fields_mut(tree);
+        dst.mCurrentEpoch = cur;
+        dst.mStartEpoch = start;
+        dst.mEndEpoch = end;
+        dst.mPlayerIndex = idx;
+        dst.mPlayer = player;
+        self.grow_epochs(tree, n);
+        self.copy_epochs(tree, source, 0..n)
+    }
+
+    /// A fresh tree has no children to destroy, so the whole copy stays
+    /// under one borrow. A reset pauses at each populated epoch, after
+    /// assigning its fields but before replacing the old node list.
+    fn copy_epochs(
+        &mut self,
+        tree: TechTreeId,
+        source: TechTreeId,
+        mut remaining: std::ops::Range<usize>,
+    ) -> Option<ReplaceEpoch> {
+        while let Some(index) = remaining.next() {
+            let dst = self.tree_fields(tree).epochs()[index];
+            let src = self.tree_fields(source).epochs()[index];
+            self.copy_fields(tree, dst, src, true);
+            let nodes = &self.lists(dst).expect("epoch").nodes;
+            if !nodes.is_empty() {
+                return Some(ReplaceEpoch { source, remaining, dst, src, old: nodes.values().copied().collect() });
+            }
+            self.copy_children(tree, dst, src);
+        }
+        self.tree_fields_mut(tree).mIsLoaded = false;
+        None
+    }
+
+    fn copy_fields(&mut self, tree: TechTreeId, dst: TechNodeId, source: TechNodeId, epoch: bool) {
+        let fields = *self.fields(source);
+        let target = self.fields_mut(dst);
+        target.mTree = Some(tree);
+        target.mData = fields.mData;
+        target.mButton = fields.mButton;
+        crate::tech::nodes::assign(target, &fields, epoch);
+    }
+
+    fn copy_children(&mut self, tree: TechTreeId, epoch: TechNodeId, source: TechNodeId) {
+        self.lists_mut(epoch).expect("epoch").nodes.clear();
+        let nodes: Vec<_> = self.lists(source).expect("source epoch").nodes.values().copied().collect();
+        for node in nodes {
+            let copy = self.new_node(false);
+            self.copy_fields(tree, copy, node, false);
+            let id = self.node_data(copy).expect("source technology").fields.mID;
+            self.lists_mut(epoch).expect("epoch").nodes.entry(id).or_insert(copy);
+        }
+    }
+
+    fn retire_node(&mut self, id: TechNodeId) {
+        // ClearClassCosts also clears the table shared with the master tree.
+        if let Some(data) = self.node_data_mut(id) {
+            data.classes.costs.clear();
+        }
+        self.remove_node(id);
+    }
+}
+
+struct ReplaceEpoch {
+    source: TechTreeId,
+    remaining: std::ops::Range<usize>,
+    dst: TechNodeId,
+    src: TechNodeId,
+    old: Vec<TechNodeId>,
+}
+
+impl ReplaceEpoch {
+    fn resume(self, s: &mut TechStore, tree: TechTreeId) -> Option<Self> {
+        s.copy_children(tree, self.dst, self.src);
+        s.copy_epochs(tree, self.source, self.remaining)
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn copy_database(tree: TechTreeId) {
+    let mut pending = store::with_mut(|s| s.begin_copy(tree));
+    while let Some(epoch) = pending {
+        for &node in &epoch.old {
+            delete_node(node);
+        }
+        pending = store::with_mut(|s| epoch.resume(s, tree));
+    }
+}
+
+/// Release the children first, then unload this record's media and restore
+/// its class buttons. Re-resolve the player after each external operation.
+#[cfg(not(test))]
+pub fn delete_node(id: TechNodeId) {
+    if is_epoch(id) {
+        for child in store::epoch_nodes(id) {
+            delete_node(child);
+        }
+        store::with_mut(|s| s.lists_mut(id).expect("epoch").nodes.clear());
+    }
+    let node = store::fields(id);
+    if node.mIsUnitMediaLoaded {
+        let player = TreeOwner(node.mTree.expect("player tree")).query(0);
+        if player != 0 {
+            let class = store::data_fields(id).expect("loaded unit technology").mUnitClass;
+            crate::units::host_fwd::player_class_media(
+                player,
+                class as i32,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+            );
+        }
+    }
+    let classes = with_node_data(id, |d| d.unit_classes().to_vec()).unwrap_or_default();
+    for class in classes {
+        let player = TreeOwner(node.mTree.expect("player tree")).query(0);
+        if player != 0 {
+            let button = store::fields(id).mButton.raw();
+            crate::units::player_body::swap_class_button_media(
+                &mut crate::units::group_host::GameGroups,
+                player,
+                i64::from(class),
+                button as u64,
+                0,
+            );
+        }
+    }
+    store::with_mut(|s| s.retire_node(id));
+}
+
+#[cfg(not(test))]
+pub(crate) fn delete_tree(id: TechTreeId) {
+    let epochs = store::with_tree_mut(id, |tree| {
+        tree.mSaved = None;
+        tree.take_epochs()
+    });
+    for epoch in epochs {
+        delete_node(epoch);
+    }
+    store::remove_tree(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_epochs_own_copies_but_share_data_and_class_costs() {
+        let mut s = TechStore::default();
+        s.epochs.count = 2;
+        let source = s.global_tree();
+        s.initialize_tree(source);
+        let original = s.tree_fields(source).epochs()[0];
+        s.tree_fields_mut(source).mCurrentEpoch = 1;
+        s.tree_fields_mut(source).mPlayerIndex = 5;
+        s.fields_mut(original).mCurrentSOL = 9;
+        let id = s.new_node(false);
+        let data = s.new_data();
+        s.data_mut(data).unwrap().fields.mID = 1000;
+        s.data_mut(data).unwrap().classes.costs.push((17, [3; 7]));
+        s.fields_mut(id).mData = Some(data);
+        s.fields_mut(id).mIsResearched = true;
+        s.lists_mut(original).unwrap().nodes.insert(1000, id);
+
+        let player = s.create_player_tree();
+        assert_eq!(s.tree_fields(player).mEpochNameID, PREHISTORIC_AGE);
+        assert_eq!(s.tree_fields(player).mEndEpoch, 1);
+        assert!(s.begin_copy(player).is_none());
+        let dst = s.tree_fields(player).epochs()[0];
+        assert_ne!(original, dst);
+        assert_eq!(s.fields(dst).mCurrentSOL, 9);
+        assert_eq!(s.tree_fields(player).mCurrentEpoch, 1);
+        assert_eq!(s.tree_fields(player).mPlayerIndex, 5);
+        let copy = s.lists(dst).unwrap().nodes[&1000];
+        assert_ne!(copy, id);
+        assert_eq!(s.fields(copy).mTree, Some(player));
+        assert_eq!(s.fields(copy).mData, Some(data));
+        assert!(s.fields(copy).mIsResearched);
+        s.fields_mut(copy).mIsResearched = false;
+        assert!(s.fields(id).mIsResearched);
+        s.tree_fields_mut(player).mIsLoaded = true;
+        let pending = s.begin_copy(player).unwrap();
+        assert_eq!(pending.old, [copy]);
+        assert!(s.tree_fields(player).mIsLoaded);
+        assert_eq!(s.lists(dst).unwrap().nodes[&1000], copy);
+        s.retire_node(copy);
+        assert!(pending.resume(&mut s, player).is_none());
+        assert!(!s.tree_fields(player).mIsLoaded);
+        let replacement = s.lists(dst).unwrap().nodes[&1000];
+        assert_ne!(replacement, copy);
+        assert!(s.fields(replacement).mIsResearched);
+        assert!(s.node(copy).is_none());
+        assert!(s.node_data(id).unwrap().classes.costs.is_empty());
+        assert_eq!(s.data_count(), 1);
+    }
+}

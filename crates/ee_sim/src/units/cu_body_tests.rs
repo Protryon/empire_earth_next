@@ -119,6 +119,22 @@ fn kill_releases_the_world_in_order() {
 }
 
 #[test]
+fn death_spawn_and_remains_sample_the_camera_on_opposite_sides_of_the_callback() {
+    let mut h = Mock::default()
+        .answer(Trace::Read(Query::HitPoints), 0, 10)
+        .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::HasRemains)), 0, 1)
+        .sequence(Trace::FreeCamera, 0, &[0, 1]);
+    kill(&mut h, 1, true, false, false);
+    let seen: Vec<_> = h
+        .ops()
+        .into_iter()
+        .filter(|op| matches!(op, Trace::FreeCamera | Trace::CreateDeathUnit | Trace::CreateRemainsUnit))
+        .collect();
+    assert_eq!(seen, [Trace::FreeCamera, Trace::CreateDeathUnit, Trace::FreeCamera]);
+}
+
+#[test]
 fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
@@ -240,7 +256,7 @@ fn completed_granaries_replant_with_the_part_id() {
         .answer(Trace::PartOwner, 1, 60)
         .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
         .answer(Trace::Read(Query::UnitId), 0, 0x8000_0001);
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
+    set_built_with(&mut h, 1, true, true, |h, order| h.replanted.push((order.id, h.log.len())));
     let buttons = h.ops().iter().position(|&op| op == Trace::PartLoadButtons).unwrap();
     assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
     assert_eq!(h.log[buttons - 1].0, Trace::Read(Query::UnitId));
@@ -256,8 +272,13 @@ fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
         .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 2, UNIT_TYPE_GRANARY_IMPROVED)
         .sequence(Trace::Read(Query::UnitId), 0, &[444, 555]);
     let mut sent = Vec::new();
-    set_built_with(&mut h, 1, true, true, |h, id| {
-        sent.push((id, h.count(Trace::PartUnitCompleted), h.count(Trace::PartLoadButtons), h.count(Trace::SetPaid)));
+    set_built_with(&mut h, 1, true, true, |h, order| {
+        sent.push((
+            order.id,
+            h.count(Trace::PartUnitCompleted),
+            h.count(Trace::PartLoadButtons),
+            h.count(Trace::SetPaid),
+        ));
     });
     assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
     assert!(h.replanted.is_empty());
@@ -270,7 +291,7 @@ fn set_built_walks_the_parts() {
         2,
         0x34,
     );
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
+    set_built_with(&mut h, 1, true, true, |h, order| h.replanted.push((order.id, h.log.len())));
     assert!(h.log.contains(&(Trace::PartUnitCompleted, 1, 60, 0)));
     assert_eq!(h.replanted.len(), 0, "the second part has no player");
     assert_eq!(h.count(Trace::PartLoadButtons), 2);
@@ -324,11 +345,30 @@ fn insurance_notices_pass_the_thresholds() {
         .sequence(Trace::UnitPlayer, 0, &[60, 60])
         .answer(Trace::ClassTechNode, 60, 40)
         .answer(Trace::CurrentPlayerHandle, 0, 60)
+        .sequence(Trace::InsuranceSound, 0, &[120, 0])
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(Trace::RefundTotal, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
     assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
+    let cues: Vec<_> = h
+        .log
+        .iter()
+        .filter_map(|&(op, handle, _, _)| {
+            matches!(op, Trace::SInsuranceChatLine | Trace::InsuranceSound | Trace::PlayAtVolume)
+                .then_some((op, handle))
+        })
+        .collect();
+    assert_eq!(
+        cues,
+        [
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0),
+            (Trace::PlayAtVolume, 120),
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0)
+        ]
+    );
     assert!(h.log.contains(&(Trace::RefundTechnology, 40, bits(0.5), 0)));
     assert_eq!(h.count(Trace::DisbandEffect), 1);
 }

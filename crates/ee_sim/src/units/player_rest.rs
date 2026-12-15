@@ -878,12 +878,11 @@ pub mod game {
 
     use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
     use crate::units::rec;
-    fn tree_for(player: u64) -> Option<(&'static to::TreeBodies, usize)> {
-        let tb = to::tree_bodies()?;
-        let tree = crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            to::tree_raw(p.objects.mTechnologies)
-        })?;
-        Some((tb, tree))
+    fn tree_for(player: u64) -> Option<crate::ids::TechTreeId> {
+        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
+            p.objects.mTechnologies
+        })
+        .flatten()
     }
 
     pub struct Game;
@@ -906,17 +905,17 @@ pub mod game {
             to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
         }
         fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
-            if let Some((tb, tree)) = tree_for(player) {
-                let (major, minor) = (tb.save_version)();
-                (tb.file)(tree, std::ptr::from_mut(file) as usize, false, major, minor);
+            if let Some(id) = tree_for(player) {
+                crate::tech::nodes::save_player_tree(id, crate::units::player_save::SaveCtx::from_ptr(file));
             }
         }
         fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
-            let Some((tb, tree)) = tree_for(player) else {
-                return 0;
-            };
-            let (major, minor) = (tb.save_version)();
-            (tb.file)(tree, std::ptr::from_mut(file) as usize, true, major, minor)
+            let Some(id) = tree_for(player) else { return 0 };
+            crate::tech::nodes::load_player_tree(
+                id,
+                crate::units::player_save::SaveCtx::from_ptr(file),
+                crate::save_versions::CURRENT,
+            )
         }
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {
             crate::astar::world_view::registered().continent_id_at(x, y)
@@ -1057,13 +1056,13 @@ pub mod game {
             crate::units::player_units::share_bonus(true);
         }
         fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
-            if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, start, end, None);
+            if let Some(tree) = tree_for(player) {
+                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ResetEpochRange, start, end, None);
             }
         }
         fn apply_saved_tech(&mut self, player: u64, research: bool) {
-            if let Some((_, tree)) = tree_for(player) {
-                to::walk_tree(tree, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
+            if let Some(tree) = tree_for(player) {
+                to::walk_tree(tree.to_raw() as usize, EeTechTreeOp::ApplySavedState, 1, i32::from(research), None);
             }
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {

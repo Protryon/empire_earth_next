@@ -32,6 +32,7 @@ struct Mock {
 }
 
 impl Combatant for Mock {
+    type Panel = ();
     fn defense(&self) -> Defense {
         self.state
     }
@@ -99,8 +100,8 @@ impl Combatant for Mock {
     fn current(&self) -> bool {
         self.local
     }
-    fn selected(&self) -> bool {
-        self.local
+    fn selected_panel(&self) -> Option<Self::Panel> {
+        self.local.then_some(())
     }
     fn resource(&self) -> bool {
         self.loss.category == RESOURCE
@@ -108,7 +109,7 @@ impl Combatant for Mock {
     fn ping(&mut self) {
         self.events.push(Ping)
     }
-    fn refresh_selection(&mut self) {
+    fn refresh_selection(&mut self, _: Self::Panel) {
         self.events.push(Refresh)
     }
 }

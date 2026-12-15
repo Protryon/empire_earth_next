@@ -27,26 +27,33 @@ pub trait ImageRecord: DmHost {
     fn write_id(&mut self, id: u32) -> i64;
 }
 
-pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
-    let image = h.read(|v| v.image(d));
+/// Retain the image's media owner before invoking any release callbacks.
+pub(super) fn release_references<H: ImageRecord + ?Sized, R>(
+    h: &mut H,
+    d: u64,
+    retain: impl FnOnce(&H::View) -> R,
+) -> R {
+    let (image, owner) = h.read(|v| (v.image(d), retain(v)));
     if image.unit != 0 {
         if !image.complex {
             h.media(image.unit, false)
         }
         h.release(image.unit);
     }
+    owner
 }
 
 impl Links {
     pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
 }
 
-pub fn clear<H: ImageRecord + ?Sized>(
+pub fn clear<H: ImageRecord + ?Sized, R>(
     h: &mut H,
     d: u64,
-) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
-    release_references(h, d);
-    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
+    retain: impl FnOnce(&H::View) -> R,
+) -> (R, Option<crate::world::unit_class_fields::GraphicObjectHandle>) {
+    let owner = release_references(h, d, retain);
+    (owner, h.update(d, Links::CLEAR).complex.map(|c| c.mModel))
 }
 
 /// Link the image and return whether its complex tail needs initialization.

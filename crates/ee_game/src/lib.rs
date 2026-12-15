@@ -104,9 +104,6 @@ pub fn ee_rust_abi_version() -> u32 {
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
 pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
     ee_base::panic::install(log);
-    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
-    #[cfg(not(test))]
-    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
@@ -157,16 +154,10 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     unsafe {
         gamecpp::global_objects::init_globals();
     }
-    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
-    // global_objects.rs'; never freed, as the process ends with it)
-    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
-    // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
-    ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
-        new: tech_tree::objects::player_tree_new,
-        delete: tech_tree::objects::player_tree_delete,
-        copy_global: tech_tree::objects::player_tree_copy_global,
-        file: tech_tree::objects::player_tree_file,
-        save_version: tech_tree::objects::save_version,
+    // The database tree belongs to the active world's technology store.
+    ee_sim::tech::store::with_mut(|store| {
+        let tree = store.global_tree();
+        store.initialize_tree(tree);
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]

@@ -365,26 +365,26 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
         rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(index as usize).copied()).flatten().unwrap_or(0)
     }
-    fn model_start_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        rec::with_graphic_fields(graphic, |g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
+    fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
+        graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)
     }
-    fn model_last_frame(&mut self, graphic: u64, part: i64) -> i32 {
-        rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize] as i32).unwrap_or(0)
+    fn model_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
+        graphic.fields().map(|g| g.mLastFrames[part as usize] as i32).unwrap_or(0)
     }
-    fn model_sound1_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        rec::with_graphic_fields(graphic, |g| g.mSound1Frames[part as usize]).unwrap_or(0)
+    fn model_sound1_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+        graphic.fields().map(|g| g.mSound1Frames[part as usize]).unwrap_or(0)
     }
-    fn model_sound2_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        rec::with_graphic_fields(graphic, |g| g.mSound2Frames[part as usize]).unwrap_or(0)
+    fn model_sound2_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+        graphic.fields().map(|g| g.mSound2Frames[part as usize]).unwrap_or(0)
     }
-    fn graphic_start_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        rec::with_graphic_fields(graphic, |g| g.mStartFrames[part as usize]).unwrap_or(0)
+    fn graphic_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+        graphic.fields().map(|g| g.mStartFrames[part as usize]).unwrap_or(0)
     }
-    fn graphic_frame_count(&mut self, graphic: u64, part: i64) -> u32 {
-        rec::with_graphic_fields(graphic, |g| g.mFrameCounts[part as usize]).unwrap_or(0)
+    fn graphic_frame_count(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+        graphic.fields().map(|g| g.mFrameCounts[part as usize]).unwrap_or(0)
     }
-    fn graphic_last_frame(&mut self, graphic: u64, part: i64) -> u32 {
-        rec::with_graphic_fields(graphic, |g| g.mLastFrames[part as usize]).unwrap_or(0)
+    fn graphic_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
+        graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
     fn refund_total(&mut self, player: u64, index: i64) -> i32 {
         crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
@@ -485,9 +485,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::unit_queues(unit).len()
-    }
-    fn hold_peer(&mut self, unit: u64, other: u64) {
-        crate::units::cu_world::set_holder(&mut crate::units::cu_body::game::Game::default(), other, unit);
     }
     fn create_death_unit(&mut self, unit: u64) {
         crate::units::uc_body::create_death_unit(

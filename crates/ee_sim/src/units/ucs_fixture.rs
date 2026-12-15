@@ -44,11 +44,12 @@ impl ShotHost for Mock {
         self.shots.events.push(Event::Launcher);
         crate::units::player_upgrades::Launcher { unit_type: 0, pitch: self.shots.pitch, speed: Some(self.shots.speed) }
     }
-    fn trail(&mut self, _: u64) -> u64 {
-        self.shots.trail
+    type Emission = u64;
+    fn trail(&mut self, _: u64) -> Option<Self::Emission> {
+        (self.shots.trail != 0).then_some(self.shots.trail)
     }
-    fn ripple(&mut self, _: u64) -> u64 {
-        0
+    fn ripple(&mut self, _: u64) -> Option<Self::Emission> {
+        None
     }
     fn detailed(&mut self, _: u64) -> bool {
         self.shots.events.push(Event::Detail);

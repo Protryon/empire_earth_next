@@ -138,7 +138,15 @@ impl TechGame for Game {
     }
     #[cfg(not(test))]
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
-        ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(tree, event, id, unit);
+        crate::sim_world::WorldScope::with_current(|scope| {
+            ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
+                scope.view(),
+                tree,
+                event,
+                id,
+                unit,
+            );
+        });
     }
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
@@ -217,7 +225,7 @@ pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
 pub fn ee_gamecpp_tech_unload_all(tree: *mut c_void) {
     let tree = tree as P;
     for i in 0..ob::epoch_count(tree) {
-        ee_gamecpp_tech_epoch_delete_nodes(ob::epoch_at(tree, i), true);
+        unload_epoch(ob::epoch_at(tree, i));
     }
 }
 
@@ -320,24 +328,14 @@ pub(crate) fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
     store::epoch_nodes(epoch)
 }
 
-/// EETechTreeEpoch's destructor's body: its nodes deleted (its lists go with the epoch: objects.rs node_delete).
-pub(crate) fn ee_gamecpp_tech_epoch_free(epoch: TechNodeId) {
-    ee_gamecpp_tech_epoch_delete_nodes(epoch, false);
-}
-
-/// EETechTreeEpoch::DeleteNodes (`unload`: Unload, each node unloaded first, then the epoch's data deleted; 0).
-pub fn ee_gamecpp_tech_epoch_delete_nodes(epoch: TechNodeId, unload: bool) -> i32 {
+/// Database unload frees shared node data before each node record.
+fn unload_epoch(epoch: TechNodeId) {
     for node in epoch_nodes(epoch) {
-        if unload {
-            load::ee_gamecpp_tech_node_unload(node);
-        }
-        ob::node_delete(node);
+        load::ee_gamecpp_tech_node_unload(node);
+        ee_sim::tech::tree_objects::delete_node(node);
     }
     with_lists(epoch, |l| l.nodes.clear());
-    if unload {
-        ob::data_delete(epoch);
-    }
-    0
+    ob::data_delete(epoch);
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.

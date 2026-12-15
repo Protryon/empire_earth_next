@@ -635,7 +635,7 @@ impl RecordUpdate for QueueVisit {
             Front {
                 goal,
                 automatic: record.is_some_and(automatic_location),
-                suits: goal_obj::GoalCall::from_record(goal, GoalAction::Suits, record),
+                suits: goal_obj::GoalCall::from_record(world.goals().service, goal, GoalAction::Suits, record),
             }
         };
         if let QueueCheck::Relink(links) = check {
@@ -647,7 +647,8 @@ impl RecordUpdate for QueueVisit {
         let Some(&goal) = q.goals.first() else { return Some(None) };
         if matches!(check, QueueCheck::Keep) {
             let action = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), goal_obj::has_host());
+            let bound = world.goals().service.is_some();
+            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), bound);
             return Some(None);
         }
         let mut front = candidate(world, goal);
