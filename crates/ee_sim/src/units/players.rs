@@ -149,6 +149,8 @@ mod tests {
         let mut p = Players::new();
         p.set(0x100, rec(1));
         p.set(0x200, rec(2));
+        assert!(p.hostile_to(0x100, 0x200));
+        assert!(!p.hostile_to(0x100, 0x300));
         assert_eq!(p.enemy(0x100, 1), Some(0));
         assert_eq!(p.enemy(0x100, 2), Some(1));
         assert_eq!(p.enemy(0x100, 17), None);
@@ -157,6 +159,8 @@ mod tests {
         let mut allied = rec(1);
         allied.enemies[2] = 0;
         p.set(0x100, allied);
+        assert!(!p.hostile_to(0x100, 0x200));
+        assert!(p.hostile_to(0x200, 0x100));
         assert_eq!(p.enemy(0x100, 2), Some(0));
         assert_eq!(p.check(&[(0x100, allied), (0x200, rec(2))]), 0);
         assert_eq!(p.check(&[(0x100, rec(1)), (0x400, rec(4))]), 2);
