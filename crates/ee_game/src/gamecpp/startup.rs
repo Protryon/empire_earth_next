@@ -385,7 +385,7 @@ pub fn ee_gamecpp_startup_part1(
     ee_gamecpp_startup_thread_fp();
     let initialized = ee_gamecpp_startup_display();
     if initialized {
-        ee_gamecpp_startup_graphics();
+        ee_gamecpp_startup_graphics(&session.shared.camera);
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
@@ -421,7 +421,7 @@ pub fn ee_gamecpp_startup_part1(
 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
-pub fn ee_gamecpp_startup_graphics() {
+pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::CameraTargets) {
     super::texture_manager::start();
     verify(super::texture_manager::current().is_some(), 1332);
     ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
@@ -429,7 +429,7 @@ pub fn ee_gamecpp_startup_graphics() {
     // kPixelFormatZPrefer16
     let r = super::app_direct_ops::rast_activate_screen(false, PIXEL_FORMAT_Z_PREFER_16 as u32);
     verify(r == KESE_OK, 1346);
-    set_game_view(START_VIEW);
+    set_game_view(camera, START_VIEW);
     render_states(screen(), true);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
@@ -592,8 +592,8 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 }
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
-pub(crate) fn set_game_view(input: GeRectangle) {
-    let r = if crate::sim_world::shared().camera.free() {
+pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTargets, input: GeRectangle) {
+    let r = if camera.free() {
         input
     } else {
         let settings = super::records::settings();
@@ -603,10 +603,10 @@ pub(crate) fn set_game_view(input: GeRectangle) {
             settings.mGameWindowHeight as i64 as u32 as f32,
         )
     };
-    super::viewport_set_view_rect(&r);
+    super::viewport_set_view_rect(camera, &r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
-    crate::sim_world::shared().camera.set_following(false);
+    camera.set_following(false);
     crate::gamecpp::globals::set!(gB529068, false);
 }
 
@@ -733,7 +733,7 @@ pub fn ee_gamecpp_startup_part2(shared: std::sync::Arc<ee_sim::world::game_hooks
 }
 
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
-pub fn ee_gamecpp_startup_menu_screen() {
+pub fn ee_gamecpp_startup_menu_screen(camera: &ee_sim::world::camera_targets::CameraTargets) {
     let screen = screen();
     super::window_os_op(1);
     ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
@@ -743,7 +743,7 @@ pub fn ee_gamecpp_startup_menu_screen() {
     r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
-    ee_gamecpp_startup_change_screen(w as u32, hgt as u32, false);
+    ee_gamecpp_startup_change_screen(camera, w as u32, hgt as u32, false);
     ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
     ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
     r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
@@ -827,7 +827,12 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
 /// the render states and the camera reset, the mouse, textures, buttons and icons reloaded and the mouse pointer
 /// thread restarted.
-pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bool) {
+pub fn ee_gamecpp_startup_change_screen(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    width: u32,
+    height: u32,
+    full_screen: bool,
+) {
     let point = super::app_direct_ops::window_client_origin();
     let origin = [point.x, point.y];
     let screen = screen();
@@ -872,9 +877,10 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
             crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
         }
     }
-    super::camera_io::set_zoom(1.0);
-    super::camera_io::set_changed();
-    set_game_view(START_VIEW);
+    let mut host = super::camera_io::CameraIoHost(camera);
+    host.set_zoom(1.);
+    host.set_changed();
+    set_game_view(camera, START_VIEW);
     render_states(screen, false);
     let end = window_end(&origin);
     super::rast_clear(false, screen as u32, &window_rect(&origin, &end));

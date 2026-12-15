@@ -533,7 +533,7 @@ pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTarg
     // the zoom changed: the view band, the bars cleared (one row more at the top), the UI's backgrounds at full view
     if step.set_view {
         let view = GeRectangle { bottom: bars.bottom, left: bars.left, right: bars.right, top: bars.top };
-        super::startup::set_game_view(view);
+        super::startup::set_game_view(camera, view);
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
@@ -548,7 +548,7 @@ pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTarg
     super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
     ee_ge_viewport_set_camera(super::records::ref_mut(game), &super::records::g_rts().mTransformation);
-    super::rast::publish_projection(super::records::ref_of(game));
+    super::rast::publish_projection(camera, super::records::ref_of(game));
     r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));
     camera.frame.publish(*super::records::ref_of(game));

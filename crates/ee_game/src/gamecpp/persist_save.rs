@@ -84,11 +84,12 @@ pub fn build_chunks() -> Vec<P> {
     let checksum = super::persistent::new_checksum(false);
     super::utilities::world_checksum(super::persistent::checksum_object(checksum));
     list.push(checksum);
-    list.push(super::persistent::new_seed(super::records::user_interface().seed()));
+    let ui = super::records::user_interface();
+    list.push(super::persistent::new_seed(ui.seed()));
     let map = super::persistent::new_object_chunk(PS_TAG_MAP, super::map::world_map());
     super::persistent::chunk_unown(map);
     list.push(map);
-    list.push(super::persistent::new_camera(super::camera_io::location()));
+    list.push(super::persistent::new_camera(super::camera_io::CameraIoHost(&ui.session.camera).location()));
     let scenario =
         super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
     super::persistent::chunk_unown(scenario);
@@ -109,7 +110,7 @@ pub fn build_chunks() -> Vec<P> {
             (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
         })
         .flatten();
-    list.push(super::persistent::new_world(true, areas));
+    list.push(super::persistent::new_world(Some(&ui.session.camera), areas));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::new_calamities());
     list

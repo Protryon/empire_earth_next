@@ -834,11 +834,14 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
 }
 
 /// Sets `gViewport`'s view rectangle.
-pub(crate) fn viewport_set_view_rect(rect: &ee_base::math::types::GeRectangle) {
+pub(crate) fn viewport_set_view_rect(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    rect: &ee_base::math::types::GeRectangle,
+) {
     let vp =
         records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
     ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
-    rast::publish_projection(vp);
+    rast::publish_projection(camera, vp);
 }
 
 pub(crate) enum ColorTarget {

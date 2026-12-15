@@ -771,10 +771,16 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block and its AI session through map
     // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, environment, random) = crate::sim_world::with_world_mut(|world| {
+    let (saved_regions, ai_session, environment, random, targets) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.environment.clone(), world.shared.random.clone())
+        (
+            regions,
+            world.ai_session().clone(),
+            world.shared.environment.clone(),
+            world.shared.random.clone(),
+            world.shared.camera.clone(),
+        )
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -836,21 +842,19 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
-    super::camera_io::clear_unit_b();
-    super::camera_io::clear_unit_a();
-    super::camera_io::reset_path();
-    super::camera_io::set_zoom(1.0);
+    let mut camera = super::camera_io::CameraIoHost(&targets);
+    camera.reset_for_start();
     if moved == true {
         let width = map_size(map(w));
         let height = map_size(map(w));
         let center = Ge3DPoint::new(width as f32 * 0.5, height as f32 * 0.5, 0.0);
-        super::camera_io::set_location(&center, true, true);
+        camera.set_location(center, true, true);
     } else {
         // SAFETY: the state's record
         let center = super::records::state_mut(st).mMapCenter;
-        super::camera_io::set_location(&center, false, true);
+        camera.set_location(center, false, true);
     }
-    super::camera_io::set_changed();
+    camera.set_changed();
     super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates(true);

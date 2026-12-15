@@ -459,7 +459,7 @@ fn immediate_cargo_unload(m: P) {
 
 /// With the flag set, the graphics thread restarted and waited for; otherwise paused, the game (or scenario editor)
 /// screen shown and the server answered with a load-main-screen response.
-fn load_main_screen(m: P) {
+fn load_main_screen(m: P, camera: &ee_sim::world::camera_targets::CameraTargets) {
     if get_byte(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
@@ -485,7 +485,7 @@ fn load_main_screen(m: P) {
         } else {
             md::ui_swap_to_scenario_editor();
         }
-        super::camera_io::update(1.0);
+        super::camera_host::update(camera, 1.0);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local
         // player's slot, its index}), kSlotServer)
         let response = super::mrecord::new_record(
@@ -632,8 +632,9 @@ fn saved_group_select(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
         if unit != 0 {
             if get_bool(m, 2) {
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
-                super::camera_io::set_changed();
-                super::camera_io::set_location(&location, false, true);
+                let mut camera = super::camera_io::CameraIoHost(&shared.camera);
+                camera.set_changed();
+                camera.set_location(location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh();
                 shared.camera.set_following(false);
             }
@@ -755,7 +756,7 @@ pub fn msg_body(index: GameMessage, m: P, shared: &ee_sim::world::game_hooks::Sh
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(m),
         GameMessage::ImproveUnit => improve_unit(m),
-        GameMessage::LoadMainScreen => load_main_screen(m),
+        GameMessage::LoadMainScreen => load_main_screen(m, &shared.camera),
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(m),
@@ -852,7 +853,7 @@ pub fn msg_world_act(m: P, command: WorldCommand, shared: &ee_sim::world::game_h
             *flags = (flags.wrapping_add(1)) % 16;
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::set_zoom(zoom);
+            super::camera_io::CameraIoHost(&shared.camera).set_zoom(zoom);
         }
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback

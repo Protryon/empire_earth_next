@@ -111,7 +111,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             super::render_object::ee_gamecpp_ro_release_scene();
         }
         0x50b => crate::frame::request_redraw(),
-        0x505 => screenshot(g, p1),
+        0x505 => screenshot(g, p1, camera),
         0x501 => {}
         0x502 => {
             if let Some(state) = signals(g) {
@@ -184,7 +184,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
 
 /// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
 /// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
-fn screenshot(g: P, id: usize) {
+fn screenshot(g: P, id: usize, camera: &ee_sim::world::camera_targets::CameraTargets) {
     let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
     let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     let t = super::time_of_day();
@@ -206,7 +206,7 @@ fn screenshot(g: P, id: usize) {
             break;
         }
     }
-    super::render_to::ee_gamecpp_gfx_render_to(g, &mut capture);
+    super::render_to::ee_gamecpp_gfx_render_to(g, &mut capture, camera);
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;

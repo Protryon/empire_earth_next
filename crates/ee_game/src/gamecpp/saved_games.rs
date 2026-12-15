@@ -50,14 +50,19 @@ fn puts(log: &EeFsSpec, text: &[u8]) {
 
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
 /// first error.
-fn convert(directory: &[u8], file: &[u8], new_file: &[u8]) -> i64 {
+fn convert(
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    directory: &[u8],
+    file: &[u8],
+    new_file: &[u8],
+) -> i64 {
     // EELoadSavedGameFile(file, true, false, directory, 0)
     let result = super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false) as i64;
     if result != 0 {
         return result;
     }
-    super::camera_io::set_changed();
-    super::camera_io::update(1.0);
+    super::camera_io::CameraIoHost(camera).set_changed();
+    super::camera_host::update(camera, 1.);
     // SaveGame(new_file, TMGetTime(), false, directory)
     super::persist_save::ee_gamecpp_ps_save_game(new_file, ee_time_get() as u32, false, directory) as i64
 }
@@ -79,7 +84,7 @@ fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
 
 /// One folder's pass: the files matching `pattern` not made by an earlier pass, each converted and its original
 /// deleted when that succeeded.
-fn folder(log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
+fn folder(camera: &ee_sim::world::camera_targets::CameraTargets, log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
     let mut search = TempSpec::startup();
     search.0.directory.append_bytes(directory);
     for name in matching_names(&mut search.0, pattern) {
@@ -89,7 +94,7 @@ fn folder(log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
         puts(log, &line);
         let mut updated = b"UPDATED ".to_vec();
         updated.extend_from_slice(&name);
-        let status = convert(directory, &name, &updated);
+        let status = convert(camera, directory, &name, &updated);
         puts(log, saved_games_verdict(status).as_bytes());
         if status == 0 {
             let mut original = TempSpec::startup();
@@ -101,7 +106,7 @@ fn folder(log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
 }
 
 /// EEUpdateSavedGames: under the world's write lock, with the plane models made and a local server started.
-pub fn ee_gamecpp_update_saved_games() {
+pub fn ee_gamecpp_update_saved_games(camera: &ee_sim::world::camera_targets::CameraTargets) {
     super::world_write_lock(true);
     super::startup::create_plane_models();
     super::comm_delete(false);
@@ -114,8 +119,8 @@ pub fn ee_gamecpp_update_saved_games() {
     log.0.create();
     if log.0.fopen(c"w") == 0 {
         puts(&log.0, saved_games_log_start(&time).as_bytes());
-        folder(&log.0, b"Data\\Saved Games\\", c"*.ees");
-        folder(&log.0, b"Data\\Scenarios\\", c"*.scn");
+        folder(camera, &log.0, b"Data\\Saved Games\\", c"*.ees");
+        folder(camera, &log.0, b"Data\\Scenarios\\", c"*.scn");
         puts(&log.0, b"Conversion completed!\n");
         log.0.close();
     }

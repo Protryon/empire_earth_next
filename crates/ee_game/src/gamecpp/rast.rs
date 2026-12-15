@@ -409,8 +409,8 @@ fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
 
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
-pub(crate) fn publish_projection(viewport: &GeViewport) {
-    crate::sim_world::shared().camera.set_projection(*viewport, super::orthographic());
+pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
+    camera.set_projection(*viewport, super::orthographic());
 }
 
 /// `&gViewport` as a shared reference.
