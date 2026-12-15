@@ -2,6 +2,19 @@
 use crate::tech::nodes::ScenarioPrerequisite;
 use crate::units::{player::PlayerQuery, player_units::Roster};
 
+pub(super) fn technology_available_in(
+    scene: super::world_views::ScenarioContext<'_>,
+    player: i32,
+    technology: i32,
+) -> bool {
+    (0..17).contains(&player)
+        && scene.inspect_or_global(|w| {
+            let handle = scene.player(player as usize).unwrap_or_else(|| Roster::Slot(player as usize).resolve(w));
+            ScenarioPrerequisite(technology).read(w, handle)
+        })
+}
+
+#[cfg(test)]
 pub(super) fn technology_available(player: i32, technology: i32) -> bool {
     (0..17).contains(&player) && ScenarioPrerequisite(technology).query(Roster::Slot(player as usize))
 }

@@ -64,13 +64,21 @@ mod live {
     use crate::ids::TechNodeId;
 
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit};
-    use crate::tech::{calamity_cast_world, calamity_class::ClassKey, store as tech, tree_objects};
+    use crate::tech::{calamity_cast_world, calamity_class::ClassKey};
     use crate::units::{goal_calls, rec};
 
     use crate::units::{player::PlayerQuery, player_units::Roster};
 
-    fn node(player: u32, id: i32) -> TechNodeId {
-        crate::tech::nodes::PlayerTechnology(id).query(Roster::Slot(player as usize)).expect("the tree's tech node")
+    fn player_handle(
+        scene: crate::scenario::world_views::ScenarioContext<'_>,
+        world: &crate::World,
+        player: u32,
+    ) -> u64 {
+        scene.player(player as usize).unwrap_or_else(|| Roster::Slot(player as usize).resolve(world))
+    }
+
+    fn node_in(world: &crate::World, handle: u64, id: i32) -> TechNodeId {
+        crate::tech::nodes::PlayerTechnology(id).read(world, handle).expect("the tree's tech node")
     }
 
     struct NodeIds;
@@ -87,9 +95,6 @@ mod live {
             }
             ids
         }
-    }
-    fn node_ids(player: u32) -> Vec<i32> {
-        NodeIds.query(Roster::Slot(player as usize))
     }
 
     impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
@@ -138,9 +143,14 @@ mod live {
 
         fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            collect_nodes(state.lists(), node_ids(player), |id| {
-                let n = node(player, id);
-                tech::data_fields(n).expect("a loaded tech node").mCalamity == kind.0 && tree_objects::is_available(n)
+            let scene = self.scene;
+            let ids = scene.owner().inspect(|w| NodeIds.read(w, player_handle(scene, w, player)));
+            collect_nodes(state.lists(), ids, |id| {
+                scene.owner().inspect(|w| {
+                    let n = node_in(w, player_handle(scene, w, player), id);
+                    w.tech().node_data(n).expect("a loaded tech node").fields.mCalamity == kind.0
+                        && w.tech().fields(n).mIsAvailable
+                })
             });
         }
 
@@ -175,18 +185,21 @@ mod live {
 
         fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget) {
             let Some(state) = self.ctx.run_state_mut() else { return };
+            let scene = self.scene;
             let Some(technology) = first_compatible(&state.lists().calamities, |id| {
-                let n = node(player, id);
-                let Some(ut) = self
-                    .scene
-                    .complex(ScenarioUnit::PlayerBucket(caster), |world, _, unit| {
-                        unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|k| k.fields.mUnitType as i32)
-                    })
-                    .flatten()
-                else {
-                    return false;
-                };
-                tree_objects::with_node_data(n, |d| d.contains_class(ut)).expect("a loaded tech node's data")
+                scene.owner().inspect(|w| {
+                    let n = node_in(w, player_handle(scene, w, player), id);
+                    let Some(ut) = ScenarioUnit::PlayerBucket(caster)
+                        .complex_in(w)
+                        .and_then(|(_, cid)| w.units().get(cid))
+                        .and_then(|unit| unit.unit.mUnitClass)
+                        .and_then(|cid| w.class(cid))
+                        .map(|k| k.fields.mUnitType as i32)
+                    else {
+                        return false;
+                    };
+                    w.tech().node_data(n).expect("a loaded tech node's data").contains_class(ut)
+                })
             }) else {
                 return;
             };

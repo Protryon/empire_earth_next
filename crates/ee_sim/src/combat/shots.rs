@@ -86,7 +86,7 @@ pub(super) struct AttackTarget {
 
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
-fn hit(shot: &mut Shot, flight: Flight) {
+fn hit(shot: &mut Shot<'_>, flight: Flight) {
     let impact = shot.impact();
     let z = flight.location[2];
     if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
@@ -102,7 +102,7 @@ fn hit(shot: &mut Shot, flight: Flight) {
     shot.drop_path();
 }
 
-fn projectile_action(shot: &mut Shot) {
+fn projectile_action(shot: &mut Shot<'_>) {
     let initial = shot.flight();
     match initial.command {
         A_UNIT_ROTTING => {
@@ -156,7 +156,7 @@ fn projectile_action(shot: &mut Shot) {
     }
 }
 
-fn missile_action(shot: &mut Shot) {
+fn missile_action(shot: &mut Shot<'_>) {
     let initial = shot.flight();
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
@@ -193,7 +193,7 @@ fn missile_action(shot: &mut Shot) {
     }
 }
 
-fn advance(shot: &mut Shot, orbitals: bool) -> u32 {
+fn advance(shot: &mut Shot<'_>, orbitals: bool) -> u32 {
     if shot.flight().tile_x != OFF_MAP {
         shot.step_physics();
     }
@@ -208,7 +208,7 @@ fn advance(shot: &mut Shot, orbitals: bool) -> u32 {
     }
     command
 }
-fn missile_update(shot: &mut Shot) {
+fn missile_update(shot: &mut Shot<'_>) {
     advance(shot, false);
     let elapsed = shot.elapsed();
     let flight = shot.flight();
@@ -219,7 +219,7 @@ fn missile_update(shot: &mut Shot) {
         shot.set_cloak(flight.cloak.wrapping_sub(elapsed).max(0));
     }
 }
-fn projectile_update(shot: &mut Shot) {
+fn projectile_update(shot: &mut Shot<'_>) {
     if advance(shot, true) == A_FADING_OUT_IN_SPACE {
         let z = shot.position_z();
         if z < 0.0 {
@@ -230,7 +230,7 @@ fn projectile_update(shot: &mut Shot) {
     let flight = shot.flight().flight_time;
     shot.set_flight(flight.wrapping_add(elapsed));
 }
-fn torpedo_update(shot: &mut Shot) {
+fn torpedo_update(shot: &mut Shot<'_>) {
     missile_update(shot);
     if shot.flight().location[2] > 0. {
         shot.water_plane();
@@ -292,29 +292,33 @@ pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
 /// independent records, even when an update triggers a change of action.
 #[cfg(not(test))]
 fn captured(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     scope: crate::combat::cg_query::CaptureScope,
     do_update: bool,
     func: u32,
     class: u64,
     unit: u64,
-    run: impl FnOnce(&mut Shot),
+    run: impl FnOnce(&mut Shot<'_>),
 ) {
     let (capture, outer) = scope.shot(do_update);
+    let sample = |w: &crate::World| {
+        w.shared.recording.active().then(|| {
+            (
+                w.shared.recording.clone(),
+                crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
+            )
+        })
+    };
     let before = outer
-        .then(|| {
-            crate::combat::world_views::read_world(|w| {
-                w.shared.recording.active().then(|| {
-                    (
-                        w.shared.recording.clone(),
-                        crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
-                    )
-                })
-            })
+        .then(|| match owner {
+            Some(owner) => owner.inspect(sample),
+            None => crate::combat::world_views::read_world(sample),
         })
         .flatten();
-    run(&mut Shot { unit, class, capture });
-    if let Some((owner, before)) = before {
-        crate::combat::capture_units::ee_combat_capture_shot(&owner, func, unit, before);
+    run(&mut Shot { owner, unit, class, capture });
+    if let Some((recording, before)) = before {
+        use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
+        capture_shot_for(owner, &recording, ShotCapture { func, unit, before });
     }
 }
 
@@ -322,20 +326,46 @@ fn captured(
 pub(crate) mod game {
     use super::*;
     use crate::combat::cg_query::*;
+    use crate::world::game_hooks::GameWorld;
     pub(crate) fn missile_action(scope: CaptureScope, class: u64, unit: u64) {
-        captured(scope, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit, super::missile_action);
+        missile_action_for_owner(None, scope, class, unit);
+    }
+    pub(crate) fn missile_action_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+        captured(owner, scope, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit, super::missile_action);
     }
     pub(crate) fn projectile_action(scope: CaptureScope, class: u64, unit: u64) {
-        captured(scope, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit, super::projectile_action);
+        projectile_action_for_owner(None, scope, class, unit);
+    }
+    pub(crate) fn projectile_action_for_owner(
+        owner: Option<&dyn GameWorld>,
+        scope: CaptureScope,
+        class: u64,
+        unit: u64,
+    ) {
+        captured(owner, scope, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit, super::projectile_action);
     }
     pub(crate) fn missile_update(scope: CaptureScope, class: u64, unit: u64) {
-        captured(scope, true, EE_COMBAT_SO_MISSILE_UPDATE, class, unit, super::missile_update);
+        missile_update_for_owner(None, scope, class, unit);
+    }
+    pub(crate) fn missile_update_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+        captured(owner, scope, true, EE_COMBAT_SO_MISSILE_UPDATE, class, unit, super::missile_update);
     }
     pub(crate) fn torpedo_update(scope: CaptureScope, class: u64, unit: u64) {
-        captured(scope, true, EE_COMBAT_SO_TORPEDO_UPDATE, class, unit, super::torpedo_update);
+        torpedo_update_for_owner(None, scope, class, unit);
+    }
+    pub(crate) fn torpedo_update_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+        captured(owner, scope, true, EE_COMBAT_SO_TORPEDO_UPDATE, class, unit, super::torpedo_update);
     }
     pub(crate) fn projectile_update(scope: CaptureScope, class: u64, unit: u64) {
-        captured(scope, true, EE_COMBAT_SO_PROJECTILE_UPDATE, class, unit, super::projectile_update);
+        projectile_update_for_owner(None, scope, class, unit);
+    }
+    pub(crate) fn projectile_update_for_owner(
+        owner: Option<&dyn GameWorld>,
+        scope: CaptureScope,
+        class: u64,
+        unit: u64,
+    ) {
+        captured(owner, scope, true, EE_COMBAT_SO_PROJECTILE_UPDATE, class, unit, super::projectile_update);
     }
 }
 #[cfg(test)]

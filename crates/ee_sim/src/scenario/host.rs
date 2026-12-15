@@ -276,7 +276,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        crate::scenario::store::current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
+        self.scene.current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -284,13 +284,13 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        crate::scenario::store::current_lists(|lists| {
+        self.scene.current_lists(|lists| {
             let r = lists.trigger(index as usize)?;
             Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
         })
     }
     fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-        crate::scenario::tech_native::technology_available(player, technology)
+        crate::scenario::tech_native::technology_available_in(self.scene, player, technology)
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
         self.scene.saved_unit(id, crate::scenario::world_views::object_unit)
@@ -394,7 +394,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = unit_views::read(self.scene, &mut |op| self.call_read(op), op) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene, op, &entry::host_object) {
+        if let Some(value) = world_views::read_from(self.scene, op, &|index| entry::host_object(self.scene, index)) {
             return value;
         }
         if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
@@ -484,7 +484,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
             use crate::scenario::{entry, lists::ScenarioElementKind};
-            let Some(area) = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize) else {
+            let Some(area) = entry::current_element(self.scene, ScenarioElementKind::Areas, index as u32 as usize)
+            else {
                 return Vec::new();
             };
             return entry::ee_scenario_en_area_tiles::<G>(self.scene, entry::elem_ptr(area))
@@ -495,7 +496,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::object_reads::tiles(self.scene, op)
     }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
-        crate::scenario::entry::area_state(index)
+        crate::scenario::entry::area_state(self.scene, index)
     }
     fn area_center(&mut self, index: u32) -> (i32, i32) {
         crate::scenario::entry::area_center::<G>(self.scene, index)
@@ -548,6 +549,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.effect_unit(id)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        crate::scenario::entry::host_object(index)
+        crate::scenario::entry::host_object(self.scene, index)
     }
 }

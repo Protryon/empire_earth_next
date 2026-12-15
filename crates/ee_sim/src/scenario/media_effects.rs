@@ -98,11 +98,7 @@ impl<T: super::host::Host> MediaEffects for T {
     }
 }
 
-use super::{
-    elements::EESMMediaStrings,
-    fields::EeScenarioEffectFields,
-    store::{self, ScenarioCameraKey},
-};
+use super::{elements::EESMMediaStrings, fields::EeScenarioEffectFields, store::ScenarioCameraKey};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 fn edit_section(strings: &mut EESMMediaStrings, section: u32, description: Option<&[u8]>) {
@@ -192,7 +188,7 @@ mod live {
     use crate::world::unit_arrays::VecMember;
 
     fn speaker<G: ScenarioGame>(scene: world_views::ScenarioContext<'_>, index: u32) -> Option<(u32, u32)> {
-        let object = entry::current_element(ScenarioElementKind::Objects, index as usize).expect("live object");
+        let object = entry::current_element(scene, ScenarioElementKind::Objects, index as usize).expect("live object");
         entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
         scene.owner().inspect(|world| {
             let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
@@ -208,8 +204,12 @@ mod live {
         })
     }
 
-    fn file_name(effect: Option<ScenarioElementId>) -> Vec<u8> {
-        effect.and_then(|id| store::with_effect(id, |e| e.mFileName.bytes_vec())).unwrap_or_default()
+    fn file_name(scene: world_views::ScenarioContext<'_>, effect: Option<ScenarioElementId>) -> Vec<u8> {
+        effect
+            .and_then(|id| {
+                scene.owner().inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mFileName.bytes_vec()))
+            })
+            .unwrap_or_default()
     }
 
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
@@ -220,7 +220,7 @@ mod live {
 
         fn play_sound(&mut self) {
             let Some(run) = self.ctx.run_mut() else { return };
-            let file = file_name(entry::opt_elem_id(run.ctx.effect));
+            let file = file_name(self.scene, entry::opt_elem_id(run.ctx.effect));
             let mut path = b"Sounds\\".to_vec();
             path.extend_from_slice(&G::sound_path());
             path.extend_from_slice(&file);
@@ -232,7 +232,11 @@ mod live {
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
                 let desc = (!clear).then(|| {
                     entry::opt_elem_id(self.ctx.host().effect)
-                        .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes_vec()))
+                        .and_then(|id| {
+                            self.scene
+                                .owner()
+                                .inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
+                        })
                         .unwrap_or_default()
                 });
                 entry::edit_current_scenario(self.scene, |s, id| {
@@ -253,22 +257,26 @@ mod live {
         }
 
         fn dialogue(&mut self, cinematic: bool) {
+            let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
-            let fields = store::with_effect(effect, |e| e.mFields).expect("live effect");
+            let fields = scene
+                .owner()
+                .inspect(|w| w.scenario().element(effect)?.as_effect().map(|e| e.mFields))
+                .expect("live effect");
             queue_dialogue(
-                self.scene.owner(),
+                scene.owner(),
                 &fields,
                 &run.text.bytes_vec(),
                 cinematic,
-                |id| speaker::<G>(self.scene, id),
+                |id| speaker::<G>(scene, id),
                 || {
-                    let file = file_name(Some(effect));
+                    let file = file_name(scene, Some(effect));
                     let mut path = G::sound_path();
                     path.extend_from_slice(&file);
                     path
                 },
-                || self.scene.manager(),
+                || scene.manager(),
             );
         }
 
@@ -281,7 +289,11 @@ mod live {
         fn chat_log(&mut self) {
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
-            let duration = store::with_effect(effect, |e| e.mFields.mDuration).expect("live effect");
+            let duration = self
+                .scene
+                .owner()
+                .inspect(|w| w.scenario().element(effect)?.as_effect().map(|e| e.mFields.mDuration))
+                .expect("live effect");
             G::chat_log(&run.text.bytes_vec(), duration.wrapping_mul(1000));
         }
 
@@ -376,6 +388,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::store;
 
     #[test]
     fn change_text_selects_sections_and_preserves_the_leading_newline() {

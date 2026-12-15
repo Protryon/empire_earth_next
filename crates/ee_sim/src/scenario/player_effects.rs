@@ -129,8 +129,12 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
         use super::lists::ScenarioElementKind;
-        if let Some(id) = super::entry::current_element(ScenarioElementKind::Triggers, trigger as usize) {
-            super::store::with_trigger_mut(id, |t| apply_trigger(&mut t.mFields, change));
+        if let Some(id) = super::entry::current_element(self.scene, ScenarioElementKind::Triggers, trigger as usize) {
+            self.scene.owner().update(|w| {
+                if let Some(t) = w.scenario_mut().element_mut(id).and_then(|e| e.as_trigger_mut()) {
+                    apply_trigger(&mut t.mFields, change);
+                }
+            });
         }
     }
 

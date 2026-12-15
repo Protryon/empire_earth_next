@@ -82,17 +82,17 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     ) -> i64 {
         use crate::scenario::entry::*;
         use sm_capture::CaptureSave;
-        let e = core::ptr::with_exposed_provenance_mut(object as usize);
         let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
-        use super::stream::record_io;
+        use super::stream::record_io_for;
+        let owner = self.scene.owner;
         let save = |kind| {
-            record_io(
+            record_io_for(
+                owner,
                 kind,
                 crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
                 ee_base::fs::CppFile(file),
-                major,
-                minor,
+                (major, minor),
                 true,
             )
         };
@@ -102,7 +102,12 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
             CaptureSave::Effect => save(ScenarioElementKind::Effects),
             CaptureSave::Object => save(ScenarioElementKind::Objects),
             CaptureSave::Area => save(ScenarioElementKind::Areas),
-            CaptureSave::Manager => ee_scenario_en_manager_save(e, file, major, minor),
+            CaptureSave::Manager => manager_save_for(
+                owner,
+                crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager"),
+                ee_base::fs::CppFile(file),
+                (major, minor),
+            ),
             CaptureSave::Groups => self.scene.owner().update(|w| {
                 w.player_by_handle_mut(object).map_or(0, |pl| {
                     crate::units::player_save_members::ee_units_statistics_file(
@@ -134,19 +139,25 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     }
     fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
         crate::ids::ScenarioManagerId::from_raw(m)
-            .and_then(|id| super::store::with_manager(id, |mgr| mgr.lists.list(list).len()))
+            .and_then(|id| {
+                self.scene.inspect_or_global(|w| w.scenario().manager(id).map(|mgr| mgr.lists.list(list).len()))
+            })
             .unwrap_or_default()
     }
     fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
         crate::ids::ScenarioManagerId::from_raw(m)
             .and_then(|id| {
-                super::store::with_manager(id, |mgr| mgr.lists.list(list).get(index).map_or(0, |e| e.to_raw()))
+                self.scene.inspect_or_global(|w| {
+                    w.scenario().manager(id).map(|mgr| mgr.lists.list(list).get(index).map_or(0, |e| e.to_raw()))
+                })
             })
             .unwrap_or_default()
     }
     fn object_units(&mut self, object: u64) -> Vec<u32> {
         crate::ids::ScenarioElementId::from_raw(object)
-            .and_then(|id| super::store::with_object(id, |o| o.mUnits.items.clone()))
+            .and_then(|id| {
+                self.scene.inspect_or_global(|w| w.scenario().element(id)?.as_object().map(|o| o.mUnits.items.clone()))
+            })
             .unwrap_or_default()
     }
     fn last_checksum(&mut self) -> u32 {
@@ -184,15 +195,19 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};
         use crate::scenario::sm_capture::CaptureText;
-        use crate::scenario::store;
         match query {
-            CaptureText::ConditionChat(p) => {
-                ScenarioElementId::from_raw(p).and_then(|id| store::with_condition(id, |c| c.mChatText.bytes_vec()))
-            }
-            CaptureText::LastChat(p) => ScenarioManagerId::from_raw(p)
-                .and_then(|mid| store::with_manager(mid, |m| m.data.mLastChatText.bytes_vec())),
-            CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p)
-                .and_then(|mid| store::with_manager_mut(mid, |m| m.media_strings.section(a as usize).bytes_vec())),
+            CaptureText::ConditionChat(p) => ScenarioElementId::from_raw(p).and_then(|id| {
+                self.scene
+                    .inspect_or_global(|w| w.scenario().element(id)?.as_condition().map(|c| c.mChatText.bytes_vec()))
+            }),
+            CaptureText::LastChat(p) => ScenarioManagerId::from_raw(p).and_then(|mid| {
+                self.scene.inspect_or_global(|w| w.scenario().manager(mid).map(|m| m.data.mLastChatText.bytes_vec()))
+            }),
+            CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p).and_then(|mid| {
+                self.scene.update_or_global(|w| {
+                    w.scenario_mut().manager_mut(mid).map(|m| m.media_strings.section(a as usize).bytes_vec())
+                })
+            }),
         }
     }
     fn upgrade_fields(
@@ -223,6 +238,13 @@ pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
 /// The trigger's state before its Evaluate (`trigger` an `EESMTrigger*`).
 pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTriggerBefore {
     sm_capture::trigger_before(h(trigger))
+}
+
+pub(crate) fn trigger_before_in(
+    scene: ScenarioContext<'_>,
+    trigger: crate::ids::ScenarioElementId,
+) -> EeScenarioCapTriggerBefore {
+    sm_capture::trigger_before_in(scene.owner(), trigger.to_raw())
 }
 
 /// SMTE.

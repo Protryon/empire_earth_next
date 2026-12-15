@@ -542,10 +542,32 @@ impl<'a> ScenarioLists<'a> {
 
 /// Finish reading before dispatching effects or calling the game.
 #[cfg(not(test))]
+pub fn current_lists_in<R>(world: &crate::World, read: impl FnOnce(ScenarioLists<'_>) -> R) -> R {
+    read(ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
+}
+
+/// Finish reading before dispatching effects or calling the game.
+#[cfg(not(test))]
 pub fn current_lists<R>(read: impl FnOnce(ScenarioLists<'_>) -> R) -> R {
-    super::world_views::read_world(|world| {
-        read(ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
-    })
+    super::world_views::read_world(|world| current_lists_in(world, read))
+}
+
+/// Run a loading operation on `owner` without holding a world borrow across
+/// any file I/O or nested host calls. Restore the previous mode on every exit.
+pub fn during_load_for<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    scenario: bool,
+    load: impl FnOnce() -> R,
+) -> R {
+    struct Restore<'a>(&'a dyn crate::world::game_hooks::GameWorld, bool);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            self.0.update(|world| world.scenario_mut().loading_scenario = self.1);
+        }
+    }
+    let _restore =
+        Restore(owner, owner.update(|world| std::mem::replace(&mut world.scenario_mut().loading_scenario, scenario)));
+    load()
 }
 
 /// Run a loading operation without holding a world borrow across any
@@ -692,11 +714,18 @@ pub fn with_message<R>(id: ScenarioMessageId, f: impl FnOnce(&EESMDialogMessage)
 
 /// Resolve the dialog's class and its current player's portrait together.
 /// Callers can fetch the button's art after releasing the simulation borrow.
+pub fn dialog_portrait_in(
+    world: &crate::World,
+    message: Option<ScenarioMessageId>,
+) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+    let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    dialog_portrait_for(world, message, player)
+}
+
+/// Resolve the dialog's class and its current player's portrait together.
+/// Callers can fetch the button's art after releasing the simulation borrow.
 pub fn dialog_portrait(message: Option<ScenarioMessageId>) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    super::world_views::read_world(|world| {
-        let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-        dialog_portrait_for(world, message, player)
-    })
+    super::world_views::read_world(|world| dialog_portrait_in(world, message))
 }
 
 fn dialog_portrait_for(

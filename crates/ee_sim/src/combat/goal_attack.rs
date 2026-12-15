@@ -8,7 +8,7 @@
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use super::goal_objects::{load_point, save_point};
-use crate::combat::goal_objects::{goal_drop, set_goal_kind, with_goal_kind, GoalHost};
+use crate::combat::goal_objects::{goal_drop, set_goal_kind, GoalHost};
 use crate::units::goal_obj::GoalFile;
 use crate::world::goal::GoalKind;
 
@@ -34,11 +34,15 @@ pub struct EeCombatAttackGoal {
     pub convert: u8,
 }
 
-pub fn attack_of(goal: u64) -> EeCombatAttackGoal {
-    with_goal_kind(goal, |k| match k {
+pub(crate) fn attack_of_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> EeCombatAttackGoal {
+    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::AttackUnit(a)) => *a,
         _ => EeCombatAttackGoal::default(),
     })
+}
+
+pub fn attack_of(goal: u64) -> EeCombatAttackGoal {
+    attack_of_for(None, goal)
 }
 
 pub(crate) fn put(goal: u64, a: EeCombatAttackGoal) {
@@ -360,8 +364,13 @@ pub enum Sidestep {
 
 impl Sidestep {
     #[cfg(not(test))]
+    pub(crate) fn apply_for(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, attack: u64) {
+        super::world_views::update_or_global(owner, |world| self.apply_in(world, attack));
+    }
+
+    #[cfg(not(test))]
     pub(crate) fn apply(self, attack: u64) {
-        super::world_views::write_world(|world| self.apply_in(world, attack));
+        self.apply_for(None, attack);
     }
 
     pub(crate) fn apply_in(self, world: &mut crate::World, attack: u64) {

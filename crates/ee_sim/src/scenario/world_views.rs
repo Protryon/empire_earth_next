@@ -528,6 +528,27 @@ impl<'w> ScenarioContext<'w> {
         self.owner.expect("live scenario effect requires its session owner")
     }
 
+    pub(super) fn inspect_or_global<R>(self, f: impl FnOnce(&crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.inspect(f),
+            None => read_world(f),
+        }
+    }
+
+    pub(super) fn update_or_global<R>(self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.owner {
+            Some(owner) => owner.update(f),
+            None => write_world(f),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
+        self.owner().inspect(|world| {
+            read(super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
+        })
+    }
+
     #[cfg(not(test))]
     pub(super) fn saved_unit<R>(self, id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
         self.owner().inspect(|world| {
@@ -842,15 +863,30 @@ impl ScenarioCamera {
 
 #[cfg(not(test))]
 impl ScenarioCamera {
-    pub(super) fn save_camera(&self, mid: crate::ids::ScenarioManagerId) {
-        use crate::scenario::store::{with_manager, with_manager_mut};
-        let mut key = with_manager(mid, |m| m.camera_key).expect("live manager");
+    pub(super) fn save_camera(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        mid: crate::ids::ScenarioManagerId,
+    ) {
+        let mut key = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.camera_key)).expect("live manager");
         save_key(&mut key, |cmd| self.apply(cmd));
-        with_manager_mut(mid, |m| m.camera_key = key);
+        owner.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(mid) {
+                m.camera_key = key;
+            }
+        });
         let mode = (self.mode)(&self.session.camera);
-        with_manager_mut(mid, |m| m.fields.mSavedCameraMode = mode);
+        owner.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(mid) {
+                m.fields.mSavedCameraMode = mode;
+            }
+        });
         let zoom = self.session.camera.zoom();
-        with_manager_mut(mid, |m| m.fields.mSavedZoom = zoom);
+        owner.update(|w| {
+            if let Some(m) = w.scenario_mut().manager_mut(mid) {
+                m.fields.mSavedZoom = zoom;
+            }
+        });
         self.reset_camera();
     }
     fn reset_camera(&self) {
@@ -858,15 +894,19 @@ impl ScenarioCamera {
         self.apply(ScenarioCameraCommand::ClearB);
         self.apply(ScenarioCameraCommand::ClearA);
     }
-    pub(super) fn restore_camera(&self, mid: crate::ids::ScenarioManagerId) {
-        use crate::scenario::store::with_manager;
+    pub(super) fn restore_camera(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        mid: crate::ids::ScenarioManagerId,
+    ) {
         self.reset_camera();
         self.apply(ScenarioCameraCommand::TurnReset);
-        let mode = with_manager(mid, |m| m.fields.mSavedCameraMode).expect("live manager");
+        let mode =
+            owner.inspect(|w| w.scenario().manager(mid).map(|m| m.fields.mSavedCameraMode)).expect("live manager");
         self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = with_manager(mid, |m| m.fields.mSavedZoom).expect("live manager");
+        let zoom = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.fields.mSavedZoom)).expect("live manager");
         self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = with_manager(mid, |m| m.camera_key).expect("live manager");
+        let key = owner.inspect(|w| w.scenario().manager(mid).map(|m| m.camera_key)).expect("live manager");
         restore_key(&key, |cmd| self.apply(cmd));
         self.apply(ScenarioCameraCommand::SetChanged);
         self.apply(ScenarioCameraCommand::Update);
