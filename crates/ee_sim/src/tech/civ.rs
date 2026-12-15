@@ -179,7 +179,7 @@ pub struct CivTables {
 /// Share a consistent set of categories, costs, premades and powers across a
 /// builder operation without holding a simulation borrow over UI or file calls.
 pub fn catalog() -> std::sync::Arc<CivTables> {
-    super::store::with(|store| store.civ.clone())
+    super::store::with(|store, _| store.civ.clone())
 }
 
 // ------------------------------------------------------------------------------------------------ the rules
@@ -753,8 +753,8 @@ pub fn upgrade_targets(upgrade: EeTechCivUpgrade) -> Option<UpgradeTargets> {
     // guards before calling the class, sight and research services.
     let changes =
         find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
-    crate::world::game_hooks::with_world(|world| {
-        let tables = &world.tech().civ;
+    super::store::with(|store, world| {
+        let tables = &store.civ;
         let category = tables.category(upgrade >> LEVEL_BITS)?;
         let level = tables.lookup_level(upgrade)?;
         let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);

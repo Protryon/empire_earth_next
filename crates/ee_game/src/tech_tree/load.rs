@@ -57,7 +57,7 @@ pub(crate) fn node_record(node: TechNodeId) -> EeTechNodeFields {
 
 /// The node's unit classes (its data's; none without data).
 fn unit_classes(node: TechNodeId) -> Vec<u32> {
-    store::with(|s| s.node_data(node).map_or_else(Vec::new, |d| d.unit_classes().to_vec()))
+    store::with(|s, _| s.node_data(node).map_or_else(Vec::new, |d| d.unit_classes().to_vec()))
 }
 
 /// The record and the unit classes of a node or an epoch, after `mData` is made: the record read, the unit class

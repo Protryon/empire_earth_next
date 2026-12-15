@@ -602,7 +602,7 @@ fn the_media_table_files_effects_by_unit_type() {
     tech_ids::ee_tech_register_node(1001, 0);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        store::with(|s| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
+        store::with(|s, _| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
