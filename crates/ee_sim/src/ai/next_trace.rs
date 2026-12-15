@@ -680,11 +680,12 @@ pub fn out_of_synch_dump() -> Vec<u8> {
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
-pub(super) fn unit_hash(session: &Session, time: u32) -> Option<TraceSample> {
+pub(super) fn unit_hash(world: &crate::World, time: u32) -> Option<TraceSample> {
+    let session = &world.ai_session;
     if !trace_on(session) || !with_stats(session, |stats| stats.hash_due(time)) {
         return None;
     }
-    Some(TraceSample { time, units: next_host::sim_hash() })
+    Some(TraceSample { time, units: next_host::sim_hash(world) })
 }
 
 /// Physics samples its counters between the unit and AI checksums.
