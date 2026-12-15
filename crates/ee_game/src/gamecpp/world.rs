@@ -505,7 +505,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     }
     let tech = set_player(w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
-    pending.queue_until_effect(m as u64, false);
+    owner.update(std::panic::Location::caller(), |world| pending.queue_in(world, m as u64, false));
     rts_release_pending(new);
     super::app_direct_ops::tech_apply_saved(tech);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
@@ -1044,9 +1044,15 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             crate::tech_tree::host::Game.tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
-        while let Some(unit) = placements.queue_until_effect(sf(st).mMap as u64, !sf(st).mIsLoadedGame) {
+        loop {
+            let (map, effects) = (sf(st).mMap as u64, !sf(st).mIsLoadedGame);
+            let Some(unit) =
+                owner.update(std::panic::Location::caller(), |world| placements.queue_in(world, map, effects))
+            else {
+                break;
+            };
             ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit);
-            ee_sim::units::placement::queue(unit, 0);
+            owner.update(std::panic::Location::caller(), |world| ee_sim::units::placement::queue_in(world, unit, 0));
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);

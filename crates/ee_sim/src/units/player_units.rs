@@ -422,21 +422,6 @@ struct PendingPlacement {
     linked: bool,
 }
 
-#[cfg(not(test))]
-struct QueuePending<'a> {
-    pending: &'a mut PendingPlacements,
-    map: u64,
-    effects: bool,
-}
-
-#[cfg(not(test))]
-impl PlayerMutation for QueuePending<'_> {
-    type Output = Option<u64>;
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        self.pending.queue_in(w, self.map, self.effects)
-    }
-}
-
 impl PendingPlacements {
     pub fn new(player: u64) -> Self {
         Self { player, index: 0 }
@@ -445,12 +430,7 @@ impl PendingPlacements {
     /// Update tiles on the supplied map and retain each queued unit. Stop
     /// before queuing any linked unit that needs area effects. The caller
     /// runs those effects and queues that unit before resuming the walk.
-    #[cfg(not(test))]
-    pub fn queue_until_effect(&mut self, map: u64, effects: bool) -> Option<u64> {
-        QueuePending { pending: self, map, effects }.apply()
-    }
-
-    fn queue_in(&mut self, w: &mut crate::World, map: u64, effects: bool) -> Option<u64> {
+    pub fn queue_in(&mut self, w: &mut crate::World, map: u64, effects: bool) -> Option<u64> {
         while let Some(next) = self.next_in(w, map) {
             if effects && next.linked {
                 return Some(next.unit);

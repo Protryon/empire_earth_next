@@ -303,6 +303,10 @@ impl Change {
     }
 }
 
+pub fn queue_in(world: &mut crate::World, unit: u64, creator: u64) {
+    Change::Queue(creator).apply_in(world, unit)
+}
+
 pub fn link_in(world: &mut crate::World, unit: u64, after: usize) {
     Change::Link(after).apply_in(world, unit);
 }
