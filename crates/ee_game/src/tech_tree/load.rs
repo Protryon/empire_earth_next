@@ -5,15 +5,15 @@
 use std::cell::Cell;
 use std::ffi::c_void;
 
-use ee_sim::ids::TechNodeId;
+use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::ffi::ee_tech_needs_unit_media;
-use ee_sim::tech::nodes::{fill_from_record, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord};
+use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord};
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::store;
-use ee_sim::tech::tech_ids::{ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
-use ee_sim::tech::tree::{class_cost_factor, class_costs};
+use ee_sim::tech::tech_ids::DatabaseEntry;
+use ee_sim::world::unit_class_fields::ButtonHandle;
 
-use super::host::{ee_gamecpp_tech_sum_costs, epoch_insert};
+use super::host::ee_gamecpp_tech_sum_costs;
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::P;
@@ -41,16 +41,10 @@ pub(crate) fn node_record(node: TechNodeId) -> EeTechNodeFields {
     ob::nf(node)
 }
 
-/// The node's unit classes (its data's; none without data).
-fn unit_classes(node: TechNodeId) -> Vec<u32> {
-    store::with(|s, _| s.node_data(node).map_or_else(Vec::new, |d| d.unit_classes().to_vec()))
-}
-
-/// The record and the unit classes of a node or an epoch, after `mData` is made: the record read, the unit class
-/// count (its status the result) and each class read, the record's fields filled in.
-fn read_record(node: TechNodeId, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
+/// Read the complete entry before borrowing the database. As in the original,
+/// the class count supplies the status, even if a later class read fails.
+fn read_record(f: Pf) -> (DatabaseEntry, i64) {
     let mut bytes = [0; std::mem::size_of::<EeTechTreeRecord>()];
-    let f = Pf(file);
     f.read_chars(&mut bytes);
     let record = EeTechTreeRecord::from_db_bytes(&bytes);
     let mut count: u32 = 0;
@@ -60,79 +54,40 @@ fn read_record(node: TechNodeId, file: P, epoch: bool) -> (EeTechTreeRecord, i64
     for class in classes.iter_mut() {
         f.read_ulong(class);
     }
-    store::with_mut(|s| {
-        let (n, d) = s.node_and_data_mut(node).expect("the node's new data");
-        d.classes.classes = classes;
-        fill_from_record(n, &mut d.fields, &record, epoch);
-    });
-    (record, result)
+    let button = ButtonHandle::from_index(record.mButton);
+    (DatabaseEntry { record, classes, button }, result)
 }
 
-/// EETechTreeNode::Load: the node's record from the tech tree file, a cost table per unit class scaled by its
-/// factor, its epoch and its button.
-pub fn ee_gamecpp_tech_node_load(node: TechNodeId, file: *mut c_void, tree: *mut c_void) -> i32 {
-    let file = file as P;
-    ob::data_new(node);
-    ob::set_tree(node, tree as P);
-    let (record, result) = read_record(node, file, false);
-    let data = data_of(node);
-    let classes = unit_classes(node);
-    for (k, &class) in classes.iter().enumerate() {
-        // the k-th class's table: every cost times the record's factor of that class (ee_tech class_costs)
-        let base: [i32; 7] = std::array::from_fn(|r| data.mCosts[r]);
-        let factors = [record.mFactor1, record.mFactor2, record.mFactor3, record.mFactor4];
-        let table = class_costs(&base, class_cost_factor(k as u32, &factors));
-        // the map's insert: keyed by the class as a long, a key already there kept
-        ob::update_data(node, |d| {
-            let costs = &mut d.classes.costs;
-            if !costs.iter().any(|&(key, _)| key == class as i32) {
-                costs.push((class as i32, table));
+/// Each allocation precedes its file reads. File callbacks and cleanup run
+/// outside the database borrow. A failed node still receives its record before
+/// Unload, but is never indexed by the epoch.
+pub(super) fn load_epoch(tree: TechTreeId, index: usize, file: Pf) -> i64 {
+    let epoch = store::with_mut(|s| s.prepare_epoch(tree, index));
+    let mut node_count = 0;
+    file.read_ulong(&mut node_count);
+    let (entry, mut result) = read_record(file);
+    let epoch_id = entry.record.mID;
+    store::with_mut(|s| s.load_database_epoch(epoch, entry));
+    for _ in 0..node_count {
+        if result != TB_OK {
+            break;
+        }
+        let node = store::with_mut(|s| s.prepare_node(epoch));
+        let (entry, status) = read_record(file);
+        result = status as i32 as i64;
+        let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
+        store::with_mut(|s| {
+            s.load_database_node(node, entry);
+            if valid {
+                s.index_database_node(epoch, epoch_id, node);
             }
         });
-    }
-    // a node's epoch: set by its epoch's Load (the block holding it)
-    let epoch = ee_tech_epoch_of(data.mID as i32) as i32;
-    ob::update(node, |n| n.mEpoch = epoch);
-    ob::set_button_id(node, record.mButton as i32);
-    result as i32
-}
-
-/// EETechTreeEpoch::Load: the epoch's record and its tech nodes from the tech tree file (nodes with epoch ids are
-/// dropped).
-pub fn ee_gamecpp_tech_epoch_load(epoch: TechNodeId, file: *mut c_void, tree: *mut c_void) -> i32 {
-    let file = file as P;
-    let tree = tree as P;
-    ob::set_tree(epoch, tree);
-    ob::data_new(epoch);
-    let mut node_count: u32 = 0;
-    Pf(file).read_ulong(&mut node_count);
-    let (record, mut result) = read_record(epoch, file, true);
-    let data = data_of(epoch);
-    if tree == ob::global_tree() {
-        // the epochs' titles (EEEpochTitleID: ee_sim tech tech_ids.rs)
-        ee_tech_set_epoch_title(data.mID as i32, node_record(epoch).mTitleID as i32);
-    }
-    ob::set_button_id(epoch, record.mButton as i32);
-    if result == TB_OK {
-        for _ in 0..node_count {
-            if result != TB_OK {
-                break;
-            }
-            let node = ob::node_new();
-            result = ee_gamecpp_tech_node_load(node, file as *mut c_void, ob::tree_of(epoch) as *mut c_void) as i64;
-            let id = data_of(node).mID;
-            if result == TB_OK && id >= TB_FIRST_NODE_ID {
-                // the node belongs to the epoch whose block holds it (the original: id / 1000 - 1)
-                ob::update(node, |n| n.mEpoch = data.mID);
-                ee_tech_register_node(id as i32, data.mID as i32);
-                epoch_insert(epoch, node);
-            } else {
-                ee_gamecpp_tech_node_unload(node);
-                ee_sim::tech::tree_objects::delete_node(node);
-            }
+        if !valid {
+            ee_gamecpp_tech_node_unload(node);
+            ee_sim::tech::tree_objects::delete_node(node);
         }
     }
-    result as i32
+    result
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.

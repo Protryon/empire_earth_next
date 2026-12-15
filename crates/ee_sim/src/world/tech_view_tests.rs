@@ -53,7 +53,7 @@ fn tree_and_nodes() {
         let tv = p.tech_tree().unwrap();
         assert!(tv.node(1000).is_none());
         for id in 1000..=1002 {
-            crate::tech::tech_ids::ee_tech_register_node(id, 1);
+            crate::tech::store::with_mut(|s| s.register_node_epoch(id, 1));
         }
         assert!(tv.epoch(-1).is_none());
         assert_eq!(tv.current_epoch(), 1);

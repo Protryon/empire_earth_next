@@ -1,6 +1,6 @@
 //! The tech tree's objects (player/tech lane, round 3; sim-records lane): the nodes and epochs, their data and an
 //! epoch's lists are owned by the world's tech store (store.rs) and named by [`TechNodeId`]; a tree's epoch list
-//! (`mEpochs`, was a C++ vector of owners) holds the epochs' ids. `Get` is here: a node's epoch from the id tables
+//! (`mEpochs`, was a C++ vector of owners) holds the epochs' ids. The store resolves a node's epoch from the id tables
 //! (tech_ids.rs), then the epoch itself or one of its nodes.
 //!
 //! Player-tree construction, copying and destruction live in tree_lifecycle.rs.
@@ -11,16 +11,6 @@ use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store::{self, TechNodeData};
 use crate::units::{player::PlayerQuery, player_units::Roster};
-
-/// A new node (`epoch`: an epoch, with its lists): the constructors' values, no data, tree or button.
-pub fn node_new(epoch: bool) -> TechNodeId {
-    store::with_mut(|s| s.new_node(epoch))
-}
-
-/// Frees a node (its lists for an epoch; its data stays: `Unload` frees it).
-pub fn node_free(n: TechNodeId) {
-    store::with_mut(|s| s.remove_node(n));
-}
 
 /// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
 pub fn handle(n: Option<TechNodeId>) -> i64 {
@@ -64,14 +54,6 @@ pub fn is_epoch(n: TechNodeId) -> bool {
     store::is_epoch(n)
 }
 
-/// A new node data record for the node (`mData = new RTSTechTreeNodeData()`: zeroed, no class table).
-pub fn data_new(n: TechNodeId) {
-    store::with_mut(|s| {
-        let d = s.new_data();
-        s.fields_mut(n).mData = Some(d);
-    });
-}
-
 /// `delete std::exchange(mData, nullptr)`: the node's data (with its class table) freed.
 pub fn data_delete(n: TechNodeId) {
     store::with_mut(|s| {
@@ -98,18 +80,6 @@ impl EeTechTreeFields {
     pub fn take_epochs(&mut self) -> Vec<TechNodeId> {
         self.mEpochs.take().map_or_else(Vec::new, |v| *v)
     }
-    /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or None.
-    pub fn get(&self, id: i32) -> Option<TechNodeId> {
-        crate::tech::store::with(|s, _| {
-            let epoch = s.epochs.epoch_of(id);
-            let e = self.epoch(epoch as i64)?;
-            if s.node_data(e).is_some_and(|d| d.fields.mID == id) {
-                Some(e)
-            } else {
-                s.lists(e)?.nodes.get(&id).copied()
-            }
-        })
-    }
 }
 
 /// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
@@ -117,7 +87,7 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
     tree.map_or(0, |t| t.to_raw() as usize)
 }
 
-/// [`EeTechTreeFields::get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
+/// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
 pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
     let tid = TechTreeId::from_raw(t as u64)?;
     store::tree_get(tid, id)
@@ -345,15 +315,14 @@ mod tests {
             tree.walk().make_available(node);
         }
         assert!(weak_a.upgrade().is_none());
-        node_free(node);
+        store::with_mut(|s| s.remove_node(node));
     }
 
     #[test]
     fn headless_epoch_checks_need_no_game_adapter() {
         let tree = store::new_tree();
         let count = store::with_mut(|s| std::mem::replace(&mut s.epochs.count, 1));
-        let epoch = node_new(true);
-        data_new(epoch);
+        let epoch = store::test_node(Default::default(), Some(Default::default()), true);
         store::with_mut(|s| {
             s.node_data_mut(epoch).unwrap().fields.mID = 0;
             s.fields_mut(epoch).mTree = Some(tree);
@@ -367,7 +336,8 @@ mod tests {
         assert!(!is_available(epoch));
         assert!(is_obsolete(epoch));
         data_delete(epoch);
-        node_free(epoch);
+        assert!(with_node(epoch, |f| f.mData.is_none()));
+        store::with_mut(|s| s.remove_node(epoch));
         store::remove_tree(tree);
         store::with_mut(|s| s.epochs.count = count);
     }
@@ -398,28 +368,22 @@ mod tests {
 
     #[test]
     fn a_tree_finds_its_epochs_and_nodes() {
-        let n = node_new(false);
-        let e = node_new(true);
-        assert!(!is_epoch(n) && is_epoch(e));
-        data_new(e);
-        store::with_mut(|s| {
-            s.node_data_mut(e).unwrap().fields.mID = 3;
-            s.lists_mut(e).unwrap().nodes.insert(2, n);
-        });
-        let mut t = EeTechTreeFields::default();
-        t.epochs_mut().extend([e, e, e, e]);
-        assert_eq!(t.get(3), Some(e));
-        assert_eq!(t.get(2), Some(n));
-        assert_eq!(t.get(1), None);
-        data_delete(e);
-        assert!(with_node(e, |f| f.mData.is_none()));
-        node_free(n);
-        node_free(e);
+        let mut s = store::TechStore::default();
+        let tree = s.new_tree();
+        let e = s.prepare_epoch(tree, 0);
+        let n = s.prepare_node(e);
+        assert!(!s.node(n).unwrap().is_epoch() && s.node(e).unwrap().is_epoch());
+        s.node_data_mut(e).unwrap().fields.mID = 3;
+        s.lists_mut(e).unwrap().nodes.insert(2, n);
+        s.tree_fields_mut(tree).epochs_mut().extend([e, e, e]);
+        assert_eq!(s.tree_get(tree, 3), Some(e));
+        assert_eq!(s.tree_get(tree, 2), Some(n));
+        assert_eq!(s.tree_get(tree, 1), None);
     }
 
     #[test]
     fn a_tree_s_epochs() {
-        let e = node_new(true);
+        let e = store::TechStore::default().new_node(true);
         let mut t = EeTechTreeFields::default();
         assert_eq!(t.epochs().len(), 0);
         assert_eq!(t.epoch(0), None);
@@ -427,6 +391,5 @@ mod tests {
         assert_eq!((t.epochs().len(), t.epoch(0), t.epoch(1), t.epoch(-1)), (1, Some(e), None, None));
         assert_eq!(t.take_epochs(), vec![e]);
         assert!(t.mEpochs.is_none());
-        node_free(e);
     }
 }

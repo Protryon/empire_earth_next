@@ -101,7 +101,7 @@ impl World {
         // Publish the same epoch and node IDs used by this fixture's walk host.
         for (epoch, nodes) in self.nodes.iter().enumerate() {
             for &id in nodes.keys() {
-                tech_ids::ee_tech_register_node(id, epoch as i32);
+                store::with_mut(|s| s.register_node_epoch(id, epoch as i32));
             }
         }
         store::with_tree_mut(self.tree, |t| t.epochs_mut().clone_from(&self.epochs));
@@ -637,7 +637,7 @@ fn the_media_table_files_effects_by_unit_type() {
     });
     let catalog = store::with_mut(|s| std::mem::take(&mut s.epochs));
     for (id, epoch) in [(1000, 0), (1001, 0), (2000, 1)] {
-        tech_ids::ee_tech_register_node(id, epoch);
+        store::with_mut(|s| s.register_node_epoch(id, epoch));
     }
     w.rec(2000).d.mUnitClass = 6;
     w.rec(1000).d.mResearchedEvent = 1;
