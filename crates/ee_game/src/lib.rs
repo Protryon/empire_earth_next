@@ -127,7 +127,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSessi
                 },
             }
         },
-        physics_generate: physics::random_generate,
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {

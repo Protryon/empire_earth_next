@@ -292,12 +292,6 @@ fn random(p: P) -> f32 {
     crate::rts::physics::random(p)
 }
 
-/// `gPhysics->mRandom.Generate()`
-#[cfg(not(test))]
-pub(crate) fn random_generate() -> f32 {
-    random(crate::gamecpp::globals::get!(gPhysics) as P)
-}
-
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()

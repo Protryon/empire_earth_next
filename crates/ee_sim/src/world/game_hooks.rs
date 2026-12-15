@@ -126,8 +126,6 @@ pub struct GameHooks {
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
     pub records: super::view::PublishedWorld,
-    /// `gPhysics->mRandom.Generate()`.
-    pub physics_generate: fn() -> f32,
 }
 
 // This registration still exposes the active game and is tracked as a
@@ -343,11 +341,6 @@ pub fn register(hooks: GameHooks) -> GameSession {
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
     hooks().is_some()
-}
-
-/// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
-pub fn physics_generate() -> f32 {
-    hooks().map_or(0.0, |h| (h.physics_generate)())
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
