@@ -608,7 +608,7 @@ fn with_command(
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SEA_MOVE_UNIT);
             // SAFETY: the action's Rust record
-            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32);
+            x::ee_screens_sew_pick_up(x::sea_action(a), unit_ref(w1) as u32, owner());
         }),
         "putdown" => Box::new(|_: &mut Vec<String>| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
@@ -677,7 +677,7 @@ fn with_command(
             if (0..17).contains(&slot) {
                 let player = gc::records::g_player(slot as usize);
                 ee_sim::units::ghost_make::create(
-                    &mut gc::ghost_preview::footprint(Some(owner())),
+                    &mut gc::ghost_preview::footprint(&owner().ghost_units),
                     i64::from(l(2) as i32),
                     player as u64,
                     f(5),

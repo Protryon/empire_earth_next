@@ -246,10 +246,10 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw);
         })
     }
-    pub fn ee_screens_sew_pick_up(action: usize, id: u32) {
-        let _ = (action, id);
+    pub fn ee_screens_sew_pick_up(action: usize, id: u32, session: &ee_sim::world::game_hooks::SharedWorld) {
+        let _ = (action, id, session);
         fwd!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id);
+            crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session);
         })
     }
     pub fn ee_screens_sew_put_down(action: usize) {

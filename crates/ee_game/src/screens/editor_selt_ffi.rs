@@ -302,7 +302,7 @@ pub(crate) fn run_worker(inbox: queue::Inbox, session: &ee_sim::world::game_hook
                     0.0
                 };
                 ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(Some(session)),
+                    &mut crate::gamecpp::ghost_preview::footprint(&session.ghost_units),
                     a[0],
                     p[1] as u64,
                     rot,

@@ -279,36 +279,65 @@ pub enum SewKind {
 /// An `EESEARust`'s action (opaque to C++; the action's record holds it: `game_actions.rs`).
 /// Typed shared reference to a whole editor action (`game_actions.rs`).
 #[derive(Clone)]
-pub struct SewActionRef(std::sync::Arc<std::sync::Mutex<Option<SewAction>>>);
+pub struct SewActionRef(std::sync::Arc<std::sync::Mutex<PostedAction>>);
+
+// Pick-up posts work that may run after the tab has been replaced. Retain
+// only its placement section, without retaining the editor or the world.
+#[derive(Default)]
+struct PostedAction {
+    value: Option<SewAction>,
+    section: Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+}
 
 impl SewActionRef {
     pub fn from_action(action: SewAction) -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(action))))
+        Self(std::sync::Arc::new(std::sync::Mutex::new(PostedAction { value: Some(action), ..Default::default() })))
     }
 
     #[cfg(test)]
     pub fn empty_for_test() -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(None)))
+        Self(Default::default())
+    }
+
+    pub(crate) fn retain_placement(&self, section: &std::sync::Arc<ee_base::ts::safe::OwnedSection>) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).section = Some(section.clone());
+    }
+
+    pub(crate) fn placement(&self) -> Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).section.clone()
     }
 
     /// Takes the inner `SewAction` out while running `f` so re-entrant callbacks never deadlock.
     pub fn with<R>(&self, f: impl FnOnce(&mut SewAction) -> R) -> Option<R> {
-        let mut val = self.0.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let mut val = self.0.lock().unwrap_or_else(|e| e.into_inner()).value.take()?;
         let out = f(&mut val);
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(val);
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).value = Some(val);
         Some(out)
     }
 
     /// Borrows the inner `SewAction` immutably for short non-reentrant reads.
     pub fn with_ref<R>(&self, f: impl FnOnce(&SewAction) -> R) -> Option<R> {
         let g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_ref().map(f)
+        g.value.as_ref().map(f)
     }
 
     /// Takes the inner `SewAction` out permanently (for explicit destructor teardown).
     pub fn take(&self) -> Option<SewAction> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).value.take()
     }
+}
+
+#[test]
+fn posted_move_retains_the_section_after_pickup_returns() {
+    let action = SewActionRef::from_action(SewAction { owner: 1, kind: SewKind::MoveUnit(SepMove::default()) });
+    let queued = action.clone();
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    action.with(|_| action.retain_placement(&session.ghost_units)).unwrap();
+    drop(action);
+    let section = queued.placement().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&section, &session.ghost_units));
+    drop(session);
+    let _guard = section.lock();
 }
 
 impl core::fmt::Debug for SewActionRef {

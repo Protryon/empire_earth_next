@@ -360,6 +360,11 @@ mod tests {
         assert_eq!(placement.snapshot().wall_type, 12);
         assert_eq!(with_fields(address, |f| f.mRefreshGroup), Some(true));
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
+        let scope = crate::sim_world::WorldScope::read();
+        let mut call = super::super::hud_direct::FormCallHead::new(&scope);
+        call.o.mForm = form;
+        assert_eq!(call.field_operation(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0), None);
+        assert!(call.session.is_some());
         let session = with_registered_fields(address, |_, live| live.clone()).unwrap();
         replace_group(address, true);
         let first = main_group_key(address);
@@ -381,6 +386,11 @@ mod tests {
         assert!(with_group(second, |_| ()).is_none());
         super::super::world_form::get(form).unwrap().unregister();
         remove_objects(address);
+        let mut stale = super::super::hud_direct::FormCallHead::new(&scope);
+        stale.o.mForm = form;
+        assert_eq!(stale.field_operation(EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0), Some(0));
+        assert!(stale.session.is_none());
+        assert!(std::sync::Arc::ptr_eq(call.session.as_ref().unwrap(), &session));
         assert!(with_fields(address, |_| ()).is_none());
     }
 
