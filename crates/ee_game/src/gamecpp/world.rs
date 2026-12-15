@@ -1467,9 +1467,11 @@ pub(crate) mod direct {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(view, |host| {
-                ee_sim::scenario::cinematic::end_cinematic(host)
-            });
+            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
+                scope.owner.expect("live scenario owner"),
+                view,
+                |host| ee_sim::scenario::cinematic::end_cinematic(host),
+            );
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")
