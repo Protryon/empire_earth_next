@@ -278,7 +278,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live(a),
             GoalOp::AreaRandomPoint => {
-                let at = crate::cp::town_game::ee_cp_area_random_point(p(a));
+                let at = crate::astar::cm_inline::continent_point(a);
                 io.i[0] = at.mX as i32 as i64;
                 io.i[1] = at.mY as i32 as i64;
                 0

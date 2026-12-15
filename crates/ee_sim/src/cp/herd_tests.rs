@@ -80,10 +80,7 @@ impl World {
     }
 }
 
-impl AreaHost for World {
-    fn has_map(&mut self) -> bool {
-        true
-    }
+impl AreaBounds for World {
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
         let ys = self.hull.iter().map(|t| t.1 as i32);
@@ -105,6 +102,11 @@ impl AreaHost for World {
     fn map_tile(&mut self, _: i32, _: i32) -> bool {
         self.tries += 1;
         !self.off_map
+    }
+}
+impl AreaHost for World {
+    fn has_map(&mut self) -> bool {
+        true
     }
     fn hull_contains(&mut self, x: i32, y: i32) -> bool {
         self.hull.contains(&(i64::from(x), i64::from(y)))
@@ -163,9 +165,6 @@ impl HerdHost for World {
     }
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
         None
-    }
-    fn area_point(&mut self, _: u64) -> EeHerdPoint {
-        EeHerdPoint::default()
     }
     fn area(&mut self, _: u32) -> u64 {
         0
@@ -287,6 +286,9 @@ impl HerdHost for World {
 }
 
 impl HerdTickHost for World {
+    fn area_point(&mut self, _: u64) -> EeHerdPoint {
+        EeHerdPoint::default()
+    }
     fn set_grow_time(&mut self, u: u64, t: u32) {
         self.units.get_mut(&u).unwrap().grow_time = t
     }

@@ -78,7 +78,11 @@ pub trait Game: Send + Sync {
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording);
     fn cast_calamities(&self, world: Option<ee_sim::world::WorldView<'_>>, n: i32);
     fn capture_minute(&self, token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld);
-    fn capture_storms(&self, recording: &ee_sim::app::capture::Recording);
+    fn capture_storms(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        recording: &ee_sim::app::capture::Recording,
+    );
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording);
     fn end_sweep(
         &self,
@@ -229,8 +233,12 @@ impl Game for CppGame {
     fn capture_cheats(&self, world: Option<ee_sim::world::WorldView<'_>>, recording: &ee_sim::app::capture::Recording) {
         crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(world, recording)
     }
-    fn capture_storms(&self, recording: &ee_sim::app::capture::Recording) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(recording)
+    fn capture_storms(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        recording: &ee_sim::app::capture::Recording,
+    ) {
+        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, recording)
     }
     fn end_sweep(
         &self,

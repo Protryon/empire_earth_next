@@ -113,13 +113,6 @@ pub(crate) fn random_town(player: P, random: &ee_base::random::RandomStream) -> 
     player_op(player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 
-/// `ee_cp_area_random_point(area)` as a `U2DPoint<long>`.
-pub(crate) fn area_random_point(area: P) -> [i32; 2] {
-    // SAFETY: a live area
-    let q = ee_sim::cp::town_game::ee_cp_area_random_point(area as *mut c_void);
-    [q.mX, q.mY]
-}
-
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
 pub(crate) fn path_manager_call(what: i32) {
     use ee_sim::astar::pm::PathCall;

@@ -48,7 +48,7 @@ pub struct EeHerdPoint {
 }
 
 impl EeHerdPoint {
-    fn new(x: i32, y: i32) -> EeHerdPoint {
+    pub(crate) fn new(x: i32, y: i32) -> EeHerdPoint {
         EeHerdPoint { mX: x, mY: y }
     }
 }
@@ -273,11 +273,13 @@ pub struct EeHerdUnit {
 }
 
 /// Queries shared by towns and herds when sampling their area.
-pub trait AreaHost {
-    fn has_map(&mut self) -> bool;
+pub trait AreaBounds {
     fn hull_bounds(&mut self) -> EeHerdRect;
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn map_tile(&mut self, x: i32, y: i32) -> bool;
+}
+pub trait AreaHost: AreaBounds {
+    fn has_map(&mut self) -> bool;
     fn hull_contains(&mut self, x: i32, y: i32) -> bool;
     fn base_point(&mut self) -> EeHerdPoint;
 }
@@ -336,7 +338,7 @@ pub struct Candidate {
 }
 
 /// The world the herd asks.
-pub trait HerdHost: AreaHost {
+pub trait HerdHost: AreaBounds {
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
@@ -357,7 +359,6 @@ pub trait HerdHost: AreaHost {
     fn continent_of(&mut self, u: u64) -> u16;
     fn continent_at(&mut self, x: i32, y: i32) -> u16;
     fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
-    fn area_point(&mut self, area: u64) -> EeHerdPoint;
     fn area(&mut self, id: u32) -> u64;
     fn map_edge(&mut self) -> u64;
     fn area_create(&mut self, tiles: &[EeHerdPoint]);
@@ -395,6 +396,7 @@ pub trait HerdHost: AreaHost {
 
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
+    fn area_point(&mut self, area: u64) -> EeHerdPoint;
     fn set_grow_time(&mut self, u: u64, t: u32);
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
     fn release_holder(&mut self, u: u64);
@@ -844,7 +846,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `Graze`: a free animal walks to a random tile it can stand on (the graze area's, else the territory's); its
     /// young follow to tiles near it.
-    pub fn graze(&mut self, unit: u64, time: u32) {
+    pub fn graze(&mut self, unit: u64, time: u32)
+    where
+        H: HerdTickHost,
+    {
         let mut tried: Vec<EeHerdPoint> = Vec::new();
         let area_id = self.f().mGrazeAreaID;
         let area = self.h.area(area_id);
@@ -1443,7 +1448,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `UpdateLeaving` (state 0xa): each animal still on the map heads for an off-map tile by a random map-edge
     /// area; state 0xb once all are off.
-    fn update_leaving(&mut self) -> u32 {
+    fn update_leaving(&mut self) -> u32
+    where
+        H: HerdTickHost,
+    {
         let mut off_map: usize = 0;
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i);
@@ -1494,12 +1502,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             self.f().mState = 0xb;
         }
         1000
-    }
-
-    /// `GetRandomPoint` (the vtable's slot; EETown's body by ICF): a random map tile in the hull (16 tries in its
-    /// bounds), else the area's random point.
-    pub fn random_point(&mut self) -> EeHerdPoint {
-        random_area_point(self.h)
     }
 
     /// `Load`: the herd from a saved game (ids for its animal, player, leader, target and units until

@@ -92,11 +92,6 @@ pub(crate) fn herd_create(herd: u64, tiles: &[EeHerdPoint]) {
     with_herd(herd, |h| h.create(tiles))
 }
 
-/// `GetRandomPoint` (the area's override).
-pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
-    with_herd(herd, |h| h.random_point())
-}
-
 /// `Load` over the saved game's file.
 pub(crate) fn load(herd: u64, major: u32, minor: u32, mut stream: SaveCtx) -> i32 {
     let mut file = SaveFile::new(&mut stream);
