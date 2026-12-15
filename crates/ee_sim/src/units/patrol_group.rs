@@ -76,8 +76,6 @@ pub trait PatrolGroupHost {
     fn remove_from_player(&mut self, unit: u64, group: u64);
     /// the player's `TrySelectUnit(unit, flag)`
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool;
-    /// The route, point IDs and counter together, in file order.
-    fn save_snapshot(&mut self, group: u64) -> PatrolSave;
     /// The world's complex unit of an ID (0 for none).
     fn find_unit(&mut self, id: u32) -> u64;
     /// `EESaveHasLiveState(major, minor)`
@@ -404,8 +402,8 @@ pub fn repair_pointers(group: u64, host: &mut dyn PatrolGroupHost) -> i32 {
 
 /// `Save` (0x160ce4): the id, the point unit ids, the loop flag; from save 0.254 the town flag and the id counter.
 /// The first write error.
-pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
-    let PatrolSave { fields: f, ids, next_id } = host.save_snapshot(group);
+pub fn save(record: PatrolSave, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) -> i32 {
+    let PatrolSave { fields: f, ids, next_id } = record;
     let mut result = host.write_u32(f.id);
     if result != OK {
         return result;
@@ -621,7 +619,7 @@ impl EeUnitsPatrolGroup {
     }
 
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
-    fn snapshot(&self, world: &crate::World) -> PatrolSave {
+    pub(super) fn snapshot(&self, world: &crate::World) -> PatrolSave {
         let units = world.units();
         PatrolSave {
             fields: self.fields,
@@ -878,9 +876,6 @@ impl PatrolGroupHost for Ffi {
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
     }
-    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
-        try_group(group, EeUnitsPatrolGroup::snapshot).unwrap_or_default()
-    }
     fn find_unit(&mut self, id: u32) -> u64 {
         crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default()
     }
@@ -982,8 +977,8 @@ pub fn game_load(major: u32, minor: u32, file: u64) -> (u64, i32) {
 
 /// `Save(major, minor, file)`: the first write error
 #[cfg(not(test))]
-pub fn game_save(group: u64, major: u32, minor: u32, file: u64) -> i32 {
-    save(group, major, minor, &mut Ffi { file })
+pub fn game_save(record: PatrolSave, major: u32, minor: u32, file: u64) -> i32 {
+    save(record, major, minor, &mut Ffi { file })
 }
 
 /// `RepairPointers()`: 3 at the first id with no unit

@@ -55,6 +55,16 @@ impl Mock {
     }
 }
 
+impl Mock {
+    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
+        PatrolSave {
+            fields: self.fields(group),
+            ids: self.points(group).into_iter().map(|u| self.ids[&u]).collect(),
+            next_id: current_id(),
+        }
+    }
+}
+
 impl PatrolGroupHost for Mock {
     fn points(&mut self, group: u64) -> Vec<u64> {
         self.points.get(&group).cloned().unwrap_or_default()
@@ -109,13 +119,6 @@ impl PatrolGroupHost for Mock {
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         self.log.push(format!("select {player:x} {unit:x} {flag}"));
         self.refuse_select != Some(unit)
-    }
-    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
-        PatrolSave {
-            fields: self.fields(group),
-            ids: self.points(group).into_iter().map(|u| self.ids[&u]).collect(),
-            next_id: current_id(),
-        }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         self.ids.iter().find(|(_, &i)| i == id).map(|(&u, _)| u).unwrap_or(0)
@@ -340,13 +343,13 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     }
     let p = m.with_points(&[(0, 0), (5, 0)]);
     m.fields.insert(G, GroupFields { id: 9, is_loop: true, is_town_patrol: true });
-    assert_eq!(save(G, 0, 254, &mut m), 0);
+    assert_eq!(save(m.save_snapshot(G), 0, 254, &mut m), 0);
     assert_eq!(m.file, vec![9, 2, m.ids[&p[0]], m.ids[&p[1]], 1, 1, 2]);
     // the old format: no town flag, no counter
     let mut old = Mock::new();
     old.points.insert(G, Vec::new());
     old.fields.insert(G, GroupFields { id: 4, ..Default::default() });
-    assert_eq!(save(G, 0, 253, &mut old), 0);
+    assert_eq!(save(old.save_snapshot(G), 0, 253, &mut old), 0);
     assert_eq!(old.file, vec![4, 0, 0]);
 
     let words = m.file.clone();
@@ -453,13 +456,6 @@ impl PatrolGroupHost for ObjectHost {
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         self.0.try_select(player, unit, flag)
-    }
-    fn save_snapshot(&mut self, group: u64) -> PatrolSave {
-        PatrolSave {
-            fields: self.fields(group),
-            ids: self.points(group).into_iter().map(|u| self.0.ids[&u]).collect(),
-            next_id: current_id(),
-        }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         self.0.find_unit(id)
