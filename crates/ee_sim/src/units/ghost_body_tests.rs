@@ -101,7 +101,7 @@ impl GhostHost for Mock {
         Placement {
             class,
             tile: [o.fields.mTileX, o.fields.mTileY],
-            position: std::array::from_fn(|i| o.transformation.m[i][3]),
+            transformation: o.transformation,
             placeable: o.fields.mCanPlace,
             ..Default::default()
         }
@@ -264,7 +264,7 @@ fn the_preview_moves_each_ghost_and_refills_it() {
     assert!(h.placement(1).placeable);
     h.off_map = true;
     preview_placement(&mut h);
-    assert_eq!(h.placement(1).position, [10.2, 10.9, -1.]);
+    assert_eq!(h.placement(1).position(), [10.2, 10.9, -1.]);
     assert!(!h.placement(1).placeable);
     h.hidden = true;
     preview_placement(&mut h);
@@ -286,7 +286,7 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     assert_eq!(h.released, [31]);
     assert_eq!(h.turns, [(3, 2), (3, 0), (3, 4)]);
     assert!(h.records.iter().all(|(_, g)| g.fields.mCanPlace && g.fields.mFootprint[0][0]));
-    assert_eq!(h.placement(2).position, [5.5, 4.5, 0.]);
+    assert_eq!(h.placement(2).position(), [5.5, 4.5, 0.]);
     h.units = vec![30, 31];
     preview_gate(&mut h, &mut d);
     assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
