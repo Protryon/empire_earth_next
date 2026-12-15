@@ -278,7 +278,7 @@ impl ConversionWalk {
         if self.start.is_none() && self.restore.is_none() {
             return self.units.next().map(|unit| (unit, h.unit_state(unit)));
         }
-        h.edit_upgrades(|records| records.advance_conversion(self))
+        h.edit_records(|records| records.advance_conversion(self))
     }
 }
 
@@ -354,8 +354,8 @@ pub struct EventStep {
 
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
-    type Upgrades: UpgradeEdits;
-    fn edit_upgrades<R>(&mut self, edit: impl FnOnce(&mut Self::Upgrades) -> R) -> R;
+    type Records: EventEdits;
+    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
     /// A record committed.
@@ -373,21 +373,20 @@ pub trait EvHost: EventEffects {
     fn event_step(&mut self, event: i32, index: usize) -> (usize, Option<EventStep>);
     /// `class`'s `EeUnitsUnitClassFields`.
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
-    /// Mutates `player`'s `EeUnitsPlayerFields`.
-    fn with_player_fields<R: Default>(&mut self, player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R;
     /// Mutates `upgrade`'s `EeUnitsUnitClassUpgradeFields`.
     fn with_upgrade_fields<R: Default>(
         &mut self,
         upgrade: Option<StatsHandle>,
         f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
     ) -> R {
-        self.edit_upgrades(|records| records.fields(upgrade).map(f).unwrap_or_default())
+        self.edit_records(|records| records.fields(upgrade).map(f).unwrap_or_default())
     }
 }
 
-/// Plain upgrade edits share one borrow of the upgrade, player, class and
+/// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
-pub trait UpgradeEdits {
+pub trait EventEdits {
+    fn player_fields(&mut self, player: u64) -> Option<&mut EeUnitsPlayerFields>;
     fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32);
     fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)>;
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields>;
@@ -408,7 +407,12 @@ impl ClassTarget {
     }
 }
 
-impl UpgradeEdits for crate::World {
+impl EventEdits for crate::World {
+    fn player_fields(&mut self, player: u64) -> Option<&mut EeUnitsPlayerFields> {
+        let id = self.player_id_of_addr(player as usize)?;
+        Some(&mut self.player_mut(id)?.fields)
+    }
+
     /// Snapshot the source levels before touching the destination. Both slots may
     /// reference the same upgrade, and either class may be missing from an old save.
     /// The caller replaces queued technology only after releasing the world borrow.
@@ -687,7 +691,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             vec![unit]
         } else {
             let (from_class, technology) =
-                self.h.edit_upgrades(|records| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
+                self.h.edit_records(|records| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
         };
@@ -801,11 +805,49 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             r.i32(-1);
             return;
         }
-        r.i32(self.h.player_id(p) as i32);
-        let (bonus, fee, flag) = self.h.with_player_fields(p, |f| (f.mPopulationLimitBonus, f.mTributeFee, f.mBB44));
-        r.i32(bonus);
-        r.f32(fee);
-        r.u32(flag as u32);
+        let id = self.h.player_id(p);
+        self.h.edit_records(|records| Self::player_block(r, id, records.player_fields(p).as_deref()));
+    }
+
+    /// Writes only to this local record. The host receives it after all borrows end.
+    fn player_block(r: &mut Record, id: u32, fields: Option<&EeUnitsPlayerFields>) {
+        r.i32(id as i32);
+        r.i32(fields.map_or(0, |f| f.mPopulationLimitBonus));
+        r.f32(fields.map_or(0., |f| f.mTributeFee));
+        r.u32(fields.map_or(0, |f| f.mBB44 as u32));
+    }
+
+    /// The player-only attributes run no callbacks, so both EVAT snapshots
+    /// describe exactly one edit to a single player record.
+    fn player_attribute(
+        &mut self,
+        player: u64,
+        op: EeTechAttributeOp,
+        values: &EeTechEffectValues,
+        mut capture: Option<&mut Record>,
+    ) {
+        let id = if capture.is_some() { self.h.player_id(player) } else { 0 };
+        self.h.edit_records(|records| {
+            let mut fields = records.player_fields(player);
+            if let Some(call) = capture.as_deref_mut() {
+                Self::player_block(call, id, fields.as_deref());
+            }
+            if let Some(pf) = fields.as_deref_mut() {
+                match op {
+                    EeTechAttributeOp::PopulationBonus => {
+                        pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, values);
+                    }
+                    EeTechAttributeOp::TributeFee => pf.mTributeFee = values.factor,
+                    EeTechAttributeOp::PlayerFlag => pf.mBB44 = true,
+                    _ => unreachable!("player attribute"),
+                }
+            }
+            if let Some(call) = capture {
+                call.u32(0);
+                call.i32(0);
+                Self::player_block(call, id, fields.as_deref());
+            }
+        });
     }
 
     /// `EETechCaptureUpgrade`: the record's bytes up to `mIsInitialized`, the two media counts written as 0.
@@ -830,31 +872,32 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             call.i32(k as i32);
             call.i32(e.mAttribute);
             call.i32(index as i32);
-            self.capture_player(&mut call, p);
         }
         let values = EeTechEffectValues { value: e.mValue, offset: e.mOffset, factor: e.mFactor };
         let op = effects::attribute(e.mAttribute);
+        if p != 0
+            && matches!(
+                op.op,
+                EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag
+            )
+        {
+            self.player_attribute(p, op.op, &values, capture.then_some(&mut call));
+            if capture {
+                self.h.commit(&call);
+            }
+            return 0;
+        }
+        if capture {
+            self.capture_player(&mut call, p);
+        }
         if p != 0 {
-            match op.op {
-                EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag => {
-                    self.h.with_player_fields(p, |pf| match op.op {
-                        EeTechAttributeOp::PopulationBonus => {
-                            pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, &values);
-                        }
-                        EeTechAttributeOp::TributeFee => pf.mTributeFee = e.mFactor,
-                        _ => pf.mBB44 = true,
-                    });
-                }
-                _ => {
-                    let mut class = 0;
-                    if e.mUnitClass != -1 {
-                        class = self.h.class_info(e.mUnitClass as u32).map_or(0, |c| c.handle);
-                        classes.push(class);
-                    }
-                    if class == 0 && e.mUnitSet != -1 {
-                        classes = self.h.classes_in_set(e.mUnitSet as u32);
-                    }
-                }
+            let mut class = 0;
+            if e.mUnitClass != -1 {
+                class = self.h.class_info(e.mUnitClass as u32).map_or(0, |c| c.handle);
+                classes.push(class);
+            }
+            if class == 0 && e.mUnitSet != -1 {
+                classes = self.h.classes_in_set(e.mUnitSet as u32);
             }
             for &class in &classes {
                 let cf = self.h.class_fields(class);
@@ -926,7 +969,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 u.mReloadTime = effects::apply_i32(cf.mReloadTime as i32, u.mReloadTime as i32, v) as i32;
             }),
             EeTechAttributeOp::Range => {
-                self.h.edit_upgrades(|records| {
+                self.h.edit_records(|records| {
                     if let Some(fields) = records.fields(upgrade) {
                         let range = effects::apply_f32(cf.mRange, fields.mRange, v);
                         records.set_range(upgrade, range);
@@ -966,7 +1009,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 }
             }
             EeTechAttributeOp::MaxVelocity => {
-                self.h.edit_upgrades(|records| {
+                self.h.edit_records(|records| {
                     if let Some(fields) = records.fields(upgrade) {
                         let velocity = effects::apply_f32(cf.mMaxVelocity, fields.mMaxVelocity, v);
                         records.set_velocity(upgrade, velocity);
@@ -1011,7 +1054,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }),
             EeTechAttributeOp::Terrain => {
                 if effects::terrain_type_valid(e.mTerrainType) {
-                    self.h.edit_upgrades(|records| {
+                    self.h.edit_records(|records| {
                         if let Some(u) = records.fields(upgrade) {
                             u.mTerrainMask = effects::terrain_mask(u.mTerrainMask, e.mTerrainType, e.mValue != 0.);
                         }
@@ -1033,7 +1076,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 u.mPower = effects::apply_i32(cf.mPower as i32, u.mPower as i32, v) as i32;
             }),
             EeTechAttributeOp::Name => {
-                self.h.edit_upgrades(|records| records.set_name(upgrade, e.mValue));
+                self.h.edit_records(|records| records.set_name(upgrade, e.mValue));
             }
             _ => return 9,
         }
@@ -1371,17 +1414,9 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
             w.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default()
         })
     }
-    fn with_player_fields<R: Default>(&mut self, player: u64, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
-        crate::scenario::world_views::write_world(|w| {
-            w.player_id_of_addr(player as usize)
-                .and_then(|id| w.player_mut(id))
-                .map(|p| f(&mut p.fields))
-                .unwrap_or_default()
-        })
-    }
-    type Upgrades = crate::World;
-    fn edit_upgrades<R>(&mut self, edit: impl FnOnce(&mut Self::Upgrades) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(edit)
+    type Records = crate::World;
+    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
+        crate::scenario::world_views::write_world(edit)
     }
 }
 
