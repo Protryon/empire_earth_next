@@ -55,7 +55,11 @@ impl NoteWorld for W {
 }
 
 fn note(kind: u32) -> Note {
-    Note::capture(kind)
+    #[cfg(not(feature = "test-world"))]
+    if !crate::world::game_hooks::is_installed() {
+        return Note::begin(None, kind);
+    }
+    crate::units::notes::with(|d, session| Note::for_session(kind, d, &session.recording, &session.clock))
 }
 
 fn done(n: Note) {

@@ -44,19 +44,13 @@ pub trait NoteWorld {
 pub struct Note {
     scope: Option<Active<64>>,
     words: Vec<u32>,
-    #[cfg(not(test))]
     owner: Option<game::Sink>,
 }
 
 impl Note {
     /// `EEUCNote theNote(kind)`.
-    fn begin(stream: Option<&NoteStream<64>>, kind: u32) -> Note {
-        let mut n = Note {
-            scope: stream.and_then(|stream| stream.enter(true)),
-            words: Vec::new(),
-            #[cfg(not(test))]
-            owner: None,
-        };
+    pub(super) fn begin(stream: Option<&NoteStream<64>>, kind: u32) -> Note {
+        let mut n = Note { scope: stream.and_then(|stream| stream.enter(true)), words: Vec::new(), owner: None };
         n.i(i64::from(kind));
         n
     }
@@ -178,7 +172,6 @@ impl Note {
     }
 }
 
-#[cfg(not(test))]
 mod game {
     use super::*;
     use std::sync::Arc;
@@ -189,19 +182,21 @@ mod game {
     }
 
     impl Note {
-        pub(crate) fn capture(kind: u32) -> Note {
-            if !crate::app::capture_record::active() {
+        /// Bind a note to the session that supplied its diagnostics, including
+        /// the clock sampled on return. Disabled sessions never allocate a stream.
+        pub(crate) fn for_session(
+            kind: u32,
+            diagnostics: &mut crate::units::notes::Diagnostics,
+            recording: &Arc<crate::app::capture::Recording>,
+            clock: &Arc<crate::units::physics_save::SessionClock>,
+        ) -> Note {
+            if !recording.active() {
                 return Note::begin(None, kind);
             }
-            let (stream, owner) = crate::units::notes::with(|d, shared| {
-                (
-                    d.class_bodies.get_or_insert_with(Default::default).clone(),
-                    Sink { clock: shared.clock.clone(), recording: shared.recording.clone() },
-                )
-            });
-            let mut note = Note::begin(Some(&stream), kind);
+            let stream = diagnostics.class_bodies.get_or_insert_with(Default::default);
+            let mut note = Note::begin(Some(stream), kind);
             if note.is_on() {
-                note.owner = Some(owner);
+                note.owner = Some(Sink { clock: clock.clone(), recording: recording.clone() });
             }
             note
         }
