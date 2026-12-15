@@ -131,7 +131,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
             }
         },
-        physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
             let p = gamecpp::globals::get!(gPhysics) as usize;
             if p == 0 {
