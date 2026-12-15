@@ -49,9 +49,9 @@ pub(crate) fn goal_random_continent() -> u64 {
     ee_sim::astar::cm_query::random_continent(continents(), 0)
 }
 
-/// `gContinentManager.mRecord.restore_loaded()`.
-pub(crate) fn continents_restore() {
-    continents().restore_loaded();
+/// `gContinentManager.mRecord.restore_loaded(block)`.
+pub(crate) fn continents_restore(block: &[u8]) {
+    continents().restore_loaded(block);
 }
 
 /// `gContinentManager.Clear(map)`.
