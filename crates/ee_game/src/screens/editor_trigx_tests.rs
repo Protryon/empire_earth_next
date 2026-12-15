@@ -320,15 +320,6 @@ fn a_fonts_tech_line_names_its_node() {
 }
 
 #[test]
-fn unit_types_put_type_zero_first() {
-    let (_, fake) = with(&[], |x| {
-        assert!(unit_type_less(x, 0, 5));
-        None
-    });
-    assert!(fake.seen.is_empty());
-}
-
-#[test]
 fn the_unit_type_domain() {
     use FavoriteDomain::*;
     for (domains, want) in [(1, Air), (5, Air), (0x81, Air), (4, Sea), (6, Sea), (2, Land), (0, Land)] {
@@ -461,44 +452,6 @@ fn the_object_fields_by_kind() {
         assert_eq!(get, Some(0));
     }
 }
-
-#[test]
-fn unit_types_skip_projectiles_and_missiles() {
-    // classes 1..4: 1 a projectile, 2 missing, 3 selectable, then the sort; two types kept
-    let mut out = [0u32; 4];
-    let mut x = |op: u32, _p: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
-        match op {
-            EE_SCREENS_SEETX_CLASS_COUNT => 4,
-            EE_SCREENS_SEETX_CLASS_EXISTS => (i[0] != 2) as i32,
-            EE_SCREENS_SEETX_CLASS_CATEGORY => {
-                if i[0] == 1 {
-                    9
-                } else {
-                    0
-                }
-            }
-            EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => 1,
-            EE_SCREENS_SEOBX_TYPES_COUNT => 2,
-            EE_SCREENS_SEOBX_TYPES_AT => 30 + i[0],
-            EE_SCREENS_SEOBX_TYPES_PUSH => {
-                assert!(i[0] == 0 || i[0] == 3, "pushed {}", i[0]);
-                0
-            }
-            _ => 0,
-        }
-    };
-    let r = seob(
-        &mut x,
-        EE_SCREENS_SEOB_OP_UNIT_TYPES,
-        &mut Statement { types: &mut out, ..Default::default() },
-        &mut [1, 0, 0, 0],
-        &mut [0.0; 4],
-    );
-    assert_eq!(r, Some(2));
-    assert_eq!(out, [30, 0, 0, 0], "only i0 written");
-}
-
-// ---- the trigger screen and the trigger tab
 
 #[test]
 fn trigger_values_and_wrappers() {

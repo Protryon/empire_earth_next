@@ -2,6 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
+use crate::ids::ClassId;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
@@ -27,9 +28,37 @@ fn selectable_types(table: &crate::world::UnitClassTable) -> Vec<ScenarioUnitTyp
         .collect()
 }
 
-/// Snapshot the list before any UI callback or lookup of localized labels.
-pub fn scenario_unit_types() -> Vec<ScenarioUnitType> {
-    crate::world::game_hooks::with_world(|world| selectable_types(world.unit_classes()))
+/// Take one snapshot in slot order. Class zero represents "any class" even when the table has no slot zero.
+fn object_types(table: &crate::world::UnitClassTable) -> Vec<(ClassId, Option<i32>)> {
+    const PROJECTILE: u32 = 9;
+    const MISSILE: u32 = 0xc;
+    let any = ClassId::new(0);
+    let mut entries = vec![(any, table.get(any).map(|c| c.fields.mNameStringID))];
+    for (id, class) in table.iter() {
+        let f = &class.fields;
+        if id != any && f.mIsScenarioSelectable && !matches!(f.mCategory, PROJECTILE | MISSILE) {
+            entries.push((id, Some(f.mNameStringID)));
+        }
+    }
+    entries
+}
+
+/// Editor lists read from a single class table revision. Favorites keep the database's
+/// registered type order, objects start in slot order for sorting by localized name.
+pub struct ScenarioUnitCatalog {
+    pub favorites: Vec<ScenarioUnitType>,
+    pub objects: Vec<(ClassId, Option<i32>)>,
+}
+
+impl ScenarioUnitCatalog {
+    fn collect(table: &crate::world::UnitClassTable) -> Self {
+        Self { favorites: selectable_types(table), objects: object_types(table) }
+    }
+
+    /// No World borrow remains when the editor asks for localized resources.
+    pub fn snapshot() -> Self {
+        crate::world::game_hooks::with_world(|world| Self::collect(world.unit_classes()))
+    }
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;

@@ -209,12 +209,8 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
     0
 }
 
-/// Object type counts and shared effect resources.
+/// Shared effect resources.
 fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
-    if op == EE_SCREENS_SEETX_CLASS_COUNT {
-        let t = ee_sim::world::view::WorldRead::begin();
-        return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
-    }
     if (EE_SCREENS_SEETX_BEHAVIOR..=EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32).contains(&op) {
         let b = ee_data::tables::cp_behavior(i[0] as usize);
         return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {
