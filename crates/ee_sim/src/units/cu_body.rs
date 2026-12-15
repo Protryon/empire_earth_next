@@ -317,7 +317,6 @@ pub trait UnitActions {
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn waypoint_count(&mut self, unit: u64) -> usize;
-    fn copy_waypoints(&mut self, unit: u64, other: u64);
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;

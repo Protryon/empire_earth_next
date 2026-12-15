@@ -1052,16 +1052,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn waypoint_count(&mut self, unit: u64) -> usize {
         crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
     }
-    fn copy_waypoints(&mut self, unit: u64, other: u64) {
-        if unit != other {
-            crate::units::rec::with_units_mut(|units| {
-                let Some(src) = units.get_by_handle(other).and_then(|u| u.waypoints.clone()) else { return };
-                if let Some(dest) = units.get_by_handle_mut(unit) {
-                    dest.waypoints = Some(src);
-                }
-            });
-        }
-    }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         goal_cast(state(other), K::kGoalAttackUnit)
     }
