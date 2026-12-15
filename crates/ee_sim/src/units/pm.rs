@@ -1362,15 +1362,15 @@ impl crate::units::step::UnitStep<'_> {
             input.push_x = u.complex.mPushVelocityX;
             input.push_y = u.complex.mPushVelocityY;
         }
-        let result = self
-            .world
-            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, self.id, self.handle, &input));
+        let result = self.world.with_unit_store_ctx(|s, d| {
+            crate::units::motion::step_push(s, &mut d.unit_notes().reads, self.id, self.handle, &input)
+        });
         (input, result)
     }
 
     pub(super) fn level_roll(self, before: f32, elapsed: f32) -> f32 {
         let roll = self.world.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_roll(s, &mut d.reads, self.id, self.handle, before, elapsed)
+            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, self.id, self.handle, before, elapsed)
         });
         if let Some(u) = self.key.and_then(|k| self.world.units_mut().get_mut(k)) {
             u.complex.mRoll = roll;

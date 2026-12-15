@@ -62,6 +62,7 @@ impl Default for LogState {
 
 #[derive(Debug)]
 pub struct GameLog {
+    pub(crate) last_selection: Mutex<Vec<String>>,
     sim_stderr: std::sync::OnceLock<std::io::Stderr>,
     state: Mutex<LogState>,
     open: AtomicBool,
@@ -71,6 +72,7 @@ pub struct GameLog {
 impl Default for GameLog {
     fn default() -> Self {
         Self {
+            last_selection: Mutex::default(),
             sim_stderr: std::sync::OnceLock::new(),
             state: Mutex::default(),
             open: AtomicBool::new(false),

@@ -264,7 +264,7 @@ struct ActionReads<'a> {
     #[cfg(not(test))]
     random: &'a ee_base::random::RandomStream,
     #[cfg(not(test))]
-    capture: bool,
+    capture: Option<&'a crate::app::capture::Recording>,
     record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
@@ -1133,7 +1133,7 @@ impl ActionSequence {
         self,
         host: ActionHost<'a>,
         #[cfg(not(test))] random: &'a ee_base::random::RandomStream,
-        #[cfg(not(test))] capture: bool,
+        #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
         record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
     ) {
         let mut reads = ActionReads {

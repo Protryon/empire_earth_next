@@ -87,7 +87,7 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
 
 /// Read together before consulting the clock or applying any events.
 pub struct CamouflageStart {
-    pub capture: bool,
+    pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     pub id: u32,
     pub unit_type: u64,
     pub timer: u32,
@@ -119,7 +119,9 @@ pub trait StatusHost {
     /// the class's `UpdateCloakDetection(unit)`
     fn cloak_detection(&mut self, class: u64, unit: u64);
     /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]);
+    fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
+        recording.unit_notes().step(kind, id, words);
+    }
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64>;
@@ -147,7 +149,7 @@ impl Words {
 pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
     let mut note = Words(Vec::new());
-    let noting = capture && ((timer & 0x7fff_ffff) > 0 || second > 0);
+    let noting = capture.as_deref().filter(|_| (timer & 0x7fff_ffff) > 0 || second > 0);
     note.add(timer);
     note.add(second);
     note.add(u32::from(no_vital));
@@ -177,11 +179,11 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
             note.add(v);
         }
     }
-    if noting {
+    if let Some(recording) = noting {
         let status = h.status(unit);
         note.add(status.timer as u32);
         note.add(status.second as u32);
-        h.note(STEP_CAMOUFLAGE, id, &note.0);
+        h.note(recording, STEP_CAMOUFLAGE, id, &note.0);
     }
     if !h.status(unit).cloakable {
         return;
@@ -192,7 +194,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     let cloaked = status.cloakable && status.cloaked;
     let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
-    if capture {
+    if let Some(recording) = capture.as_deref() {
         let words = [
             bits(before),
             u32::from(cloaked),
@@ -201,7 +203,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
             clock.game_time as u32,
             bits(opacity),
         ];
-        h.note(STEP_CLOAK_FADE, id, &words);
+        h.note(recording, STEP_CLOAK_FADE, id, &words);
     }
     h.set_opacity_chain(unit, opacity);
 }
@@ -251,7 +253,8 @@ impl UnitStep<'_> {
             land_building: u8::from(land),
             ..Default::default()
         };
-        let out = world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.reads, id, handle, &member, &inp));
+        let out =
+            world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.unit_notes().reads, id, handle, &member, &inp));
         if out.write != 0 {
             if let Some(u) = key.and_then(|key| world.units_mut().get_mut(key)) {
                 let cx = &mut u.complex;
@@ -275,7 +278,7 @@ impl UnitStep<'_> {
                     words[12] = u.complex.mPowerRegenTimer as u32;
                 }
             }
-            world.unit_diagnostics.notes.step(STEP_POWER, id, &words);
+            world.shared.recording.unit_notes().step(STEP_POWER, id, &words);
         }
     }
 }
@@ -431,7 +434,7 @@ mod tests {
         }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
-                capture: true,
+                capture: Some(Default::default()),
                 id: self.rts.mUnitID,
                 unit_type: self.class.mUnitType as u64,
                 timer: self.cx.mCamouflageTimer,
@@ -467,7 +470,7 @@ mod tests {
                 self.cx.mOpacity = opacity;
             }
         }
-        fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
+        fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
         }
     }
@@ -534,9 +537,9 @@ mod tests {
         let unit = world.units().get(id).unwrap();
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
-        assert_eq!(world.unit_diagnostics.notes.commit(2), expected.commit(2));
+        assert_eq!(world.shared.recording.unit_notes().commit(2), expected.commit(2));
     }
 
     #[test]

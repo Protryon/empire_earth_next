@@ -1312,7 +1312,7 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
     let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
     if let Some(line) =
-        ee_sim::units::order_log::ee_units_order_log(frame.token, player, kind, bytes, time as u32, select)
+        ee_sim::units::order_log::ee_units_order_log(log, frame.token, player, kind, bytes, time as u32, select)
     {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }

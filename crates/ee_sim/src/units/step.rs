@@ -520,8 +520,9 @@ mod round11_tests {
         assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
         assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
         let mut world = crate::World::new();
-        let events = world.with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.reads, 9, 0x90, 1000, 0, true, 125));
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        let events = world
+            .with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.unit_notes().reads, 9, 0x90, 1000, 0, true, 125));
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         assert_eq!(events.len(), 5);
     }
 }

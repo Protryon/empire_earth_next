@@ -27,7 +27,7 @@ impl UpdateTarget {
         class: u64,
         sequence: crate::units::update::UpdateSequence,
         calamities: &crate::tech::calamity_record::Calamities,
-        capture: bool,
+        capture: Option<&crate::app::capture::Recording>,
     ) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
         let queries = UnitQueries { unit: self.unit, class };
@@ -42,22 +42,22 @@ impl UpdateTarget {
             (
                 Self::from_unit(t.unit().expect("a live unit")),
                 t.world.shared.random.clone(),
-                t.world.shared.recording.active(),
+                t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
             )
         });
         action_scope(
             target,
             |id| {
-                if capture {
-                    crate::units::notes::with(|d, _| d.notes.action_begin(id))
+                if let Some(owner) = &capture {
+                    owner.unit_notes().action_begin(id);
                 }
             },
             |target| {
-                sequence.run(host, &random, capture, &mut || target.record(host));
+                sequence.run(host, &random, capture.as_deref(), &mut || target.record(host));
             },
             || {
-                if capture {
-                    crate::units::notes::with(|d, _| d.notes.action_end())
+                if let Some(owner) = &capture {
+                    owner.unit_notes().action_end();
                 }
             },
         );

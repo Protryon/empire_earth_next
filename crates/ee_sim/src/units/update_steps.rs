@@ -13,21 +13,20 @@ use super::unit_queries::UnitQueries;
 use super::update::{MiningTick, UpdateSteps};
 use super::update_views::UnitStore;
 use crate::units::cu_fwd_view::p;
-use crate::units::notes;
 
 use crate::units::ucp_people::game as people;
 
 pub(super) struct LiveUpdate<'a> {
     pub calamities: &'a crate::tech::calamity_record::Calamities,
     pub queries: UnitQueries,
-    pub capture: bool,
+    pub capture: Option<&'a crate::app::capture::Recording>,
     pub conversion_due: bool,
 }
 
 impl LiveUpdate<'_> {
     fn note(&self, op: i32, a: i64, b: i64) {
-        if self.capture {
-            notes::with(|d, _| d.notes.update(op, a, b));
+        if let Some(owner) = self.capture {
+            owner.unit_notes().update(op, a, b);
         }
     }
 }
@@ -247,7 +246,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         let unit = self.queries.unit;
         let call = crate::units::step::UnitStep::live(unit, |step| {
             if step.capture {
-                step.world.unit_diagnostics.notes.update(36, 0, 0);
+                step.world.shared.recording.unit_notes().update(36, 0, 0);
             }
             step.current_goal_call(crate::units::rust_goal::GoalAction::Work)
         });

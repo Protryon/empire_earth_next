@@ -365,15 +365,16 @@ impl PmHost for World {
             push_x: unit.cx.mPushVelocityX,
             push_y: unit.cx.mPushVelocityY,
         };
-        let result =
-            self.mirror.with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, id, obj, &input));
+        let result = self
+            .mirror
+            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
         (input, result)
     }
     fn level_roll(&mut self, obj: u64, before: f32, elapsed: f32) -> f32 {
         let id = self.u(obj).rts.mUnitID;
-        let roll = self
-            .mirror
-            .with_unit_store_ctx(|s, d| crate::units::motion::step_roll(s, &mut d.reads, id, obj, before, elapsed));
+        let roll = self.mirror.with_unit_store_ctx(|s, d| {
+            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
+        });
         self.u(obj).cx.mRoll = roll;
         roll
     }
@@ -520,7 +521,7 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
-    assert_eq!(world.unit_diagnostics.reads.unrecorded, 2);
+    assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
 }
 
 #[test]

@@ -333,7 +333,7 @@ mod tests {
         let (id, handle) = w.units_mut().insert(u, true);
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(10);
-        w.unit_diagnostics.notes.action_begin(10);
+        w.shared.recording.unit_notes().action_begin(10);
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(Height::NextWaypoint), None);
         let mode = Height::HereAndClearHeading;
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(mode).unwrap()[0], 4.);
@@ -345,8 +345,8 @@ mod tests {
             expected.action(note as i32, 0, 0);
         }
         expected.action_end();
-        w.unit_diagnostics.notes.action_end();
-        assert_eq!(w.unit_diagnostics.notes.commit(8), expected.commit(8));
+        w.shared.recording.unit_notes().action_end();
+        assert_eq!(w.shared.recording.unit_notes().commit(8), expected.commit(8));
     }
 
     #[test]

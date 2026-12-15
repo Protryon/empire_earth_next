@@ -135,7 +135,7 @@ impl UnitStep<'_> {
         let words = [unit.state.command as u32, unit.state.next_trigger_time as u32, time as u32];
         let id = previous_id.unwrap_or(unit.id);
         unit.state = world.with_unit_store_ctx(|store, diagnostics| {
-            recorded_state(store, &mut diagnostics.reads, id, object, unit.state)
+            recorded_state(store, &mut diagnostics.unit_notes().reads, id, object, unit.state)
         });
         // The store may supply a different goal kind, but IsActive always
         // consults the unit's current goal. No callback intervenes here.
@@ -179,7 +179,7 @@ impl UnitStep<'_> {
         }
         match note {
             AiNote::Condition { trigger, event } => {
-                self.world.unit_diagnostics.notes.state(STATE_CONDITION, self.id, &[trigger, event]);
+                self.world.shared.recording.unit_notes().state(STATE_CONDITION, self.id, &[trigger, event]);
             }
             AiNote::Step { id, before: [command, next, time], out } => {
                 let [final_command, final_next] = self
@@ -189,7 +189,7 @@ impl UnitStep<'_> {
                     .unwrap_or_default();
                 let words =
                     [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
-                self.world.unit_diagnostics.notes.state(STATE_AI_STEP, id, &words);
+                self.world.shared.recording.unit_notes().state(STATE_AI_STEP, id, &words);
             }
         }
     }
@@ -606,12 +606,12 @@ mod tests {
         assert!(start.capture);
         assert_eq!(start.words, [0, 33, 81]);
         assert_eq!(start.unit.state.next_trigger_time, 91);
-        assert_eq!(world.unit_diagnostics.reads.mismatches, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.mismatches, 1);
         let (_, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.with_unit_store_ctx(|store, _| store.insert(EeUnitRecord { object: other, ..saved }));
         let next = UnitStep::new(&mut world, object, false).read_ai(Some(17), 0);
         assert_eq!(next.unit.state.next_trigger_time, 33);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         assert!(next.action.is_none());
     }
 
@@ -961,7 +961,7 @@ mod ops_tests {
         let read = UnitStep::new(&mut world, object, false).read_ai(None, 900);
         assert_eq!(read.unit.state, EeUnitsAIState { command: 0, next_trigger_time: 7, goal_kind: -1 });
         assert_eq!(read.words, [0, 7, 900]);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
     }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
@@ -1023,12 +1023,12 @@ mod ops_tests {
             panic!("missing resumed trigger")
         };
         assert_eq!((ids, resolved), (vec![12], Some(class)));
-        assert_eq!(w.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 1);
         assert!(matches!(
             UnitStep::new(&mut w, handle, false).next_trigger(55, ActionHandle::from_u64(command).unwrap(), 1),
             TriggerRead::End(Some(_))
         ));
-        assert_eq!(w.unit_diagnostics.reads.unrecorded, 2);
+        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 2);
     }
 
     #[test]
@@ -1044,8 +1044,8 @@ mod ops_tests {
             panic!("expected terminal state")
         };
         assert_eq!(state.command, 5000);
-        assert_eq!(world.unit_diagnostics.reads.mismatches, 1);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 0);
+        assert_eq!(world.shared.recording.unit_notes().reads.mismatches, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 0);
     }
 
     #[test]
@@ -1084,7 +1084,7 @@ mod ops_tests {
         UnitStep::new(&mut world, handle, true).note_ai(step);
         expected.state(STATE_CONDITION, 0, &[3, 7]);
         expected.state(STATE_AI_STEP, 17, &[42, 100, 101, 4, 0, 1, u32::MAX, 0, 0]);
-        assert_eq!(world.unit_diagnostics.notes.commit(77), expected.commit(77));
+        assert_eq!(world.shared.recording.unit_notes().commit(77), expected.commit(77));
     }
 
     #[test]
