@@ -407,6 +407,36 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
 }
 
 /// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
+#[cfg(not(test))]
+pub fn set_growth<H: CuHost + ?Sized>(_h: &mut H, unit: u64, scale: f32) {
+    super::step::UnitStep::live(unit, |step| step.grow(scale));
+}
+
+impl super::step::UnitStep<'_> {
+    fn grow(self, scale: f32) {
+        use super::cu_records::RecordQuery;
+        let Some(id) = self.key else { return };
+        if scale == 1. && FloatField::Growth.resolve(self.world, self.handle) == 1. {
+            return;
+        }
+        let model_scale = FloatField::Scale.resolve(self.world, self.handle);
+        let sphere = FloatField::InnerSphere.resolve(self.world, self.handle);
+        let Some(unit) = self.world.units_mut().get_mut(id) else { return };
+        unit.complex.mGrowth = scale;
+        if scale >= 1. {
+            unit.physical_model.scale = model_scale;
+            unit.complex.mCollisionRadius = sphere;
+        } else {
+            unit.physical_model.scale = model_scale * scale;
+            if sphere > 0. {
+                let radius = sphere * scale;
+                unit.complex.mCollisionRadius = if radius < 0.05 { 0.05 } else { radius };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     let s = &mut S { h, unit };
     if scale == 1.0 && s.h.read_record(s.unit, FloatField::Growth) == 1.0 {

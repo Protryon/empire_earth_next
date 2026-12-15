@@ -191,9 +191,10 @@ pub mod game {
         fn adjust_damage(&mut self, damage: i32) -> i32 {
             let value = crate::world::game_hooks::area_records()
                 .apply_modifiers(rec::complex_handle(self.0), crate::tech::area_records::Modifier::Damage(damage));
-            let (positive, negative) =
-                rec::with_complex_unit(self.0, |u| (u.complex.mPositiveMorale, u.complex.mNegativeMorale))
-                    .unwrap_or_default();
+            let (positive, negative) = rec::with_unit(rec::UnitKey::ComplexOf(self.0), |u| {
+                (u.complex.mPositiveMorale, u.complex.mNegativeMorale)
+            })
+            .unwrap_or_default();
             let rules = &crate::tech::civ::rules().combat;
             crate::combat::captured::ee_combat_morale_captured(&crate::combat::EeCombatMoraleIn {
                 value,

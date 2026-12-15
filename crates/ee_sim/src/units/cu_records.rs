@@ -177,6 +177,7 @@ pub enum Query {
     IdleOffMap,
     Disabled,
     HasCloakTime,
+    #[cfg(test)]
     CloakTime,
     Cloakable,
     Cloaked,
@@ -238,6 +239,7 @@ pub enum FloatField {
     CruiseAltitude,
     ComplexScale,
     Growth,
+    #[cfg(test)]
     Radius,
     Range,
     Attack,
@@ -259,6 +261,7 @@ impl RecordQuery for FloatField {
                 u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(0.0, |c| c.physical_model.scale)
             }
             Self::Growth => u.complex.mGrowth,
+            #[cfg(test)]
             Self::Radius => u.complex.mCollisionRadius,
             Self::Range => stats().map_or(0.0, |s| s.mRange),
             Self::Attack => stats().map_or(0.0, |s| s.mAttack),
@@ -534,6 +537,7 @@ impl Query {
             })),
             Self::Disabled => i64::from(cx.mIsDisabled),
             Self::HasCloakTime => i64::from(cx.mCloaked > 0),
+            #[cfg(test)]
             Self::CloakTime => i64::from(cx.mCloaked),
             Self::Cloakable => i64::from(cx.mIsCloakable),
             Self::Cloaked => i64::from(cx.mIsCloaked),

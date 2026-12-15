@@ -59,14 +59,14 @@ impl GhostHost for Mock {
         self.records.push((class, o));
         self.records.len() as u64
     }
-    fn class(&self, index: i64) -> Class {
-        Class {
+    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
+        indices.map(|index| Class {
             handle: index as u64,
             kind: index,
             size: 1,
             fixed: index == UNIT_TYPE_ROBOTIC_FARM,
             ..Default::default()
-        }
+        })
     }
     fn gate_class(&self, handle: u64) -> Class {
         self.class(handle as i64)

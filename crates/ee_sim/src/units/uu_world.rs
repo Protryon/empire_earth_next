@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use crate::units::msvc_sort;
 use crate::units::uu::{
     extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
-    UuClassView, UuHost, UuView,
+    PlacementRead, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::can_place_unit_on_tile;
 use crate::units::uu_tiles::{
@@ -796,11 +796,13 @@ pub fn editor_can_place<H: UuWorld + ?Sized>(
     x: i32,
     y: i32,
 ) -> bool {
-    let map = h.map();
-    let c = h.class_of_type(unit_type);
+    let (map, c, tile) = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        let c = reader.class_at(unit_type as usize).unwrap_or_default();
+        (map, c, reader.tile_handle(map, [x, y]))
+    });
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
-    let tile = h.map_tile(map, x, y);
     let mut edges = false;
     if tile != 0 && !result {
         if h.editor_transport_takes(player, unit_type) {
@@ -830,10 +832,12 @@ pub fn editor_can_place<H: UuWorld + ?Sized>(
     if !edges && !result {
         return false;
     }
-    h.map_tile(map, x + 1, y) != 0
-        && h.map_tile(map, x - 1, y) != 0
-        && h.map_tile(map, x, y + 1) != 0
-        && h.map_tile(map, x, y - 1) != 0
+    h.read_placement(|reader| {
+        reader.tile_handle(map, [x + 1, y]) != 0
+            && reader.tile_handle(map, [x - 1, y]) != 0
+            && reader.tile_handle(map, [x, y + 1]) != 0
+            && reader.tile_handle(map, [x, y - 1]) != 0
+    })
 }
 
 pub(super) fn spacing_candidates(

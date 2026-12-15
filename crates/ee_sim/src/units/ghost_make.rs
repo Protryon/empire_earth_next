@@ -41,8 +41,7 @@ fn new_ghost<H: GhostHost + ?Sized>(h: &mut H, class: Class, player: u64, piece:
 }
 
 pub fn create<H: GhostHost + ?Sized>(h: &mut H, kind: i64, player: u64, rotation: f32, is_move: bool) {
-    let class = h.class(kind);
-    let runway = h.class(UNIT_TYPE_AIRPORT_RUNWAY);
+    let [class, runway] = h.classes([kind, UNIT_TYPE_AIRPORT_RUNWAY]);
     let _lock = h.lock();
     h.clear();
     let mut g = new_ghost(h, class, player, Piece::Ordinary, rotation);

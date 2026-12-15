@@ -423,8 +423,7 @@ impl EventEdits for crate::World {
         let origin = slot(source.unit_type);
         if let Some(levels) = self.upgrade(origin).map(|upgrade| upgrade.levels) {
             if let Some((upgrade, classes)) = self.upgrade_and_class_table_mut(target) {
-                let own = upgrade.class_id().and_then(|id| classes.get(id));
-                let projectile = own.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
+                let (own, projectile) = upgrade.linked_classes(classes);
                 let mut record = crate::units::improvement::Record { upgrade, classes: (own, projectile), file: () };
                 crate::units::improvement::copy_levels_to(&mut record, &levels);
             }

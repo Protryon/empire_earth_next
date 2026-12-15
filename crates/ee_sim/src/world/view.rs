@@ -67,7 +67,60 @@ pub struct WorldRead {
     owner: std::thread::ThreadId,
 }
 
+/// Published player slots can differ from installed players while loading.
+#[derive(Clone, Copy)]
+pub enum PlayerSlots {
+    Published,
+    Installed,
+}
+
+/// A diagnostic projection of ordered player chains. Copy the needed data
+/// here and run model access, game callbacks or save operations afterwards.
+pub trait PlayerUnitScan {
+    /// Return false to stop before the first player, e.g. on a missing map.
+    fn begin(&mut self, _world: &WorldView<'_>) -> bool {
+        true
+    }
+
+    fn player<'a>(&mut self, world: &'a crate::World, slot: usize, units: impl Iterator<Item = UnitView<'a>>);
+}
+
+impl PlayerSlots {
+    pub(super) fn scan_in<'a>(
+        self,
+        arena: &'a crate::World,
+        world: &WorldView<'a>,
+        first: usize,
+        scan: &mut impl PlayerUnitScan,
+    ) -> bool {
+        if !scan.begin(world) {
+            return false;
+        }
+        for slot in first..world.num_players() as usize {
+            let player = match self {
+                Self::Published => world.player(slot),
+                Self::Installed => world.player_in(arena, slot),
+            };
+            if let Some(player) = player {
+                scan.player(arena, slot, player.units_in(arena));
+            }
+        }
+        true
+    }
+}
+
 impl WorldRead {
+    /// Visit nonempty slots in RTS order under one arena borrow. A game's
+    /// neutral player occupies slot zero. Do not renumber holes or skip
+    /// empty unit chains, which delimit players in capture output.
+    pub fn scan_player_units(&self, slots: PlayerSlots, first: usize, scan: &mut impl PlayerUnitScan) -> bool {
+        self.inspect(|arena| {
+            let world = WorldView::from_world(arena)?;
+            Some(slots.scan_in(arena, &world, first, scan))
+        })
+        .unwrap_or(false)
+    }
+
     /// Token-backed unit views must validate each link in the live arena.
     fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         crate::world::game_hooks::try_with_world(read)?
@@ -218,7 +271,7 @@ impl<'t> UnitView<'t> {
     /// Only saved IDs also consult the legacy store.
     pub fn of(token: &'t WorldRead, key: impl Into<UnitKey>) -> Option<Self> {
         let key = key.into();
-        if matches!(key, UnitKey::Handle(0)) {
+        if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
             return None;
         }
         token.inspect(|world| UnitSource::Token(token).lookup(world, key))
