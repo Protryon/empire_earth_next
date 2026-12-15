@@ -16,11 +16,6 @@ use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo
 use crate::world::goal::Goals;
 use crate::world::state::World;
 
-/// Runs `f` with a shared borrow of the simulation's [`Goals`] arena.
-pub(crate) fn with_goals<R>(f: impl FnOnce(&Goals) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.goals()))
-}
-
 /// Runs `f` with a mutable borrow of the simulation's [`Goals`] arena.
 #[cfg(test)]
 pub(super) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
@@ -214,7 +209,7 @@ pub(super) struct GoalOrder {
 impl GoalOrder {
     #[inline]
     pub(super) fn read(goal: u64) -> Self {
-        with_goals(|goals| Self::read_in(goals, goal))
+        crate::world::game_hooks::with_world(|world| Self::read_in(world.goals(), goal))
     }
 
     fn from_record(record: &crate::world::Goal) -> Self {
@@ -751,9 +746,9 @@ pub fn dealloc(goal: u64) {
     }
 }
 
-/// `sGoalCounter` (the player's save).
-pub fn ee_units_goal_counter() -> u32 {
-    with_goals(Goals::counter)
+#[cfg(test)]
+pub(super) fn ee_units_goal_counter() -> u32 {
+    crate::world::game_hooks::with_world(World::goal_counter)
 }
 
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).

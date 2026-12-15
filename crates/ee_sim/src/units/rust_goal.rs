@@ -528,7 +528,7 @@ pub(super) enum BodySnapshot {
     #[default]
     Other,
     Heal([u32; 3]),
-    Explore(crate::units::explore::Search),
+    Explore(crate::units::explore::Explore),
     Load(std::sync::Arc<crate::units::load::Load>),
     Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
@@ -549,7 +549,7 @@ impl BodySnapshot {
             GoalKind::Patrol(p) => Self::Patrol(*p),
             GoalKind::Location(l) => Self::Location(*l),
             GoalKind::Heal(h) => Self::Heal(h.location),
-            GoalKind::Explore(e) => Self::Explore(e.into()),
+            GoalKind::Explore(e) => Self::Explore(e.clone()),
             GoalKind::Load(l) => Self::Load(l.clone()),
             GoalKind::Unload(u) => Self::Unload(*u),
             _ => Self::Other,
@@ -2190,6 +2190,9 @@ pub(super) fn run_record(
             return i64::from(result);
         }
         match (dispatch.1, start) {
+            (GOAL_EXPLORE, BodySnapshot::Explore(search)) => {
+                return i64::from(crate::units::explore::load_state(search, goal, &mut h))
+            }
             (GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u)) => {
                 return u.run(GoalAction::Load, goal, targets, io, &mut h)
             }

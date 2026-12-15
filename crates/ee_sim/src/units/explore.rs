@@ -14,10 +14,11 @@ use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
-use crate::units::goal_obj::{detach, with_goals};
+use crate::units::goal_obj::{detach, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
+use std::sync::Arc;
 
 /// `kActionFindUnexploredArea`; the triggers the goal answers
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
@@ -33,7 +34,9 @@ const GROUP_LARGE: i64 = 5;
 /// One explore goal's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Explore {
-    bad: SparseArray,
+    /// Searching mutates a private copy only if another order snapshot
+    /// still holds the rejected destinations from before the callback.
+    bad: Arc<SparseArray>,
     x: i32,
     y: i32,
     radius: u32,
@@ -47,17 +50,11 @@ impl Explore {
     }
 }
 
-/// Read only what must survive the next callback. A tile or trigger
-/// query does not need to copy the sparse set of rejected destinations.
-fn read<T>(goal: u64, f: impl FnOnce(&Explore) -> T) -> T {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Explore(e)) => f(e),
-        _ => f(&Explore::default()),
-    })
-}
-
 fn get(goal: u64) -> Explore {
-    read(goal, Explore::clone)
+    match GoalOrder::read(goal).body {
+        crate::units::rust_goal::BodySnapshot::Explore(search) => search,
+        _ => Explore::default(),
+    }
 }
 
 fn put(goal: u64, state: Explore) {
@@ -130,7 +127,7 @@ pub fn destroy(goal: u64) {
 
 /// The tile being explored.
 pub fn tile(goal: u64) -> (i32, i32) {
-    read(goal, Explore::tile)
+    get(goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -171,7 +168,7 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             }
         }
         if (cx, cy) != (e.x, e.y) {
-            e.bad.insert(point(e.x, e.y));
+            Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
         let maximum = widest(unit, host);
         let sight = lrintf(host.line_of_sight(unit)) as u32;
@@ -191,13 +188,13 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
                     continue;
                 }
                 if !host.can_stand(unit, tx, ty) {
-                    e.bad.insert(point(tx, ty));
+                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
                 if !host.path_reachable(unit, (cx, cy), (tx, ty))
                     && host.path_area_id(tx, ty) != host.path_area_id(cx, cy)
                 {
-                    e.bad.insert(point(tx, ty));
+                    Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
                 found = true;
@@ -248,41 +245,19 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
     host.finish_search(goal, e);
 }
 
-/// Fixed fields needed by queries. The mutable sparse set stays with the
-/// arena and is only copied for a search or for serialization.
-pub(super) struct Search {
-    tile: (i32, i32),
-    bad_count: i32,
-    radius: u32,
-    no_unexplored: bool,
-    no_nonvisible: bool,
-}
-
-impl From<&Explore> for Search {
-    fn from(e: &Explore) -> Self {
-        Self {
-            tile: e.tile(),
-            bad_count: e.bad.size(),
-            radius: e.radius,
-            no_unexplored: e.no_unexplored,
-            no_nonvisible: e.no_nonvisible,
-        }
-    }
-}
-
 pub(super) enum ExploreRead {
     Checksum(i64),
-    Dump(Search),
+    Dump(Explore),
     Evaluate(bool),
     Tile(i32, i32),
     Location { tile: (i32, i32), tell_group: bool },
 }
 
-impl Search {
+impl Explore {
     fn checksum(&self) -> i64 {
-        let sum = (self.bad_count as u32)
-            .wrapping_add(self.tile.0 as u32)
-            .wrapping_add(self.tile.1 as u32)
+        let sum = (self.bad.size() as u32)
+            .wrapping_add(self.x as u32)
+            .wrapping_add(self.y as u32)
             .wrapping_add(self.radius)
             .wrapping_add(u32::from(self.no_unexplored))
             .wrapping_add(u32::from(self.no_nonvisible));
@@ -294,18 +269,18 @@ impl Search {
             GoalAction::Checksum => ExploreRead::Checksum(self.checksum()),
             GoalAction::Dump => ExploreRead::Dump(self),
             GoalAction::Evaluate => ExploreRead::Evaluate(self.radius != 0),
-            GoalAction::ExploreTile => ExploreRead::Tile(self.tile.0, self.tile.1),
+            GoalAction::ExploreTile => ExploreRead::Tile(self.x, self.y),
             GoalAction::Location | GoalAction::Destination => {
-                ExploreRead::Location { tile: self.tile, tell_group: op == GoalAction::Destination }
+                ExploreRead::Location { tile: self.tile(), tell_group: op == GoalAction::Destination }
             }
             _ => return None,
         })
     }
 
     fn dump(&self, host: &mut dyn ExploreHost) {
-        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Bad Tile Array Size {}\n", self.bad_count));
-        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location X: {}\n", self.tile.0));
-        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location Y: {}\n", self.tile.1));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Bad Tile Array Size {}\n", self.bad.size()));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location X: {}\n", self.x));
+        host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Tile Location Y: {}\n", self.y));
         host.append(&format!("OUT OF SYNCH DUMP:  EEUGExplore Search Radius {}\n", self.radius as i32));
         host.append(&format!(
             "OUT OF SYNCH DUMP:  EEUGExplore No UnExplored Areas flag {}\n",
@@ -349,15 +324,15 @@ impl ExploreRead {
 }
 
 pub fn evaluate(goal: u64, event: i64) -> bool {
-    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && read(goal, |e| e.radius != 0), event)
+    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && get(goal).radius != 0, event)
 }
 
 pub fn checksum(goal: u64) -> i64 {
-    read(goal, |e| Search::from(e).checksum())
+    get(goal).checksum()
 }
 
 pub fn dump(goal: u64, host: &mut dyn ExploreHost) {
-    read(goal, |e| Search::from(e)).dump(host)
+    get(goal).dump(host)
 }
 
 /// `U2DPoint<long>::Save`
@@ -387,11 +362,10 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let (points, x, y, no_unexplored, no_nonvisible, radius) = read(goal, |e| {
-        let mut points = Vec::new();
-        e.bad.points(PointList::All(1), &mut points);
-        (points, e.x, e.y, e.no_unexplored, e.no_nonvisible, e.radius)
-    });
+    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = get(goal);
+    let mut points = Vec::new();
+    bad.points(PointList::All(1), &mut points);
+    drop(bad);
     let mut result = host.write_u32(points.len() as u32);
     for p in &points {
         if result != 0 {
@@ -417,10 +391,13 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
 /// `Load`'s part after the base goal's: the bad tiles, the tile, the flags, the radius; the first failing status
 /// (a point is inserted even when its read failed, as the original did).
 pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let mut e = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) -> i32 {
     let mut count = 0u32;
     let mut result = host.read_u32(&mut count);
-    e.bad.clear();
+    e.bad = Arc::default();
     let (mut px, mut py) = (0i32, 0i32);
     for _ in 0..count {
         if result != 0 {
@@ -428,7 +405,7 @@ pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
             return result;
         }
         result = load_point(&mut px, &mut py, host);
-        e.bad.insert(point(px, py));
+        Arc::make_mut(&mut e.bad).insert(point(px, py));
     }
     if result == 0 {
         result = load_point(&mut e.x, &mut e.y, host);
@@ -768,11 +745,15 @@ mod tests {
     #[test]
     fn search_destinations_and_checksums_survive_releasing_the_goal_arena() {
         let mut search = Explore { x: -12, y: 5, radius: 4, no_nonvisible: true, ..Default::default() };
-        search.bad.insert(point(1, 2));
-        let destination = Search::from(&search).prepare(GoalAction::Destination).unwrap();
-        let checksum = Search::from(&search).prepare(GoalAction::Checksum).unwrap();
-        let evaluate = Search::from(&search).prepare(GoalAction::Evaluate).unwrap();
-        assert!(Search::from(&search).prepare(GoalAction::Step).is_none());
+        Arc::make_mut(&mut search.bad).insert(point(1, 2));
+        let destination = search.clone().prepare(GoalAction::Destination).unwrap();
+        let checksum = search.clone().prepare(GoalAction::Checksum).unwrap();
+        let evaluate = search.clone().prepare(GoalAction::Evaluate).unwrap();
+        assert!(search.clone().prepare(GoalAction::Step).is_none());
+        let saved = search.clone();
+        assert!(Arc::ptr_eq(&saved.bad, &search.bad));
+        Arc::make_mut(&mut search.bad).insert(point(8, 9));
+        assert!(!saved.bad.contains(point(8, 9)));
         drop(search);
         let mut world = World::default();
         let mut io = EeUnitsGoalIo::default();
@@ -789,7 +770,7 @@ mod tests {
         create(goal);
         let mut e = get(goal);
         for p in [(3, 4), (3, 5), (9, 1)] {
-            e.bad.insert(point(p.0, p.1));
+            Arc::make_mut(&mut e.bad).insert(point(p.0, p.1));
         }
         (e.x, e.y, e.radius, e.no_unexplored) = (11, -12, 5, true);
         put(goal, e);

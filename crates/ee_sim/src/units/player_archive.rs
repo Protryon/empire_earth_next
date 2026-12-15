@@ -18,8 +18,7 @@ impl PlayerMutation for StandInUpgrade {
 }
 use crate::tech::tree_objects as tree;
 use crate::units::{
-    goal_obj, patrol_group, player, player_lists::*, player_save_members as members, player_upgrades as upgrades,
-    upgrade_media,
+    patrol_group, player, player_lists::*, player_save_members as members, player_upgrades as upgrades, upgrade_media,
 };
 
 impl PlayerMutation for ArchiveTree {
@@ -190,8 +189,9 @@ impl PlayerArchive for PlayerFile<'_> {
     fn save_upgrade(&mut self, index: u32) -> i32 {
         UpgradeRecord { player: self.player, index: index as usize, file: self.file, stand_in: None }.apply()
     }
-    fn goal_counter(&mut self) -> u32 {
-        goal_obj::ee_units_goal_counter()
+    type Technology = crate::ids::TechTreeId;
+    fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
+        SavedTree.query(self.player)
     }
     fn reset_tech(&mut self, goal_counter: Option<u32>) {
         let old = ArchiveTree::BeforeDelete { player: self.player, goal_counter }.apply();
@@ -199,9 +199,6 @@ impl PlayerArchive for PlayerFile<'_> {
             (tb.delete)(tree::tree_raw(old));
         }
         player::with_player_mut(self.player, |pl| pl.objects.mTechnologies = None);
-    }
-    fn has_tech(&mut self) -> bool {
-        player::with_player(self.player, |pl| pl.objects.mTechnologies.is_some()).unwrap_or(false)
     }
     fn load_tech(&mut self) -> i32 {
         let Some(tb) = tree::tree_bodies() else { return OK };
@@ -215,8 +212,7 @@ impl PlayerArchive for PlayerFile<'_> {
         let loaded = ArchiveTree::AfterCopy { player: self.player }.apply();
         (tb.file)(tree::tree_raw(loaded), self.file.file, true, self.file.major, self.file.minor) as i32
     }
-    fn save_tech(&mut self) -> i32 {
-        let Some(id) = player::with_player(self.player, |p| p.objects.mTechnologies).flatten() else { return OK };
+    fn save_tech(&mut self, id: Self::Technology) -> i32 {
         let Some(tb) = tree::tree_bodies() else { return OK };
         (tb.file)(id.to_raw() as usize, self.file.file, false, self.file.major, self.file.minor) as i32
     }
