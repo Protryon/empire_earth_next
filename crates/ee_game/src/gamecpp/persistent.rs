@@ -177,7 +177,7 @@ pub fn new_camera(value: Ge3DPoint) -> P {
     Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
 }
 pub fn new_world(
-    camera: Option<&ee_sim::world::camera_targets::CameraTargets>,
+    source: Option<(&crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
 ) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
@@ -186,8 +186,13 @@ pub fn new_world(
         fields: Default::default(),
         areas,
     }));
-    if let Some(camera) = camera {
-        super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void, camera);
+    if let Some((owner, camera)) = source {
+        super::persist_world::ee_gamecpp_pwh_from_world(
+            owner,
+            p.cast(),
+            super::records::g_world() as *mut c_void,
+            camera,
+        );
     } else {
         super::persist_world::ee_gamecpp_pwh_init(p.cast());
     }

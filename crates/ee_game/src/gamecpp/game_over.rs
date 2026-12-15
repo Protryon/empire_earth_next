@@ -4,6 +4,7 @@ use ee_sim::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use ee_sim::world::{PlayerView, WorldRead, WorldView};
 
 struct Game<'t> {
+    owner: &'t crate::sim_world::WorldCell,
     token: &'t WorldRead,
     world: WorldView<'t>,
 }
@@ -27,12 +28,15 @@ impl GameOverHost for Game<'_> {
         ee_data::ffi::game_rules().game_options.defeat_without_recovery
     }
     fn standings(&mut self) -> Vec<(i64, Vec<u64>)> {
-        crate::civilization::wonder_standings()
+        crate::civilization::wonder_standings(self.owner)
     }
     fn sole_team(&mut self) -> Option<Vec<u64>> {
-        ee_sim::app::teams_ffi::snapshot_with_wonders(0)
-            .sole_team()
-            .map(|members| members.iter().copied().map(u64::from).collect())
+        self.owner.inspect(std::panic::Location::caller(), |world| {
+            match ee_sim::app::teams_ffi::all_in(world).as_slice() {
+                [members] => Some(members.iter().copied().map(u64::from).collect()),
+                _ => None,
+            }
+        })
     }
     fn exists(&mut self, player: u64) -> bool {
         self.player(player).is_some()
@@ -89,9 +93,9 @@ impl GameOverHost for Game<'_> {
     }
 }
 
-pub(crate) fn result<'t>(token: &'t WorldRead, world: WorldView<'t>) -> i64 {
+pub(crate) fn result<'t>(owner: &'t crate::sim_world::WorldCell, token: &'t WorldRead, world: WorldView<'t>) -> i64 {
     if world.in_cinematic() {
         return 0;
     }
-    check_game_over(&mut Game { token, world })
+    check_game_over(&mut Game { owner, token, world })
 }

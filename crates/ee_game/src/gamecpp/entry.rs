@@ -619,7 +619,7 @@ pub fn run(command_line: &str) -> i32 {
             if initialized {
                 let shared = session.shared.clone();
                 super::startup::ee_gamecpp_startup_menu_screen(&shared.camera);
-                super::startup::ee_gamecpp_startup_part2(session.shared);
+                super::startup::ee_gamecpp_startup_part2(world, session.shared);
                 crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread

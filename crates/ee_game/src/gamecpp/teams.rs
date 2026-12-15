@@ -77,8 +77,8 @@ pub fn helper_new(h: P) {
 }
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
-pub fn helper_from_world(h: P) -> ee_sim::units::player_areas::AreaIds {
-    let snapshot = teams::snapshot_with_wonders(0);
+pub fn helper_from_world(owner: &crate::sim_world::WorldCell, h: P) -> ee_sim::units::player_areas::AreaIds {
+    let snapshot = owner.inspect(std::panic::Location::caller(), |world| teams::snapshot_with_wonders(world, 0));
     helper(h, |t| t.clone_from(&snapshot.teams));
     snapshot.area_ids
 }
@@ -154,13 +154,17 @@ mod tests {
         teams::change(TeamChange::Clear);
         teams::change(TeamChange::Append(vec![vec![1, 2]]));
         let (save, load) = (0x1000, 0x2000);
-        helper_from_world(save);
+        let owner = crate::sim_world::cell();
+        helper_from_world(owner, save);
         helper_new(load);
         helper(load, |t| *t = vec![vec![3], vec![4, 5]]);
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
         assert_eq!(state_to_world(), 2);
-        assert_eq!(*teams::snapshot_with_wonders(0).teams, vec![vec![1, 2], vec![3], vec![4, 5]]);
+        assert_eq!(
+            owner.inspect(std::panic::Location::caller(), |world| teams::all_in(world).clone()),
+            vec![vec![1, 2], vec![3], vec![4, 5]]
+        );
         state_clear();
         assert_eq!(state_to_world(), 0);
         // a reused address starts empty; old helpers are dropped past the kept count

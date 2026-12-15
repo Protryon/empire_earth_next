@@ -50,6 +50,7 @@ mod stubs {
     pub(crate) fn new_data_preloading() {}
     pub(crate) fn preload_delete() {}
     pub(crate) fn new_user_interface(
+        _: &'static crate::sim_world::WorldCell,
         _: ee_sim::rmap::object::GeneratorCatalog,
         _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
@@ -521,10 +522,11 @@ mod imp {
         exec(AppCmd::PreloadDelete);
     }
     pub(crate) fn new_user_interface(
+        owner: &'static crate::sim_world::WorldCell,
         generators: ee_sim::rmap::object::GeneratorCatalog,
         session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        let ptr = sys::ee_screens_ui_construct(generators, session);
+        let ptr = sys::ee_screens_ui_construct(owner, generators, session);
         g::set!(gUserInterface, ptr.cast());
     }
     pub(crate) fn user_interface_delete() {

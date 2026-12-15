@@ -414,7 +414,7 @@ pub fn ee_gamecpp_startup_part1(
         ee_gamecpp_startup_thread_fp();
         let generators = ee_gamecpp_startup_game_objects(cell, session);
         ee_gamecpp_startup_thread_fp();
-        super::app_direct_ops::new_user_interface(generators, &session.shared);
+        super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
@@ -613,7 +613,10 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
 
 /// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
 /// shutdown registered.
-pub fn ee_gamecpp_startup_threads(shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+pub fn ee_gamecpp_startup_threads(
+    owner: &'static crate::sim_world::WorldCell,
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+) {
     super::music_io::create();
     crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
@@ -622,6 +625,7 @@ pub fn ee_gamecpp_startup_threads(shared: std::sync::Arc<ee_sim::world::game_hoo
     super::app_direct_ops::new_data_preloading();
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
     let physics = crate::physics::new_physics(
+        owner,
         shared.clone(),
         crate::gamecpp::globals::get!(gGraphics) as usize,
         GAME_TIMER.load(Ordering::Relaxed) as usize,
@@ -726,8 +730,11 @@ pub fn ee_gamecpp_startup_clear_game() {
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
-pub fn ee_gamecpp_startup_part2(shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-    ee_gamecpp_startup_threads(shared);
+pub fn ee_gamecpp_startup_part2(
+    owner: &'static crate::sim_world::WorldCell,
+    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+) {
+    ee_gamecpp_startup_threads(owner, shared);
     ee_gamecpp_startup_thread_fp();
     ee_gamecpp_startup_persistents();
     ee_gamecpp_startup_thread_fp();

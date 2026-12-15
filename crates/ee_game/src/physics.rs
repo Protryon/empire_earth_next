@@ -59,11 +59,23 @@ pub struct EePhysicsMembers {
 
 /// The RTS fields remain the prefix. The worker shares its saved record with its own session.
 #[repr(C)]
-#[derive(Default)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
     pub shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     pub members: EePhysicsMembers,
+    pub(crate) owner: &'static crate::sim_world::WorldCell,
+}
+
+#[cfg(test)]
+impl Default for EePhysicsObject {
+    fn default() -> Self {
+        Self {
+            owner: crate::sim_world::cell(),
+            shared: Default::default(),
+            rts: Default::default(),
+            members: Default::default(),
+        }
+    }
 }
 
 /// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`).
@@ -98,11 +110,17 @@ impl EePhysicsObject {
 
 /// Construct the thread and events first, then initialize save state and start the loop.
 pub(crate) fn new_physics(
+    owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     graphics: usize,
     timer: usize,
 ) -> *mut EePhysicsObject {
-    let p = Box::into_raw(Box::new(EePhysicsObject { shared, rts: Default::default(), members: Default::default() }));
+    let p = Box::into_raw(Box::new(EePhysicsObject {
+        owner,
+        shared,
+        rts: Default::default(),
+        members: Default::default(),
+    }));
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
@@ -1225,7 +1243,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     }
     let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
-        new_result = crate::gamecpp::game_over::result(frame.token, view) as i32 as i64;
+        new_result = crate::gamecpp::game_over::result(object(p).owner, frame.token, view) as i32 as i64;
         if new_result != 0 {
             with_scenario(view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1, frame);

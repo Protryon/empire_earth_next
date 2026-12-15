@@ -110,7 +110,7 @@ pub fn build_chunks() -> Vec<P> {
             (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
         })
         .flatten();
-    list.push(super::persistent::new_world(Some(&ui.session.camera), areas));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera)), areas));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::new_calamities());
     list

@@ -1556,7 +1556,8 @@ mod tests {
     #[test]
     fn loading_seeds_only_the_receiving_game_and_its_interface() {
         let physics = crate::physics::EePhysicsObject::default();
-        let ui = crate::screens::ui_objects::construct(None, 5, Default::default(), physics.shared.clone());
+        let ui =
+            crate::screens::ui_objects::construct(physics.owner, None, 5, Default::default(), physics.shared.clone());
         let other = crate::physics::EePhysicsObject::default();
         apply_start_seed(&physics.shared, Some(&ui), 0);
         assert_eq!((physics.shared.random.seed(), ui.seed()), (0, 0));

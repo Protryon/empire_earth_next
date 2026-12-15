@@ -50,7 +50,6 @@ impl EeScreensUiManagerFields {
 /// Keep the original two pointer slots, seed, player and four flag bytes.
 /// The scheduler owns the platform thread handles. The UI owns its event.
 #[repr(C)]
-#[derive(Default)]
 pub struct EeScreensUserInterfaceFields {
     pub(crate) mThread: Option<Arc<EeTsThread>>,
     pub(crate) mMessageQueueDone: Option<Box<EeTsEvent>>,
@@ -72,6 +71,16 @@ pub struct EeScreensUserInterfaceFields {
     /// Session whose interface was registered at construction. Commands
     /// already queued on this UI must never use a replacement session.
     pub(crate) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
+    pub(crate) owner: &'static crate::sim_world::WorldCell,
+}
+
+#[cfg(test)]
+impl Default for EeScreensUserInterfaceFields {
+    fn default() -> Self {
+        let mut ui = construct(crate::sim_world::cell(), None, 0, Default::default(), Default::default());
+        ui.mIsUpdating = 0.into();
+        ui
+    }
 }
 
 impl Drop for EeScreensUserInterfaceFields {
@@ -351,12 +360,14 @@ pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
 /// The constructor's stores (0x276631): the thread, the flags, the seed; the event is the caller's
 /// (`TSScheduler::CreateEvent`).
 pub(crate) fn construct(
+    owner: &'static crate::sim_world::WorldCell,
     thread: Option<Arc<EeTsThread>>,
     time: u32,
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> EeScreensUserInterfaceFields {
     EeScreensUserInterfaceFields {
+        owner,
         posts: Arc::new(UiPosts::new(thread.clone())),
         mThread: thread,
         mIsUpdating: 1.into(),
@@ -419,7 +430,7 @@ mod tests {
 
     #[test]
     fn construct_sets_the_thread_flags_and_seed() {
-        let r = construct(None, 1234, Default::default(), Default::default());
+        let r = construct(crate::sim_world::cell(), None, 1234, Default::default(), Default::default());
         assert!(r.mThread.is_none());
         assert_eq!(r.seed(), 1234);
         assert_eq!(r.mIsUpdating.load(Ordering::Relaxed), 1);
@@ -432,9 +443,11 @@ mod tests {
     fn a_running_interface_keeps_the_placement_lock_from_its_session() {
         let registry = UiRegistry(RwLock::new(None));
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let installed = registry.register(construct(None, 42, Default::default(), session.clone()));
+        let installed =
+            registry.register(construct(crate::sim_world::cell(), None, 42, Default::default(), session.clone()));
         let running = registry.matching(installed).unwrap();
-        let replacement = registry.register(construct(None, 43, Default::default(), Default::default()));
+        let replacement =
+            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
         let next = registry.matching(replacement).unwrap();
         assert!(registry.matching(installed).is_none());
         assert!(Arc::ptr_eq(&session.ghost_units, &running.session.ghost_units));
@@ -447,13 +460,14 @@ mod tests {
         use ee_sim::rmap::object::Generator;
         let registry = UiRegistry(RwLock::new(None));
         let scripts = vec![Generator::new(b"Continental", b"Continents", b"Default")].into();
-        let installed = registry.register(construct(None, 42, scripts, Default::default()));
+        let installed = registry.register(construct(crate::sim_world::cell(), None, 42, scripts, Default::default()));
         let ui = registry.owner().unwrap();
         let snapshot = ui.generators.clone();
         let old = std::sync::Arc::downgrade(&ui);
         drop(ui);
         registry.forget(installed);
-        let replacement = registry.register(construct(None, 43, Default::default(), Default::default()));
+        let replacement =
+            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
         assert!(old.upgrade().is_none());
         assert_eq!(registry.owner().unwrap().generators.count(), 0);
         assert_eq!(snapshot.script_at(0).unwrap().name, b"Continental\0");
@@ -463,14 +477,15 @@ mod tests {
     #[test]
     fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
         let registry = UiRegistry(RwLock::new(None));
-        let mut first = construct(None, 42, Default::default(), Default::default());
+        let mut first = construct(crate::sim_world::cell(), None, 42, Default::default(), Default::default());
         first.mMessageQueueDone = Some(EeTsEvent::create(&PlatHost, true).unwrap());
         let identity = registry.register(first);
         let sender = registry.matching(identity).unwrap();
         let weak = Arc::downgrade(&sender);
         registry.forget(identity);
         assert!(registry.owner().is_none());
-        let next = registry.register(construct(None, 43, Default::default(), Default::default()));
+        let next =
+            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
         registry.forget(identity);
         assert!(registry.matching(identity).is_none());
         assert_eq!(registry.matching(next).unwrap().seed(), 43);
@@ -536,8 +551,8 @@ mod tests {
             let a = GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME);
             (a.handle(), Answer::Save(PendingSave::Action(a)))
         };
-        let first = construct(None, 1, Default::default(), Default::default());
-        let second = construct(None, 2, Default::default(), Default::default());
+        let first = construct(crate::sim_world::cell(), None, 1, Default::default(), Default::default());
+        let second = construct(crate::sim_world::cell(), None, 2, Default::default(), Default::default());
         let (first_handle, first_answer) = answer();
         let (second_handle, second_answer) = answer();
         let id = first.queue_answer(first_answer);
