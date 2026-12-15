@@ -188,7 +188,11 @@ mod sys {
         ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
     }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
-    pub(crate) use ee_sim::units::us_check::game::check_store;
+    pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
+        let publish =
+            owner.update(std::panic::Location::caller(), |w| ee_sim::units::us_check::game::check_store(w, at, tick));
+        publish();
+    }
 }
 
 /// The physics' calls, answered in Rust (game core round 27: were EEPhysics.cpp's `ee_physcpp` cases, one C++
@@ -281,7 +285,7 @@ mod sys {
     pub fn physics_set_speed(_: usize, _: f32) {
         panic!("no engine in the tests")
     }
-    pub fn check_store(_: u64, _: Option<u32>) {
+    pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
     pub fn checksum(_: u64, _: u32) -> i64 {
@@ -1128,7 +1132,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if object(p).shared.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;
-        sys::check_store(0, Some(ticks));
+        sys::check_store(frame.owner, 0, Some(ticks));
     }
     restore_loaded_seed(object(p));
     let fixups = object(p).shared.fixups.clone();
@@ -1186,7 +1190,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     }
     update_weather(p);
     // `gPathManager.Update()`
-    ee_sim::astar::pm::update(object(p).owner);
+    ee_sim::astar::pm::update(frame.owner);
     update_area_effects_clock(p);
     check_shift_mode(p, view);
     update_units(
@@ -1410,7 +1414,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, input);
             if shared.recording.active() {
-                sys::check_store(u64::from(crate::lle::nemsg::message_type(input)), None);
+                sys::check_store(frame.owner, u64::from(crate::lle::nemsg::message_type(input)), None);
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
                 hook(input, 0);

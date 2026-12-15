@@ -252,16 +252,16 @@ pub mod game {
 
     /// At tick boundaries capture both checks. Input messages only need USCK,
     /// including messages whose numeric type happens to be zero.
-    pub fn check_store(at: u64, tick: Option<u32>) {
-        let (report, view, mut capture) = crate::world::game_hooks::with_world_mut(|world| {
-            let report = inspect(world);
-            let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
-            let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
-            (report, view, Capture { tick: observed, recording: world.shared.recording.clone() })
-        });
-        report.publish(&mut capture, at);
-        if let Some(record) = view {
-            record.commit();
+    pub fn check_store(world: &mut crate::World, at: u64, tick: Option<u32>) -> impl FnOnce() {
+        let report = inspect(world);
+        let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
+        let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
+        let mut capture = Capture { tick: observed, recording: world.shared.recording.clone() };
+        move || {
+            report.publish(&mut capture, at);
+            if let Some(record) = view {
+                record.commit();
+            }
         }
     }
 }
