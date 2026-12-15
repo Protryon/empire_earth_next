@@ -32,12 +32,24 @@ pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -
         return world_views::read_unit(handle, |unit| i64::from(unit.unit.mComplexUnit.is_some()));
     }
     // Unrelated requests (including recursive host reads) must not borrow the class table.
+    use ScenarioRead::*;
+    match op {
+        ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
+        | ClassAiKind(_) | ClassType(_) => world_views::read_world(|world| class_read(world, op)),
+        _ => None,
+    }
+}
+
+/// Class filters only inspect the class table and unit sets. These reads can
+/// run on the same borrowed world as the player's unit list.
+pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> {
+    use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
     let class = |index: i32, field: fn(&crate::world::unit_class_fields::EeUnitsUnitClassFields) -> i64| {
         let slot = usize::try_from(index).ok()?;
-        world_views::read_world(|w| w.unit_classes().at(slot).map(|row| field(&row.fields)))
+        world.unit_classes().at(slot).map(|row| field(&row.fields))
     };
     match op {
-        ScenarioRead::ClassCount => Some(world_views::read_world(|w| w.unit_classes().len() as i64)),
+        ScenarioRead::ClassCount => Some(world.unit_classes().len() as i64),
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
         ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
         ScenarioRead::ClassCategory(a) => class(a, |k| i64::from(k.mCategory)),
@@ -45,6 +57,18 @@ pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -
         ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.mFamily)),
         ScenarioRead::ClassAiKind(a) => class(a, |k| i64::from(k.mAIKind)),
         ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.mUnitType as i32)),
+        ScenarioRead::CategoryInSet(category, set) => {
+            Some(i64::from(contains_in(world, set as u32 as usize, category as u32)))
+        }
+        ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
+        ScenarioRead::UnitSetHas(set, category) => {
+            let index = set as u32 as usize;
+            Some(if set_handle_in(world, index) == 0 {
+                -1
+            } else {
+                i64::from(contains_in(world, index, category as u32))
+            })
+        }
         _ => None,
     }
 }

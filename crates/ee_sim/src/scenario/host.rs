@@ -141,11 +141,8 @@ pub trait Host {
     fn previous_tile(&mut self) -> (i32, i32) {
         panic!("unexpected previous_tile query")
     }
-    fn first_player_unit(&mut self, _player: i32) -> Option<(u32, u32)> {
-        panic!("unexpected first_player_unit query")
-    }
-    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
-        panic!("unexpected next_player_unit query")
+    fn rebuild_player_units(&mut self, _players: &[i32], _filter: &super::object::EeScenarioObjectFilter) {
+        panic!("unexpected player unit evaluation")
     }
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
@@ -322,26 +319,14 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         .unwrap_or_default()
     }
 
-    fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
-        use crate::scenario::world_views::{advance_player_cursor, read_world};
-        read_world(|world| {
-            let first = self
-                .scene
-                .view
-                .and_then(|view| view.player(player as usize))
-                .and_then(|owner| owner.first_unit_in(world));
-            advance_player_cursor(world, self.ctx.host_mut(), first)
-        })
-    }
-
-    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
-        use crate::scenario::world_views::{advance_player_cursor, read_world};
-        use crate::world::view::UnitView;
-        read_world(|world| {
-            let next =
-                UnitView::from_world_handle(world, self.ctx.host().cursor as u64).and_then(|unit| unit.next_in(world));
-            advance_player_cursor(world, self.ctx.host_mut(), next)
-        })
+    fn rebuild_player_units(&mut self, players: &[i32], filter: &super::object::EeScenarioObjectFilter) {
+        let object = super::entry::opt_elem_id(self.ctx.host().object).expect("live scenario object");
+        super::world_views::write_world(|world| {
+            let ids = super::world_views::matching_player_units(world, self.scene.view, players, filter);
+            let target =
+                world.scenario_mut().element_mut(object).and_then(|o| o.as_object_mut()).expect("live scenario object");
+            target.mUnits.items = ids;
+        });
     }
 
     fn map_size(&mut self) -> (i32, i32) {

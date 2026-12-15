@@ -20,14 +20,13 @@ pub struct EeScenarioHostContext {
     pub unit: *mut c_void,
     pub effect: *mut c_void,
     pub object: *mut c_void,
-    pub cursor: *mut c_void,
     pub difficulty: i32,
 }
 
 impl Default for EeScenarioHostContext {
     fn default() -> Self {
         let n = std::ptr::null_mut();
-        EeScenarioHostContext { condition: n, unit: n, effect: n, object: n, cursor: n, difficulty: 0 }
+        EeScenarioHostContext { condition: n, unit: n, effect: n, object: n, difficulty: 0 }
     }
 }
 
@@ -520,7 +519,6 @@ pub mod game {
                 ObjectEdit::CopyParent(_) => unreachable!(),
                 ObjectEdit::Clear => units.clear(),
                 ObjectEdit::Erase(index) => units.remove(index),
-                ObjectEdit::Push(id) => units.push(id),
                 ObjectEdit::Shuffle => {
                     let mut empty = EeScenarioHostContext::default();
                     let mut h = host::<G>(&mut empty, scene);
