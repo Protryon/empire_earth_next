@@ -68,8 +68,10 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
         let (queue, index) = slot;
         self.record(Trace::GoalChanged, unit, goal, queue as i64, index as i64, &mut [0.0; 4]) != 0
     }
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32 {
-        self.record(Trace::StatsAreaTemplate, unit, 0, index, 0, &mut [0.0; 4]) as i32
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<super::AreaTemplate> {
+        super::AreaTemplate::recorded(
+            self.record(Trace::StatsAreaTemplate, unit, 0, index as i64, 0, &mut [0.0; 4]) as i32 as i64
+        )
     }
     fn model_start_frame(&mut self, graphic: &super::AnimationModel, part: i64) -> i32 {
         self.record(Trace::ModelStartFrame, 0, graphic.handle, part, 0, &mut [0.0; 4]) as i32
@@ -812,9 +814,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         };
         self.record(op, 0, unit, 0, 0, &mut [0.; 4]);
     }
-    fn add_generated_effect(&mut self, unit: u64, effect: u64) {
-        self.record(Trace::AddGeneratedEffect, unit, effect, 0, 0, &mut [0.; 4]);
-    }
     fn set_height_at_point(&mut self, unit: u64, p: [f32; 3]) {
         self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
     }
@@ -841,9 +840,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
 
     fn model(&mut self, unit: u64) -> super::AnimationModel {
         super::AnimationModel { handle: self.record(Trace::Model, unit, 0, 0, 0, &mut [0.0; 4]) as u64 }
-    }
-    fn effect_dereference(&mut self, unit: u64, effect: u64) {
-        self.record(Trace::EffectDereference, unit, effect, 0, 0, &mut [0.0; 4]);
     }
     fn activate(&mut self, unit: u64) {
         self.record(Trace::Activate, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -974,8 +970,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
-        self.record(Trace::CreateAreaEffect, unit, 0, template, 0, &mut [0.0; 4]) as u64
+    fn install_area_effect(&mut self, unit: u64, template: super::AreaTemplate) {
+        let effect = self.record(Trace::CreateAreaEffect, unit, 0, i64::from(template.index), 0, &mut [0.0; 4]) as u64;
+        self.record(Trace::AddGeneratedEffect, unit, effect, 0, 0, &mut [0.; 4]);
+        self.record(Trace::EffectDereference, unit, effect, 0, 0, &mut [0.0; 4]);
     }
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize {
         self.record(Trace::UnitModelParts, unit, other, 0, 0, &mut [0.0; 4]) as usize

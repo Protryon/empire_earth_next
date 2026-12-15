@@ -425,3 +425,21 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     assert_eq!(world.units().get(id).unwrap().complex.mNextFrame, -1);
     assert_eq!(UnitStep::new(&mut world, 0, false).switch_part(2, false), Some(false));
 }
+
+#[test]
+fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [-1, 0, 2, 3];
+    let key = world.register_upgrade(stats);
+    assert!(AreaTemplate::read(&world, key, 0).is_none());
+    assert!(AreaTemplate::read(&world, key, 1).is_none());
+    let first = AreaTemplate::read(&world, key, 2).unwrap();
+    world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates[3] = 9;
+    let second = AreaTemplate::read(&world, key, 3).unwrap();
+    assert_eq!((first.index, second.index), (2, 9));
+    assert!(std::sync::Arc::ptr_eq(&first.records, &world.shared.areas));
+    assert!(std::sync::Arc::ptr_eq(&first.records, &second.records));
+    world.remove_upgrade(key);
+    assert!(AreaTemplate::read(&world, key, 3).is_none());
+}
