@@ -701,9 +701,7 @@ pub struct EeGfxOpacityHost {
     /// the unit's `GetModel()->mModels[index]`: its centre point and its bounding radius at `frame`
     pub model_center: fn(*mut c_void, u64, u32) -> ee_base::math::types::Ge3DPoint,
     pub model_radius: fn(*mut c_void, u64, u32, u32) -> f32,
-    /// the complex unit's `mPhysicalModel.GetScale()`, `GetFrame()`; the mesh's height
-    pub physical_scale: fn(*mut c_void, u64) -> f32,
-    pub physical_frame: fn(*mut c_void, u64) -> u32,
+    /// The mesh's height.
     pub mesh_z: fn(*mut c_void, f32, f32) -> f32,
 }
 
@@ -730,7 +728,7 @@ pub struct EeGfxUnitOpacityFacts {
     class_handle: u64,
     obstacle: bool,
     hidden_see_through: bool,
-    complex: Option<(u64, u32, [[f32; 4]; 4])>,
+    complex: Option<(u64, u32, super::effect_reads::Physical)>,
     tile_xy: (i64, i64),
     stats_scale: f32,
 }
@@ -750,7 +748,7 @@ impl EeGfxUnitOpacityFacts {
             class_handle: class.handle(),
             obstacle,
             hidden_see_through,
-            complex: complex.map(|c| (c.handle(), c.complex_fields().mAnimation, c.transform_in(world))),
+            complex: complex.map(|c| (c.handle(), c.complex_fields().mAnimation, super::effect_reads::physical(&c))),
             tile_xy: unit.tile_xy(),
             stats_scale: if complex.is_none() { unit.stats().expect("a unit's stats").scale() } else { 0.0 },
         }
@@ -786,11 +784,11 @@ pub fn unit_opacity_from_facts(
     }
     if (host.land_building)(ctx, facts.class_handle) && !in_cinematic && !orthographic {
         let (center, scale, frame, index);
-        if let Some((c_handle, anim, transform)) = facts.complex {
+        if let Some((_, anim, physical)) = facts.complex {
             index = anim;
-            scale = (host.physical_scale)(ctx, c_handle);
-            frame = (host.physical_frame)(ctx, c_handle);
-            center = apply_point(&transform, point3((host.model_center)(ctx, facts.unit_handle, index)));
+            scale = physical.scale;
+            frame = physical.frame;
+            center = apply_point(&physical.location.m, point3((host.model_center)(ctx, facts.unit_handle, index)));
         } else {
             let (x, y) = facts.tile_xy;
             let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
