@@ -999,7 +999,7 @@ pub mod game {
             crate::units::uck_dispatch::game::region_membership(class, unit, false);
         }
         fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence(unit, None);
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
             crate::units::cu_view::current_player() == Some(player)
