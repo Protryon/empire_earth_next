@@ -84,7 +84,7 @@ fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
     let (recording, epoch) = Owner::Player(g.me_ptr.0)
         .read(|world, player| {
             let epoch = player.objects.mTechnologies.map_or(0, |id| world.tech().tree_fields(id).mCurrentEpoch as i32);
-            (world.recording.clone(), epoch)
+            (world.shared.recording.clone(), epoch)
         })
         .expect("registered computer player");
     let scope = Plce::open(&recording, g.me_ptr, method);

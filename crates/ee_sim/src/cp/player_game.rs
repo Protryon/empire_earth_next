@@ -173,7 +173,7 @@ fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeC
         player_id: player.raw_id(),
         placement: cp.objects.placement.clone(),
         // Capture is queried only after the world borrow ends.
-        recording: world.recording.clone(),
+        recording: world.shared.recording.clone(),
         capture: false,
     })
 }
