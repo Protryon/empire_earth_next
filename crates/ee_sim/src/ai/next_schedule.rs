@@ -4,19 +4,19 @@
 //! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`.
 
 use super::*;
+use crate::units::world_save::SavedSchedule;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 #[derive(Debug)]
 pub(crate) struct Schedule {
     players: Vec<u64>,
     interval: u32,
-    next_time: u32,
-    next_player: u32,
+    cursor: SavedSchedule,
 }
 
 impl Schedule {
     pub(crate) const fn new() -> Self {
-        Self { players: Vec::new(), interval: 1000, next_time: 0, next_player: 0 }
+        Self { players: Vec::new(), interval: 1000, cursor: SavedSchedule { next_time: 0, next_player: 0 } }
     }
 }
 
@@ -37,8 +37,7 @@ pub fn ee_ai_collect_computer_players() {
             s.interval = 1000 / players.len() as u32;
         }
         s.players = players;
-        s.next_player = 0;
-        s.next_time = 0;
+        s.cursor = SavedSchedule::default();
     });
 }
 
@@ -89,10 +88,10 @@ impl Tick {
                     return Some(Work::Micro(cp, deadline, due));
                 }
                 let s = &w.ai_schedule;
-                if time < s.next_time || s.players.is_empty() {
+                if time < s.cursor.next_time || s.players.is_empty() {
                     return None;
                 }
-                let player = s.players.get(s.next_player as usize).copied().unwrap_or(0);
+                let player = s.players.get(s.cursor.next_player as usize).copied().unwrap_or(0);
                 let active = player != 0
                     && w.player_by_handle(player)
                         .and_then(|p| p.computer())
@@ -141,26 +140,30 @@ impl Turn<'_> {
         }
         crate::ai::ai_world_mut(|w| {
             let s = &mut w.ai_schedule;
-            s.next_player += 1;
-            if s.next_player as usize == s.players.len() {
-                s.next_player = 0;
+            s.cursor.next_player += 1;
+            if s.cursor.next_player as usize == s.players.len() {
+                s.cursor.next_player = 0;
             }
-            s.next_time = s.interval.wrapping_add(time);
+            s.cursor.next_time = s.interval.wrapping_add(time);
         });
     }
 }
 
-/// Next player, next update time, and number of scheduled players.
-pub fn snapshot() -> (u32, u32, u32) {
-    crate::ai::ai_world(|w| {
-        let s = &w.ai_schedule;
-        (s.next_player, s.next_time, s.players.len() as u32)
-    })
+/// Save only the cursor. The roster itself is rebuilt at setup.
+pub fn snapshot() -> SavedSchedule {
+    crate::ai::ai_world(|world| world.ai_schedule.cursor)
 }
 
-pub fn restore(next_player: u32, next_time: u32) {
-    crate::ai::ai_world_mut(|w| {
-        w.ai_schedule.next_player = next_player;
-        w.ai_schedule.next_time = next_time;
-    });
+/// Run at the original first-tick position. Validate and restore in one
+/// World edit, leaving any diagnostic output until after that edit ends.
+pub fn queue_restore(saved: SavedSchedule) {
+    crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
+        let schedule = &mut world.ai_schedule;
+        let warning = schedule.cursor.restore(saved, schedule.players.len()).err()?;
+        Some(Box::new(move || {
+            ee_base::error::debug_out(warning.as_bytes());
+            None
+        }))
+    }))
+    .queue();
 }
