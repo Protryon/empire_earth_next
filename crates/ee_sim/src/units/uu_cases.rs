@@ -105,7 +105,63 @@ impl View<'_> {
         self.0.units().get(unit_in(self.0, unit)?.unit.mComplexUnit?)
     }
 }
+pub(super) fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32; 3] {
+    if let Some(cid) = u.unit.mComplexUnit {
+        w.units().get(cid).map_or([0.0; 3], |cu| {
+            let m = &cu.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        })
+    } else {
+        let h = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
+        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, h]
+    }
+}
+
+/// `uc_rest::last_linked` only follows next-part links. A stale id resolves
+/// to a null handle and ends the walk just like a missing link.
+pub(super) fn linked_tail_in<'a>(world: &'a crate::World, mut part: &'a crate::world::Unit) -> &'a crate::world::Unit {
+    while let Some(next) = part.complex.mNextPart.and_then(|id| world.units().get(id)) {
+        part = next;
+    }
+    part
+}
+
+fn gate_tail<'a>(world: &'a World, unit: &'a crate::world::Unit) -> &'a crate::world::Unit {
+    let mut head = unit;
+    while let Some(id) = head.complex.mPreviousPart {
+        let Some(previous) = world.units().get(id) else {
+            // OutermostCarrier returns its original unit on a stale link.
+            head = unit;
+            break;
+        };
+        head = previous;
+    }
+    linked_tail_in(world, head)
+}
+
+/// The second endpoint starts a fresh traversal from the first. A detached
+/// carrier need not lead to the original tail during a gate replacement.
+pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker: u64) -> [(u64, f32); 2] {
+    let first = gate_tail(world, link).complex.mPreviousPart.and_then(|id| world.units().get(id));
+    let second = first.map(|part| gate_tail(world, part));
+    let point = |u: &crate::world::Unit| {
+        let m = &u.physical_model.location.m;
+        [m[0][3], m[1][3]]
+    };
+    let origin = world.units().get_by_handle(attacker).map(point).unwrap_or_default();
+    [first, second].map(|part| {
+        let to = part.map(point).unwrap_or_default();
+        (part.map_or(0, crate::world::Unit::as_handle), super::u12a_small::distance_squared(origin, to))
+    })
+}
+
 impl Records for View<'_> {
+    fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
+        let Some(unit) = self.0.units().get_by_handle(gate) else { return [[0.; 3]; 2] };
+        let tail = gate_tail(self.0, unit);
+        let carrier = tail.complex.mPreviousPart.and_then(|id| self.0.units().get(id));
+        [carrier.map_or([0.; 3], |u| unit_position_in(self.0, u)), unit_position_in(self.0, tail)]
+    }
     fn unit_id(&mut self, unit: u64) -> i32 {
         if unit == 0 {
             return -2;
@@ -363,9 +419,6 @@ mod game {
         fn position(&mut self, unit: u64) -> [f32; 3] {
             host_fwd::unit_position(unit)
         }
-        fn gate_position(&mut self, unit: u64, carrier: bool) -> [f32; 3] {
-            rec::with_world_unit(unit, |w, u| host_fwd::gate_position_in(w, u, carrier)).unwrap_or_default()
-        }
         fn box_top(&mut self, unit: u64) -> [f32; 3] {
             let cxu = rec::complex_handle(unit);
             let anim = rec::with_unit(cxu, |u| u.complex.mAnimation as usize).unwrap_or(0);
@@ -454,6 +507,28 @@ mod tests {
         w.class_mut(class).unwrap().fields.mIsDeletable = true;
         assert!(UnitStep::new(&mut w, a, false).prepare_ambient_removal());
         assert_eq!(View(&w).resource_amount(a), 0);
+    }
+
+    #[test]
+    fn gate_spots_and_attack_distances_resolve_the_same_live_parts() {
+        let mut w = World::new();
+        let (a, carrier) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (b, tail) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let u = w.units_mut().get_mut(a).unwrap();
+        u.complex.mNextPart = Some(b);
+        u.unit.mComplexUnit = Some(a);
+        u.physical_model.location.m[0][3] = 5.;
+        let v = w.units_mut().get_mut(b).unwrap();
+        v.complex.mPreviousPart = Some(a);
+        v.unit.mComplexUnit = Some(b);
+        v.physical_model.location.m[0][3] = 8.;
+        v.physical_model.location.m[1][3] = 4.;
+        assert_eq!(View(&w).gate_positions(tail), [[5., 0., 0.], [8., 4., 0.]]);
+        assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), carrier), [(carrier, 0.), (tail, 25.)]);
+        w.units_mut().remove(a);
+        w.units_mut().insert(Box::new(Unit::new(true)), true);
+        assert_eq!(View(&w).gate_positions(tail), [[0.; 3], [8., 4., 0.]]);
+        assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), tail), [(0, 80.), (0, 80.)]);
     }
 
     #[test]

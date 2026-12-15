@@ -358,8 +358,7 @@ pub trait UbHost {
     fn outermost(&self, unit: u64) -> u64;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
-    fn gate_ends(&self, link: u64) -> [u64; 2];
-    fn distance_squared(&self, unit: u64, target: u64) -> f32;
+    fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2];
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
     fn local_player(&self) -> u64;
@@ -757,9 +756,8 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
         link = h.placement(link).next;
     }
     if h.unit_class(target).category == CATEGORY_GATE {
-        let [first, second] = h.gate_ends(link);
-        let distance = h.distance_squared(unit, first);
-        link = if h.distance_squared(unit, second) < distance { second } else { first };
+        let [(first, a), (second, b)] = h.gate_candidates(unit, link);
+        link = if b < a { second } else { first };
     }
     h.search_near_old(unit, link, h.placement(link).tile, 1);
 }
@@ -1342,20 +1340,10 @@ pub mod game {
                 .flatten()
                 .unwrap_or(0)
         }
-        fn gate_ends(&self, link: u64) -> [u64; 2] {
-            let carrier = self.outermost(link);
-            let first = crate::units::rec::with_world_unit(carrier, |w, u| {
-                w.units().handle_of_opt(crate::units::host_fwd::linked_tail_in(w, u).complex.mPreviousPart)
-            })
-            .unwrap_or(0);
-            let second = crate::units::uc_rest::game::last_linked(self.outermost(first));
-            [first, second]
+        fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2] {
+            crate::units::rec::with_world_unit(link, |w, u| crate::units::uu_cases::gate_candidates(w, u, unit))
+                .unwrap_or_default()
         }
-        fn distance_squared(&self, unit: u64, target: u64) -> f32 {
-            use crate::units::host_fwd::unit_transform;
-            crate::units::u12a_small::game::cu_distance_squared(&unit_transform(unit), &unit_transform(target))
-        }
-
         fn placement(&self, unit: u64) -> Placement {
             crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
         }
