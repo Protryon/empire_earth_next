@@ -11,6 +11,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
+use crate::cp::Selection;
 use std::ffi::c_void;
 
 use super::fields::EeCpFields;

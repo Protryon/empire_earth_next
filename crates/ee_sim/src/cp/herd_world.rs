@@ -52,22 +52,22 @@ pub(crate) fn herd_filter(
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
 
-use super::{herd::HerdMembers, UnitSelection};
+use super::{herd::HerdMembers, Selection};
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
 struct SavedMember(u32);
 
-impl UnitSelection for SavedMember {
-    type Matched = u64;
+impl Selection for SavedMember {
+    type Matched<'w> = u64;
 
     fn select_in(self, w: &crate::World) -> Option<u64> {
         crate::units::ffi::resolve_unit_in(w, self.0).map(|unit| unit.as_handle())
     }
 }
 
-impl UnitSelection for HerdMembers<'_> {
-    type Matched = Vec<u64>;
+impl Selection for HerdMembers<'_> {
+    type Matched<'w> = Vec<u64>;
 
     fn select_in(self, w: &crate::World) -> Option<Vec<u64>> {
         let ids = match self {
@@ -290,10 +290,10 @@ pub mod game {
             r
         }
         fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
-            members.read(|_, handles| Some(handles)).expect("herd roster")
+            members.read(|_, handles| handles).expect("herd roster")
         }
         fn resolve(&mut self, id: u32) -> u64 {
-            SavedMember(id).read(|_, handle| Some(handle)).unwrap_or(0)
+            SavedMember(id).read(|_, handle| handle).unwrap_or(0)
         }
         fn reference(&mut self, u: u64) {
             crate::units::unit_calls::shims::reference(u as usize);
@@ -524,7 +524,7 @@ pub mod game {
     }
 
     fn with_unit<R>(handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
-        UnitKey::Handle(handle).read(|w, id| Some(read(w, w.units().get(id)?)))
+        UnitKey::Handle(handle).read(|w, id| Some(read(w, w.units().get(id)?))).flatten()
     }
 
     fn formation(plan: Formation, center: Ge3DPoint, units: &[u64]) -> Vec<Slot> {
@@ -620,7 +620,7 @@ pub mod game {
         let Some(cm) = crate::astar::world_view::cm() else { return Vec::new() };
         let mut units = Vec::new();
         let mut pending = Vec::new();
-        crate::cp::place_world::Terrain::read(|grid| {
+        crate::cp::place_world::Grid.read(|_, grid| {
             grid.visit_units((left, top, right, bottom), |w, v, x, y| {
                 let c = v.class_in(w);
                 let facts = FilterUnit {

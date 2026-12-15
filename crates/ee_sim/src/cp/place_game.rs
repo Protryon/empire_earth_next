@@ -13,7 +13,7 @@ use super::lists;
 use super::place_capture as pc;
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
-use super::UnitSelection;
+use super::Selection;
 
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
@@ -153,6 +153,32 @@ impl PlaceHost for Game<'_> {
     fn nature_units(&mut self) -> Option<Vec<u64>> {
         Owner::Slot(0).units()
     }
+    fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
+        use super::place_host::{existing_docks, DockInputs};
+        (pw::SiteClass(class), Owner::Slot(0)).read(|world, (dock, gaia)| {
+            let nature =
+                crate::world::PlayerView::from_player(gaia).units_in(world).map(|unit| unit.handle()).collect();
+            let docks = Owner::Player(self.ctx.player)
+                .select_in(world)
+                .map(|owner| existing_docks(class, pw::owned_placements_in(world, owner)))
+                .unwrap_or_default();
+            DockInputs { nature, docks, size: dock.fields.mTileSize }
+        })
+    }
+    fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
+        super::UnitKey::Handle(airport)
+            .read(|world, id| {
+                super::place_host::runway(airport, |handle| {
+                    let view = if handle == airport {
+                        crate::world::UnitView::from_world_id(world, id)
+                    } else {
+                        crate::world::UnitView::from_world_handle(world, handle)
+                    };
+                    view.map(|unit| pw::unit_info_in(world, unit)).unwrap_or_default()
+                })
+            })
+            .unwrap_or_default()
+    }
     fn towns(&mut self) -> Vec<Option<(u16, Tile)>> {
         Owner::Player(self.ctx.player).read(pw::towns_in).unwrap_or_default()
     }
@@ -268,39 +294,39 @@ impl PlaceHost for Game<'_> {
         super::UnitKey::Handle(site)
             .read(|world, id| {
                 let from = physical_xy(world.units().get(id));
-                Some(ids.iter().any(|&id| {
+                ids.iter().any(|&id| {
                     let target = crate::units::ffi::resolve_unit_in(world, id);
                     distance_squared_y_first(from, target_xy(world, target)) < area
-                }))
+                })
             })
             .unwrap_or(false)
     }
     fn class_count(&mut self) -> u32 {
-        pw::Terrain::read(|grid| grid.classes.len() as u32)
+        pw::Grid.read(|_, grid| grid.classes.len() as u32).unwrap_or_default()
     }
     fn class_exists(&mut self, class: i32) -> bool {
-        pw::Terrain::read(|grid| grid.class(class).is_some())
+        pw::SiteClass(class).read(|_, _| ()).is_some()
     }
     fn class_tile_size(&mut self, class: i32) -> i32 {
-        pw::Terrain::read(|grid| grid.class(class).map_or(0, |c| c.fields.mTileSize))
+        pw::SiteClass(class).read(|_, c| c.fields.mTileSize).unwrap_or_default()
     }
     fn can_stand(&mut self, class: i32, tile: Tile) -> bool {
-        pw::Terrain::read(|grid| grid.walkable(class)(tile))
+        pw::Grid.read(|_, grid| grid.walkable(class)(tile)).unwrap_or_default()
     }
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
-        pw::Terrain::read(|grid| pl::border_passes(tiles, site, grid.walkable(builder)))
+        pw::Grid.read(|_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
     fn class_technology(&mut self, class: i32) -> i32 {
-        pw::Terrain::read(|grid| grid.class(class).map_or(0, |c| c.fields.mTechnology))
+        pw::SiteClass(class).read(|_, c| c.fields.mTechnology).unwrap_or_default()
     }
     fn map_flags(&mut self) -> Option<u32> {
-        pw::Terrain::read(|grid| grid.map.map(|m| m.fields.mMapCharacteristics))
+        pw::Grid.read(|_, grid| grid.map.map(|m| m.fields.mMapCharacteristics)).flatten()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        pw::Terrain::read(|grid| grid.terrain(t))
+        pw::Grid.read(|_, grid| grid.terrain(t)).flatten()
     }
     fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        pw::Terrain::read(|grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty()))
+        pw::Grid.read(|_, grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty())).flatten()
     }
     fn is_edge(&mut self, t: Tile) -> bool {
         crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, t[0], t[1])
@@ -405,7 +431,7 @@ impl PlaceHost for Game<'_> {
         if filter == RectFilter::Any {
             crate::units::uu_ffi::collect_units(bounds, |_| true, units);
         } else {
-            pw::Terrain::read(|grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
+            pw::Grid.read(|_, grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
         }
     }
     fn random(&mut self, max: i32) -> i32 {
