@@ -307,12 +307,11 @@ impl UbHost for Mock {
             .map(|&handle| ClassSummary { handle, kind: unit_type, model: unit_type as u64, ..Default::default() })
             .unwrap_or_default()
     }
-    fn target_profile(&mut self, _: u64) -> TargetProfile {
-        self.profile
-    }
-    fn enemy_influence(&mut self, player: u32, area: [i32; 4]) -> bool {
-        self.influence.push((player, area));
-        true
+    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+        self.profile.search(tile, scale, |player, area| {
+            self.influence.push((player, area));
+            true
+        })
     }
     fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
         self.region_search = Some((unit, area, tile, scale));
@@ -843,4 +842,20 @@ fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
     assert_eq!(UnitStep::new(&mut world, new, false).conversion_state(old, 0), None);
     assert_eq!(world.units().get_by_handle(old).unwrap().complex.mBuildQueue.len(), 1);
     assert!(world.units().get_by_handle(new).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn inactive_influence_skips_the_walk_but_nearby_anti_air_still_uses_the_list() {
+    let mut profile = TargetProfile { attacks: true, range: 2., tile: [1, -2], ..Default::default() };
+    assert_eq!(
+        profile.search(None, 1.5, |_, area| {
+            assert_eq!(area, [1, -2, 4, -5]);
+            false
+        }),
+        None
+    );
+    profile.attacks = false;
+    profile.anti_air = true;
+    assert_eq!(profile.search(None, 1., |_, _| panic!("no influence test")), Some(TargetSearch::AlongList([1, -2])));
+    assert_eq!(profile.search(Some([1, -2]), 1., |_, _| panic!("no influence test")), None);
 }
