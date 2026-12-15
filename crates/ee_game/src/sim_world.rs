@@ -139,6 +139,15 @@ pub struct WorldCell {
     has_teams: AtomicBool,
 }
 
+impl std::fmt::Debug for WorldCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Formatting the UI during a callback must never borrow the arena.
+        f.debug_struct("WorldCell")
+            .field("lock_ready", &self.lock_ready.load(Ordering::Relaxed))
+            .finish_non_exhaustive()
+    }
+}
+
 impl WorldCell {
     /// Build the publication from this owner's clock and the game's stable
     /// record addresses. No arena borrow is needed during nested callbacks.

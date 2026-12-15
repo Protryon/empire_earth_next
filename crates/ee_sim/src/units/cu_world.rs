@@ -632,7 +632,12 @@ fn matching_graphic(
 }
 
 #[cfg(not(test))]
-pub fn immunity_graphic(unit: u64) -> Option<(crate::world::effects::Provider, usize)> {
+pub fn immunity_graphic(unit: u64) -> Option<usize> {
+    immunity_effect(unit).map(|(_, graphic)| graphic)
+}
+
+#[cfg(not(test))]
+pub(crate) fn immunity_effect(unit: u64) -> Option<(crate::world::effects::Provider, usize)> {
     use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
     let (provider, links) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
         let links = AreaLinks::capture(world, handle, UnitEffectList::Affecting)?;

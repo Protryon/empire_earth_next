@@ -511,12 +511,20 @@ impl<'a> ScenarioLists<'a> {
         self.element(ScenarioElementKind::Triggers, index)?.as_trigger()
     }
 
+    pub fn condition_entry(&self, id: ScenarioCondEntryId) -> Option<&'a EeScenarioTConditionWrapper> {
+        self.store.cond_entry(id)
+    }
+
+    pub fn effect_entry(&self, id: ScenarioEffEntryId) -> Option<&'a EeScenarioTEffectWrapper> {
+        self.store.eff_entry(id)
+    }
+
     pub fn trigger_condition(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTConditionWrapper> {
-        self.store.cond_entry(*self.trigger(index)?.mConditions.items.get(entry)?)
+        self.condition_entry(*self.trigger(index)?.mConditions.items.get(entry)?)
     }
 
     pub fn trigger_effect(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTEffectWrapper> {
-        self.store.eff_entry(*self.trigger(index)?.mEffects.items.get(entry)?)
+        self.effect_entry(*self.trigger(index)?.mEffects.items.get(entry)?)
     }
 }
 

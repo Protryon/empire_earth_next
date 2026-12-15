@@ -116,13 +116,6 @@ pub(crate) fn swap_kind(w: &crate::World, unit: u64) -> i32 {
     })
 }
 
-#[cfg(not(test))]
-pub(crate) fn queue_swap(old: u64, new: u64) {
-    crate::units::cu_fwd_view::unit_reference(old);
-    crate::units::cu_fwd_view::unit_reference(new);
-    Lists::world().with_lists(|lists, _, _| lists.swaps.push([old as usize, new as usize]));
-}
-
 /// Keep the queue visible to swap-kind queries until every player and unit
 /// has processed the changes. Notifications and destructors can enqueue more.
 pub fn flush_swaps(mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
@@ -160,6 +153,21 @@ pub(crate) struct Roster<'a> {
 }
 
 impl<'a> Lists<'a> {
+    /// Both references must survive notification and release callbacks.
+    /// If a swap names the same generation twice it needs both holders.
+    pub(crate) fn queue_swap(&self, old: u64, new: u64) {
+        self.with_lists(|lists, _, roster| {
+            if let Some(roster) = roster {
+                for handle in [old, new] {
+                    if let Some(key) = roster.units.id_of_handle(handle) {
+                        roster.units.add_holder(key);
+                    }
+                }
+            }
+            lists.swaps.push([old as usize, new as usize]);
+        });
+    }
+
     fn flush_swaps(&self, notify: &mut impl FnMut(&[[usize; 2]]), apply: &mut impl FnMut(usize, usize)) {
         let swaps = self.with_lists(|lists, _, _| lists.swaps.clone());
         if swaps.is_empty() {
@@ -385,6 +393,22 @@ mod swap_tests {
         assert_eq!(classify(&[[1, 3]], 1, facts), 2);
         assert_eq!(classify(&[[2, 4]], 2, facts), 1);
         assert_eq!(classify(&[[2, 4]], 4, facts), 3);
+    }
+
+    #[test]
+    fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
+        let mut w = crate::World::new();
+        let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let w = RefCell::new(&mut w);
+        let lists = Lists::InWorld(&w);
+        lists.queue_swap(handle, handle);
+        assert_eq!(w.borrow().units().holders(key), Some(3));
+        lists.flush_swaps(&mut |pairs| assert_eq!(pairs, [[handle as usize; 2]]), &mut |_, _| {
+            let mut w = w.borrow_mut();
+            assert_eq!(w.units_mut().release_holder(key), Some(2));
+            assert_eq!(w.units_mut().release_holder(key), Some(1));
+        });
+        assert!(w.borrow().active_lists.swaps.is_empty());
     }
 
     #[test]

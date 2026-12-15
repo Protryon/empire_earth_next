@@ -335,7 +335,8 @@ pub fn clear_g_world(owner: &crate::sim_world::WorldCell) {
 fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     wf(w).mClearing = true;
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
-    let (session, class_count) = ee_sim::units::ffi::ee_units_world_clearing(true);
+    let (session, class_count) =
+        owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
         super::picker::lock_default(true);
@@ -418,7 +419,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
     }
     crate::screens::civ_whole::free_editable();
-    ee_sim::units::ffi::ee_units_world_clearing(false);
+    owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, false));
     wf(w).mClearing = false;
 }
 
