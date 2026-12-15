@@ -19,9 +19,7 @@ pub(super) fn clamp(map: &crate::world::Map, tile: (i32, i32)) -> (i32, i32) {
 }
 
 /// `kGoalLocation`, `kGoalAttackUnit`
-#[cfg_attr(test, allow(dead_code))]
 const GOAL_LOCATION: u8 = 1;
-#[cfg_attr(test, allow(dead_code))]
 const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// A found graph path's request part: the tiles from the goal's end (the path's last sub sector first) and the
@@ -60,6 +58,52 @@ fn complete_path(unit: &mut crate::world::Unit) {
     unit.complex.mBoundedPathTiles.clear();
 }
 
+#[derive(Debug, Eq, PartialEq)]
+struct UnitPath {
+    attack: bool,
+    forced: bool,
+}
+
+/// Mark the request even if the queue or tile prevents accepting the path.
+/// Release the unit and goal arena before any goal initialization or action callback.
+fn prepare_unit_path(world: &mut crate::World, unit: u64) -> Option<UnitPath> {
+    use crate::world::goal::GoalKind;
+    let u = world.units().get_by_handle(unit)?;
+    let on_tile = u.rts.mTile.is_some();
+    let queue = u.owned_goal_queue(0);
+    let queued = queue.map_or(0, |q| q.len());
+    let back = queue.and_then(|q| q.goals.last().copied());
+    let (attack, forced) = match u.complex.mGoalState.and_then(|id| world.goals_mut().get_mut(id)) {
+        Some(goal) => {
+            goal.b1d = true;
+            let forced = goal.kind != GOAL_LOCATION || matches!(&goal.state,GoalKind::Location(l) if l.forced_move);
+            (goal.kind == GOAL_ATTACK_UNIT && !goal.b1c, forced)
+        }
+        None => (false, true),
+    };
+    if !on_tile
+        || queued == 0
+        || (attack && queued <= 1)
+        || (!attack && crate::units::goals::auto_waypoint_in(world.goals(), back?))
+    {
+        return None;
+    }
+    Some(UnitPath { attack, forced })
+}
+
+fn capture_facts_in(world: &crate::World, unit: u64) -> (u32, (f32, f32)) {
+    let Some(u) = world.units().get_by_handle(unit) else {
+        return Default::default();
+    };
+    let queued = u.owned_goal_queue(0).map_or(0, |queue| queue.len() as u32);
+    use crate::world::goal::{Goal, GoalKind};
+    let xy = match u.complex.mGoalState.and_then(|id| world.goals().get(id)) {
+        Some(Goal { kind: GOAL_LOCATION, state: GoalKind::Location(l), .. }) => (l.location[0], l.location[1]),
+        _ => (0.0, 0.0),
+    };
+    (queued, xy)
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -68,15 +112,9 @@ mod game {
 
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::world_view::{read_unit, unit_id_in, unit_view, write_world};
+    use crate::astar::world_view::{read_world, unit_id_in, write_world};
+    use crate::units::goals;
     use crate::units::waypoints as wp;
-    use crate::units::{goal_obj, goals};
-    use crate::world::WorldRead;
-
-    fn token() -> WorldRead {
-        // SAFETY: the manager's calls run on the simulation thread, which holds the world
-        crate::astar::world_view::token()
-    }
 
     /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`).
     fn sub_location(id: i32) -> (i32, i32) {
@@ -86,47 +124,23 @@ mod game {
         (l.x as i32, l.y as i32)
     }
 
-    fn goal_of(unit: u64) -> u64 {
-        let t = token();
-        unit_view(&t, unit).map_or(0, |u| u.goal_handle())
-    }
-
     /// `EEPathManager::RequestUnitPaths(unit, request, path, from)`: the found graph path's sub sector ids `path` (the
     /// goal's first) given to the unit as location goals (before a pending attack, or replacing its goal), or to the
     /// request as tiles.
     pub fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
         if unit != 0 {
-            let goal = goal_of(unit);
-            let kind = if goal != 0 { goal_obj::goal_kind_at(goal as usize) } else { 0 };
-            let location = goal != 0 && kind == GOAL_LOCATION;
-            if goal != 0 {
-                goal_obj::goal_set_b1d(goal, true);
-            }
-            let forced = !location || crate::units::location::get(goal).forced_move;
-            let (queued, back) = wp::main_queue(unit);
-            let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !goal_obj::goal_b1c(goal);
-            if attack {
-                if queued <= 1 {
-                    return;
-                }
-            } else {
-                if queued == 0 {
-                    return;
-                }
-                if goal_obj::goal_kind_at(back as usize) == GOAL_LOCATION
-                    && crate::units::location::get(back).auto_waypoint
-                {
-                    return;
-                }
-            }
-            let on_tile = read_unit(unit, |u| u.rts.mTile.is_some()).unwrap_or(false);
-            if path.len() > 1 && on_tile {
+            let Some(UnitPath { attack, forced }) = write_world(|world| prepare_unit_path(world, unit)) else {
+                return;
+            };
+            if path.len() > 1 {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {
                     let tile = sub_location(id);
-                    let current = goal_of(unit);
-                    let arg = current != 0 && goal_obj::goal_b1c(current);
-                    let g = wp::new_auto_waypoint([tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0], arg, forced);
+                    let g = wp::new_auto_waypoint(
+                        unit,
+                        wp::WaypointSource::Individual { forced },
+                        [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
+                    );
                     if !attack {
                         goals::ee_units_unit_set_goal(unit, g, true, 0);
                         set = true;
@@ -177,20 +191,49 @@ mod game {
 
     /// The first goal queue's length and the location coordinates for PMRQ.
     pub fn capture_facts(unit: u64) -> (u32, (f32, f32)) {
-        let goal = goal_of(unit);
-        let xy = if goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION {
-            let at = crate::units::location::get(goal).location;
-            (at[0], at[1])
-        } else {
-            (0.0, 0.0)
-        };
-        (goals::queue_len(unit, 0).unwrap_or_default() as u32, xy)
+        read_world(|world| capture_facts_in(world, unit))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepting_a_path_marks_the_current_goal_even_when_rejected() {
+        use crate::units::goals::EeUnitsGoalQueue;
+        use crate::units::location::EeUnitsLocationGoal;
+        use crate::world::goal::GoalKind;
+        let mut world = crate::World::new();
+        let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        let mut location = EeUnitsLocationGoal { location: [1.25, -2.5, 4.0], forced_move: true, ..Default::default() };
+        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(location));
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mGoalState = Some(original);
+        let (id, handle) = world.units_mut().insert(u, false);
+        assert_eq!(prepare_unit_path(&mut world, handle), None);
+        assert!(world.goals().get(original).unwrap().b1d);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+            unit: handle,
+            goals: vec![original.to_raw()],
+            ..Default::default()
+        }));
+        assert_eq!(capture_facts_in(&world, handle), (1, (1.25, -2.5)));
+        assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: false, forced: true }));
+        location.auto_waypoint = true;
+        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(location));
+        assert_eq!(prepare_unit_path(&mut world, handle), None);
+        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
+        assert_eq!(prepare_unit_path(&mut world, handle), None);
+        world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.insert(0, attack.to_raw());
+        assert_eq!(prepare_unit_path(&mut world, handle), Some(UnitPath { attack: true, forced: true }));
+        assert_eq!(capture_facts_in(&world, handle), (2, (0.0, 0.0)));
+        world.goals_mut().get_mut(attack).unwrap().b1c = true;
+        assert_eq!(prepare_unit_path(&mut world, handle), None);
+    }
 
     #[test]
     fn completed_path_discards_its_bounded_tiles() {
