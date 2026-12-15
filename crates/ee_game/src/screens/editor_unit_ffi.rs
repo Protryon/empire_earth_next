@@ -362,10 +362,16 @@ impl SeplHost for Host<'_> {
         }
         super::editor_world::host(op, i, f, |i, f| {
             use super::editor_unit::{EE_SCREENS_SEUN_OP_CLASS, EE_SCREENS_SEUN_OP_CLASS_COUNT};
-            if matches!(op, EE_SCREENS_SEUN_OP_CLASS_COUNT | EE_SCREENS_SEUN_OP_CLASS) {
-                return self
+            if op == EE_SCREENS_SEUN_OP_CLASS_COUNT {
+                return self.1.inspect(std::panic::Location::caller(), |world| world.class_count() as i32);
+            }
+            if op == EE_SCREENS_SEUN_OP_CLASS {
+                let facts = self
                     .1
-                    .inspect(std::panic::Location::caller(), |world| super::editor_world::class_answer(world, op, i));
+                    .inspect(std::panic::Location::caller(), |world| super::editor_world::class_filters(world, i[0]));
+                let Some((unit_type, flags)) = facts else { return 0 };
+                i[1] = unit_type;
+                return flags;
             }
             if op < 300 {
                 return super::editor_direct::sepl(op, p, i, f);
