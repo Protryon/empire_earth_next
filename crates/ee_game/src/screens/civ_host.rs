@@ -142,7 +142,7 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             if c.cbh_multiplayer() {
                 c.cbh_send_server(message);
             } else {
-                c.cbh_message_execute(message);
+                c.civ_request_execute(message);
                 c.cbh_message_release(message);
             }
             0
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(
             fake.calls(),
             "cbh_request_new(2, \"Rome\", \"\\u{3}\\0\\u{2}\\0\\u{5}\\0\\0\\0\")\n\
-             cbh_multiplayer()\ncbh_message_execute(77)\ncbh_message_release(77)"
+             cbh_multiplayer()\nciv_request_execute(77)\ncbh_message_release(77)"
         );
         let mut fake = Fake::default();
         fake.answer("cbh_request_new", &[77]).answer("cbh_multiplayer", &[1]);
