@@ -1447,6 +1447,7 @@ pub fn ee_scenario_ev_trigger<Game: crate::scenario::effect_bindings::EffectBind
     });
     let mut host = EeScenarioEvGame::<Game> {
         scene: super::world_views::ScenarioContext {
+            owner: None,
             view,
             random: Some(&owner.random),
             recording: Some(&owner.recording),

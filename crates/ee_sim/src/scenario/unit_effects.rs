@@ -141,28 +141,24 @@ pub(crate) fn complex_unit(id: u32) -> u64 {
 
 #[cfg(not(test))]
 mod live {
-    use super::{complex_unit, AttributeChange, UnitEffects};
-    use crate::scenario::{
-        entry::ScenarioGame,
-        host::EeScenarioHost,
-        world_views::{mutate_complex, read_complex, ScenarioUnit::PlayerBucket},
-    };
+    use super::{AttributeChange, UnitEffects};
+    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc};
 
     use crate::scenario::{
         group_orders::{clear_group_goal, plan_group, GroupOrders},
-        store,
-        world_views::{self, write_world},
+        world_views,
     };
     use crate::units::{group_host, group_obj, rec};
     use ee_base::math::types::Ge3DPoint;
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
-        let owner =
-            || read_complex(PlayerBucket(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default();
+        let owner = || {
+            host.scene.complex(PlayerBucket(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default()
+        };
         let group = group_obj::new(&mut group_host::GameGroups, crate::world::group::GroupKind::Active, owner(), 0);
         host.ctx.run_state_mut().expect("effect run").mGroup = group;
-        group_obj::add_member(&mut group_host::GameGroups, group, complex_unit(id), true);
+        group_obj::add_member(&mut group_host::GameGroups, group, host.scene.complex_unit(id), true);
         group_host::with_lists(owner(), |lists| lists.pending.push(group as u64));
         host.group_keep_mobile();
     }
@@ -170,8 +166,11 @@ mod live {
     fn rename<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, stats: impl FnOnce(&crate::World) -> Option<u64>) {
         let Some(head) = host.ctx.run_mut() else { return };
         let Some(eid) = crate::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) else { return };
-        let Some(name) = store::with_effect(eid, |e| e.mNewName.clone()) else { return };
-        write_world(|world| {
+        host.scene.owner().update(|world| {
+            let Some(name) = world.scenario().element(eid).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
+            else {
+                return;
+            };
             if let Some(upgrade) = stats(world).and_then(|s| world.upgrade_mut(s)) {
                 upgrade.name_mut().assign(&name);
             }
@@ -180,46 +179,51 @@ mod live {
 
     impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
-            crate::units::cu_life::clear_goals(&mut Game::default(), complex_unit(id), queue.into());
+            crate::units::cu_life::clear_goals(&mut Game::default(), self.scene.complex_unit(id), queue.into());
         }
         fn clear_queue(&mut self, id: u32, queue: u32) {
-            cu_misc::clear_goal_queue(&mut Game::default(), complex_unit(id), queue.into());
+            cu_misc::clear_goal_queue(&mut Game::default(), self.scene.complex_unit(id), queue.into());
         }
         fn unit_action(&mut self, id: u32, action: i32) {
-            crate::units::cu_body::start_action(&mut Game::default(), complex_unit(id), action.into());
+            crate::units::cu_body::start_action(&mut Game::default(), self.scene.complex_unit(id), action.into());
             // Starting an action may change the unit or class. Re-resolve both before notification.
-            let (unit, class) = read_complex(PlayerBucket(id), |world, handle, u| {
-                (handle, u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, crate::world::UnitClass::as_handle))
-            })
-            .unwrap_or_default();
+            let (unit, class) = self
+                .scene
+                .complex(PlayerBucket(id), |world, handle, u| {
+                    (
+                        handle,
+                        u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, crate::world::UnitClass::as_handle),
+                    )
+                })
+                .unwrap_or_default();
             crate::units::uck_kinds::game::action_changed(class, unit);
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
-            mutate_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);
+            self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);
         }
         fn set_disabled(&mut self, id: u32, value: bool) {
-            cu_misc::set_disabled(&mut Game::default(), complex_unit(id), value, 0);
+            cu_misc::set_disabled(&mut Game::default(), self.scene.complex_unit(id), value, 0);
         }
         fn set_commandable(&mut self, id: u32, value: bool) {
-            mutate_complex(PlayerBucket(id), |unit| unit.complex.mIsCommandable = value);
+            self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsCommandable = value);
         }
         fn apply_unit_goal(&mut self, id: u32) {
             crate::units::goals::ee_units_unit_set_goal(
-                complex_unit(id),
+                self.scene.complex_unit(id),
                 self.ctx.run_state_mut().expect("effect run").mUnitGoal,
                 false,
                 0,
             );
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
-            super::kill_and_remove(world_views::read_saved_unit(id as i32, |_, unit| unit), |unit| {
+            super::kill_and_remove(self.scene.owner(), self.scene.saved_unit(id as i32, |_, unit| unit), |unit| {
                 crate::units::unit_calls::game::kill(unit, kill, false, false)
             });
         }
         fn convert_unit(&mut self, id: u32, player: i32) {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
-                    world_views::read_saved_unit(id as i32, |_, unit| unit),
+                    self.scene.saved_unit(id as i32, |_, unit| unit),
                     player.into(),
                     false,
                     G::unit_action,
@@ -227,22 +231,30 @@ mod live {
             }
         }
         fn needs_turn(&mut self, id: u32, yaw: f32) -> bool {
-            super::needs_turn(world_views::read_saved_unit(id as i32, world_views::unit_transform), yaw)
+            super::needs_turn(self.scene.saved_unit(id as i32, world_views::unit_transform), yaw)
         }
         fn turn_now(&mut self, id: u32, yaw: f32) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            if let Some(transform) = world_views::read_saved_unit(id as i32, world_views::unit_transform) {
+            if let Some(transform) = self.scene.saved_unit(id as i32, world_views::unit_transform) {
                 state.mFace = transform;
             }
             state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
-            crate::units::u12a_small::game::ee_units_cu_set_transformation(complex_unit(id), &state.mFace.m, true);
+            crate::units::u12a_small::game::ee_units_cu_set_transformation(
+                self.scene.complex_unit(id),
+                &state.mFace.m,
+                true,
+            );
             let m = &state.mFace.m;
             let point = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
-            crate::units::cu_more::place_on_ground(&mut Game::default(), complex_unit(id), [point.x, point.y, point.z]);
+            crate::units::cu_more::place_on_ground(
+                &mut Game::default(),
+                self.scene.complex_unit(id),
+                [point.x, point.y, point.z],
+            );
         }
         fn turn_goal(&mut self, id: u32, yaw: f32) {
             self.clear_goals(id, 0);
-            if let Some(loc) = read_complex(PlayerBucket(id), |_, _, u| u.physical_model.location) {
+            if let Some(loc) = self.scene.complex(PlayerBucket(id), |_, _, u| u.physical_model.location) {
                 self.ctx.run_state_mut().expect("effect run").mUnitGoal =
                     crate::units::goal_calls::ee_units_goal_new_location(
                         true,
@@ -287,20 +299,20 @@ mod live {
             plan_group::<G>(state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
         fn set_lock(&mut self, id: u32, locked: bool) {
-            write_world(|world| {
+            self.scene.owner().update(|world| {
                 if let Some((_, gate)) = PlayerBucket(id).complex_in(world) {
                     super::set_part_locks(world.units_mut(), gate, locked);
                 }
             });
         }
         fn patrol_town(&mut self, id: u32) {
-            let town = crate::units::cu_world::find_nearest_town(&mut Game::default(), complex_unit(id));
+            let town = crate::units::cu_world::find_nearest_town(&mut Game::default(), self.scene.complex_unit(id));
             if town == 0 {
                 return;
             }
             // Scenario actions use the saved unit's complex part, even if its
             // RTS id is shadowed in the command registry during a reload.
-            let Some((patrol, target)) = world_views::read_saved_unit(id as i32, |world, handle| {
+            let Some((patrol, target)) = self.scene.saved_unit(id as i32, |world, handle| {
                 let patrol = world.towns().get(town)?.town.mPatrolGroup?;
                 let tile = world
                     .units()
@@ -328,7 +340,7 @@ mod live {
                 return;
             }
             let behavior = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index);
-            mutate_complex(PlayerBucket(id), |u| {
+            self.scene.edit_complex(PlayerBucket(id), |u| {
                 if crate::world::unit_fields::behavior_ptr(u.complex.mBehavior).cast::<std::ffi::c_void>()
                     != behavior.cast_const()
                 {
@@ -342,7 +354,7 @@ mod live {
             }
             crate::scenario::entry::ee_scenario_en_change_unit::<G>(
                 self.scene,
-                id.map_or(0, |id| world_views::read_saved_unit(id as i32, |_, unit| unit)),
+                id.map_or(0, |id| self.scene.saved_unit(id as i32, |_, unit| unit)),
                 change,
                 0,
                 false,
@@ -353,10 +365,10 @@ mod live {
 
 /// The kill callback can unlink the unit. Inspect the same handle afterwards,
 /// even when resolving its runtime ID again would now return a different unit.
-fn kill_and_remove(unit: u64, kill: impl FnOnce(u64)) {
+fn kill_and_remove(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, kill: impl FnOnce(u64)) {
     use crate::units::player_units::{queue_kill_in, Roster};
     kill(unit);
-    super::world_views::write_world(|world| {
+    owner.update(|world| {
         let Some(held) = world.units().get_by_handle(unit) else { return };
         if held.rts.mTileNode.is_none() {
             queue_kill_in(world, Roster::OwnerOf(unit), unit, false);
@@ -384,7 +396,19 @@ fn facing_compares_the_heading_within_one_degree() {
 
 #[test]
 fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
-    use super::world_views::write_world;
+    use super::world_views::{write_world, ScenarioContext};
+    use std::panic::Location;
+    struct Fixture;
+    impl crate::world::game_hooks::GameWorld for Fixture {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            unreachable!()
+        }
+        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            write_world(f);
+        }
+    }
+    let scene = ScenarioContext { owner: Some(&Fixture), ..Default::default() };
+
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let (id, held) = write_world(|world| {
@@ -396,8 +420,8 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
         world.units_mut().insert(unit, false)
     });
-    kill_and_remove(held, |_| {});
-    kill_and_remove(held, |current| {
+    kill_and_remove(scene.owner(), held, |_| {});
+    kill_and_remove(scene.owner(), held, |current| {
         assert_eq!(current, held);
         write_world(|world| {
             let unit = world.units_mut().get_mut(id).unwrap();
@@ -405,7 +429,7 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
             unit.rts.mTileNode = None;
         });
     });
-    kill_and_remove(held, |_| {
+    kill_and_remove(scene.owner(), held, |_| {
         write_world(|world| {
             world.units_mut().remove(id).unwrap();
         });

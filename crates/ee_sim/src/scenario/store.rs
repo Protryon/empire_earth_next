@@ -491,7 +491,7 @@ pub struct ScenarioLists<'a> {
 }
 
 impl<'a> ScenarioLists<'a> {
-    fn new(store: &'a ScenarioStore, id: Option<ScenarioManagerId>) -> Self {
+    pub(super) fn new(store: &'a ScenarioStore, id: Option<ScenarioManagerId>) -> Self {
         Self { store, manager: id.and_then(|id| store.manager(id)) }
     }
 
