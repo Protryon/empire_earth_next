@@ -420,13 +420,11 @@ impl Driver {
     // ------------------------------------------------------------------------------------------------ the samples
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
-    fn take_sample(&self) -> Sample {
+    fn take_sample(&self, world: Option<ee_sim::world::WorldView<'_>>) -> Sample {
         let p = self.game.physics();
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
-        // SAFETY: the caller holds the world (the physics thread inside its after-tick, or the read lock)
-        let t = crate::gamecpp::records::world_read();
-        let Some(w) = ee_sim::world::WorldView::global(&t) else { return s };
+        let Some(w) = world else { return s };
         let count = w.num_players() as usize;
         let current = w.current_player_index();
         for i in 1..count {
@@ -572,9 +570,10 @@ impl Driver {
             };
             self.game.dump_state(&path);
         }
-        // SAFETY: the physics thread holds the world for write during its after-tick
-        let t = crate::gamecpp::records::world_read();
-        let world = ee_sim::world::WorldView::global(&t);
+        // The physics write lock is already held. A nested read adds only a
+        // thread-local depth and cannot release the outer guard.
+        let scope = crate::sim_world::WorldScope::read();
+        let world = scope.view();
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
@@ -669,7 +668,7 @@ impl Driver {
         }
         let due = time >= lock(&self.run).next_sample_ms;
         if due {
-            let s = self.take_sample();
+            let s = self.take_sample(world);
             let line = report::sample_line(&s);
             let pt = s.pt;
             {
@@ -1229,9 +1228,8 @@ impl Driver {
 
     /// The world's player count and map (under a scoped shared World read guard).
     fn world_ready(&self, loaded: bool, expected: usize) -> bool {
-        let _world = crate::gamecpp::WorldReadGuard::acquire();
-        let t = crate::gamecpp::records::world_read();
-        let Some(w) = ee_sim::world::WorldView::global(&t) else { return false };
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(w) = scope.view() else { return false };
         let n = w.num_players() as usize;
         (if loaded { n > 1 } else { n == expected }) && w.map().is_some()
     }
@@ -1283,11 +1281,9 @@ impl Driver {
             self.game.top_form() == FORM_GAME && p.present && p.timer_running && self.world_ready(loaded, expected)
         });
         sleep_ms(500);
-        self.game.lock(EE_SIM_DRIVER_WRITE_LOCK);
+        let scope = crate::sim_world::WorldScope::write();
         let (count, current) = {
-            // SAFETY: the driver holds the world's write lock
-            let t = crate::gamecpp::records::world_read();
-            let w = ee_sim::world::WorldView::global(&t);
+            let w = scope.view();
             let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
             let current = w.as_ref().map_or(-1, |w| w.current_player_index());
             if loaded {
@@ -1329,7 +1325,7 @@ impl Driver {
             self.game.prepare_human(options.human_out);
             lock(&self.run).results = vec![0; count];
         }
-        self.game.lock(EE_SIM_DRIVER_WRITE_UNLOCK);
+        drop(scope);
         self.note(&format!("GAME players {count} local {current}: running"));
         self.phase("loading");
         lock(&self.times).game = Some(Instant::now());
@@ -1350,9 +1346,7 @@ impl Driver {
         sleep_ms(50);
         if self.game.physics().present {
             // the final state (the physics thread has stopped between two communications ticks)
-            self.game.lock(EE_SIM_DRIVER_READ_LOCK);
-            let s = self.take_sample();
-            self.game.lock(EE_SIM_DRIVER_READ_UNLOCK);
+            let s = self.take_sample(crate::sim_world::WorldScope::read().view());
             let mut run = lock(&self.run);
             if run.samples.last().is_none_or(|l| l.game_ms != s.game_ms) {
                 run.samples.push(s);

@@ -53,12 +53,6 @@ pub const EE_SIM_DRIVER_LIST_LOAD: i32 = 0;
 pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
-/// The world lock (`op`).
-pub const EE_SIM_DRIVER_WRITE_LOCK: i32 = 0;
-pub const EE_SIM_DRIVER_WRITE_UNLOCK: i32 = 1;
-pub const EE_SIM_DRIVER_READ_LOCK: i32 = 2;
-pub const EE_SIM_DRIVER_READ_UNLOCK: i32 = 3;
-
 /// The game as the driver sees it.
 pub trait Game: Send + Sync {
     fn top_form(&self) -> u32;
@@ -71,7 +65,6 @@ pub trait Game: Send + Sync {
     fn control_with_event(&self, form: u32, code: u32) -> i32;
     fn physics(&self) -> EeSimDriverPhysics;
     fn editor_up(&self) -> bool;
-    fn lock(&self, op: i32);
     fn prepare_human(&self, human_out: bool);
     fn dump_after_load(&self, path: &str);
     fn checksum_fields(&self) -> String;
@@ -141,9 +134,6 @@ impl Game for CppGame {
     }
     fn editor_up(&self) -> bool {
         super::sim_host::editor_up()
-    }
-    fn lock(&self, op: i32) {
-        super::sim_host::world_lock(op)
     }
     fn prepare_human(&self, human_out: bool) {
         super::sim_host::prepare_human(human_out)

@@ -134,22 +134,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             crate::gamecpp::game_actions_cpp_host::release(action as usize);
             0
         }
-        Op::WorldLock => {
-            if !crate::sim_driver::sim_host::world_map_and_lock().1 {
-                0
-            } else {
-                // 0 read, 1 read unlock, 2 write, 3 write unlock
-                use crate::sim_driver::host::*;
-                let ops = [
-                    EE_SIM_DRIVER_READ_LOCK,
-                    EE_SIM_DRIVER_READ_UNLOCK,
-                    EE_SIM_DRIVER_WRITE_LOCK,
-                    EE_SIM_DRIVER_WRITE_UNLOCK,
-                ];
-                crate::sim_driver::sim_host::world_lock(ops[i[0].clamp(0, 3) as usize]);
-                1
-            }
-        }
         Op::Physics => {
             if !crate::gamecpp::globals::have!(gPhysics) {
                 0

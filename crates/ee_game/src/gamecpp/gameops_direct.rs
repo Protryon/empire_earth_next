@@ -162,7 +162,7 @@ mod stubs {
         unreachable!("GroupTell: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_launcher_class(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
 
@@ -1076,17 +1076,9 @@ mod imp {
         0
     }
 
-    /// `CxSetLauncherClass`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_launcher_class(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mLauncherClass = ee_sim::world::unit_class::class_id_of_handle(a[0] as u64);
-                0
-            }
-        }
+    pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
+        let id = rec::read_class(rec::ClassKey::Handle(class), ee_sim::world::UnitClass::id);
+        rec::cx(unit).mLauncherClass = id;
     }
 
     /// `CxSetOwner`.
