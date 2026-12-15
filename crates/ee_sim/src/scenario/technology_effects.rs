@@ -143,7 +143,7 @@ mod live {
             let tech = self.technology();
             world_views::read_world(|world| {
                 let node = PlayerTechnology(tech).read(world, player).expect("the tree's tech node");
-                Some((BoundTree::of_node(world.tech(), node)?, node))
+                Some((BoundTree::of_node(world, node)?, node))
             })
         }
         fn make_available(&self) {
@@ -161,7 +161,7 @@ mod live {
                     world_views::read_world(|world| {
                         let id = active_tree(world, player).expect("the player's technology tree");
                         let tree = world.tech().tree_fields(id);
-                        (BoundTree::resolve(world.tech(), id), tree.mStartEpoch, tree.mEndEpoch)
+                        (BoundTree::resolve(world, id), tree.mStartEpoch, tree.mEndEpoch)
                     })
                 },
                 |tree, start, tech| {
@@ -201,7 +201,7 @@ mod live {
                 let node = store.tree_get(id, technology).expect("the tree's tech node");
                 let kind = store.node_data(node).expect("live node data").fields.mKind;
                 allow_wonders(store.tree_fields_mut(id), kind);
-                BoundTree::resolve(store, id)
+                BoundTree::resolve(world, id)
             });
             if let Some(tree) = tree {
                 tree.walk().research(technology, None);

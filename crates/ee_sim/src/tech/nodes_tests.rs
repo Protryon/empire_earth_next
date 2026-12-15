@@ -172,6 +172,9 @@ impl TreeRecords for World {
     }
 }
 impl TechHost for World {
+    fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
+        None
+    }
     fn player_index(&mut self) -> i32 {
         self.log.push("player index".into());
         2
