@@ -25,7 +25,7 @@ use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View, ViewEvent};
-use crate::world::{ClassView, NodeView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
+use crate::world::{ClassView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
 /// Script inputs supplied by the game at the start of a physics tick.
@@ -986,7 +986,24 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         if hp(&u) <= 0 {
             return None;
         }
-        Some((u, u.complex_unit_in(world)?, u.class_in(world)?))
+        let c = u.complex_unit_in(world)?;
+        let k = u.class_in(world)?;
+        // Resolve the queue against the same store as the building. Epoch
+        // advances occupy a queue slot but never count toward unit totals.
+        if let Some(tree) = tree.filter(|_| is_building(&k) && c.is_built()) {
+            let store = world.tech();
+            for entry in &c.complex_fields().mBuildQueue {
+                let id = entry.mTechnology;
+                if crate::tech::tree::is_epoch_id(id, epochs) {
+                    continue;
+                }
+                let data = store.tree_get(tree.tree_id(), id).and_then(|node| store.node_data(node));
+                if let Some(data) = data.filter(|data| data.fields.mMakesUnit) {
+                    *in_production.entry(data.fields.mUnitClass).or_default() += 1;
+                }
+            }
+        }
+        Some((u, c, k))
     }) {
         let t = k.unit_type() as i32;
         let category = k.category();
@@ -1024,16 +1041,6 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                     e.busy += 1;
                 }
                 e.queue += queue;
-                for q in 0..queue as usize {
-                    let id = c.build_queue_technology(q).unwrap_or(0);
-                    let made =
-                        if id >= 0 && id < epochs as i64 { None } else { tree.as_ref().and_then(|tr| tr.node(id)) };
-                    if let Some(d) = made.as_ref().and_then(NodeView::data) {
-                        if d.mMakesUnit {
-                            *in_production.entry(d.mUnitClass).or_default() += 1;
-                        }
-                    }
-                }
             } else {
                 e.unfinished += 1;
             }
