@@ -394,11 +394,9 @@ pub trait PlayerHost {
         #[cfg(test)]
         panic!("no swap for {unit}");
     }
-    fn queue_tech(&mut self, unit: u64, i: usize) -> i32 {
-        super::player_units::UnitQuery::Unit(unit)
-            .read(|w, h| crate::world::UnitView::from_world_handle(w, h)?.build_queue_technology(i))
-            .flatten()
-            .unwrap_or(0) as i32
+    #[cfg(test)]
+    fn queue_tech(&mut self, unit: u64, index: usize) -> i32 {
+        panic!("no queue for {unit} at {index}");
     }
     #[cfg(test)]
     fn pending_population(&mut self) -> i32 {
