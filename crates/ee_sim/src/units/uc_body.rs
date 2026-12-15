@@ -1370,8 +1370,7 @@ pub trait UcHost {
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, viewer, true)
+            crate::combat::cg_query::seen_by_current(unit)
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");

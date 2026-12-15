@@ -629,7 +629,8 @@ impl LiveUnit {
         crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
-        crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
+        let local = super::cu_view::LocalOwnership.live(self.0);
+        local.viewer == Some(local.owner)
     }
 }
 

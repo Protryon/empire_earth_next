@@ -230,11 +230,14 @@ pub fn host_attack_position(
 /// `EEIsSeenBy(unit, player, explored)`: true without a map or for a player that keeps no visibility; never a cloaked
 /// enemy; else any tile of a large unit's or a gate's footprint, or the unit's
 /// tile, seen (`explored`: explored is enough) by the player.
-pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeCombatHandle, explored: bool) -> bool {
+pub fn is_seen_by<H: WorldHost>(
+    h: &mut H,
+    unit: EeCombatHandle,
+    viewer: Option<EeCombatHandle>,
+    explored: bool,
+) -> bool {
+    let Some(player) = h.tracked_viewer(viewer) else { return true };
     let mut result = true;
-    if !h.tracks_visibility(player) {
-        return result;
-    }
     if unit != 0 {
         let complex = h.complex_unit(unit);
         if complex == 0
@@ -260,7 +263,12 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
-pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::combat::world::EeCombatWorldHost) -> bool {
+pub fn host_is_seen_by(
+    unit: u64,
+    player: Option<u64>,
+    explored: bool,
+    host: &crate::combat::world::EeCombatWorldHost,
+) -> bool {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     is_seen_by(h, unit, player, explored)

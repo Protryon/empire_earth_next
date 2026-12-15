@@ -1013,7 +1013,7 @@ pub mod game {
             crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
-            crate::units::cu_view::current_player() == Some(player)
+            crate::units::player::local_player(player) == Some(player)
         }
         fn is_human(&mut self, player: u64) -> bool {
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
