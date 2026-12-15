@@ -29,7 +29,6 @@ mod sys {
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
-    pub(crate) use ee_sim::units::group_sweep::game::ee_units_group_command_sweep;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
@@ -471,10 +470,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
                 sys::ee_units_pm_step0(kind, ptr(a[0] as usize));
             }
-            0
-        }
-        O::GroupCommandSweep => {
-            sys::ee_units_group_command_sweep();
             0
         }
         O::DmCxAeCount => {
