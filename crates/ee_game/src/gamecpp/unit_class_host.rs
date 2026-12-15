@@ -85,7 +85,8 @@ mod upgrade_level_tests {
             (cls, proj, upgrade)
         });
         let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
-        let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+        let seen = ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u, table| {
+            let (c, p) = u.linked_classes(table);
             change_level_with_classes(u, c, p, 9, 1);
             (c.unwrap().as_handle(), p.unwrap().as_handle())
         });
