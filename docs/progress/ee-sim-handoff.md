@@ -1,7 +1,8 @@
 # Taking over the ee_sim World migration
 
-Round 56, 2026-12-15. The verified code checkpoint is `56bcfc886` on
-`origin/rust`. The preceding checkpoint was `12d06c101`. Fetch before working.
+Round 58, 2026-12-15. The verified code checkpoint is `77477c92c` on
+`origin/rust`. The preceding checkpoint was `3af16b73a` (round 57; round 56
+was `56bcfc886`). Fetch before working.
 If the tip has moved, measure it again. This handoff records a checkpoint on
 `rust`. The main merge belongs to the coordinator.
 
@@ -45,19 +46,30 @@ python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
 
-| Production source measure at round 56 | ee_sim | ee_game |
+| Production source measure at round 58 | ee_sim | ee_game |
 | --- | ---: | ---: |
-| Direct World hooks | 35 | 10 |
+| Direct World hooks | 27 | 4 |
 | World tokens | 0 | 0 |
-| Calls to detected World wrappers | 3 | 0 |
-| **World total** | **38** | **10** |
-| Separate shared-session count | — | 35 direct + 52 wrapped |
-| Explicitly spelled ambient UnitLookup calls above | 3 | 8 |
+| Calls to detected World wrappers | 2 | 0 |
+| **World total** | **29** | **4** |
+| Separate shared-session count | — | 33 direct + 52 wrapped |
+| Explicitly spelled ambient UnitLookup calls above | 0 | 0 |
 
-The simulation total fell from 39 to 38. The 38 sites split into units 26,
-astar 4, cp 2, scenario 2, tech 2 and world 2. The UnitLookup search fell from
-5 to 3 in the simulation and 16 to 8 in the game. It is a secondary search,
-not an addition to the census. The census follows one level of short,
+Across rounds 57 and 58, the simulation total fell from 38 to 35 to 29, and the
+game total fell from 10 to 8 to 4 (`shared_direct` 35 to 33). The 29 simulation
+sites split into units 21, cp 2, scenario 2, tech 2, astar 1 and world 1. Round
+57 retired `UnitLookup::resolve` in `units/ffi.rs` (zero ambient calls remain in
+either crate), `astar/cm_inline.rs::continent_point`,
+`units/citizen_host.rs::class_tile_size`, `physics.rs::run_after_load`, and
+`gamecpp/state.rs` ambient state creation. Round 58 retired `AreaEdit::run` and
+`AreaEdit::run_with` (`astar/objects.rs`), `UnitEdit::apply` (`units/eu_records.rs`),
+`ClassQuery::query` (`world/unit_class.rs`) and `rec::with_class_ref`,
+`rec::unit_player_handle` (`units/rec.rs`), `GameGroups::inspect`'s separate
+`with_world` hook (`units/group_host.rs`, adding `GameGroups::for_owner`), and
+four game hooks (`gamecpp/map_more.rs` map create/delete and `sim_world.rs`
+test-only helpers). Unmigrated `GameGroups` and `EeUnitsPlayerRefs` callers
+still reach `scenario/world_views.rs` via `astar/world_view.rs::RegisteredWorld`.
+The census follows one level of short,
 unambiguous free-function wrappers. Methods, aliases, macros and deeper
 call chains can escape it. Trace callers before declaring an access gone.
 Moving a hook behind a method or into a new global leaves the problem in place.
@@ -71,26 +83,27 @@ game side in [sim_world.rs](../../crates/ee_game/src/sim_world.rs). The
 test-only thread-local World can mask missing dependencies. Run the standalone
 test separately without enabling `test-world`.
 
-## Start round 57
+## Start round 59
 
-Round 56 removed the last placement resort hook. Orders, AI kill lists,
-active-list dumps, town saves, scenario processing, civilization pricing,
-camera swaps and selected UI actions now use supplied owners in more paths.
-Some still reach fallbacks. Inspect the actual changes with
-`git diff 12d06c101 56bcfc886 -- crates/ee_sim crates/ee_game`.
+Round 58 threaded explicit `GameWorld` owners across all eight Rust goal kinds,
+scenario tech walks, `ClassRef::resolve`, `AreaEdit::*_in`, `OwnedGroups`
+(`GameGroups::for_owner`), `town_save::{load_file, repair}`, `dm_body` / `dop_*`,
+`Shot::action_changed`, `PlayerView::from_world*` tech trees, `cm_queries::area_at_in`
+and `region_id_in`, and `ee_game` map lifecycle. Some callers still reach
+fallbacks. Inspect the actual changes with
+`git diff 3af16b73a 77477c92c -- crates/ee_sim crates/ee_game`.
 
-Start with the first row. Its hook can disappear once **both crates** have
-migrated their callers. The other rows are independent starting points for
+Start with the first row. The other rows are independent starting points for
 parallel work. Paths are relative to `crates/ee_sim/src` unless indicated.
 
 | Area | Next change and behavior to preserve |
 | --- | --- |
-| Unit IDs | Replace the remaining `UnitLookup::resolve` calls with `resolve_in(world, id)` in `astar/pm_host.rs`, `cp/place_game.rs` and `units/cu_fwd_view.rs`. Coordinate with the game worker before deleting the fallback in `units/ffi.rs`. Preserve Live versus Held, reload shadowing, invalid IDs and deferred release. |
-| Game callers | In `ee_game/src`, trace `gamecpp/camera_io.rs`, `gamecpp/editor_actions_host.rs` and the remaining editor and portrait screens. Pass the existing session from the caller. Verify camera references are released once, even if a callback changes the target. |
-| Unit records and actions | Start at `units/rec.rs` with `with_world_unit` and its three counted callers. Use existing `unit_in` and `unit_mut_in` where appropriate. Trace `PendingStore::commit` and `combat/shot_view.rs` for actions still arriving without an owner. |
-| Pathfinding | Trace exploration goals into `astar/cm_inline.rs::continent_point` and callbacks into `astar/objects.rs`. Preserve random draw order. Snapshot the tile set before an observer can change or delete the area. |
-| Scenario and combat | Trace remaining callers of `scenario/world_views.rs` through combat and scenario callbacks. Pass the caller's owner or borrowed data. Recheck the Pacific scenarios below. |
-| Tech and players | Trace `tech/store.rs` and `cp/mod.rs` reads and edits. Keep staged players, live players and reloaded catalogs isolated. Compare the units capture's TCST tech costs on all six seeds. |
+| Computer players | Migrate the 13 remaining `cp::Change::apply` callers in `cp/player_game.rs`, `ai/next_game.rs` and `ai/units_bind.rs` to `apply_in`, remove the keepalive in `cp/herd_world.rs`, and delete `Change::apply` in `cp/mod.rs`. Thread owners into `cp::Selection::read` callers across `cp/player_game.rs`, `cp/place_game.rs` and `cp/place_capture.rs`. |
+| Game unit records | In `ee_game/src`, migrate the 8 remaining callers of `gamecpp/records.rs::{edit_unit, with_unit_mut}` to `edit_unit_in` / `with_unit_mut_in` and delete `edit_unit` and `with_unit_mut`. Migrate `GameGroups` and `read_unit` callers that already hold `&WorldCell`. |
+| Unit actions and stores | Thread `&dyn GameWorld` into `ActionReads` (`units/actions.rs`, `uck_kinds.rs`, `upd_entry.rs`, `combat/shot_view.rs`) so `PendingStore::commit` in `units/update_views.rs` drops its `None => with_world_mut` hook and `actions/stores.rs` calls `herd_game::unit_herd_act_in` directly. |
+| Doppelganger and sight | Finish threading `GameWorld` into `units/dop_more.rs`, `dop_file.rs`, `tile_sight_host.rs`, `uu_cases.rs` and `dm_body.rs` so `RecordUpdate::commit` (`units/dop_records.rs`) and `DmHost::read`'s `None` hook (`units/dm_body.rs`) retire from production code. |
+| Unit geometry and goals | Add `unit_geom::*_in` (`units/unit_geom.rs`) and migrate owned callers (`rust_goal.rs`, `goal_split.rs`, `ucb_gate.rs`, `ucs_impact.rs`, `ucp_people.rs`, `landing.rs`, `citizen_host.rs`, `uc_produce.rs`) plus remaining `goal_obj::{invoke, invoke_io, delete_goal}` callers (`scenario/transport_orders.rs`, `goals.rs`, `uca_flight.rs`). |
+| Unit records and groups | Migrate `rec::with_unit` and `rec::with_unit_and_class` (`units/rec.rs`, the last two `world_wrapped` sites) toward `rec::unit_in` / `unit_and_class_in`, and route `units/group_obj.rs` mutations through `GroupHost` so `OwnedGroups` mutates without `PlayerMutation::apply`. |
 
 Prefer a borrowed World or the fields needed by a leaf. Where a callback can
 re-enter, use the supplied owner for a short read, release the borrow, make
@@ -126,17 +139,17 @@ xvfb-run -a python3 -I tools/rust_build.py gate
 python3 -I tools/build_game.py -j 5
 python3 -I tools/build_game.py --test-profile -j 4
 EE_GATES_EXE="$PWD/build/game-test/ee-aoc" bash tools/gates.sh
-python3 -I tools/scenario_check.py --name r57sc --data "$EE_GATES_TREE" --jobs 2
+python3 -I tools/scenario_check.py --name r59sc --data "$EE_GATES_TREE" --jobs 2
 python3 -I tools/sim_editor.py --data "$EE_GATES_TREE" --exe "$PWD/build/game/ee-sim"
-python3 -I tools/sim_oracle.py saveload r57sl --seeds 2 --at 2100 --jobs 1 --clean --data "$EE_GATES_TREE"
+python3 -I tools/sim_oracle.py saveload r59sl --seeds 2 --at 2100 --jobs 1 --clean --data "$EE_GATES_TREE"
 ```
 
 Run each capture before checking it. A successful simulation exit can still
 produce different digests. These commands cover the previous tech-cost regression.
 
 ```sh
-python3 -I tools/sim_capture.py run r57units --profile units --seeds 2-7 --jobs 2 --data "$EE_GATES_TREE" --exe "$PWD/build/game/ee-sim"
-python3 -I tools/sim_capture.py check r57units --profile units --seeds 2-7
+python3 -I tools/sim_capture.py run r59units --profile units --seeds 2-7 --jobs 2 --data "$EE_GATES_TREE" --exe "$PWD/build/game/ee-sim"
+python3 -I tools/sim_capture.py check r59units --profile units --seeds 2-7
 ```
 
 For nested World panics use `RUST_BACKTRACE=1` and one job. The historical
@@ -145,14 +158,16 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
-**Round 56 evidence.** Linux release and test builds, Rust gate, seven
-standalone tests, 3,667 passing ee_sim tests with one ignored, 17 Python
-guard tests, the ratchet, 28/28 scenarios, editor, rendering/input tour,
-two-AI game and LAN passed. Seed 2 save/load matched for 686 ticks after
-loading at 2,100 seconds. Units seeds 2–7 matched all 505 available goldens,
-including TCST. Another 147 digests had no golden. Groups, scenario, oracle,
-effects, calamity and placement passed on seed 2. Windows x64 MSVC Clippy
-passed by cross-compilation. Native Windows execution was not tested.
+**Round 58 evidence.** Linux release and test builds, Rust gate, nine
+standalone tests, 3,685 passing ee_sim tests with one ignored, 17 Python
+guard tests, `won_host_coverage.py`, the unsafe and globals ratchets, 28/28
+scenarios, editor (9,358 lines), rendering/input tour, two-AI Hard game
+(`classic_lua` / `classic_lua`, time-cap PT 12,625, alive_computers `[2, 3]`)
+and LAN (`host=2660 joiner=2660`) passed. Seed 2 save/load matched identically
+for 686 ticks after loading at 2,100 seconds. Units seeds 2–7 matched all 505
+available goldens, including TCST (147 digests without a golden). Groups,
+scenario, oracle (106 digests), effects (3 digests), calamity (111 digests) and
+placement (2 digests) passed on seed 2. Native Windows execution was not tested.
 
 **Before main.** This was a focused checkpoint. Follow the full matrix in
 [The checks](../PORTING.md#the-checks) on the new tip, including late,
