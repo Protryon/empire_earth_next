@@ -12,8 +12,6 @@ use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
 
-use ee_sim::units::player_lists::PlayerList;
-
 /// cbindgen:ignore
 mod sys {
 
@@ -199,19 +197,6 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_PLAYER_HUMAN => {
             (ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
                 as isize
-        }
-        EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
-            ee_sim::units::player_lists::with_player_lists(p as u64, |l| l[PlayerList::Pending].len()).unwrap_or(0)
-                as u32 as isize
-        }
-        EE_SCREENS_SEAX_PENDING => {
-            ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize).unwrap_or(0) as isize
-        }
-        EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-            if let Some(unit) = ee_sim::units::player_units::pending_unit(p as u64, i(0) as u32 as usize) {
-                ee_sim::units::placement::queue(unit, 0);
-            }
-            0
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;

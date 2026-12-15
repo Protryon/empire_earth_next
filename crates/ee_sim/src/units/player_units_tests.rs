@@ -911,9 +911,14 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
     super::super::placement::Change::Queue(0).apply_in(&mut w, b);
     assert_eq!(pending.queue_in(&mut w, 0, true), None);
     assert_eq!(w.active_lists.placements, [(a, 0), (b, 0), (c, 0)]);
+    EditorPending { player, index: 3 }.queue_in(&mut w);
+    assert_eq!(w.active_lists.placements.len(), 3);
     let mut loaded = PendingPlacements::new(player);
     assert_eq!(loaded.queue_in(&mut w, 0, false), None);
     assert_eq!(&w.active_lists.placements[3..], &[(a, 0), (b, 0), (c, 0)]);
+    w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending][1] = c;
+    EditorPending { player, index: 1 }.queue_in(&mut w);
+    assert_eq!(&w.active_lists.placements[6..], &[(c, 0)]);
 }
 
 #[test]
