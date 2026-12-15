@@ -1046,12 +1046,21 @@ pub mod game {
             .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            crate::units::cu_more::queue_research(
+            let (handle, owner) = GameGroups.inspect(|world, _| {
+                (
+                    world.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64,
+                    world.shared.recording.clone(),
+                )
+            });
+            if let Some(record) = crate::units::cu_more::queue_research(
                 &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
+                handle,
                 technology,
                 front,
-            );
+                owner.active().then_some(owner),
+            ) {
+                record.commit();
+            }
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
