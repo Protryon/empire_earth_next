@@ -39,7 +39,13 @@ fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Op
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+pub(crate) fn goal_fwd(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    op: GoalOp,
+    a: u64,
+    b: u64,
+    io: &mut EeUnitsGoalIo,
+) -> Option<i64> {
     {
         Some(match op {
             // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
@@ -278,7 +284,13 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live(a),
             GoalOp::AreaRandomPoint => {
-                let at = crate::astar::cm_inline::continent_point(a);
+                let at = match owner {
+                    Some(owner) => crate::astar::cm_inline::continent_point_in(owner, a),
+                    None => crate::scenario::world_views::read_world(|w| {
+                        crate::astar::cm_inline::ContinentSample::read(w, a)
+                    })
+                    .draw(),
+                };
                 io.i[0] = at.mX as i32 as i64;
                 io.i[1] = at.mY as i32 as i64;
                 0
@@ -355,15 +367,20 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part(a)?),
             // area `a`'s `GetHullBounds()`' sides; `GetContinentAt(a)` as an area
-            GoalOp::AreaTop => crate::astar::objects::with_area(a, |area, _| area.hull_bounds.top as i64).unwrap_or(0),
-            GoalOp::AreaBottom => {
-                crate::astar::objects::with_area(a, |area, _| area.hull_bounds.bottom as i64).unwrap_or(0)
-            }
-            GoalOp::AreaLeft => {
-                crate::astar::objects::with_area(a, |area, _| area.hull_bounds.left as i64).unwrap_or(0)
-            }
-            GoalOp::AreaRight => {
-                crate::astar::objects::with_area(a, |area, _| area.hull_bounds.right as i64).unwrap_or(0)
+            GoalOp::AreaTop | GoalOp::AreaBottom | GoalOp::AreaLeft | GoalOp::AreaRight => {
+                let read = |w: &crate::World| {
+                    crate::astar::objects::area_ref_in(w.areas(), w.towns(), a).map(|r| r.area.hull_bounds)
+                };
+                let bounds = match owner {
+                    Some(owner) => owner.inspect(read),
+                    None => crate::scenario::world_views::read_world(read),
+                };
+                bounds.map_or(0, |bounds| match op {
+                    GoalOp::AreaTop => bounds.top as i64,
+                    GoalOp::AreaBottom => bounds.bottom as i64,
+                    GoalOp::AreaLeft => bounds.left as i64,
+                    _ => bounds.right as i64,
+                })
             }
             GoalOp::ContinentAt => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             GoalOp::TileVisible => i64::from(

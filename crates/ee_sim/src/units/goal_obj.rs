@@ -593,34 +593,66 @@ impl GoalCall {
     pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
         let Some(op) = self.service else { return 0 };
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-        self.run(targets, &mut EeUnitsGoalIo::default(), &host)
+        self.run_in(None, targets, &mut EeUnitsGoalIo::default(), &host)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
+        let Some(op) = self.service else { return 0 };
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        self.run_in(Some(owner), targets, &mut EeUnitsGoalIo::default(), &host)
     }
 
     fn run(self, targets: (u64, u64), io: &mut EeUnitsGoalIo, host: &EeUnitsGoalHost) -> i64 {
-        use crate::units::rust_goal::{run_goal, OpHost};
+        self.run_in(None, targets, io, host)
+    }
+
+    fn run_in(
+        self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        targets: (u64, u64),
+        io: &mut EeUnitsGoalIo,
+        host: &EeUnitsGoalHost,
+    ) -> i64 {
+        use crate::units::rust_goal::{run_goal_in, run_record_in, OpHost, ScopedExploreHost};
         match self.dispatch {
-            Dispatch::Kind(kind) => run_goal((self.action, kind), self.goal, targets, io, host),
+            Dispatch::Kind(kind) => run_goal_in(owner, (self.action, kind), self.goal, targets, io, host),
             Dispatch::Archive(kind, base) => {
-                crate::units::rust_goal::run_record((self.action, kind), self.goal, targets, io, host, base)
+                run_record_in(owner, (self.action, kind), self.goal, targets, io, host, base)
             }
             Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut OpHost(host)),
             Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut OpHost(host)),
             Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut OpHost(host)),
             Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut OpHost(host)),
             Dispatch::Unload(u) => u.run(self.action, self.goal, targets, io, &mut OpHost(host)),
-            Dispatch::Explore(read) => read.run(targets, io, &mut OpHost(host)),
+            Dispatch::Explore(read) => match owner {
+                Some(owner) => read.run(targets, io, &mut ScopedExploreHost { host: OpHost(host), owner }),
+                None => read.run(targets, io, &mut OpHost(host)),
+            },
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
         }
     }
 }
 
+fn prepare_call_from_order(order: GoalOrder, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+    let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
+    (kind, id, GoalCall { service: order.service, goal, action, dispatch: order.dispatch(action) })
+}
+
 /// Resolve the goal number and the operation against the same generation.
 /// A capture writes the number even if no host can answer the operation.
 fn prepare_call(goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
-    let order = GoalOrder::read(goal);
-    let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
-    (kind, id, GoalCall { service: order.service, goal, action, dispatch: order.dispatch(action) })
+    prepare_call_from_order(GoalOrder::read(goal), goal, action)
+}
+
+fn prepare_call_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    action: GoalAction,
+) -> (u8, u32, GoalCall) {
+    let order = owner.inspect(|world| GoalOrder::read_in(world.goals(), goal));
+    prepare_call_from_order(order, goal, action)
 }
 
 #[cfg(not(test))]
@@ -652,16 +684,43 @@ impl GoalCall {
 }
 
 fn dispatch_goal(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     action: GoalAction,
     goal: u64,
     targets: (u64, u64),
     io: &mut EeUnitsGoalIo,
     context: EeUnitsGoalContext,
 ) -> i64 {
-    let (_, _, call) = prepare_call(goal, action);
+    let (_, _, call) = match owner {
+        Some(owner) => prepare_call_in(owner, goal, action),
+        None => prepare_call(goal, action),
+    };
     let Some(op) = call.service else { return 0 };
     let host = EeUnitsGoalHost { context, op };
-    call.run(targets, io, &host)
+    call.run_in(owner, targets, io, &host)
+}
+
+/// Runs one body of `goal` in `owner` with the goal arena's service and a default `EeUnitsGoalIo`.
+pub fn invoke_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    action: GoalAction,
+    targets: (u64, u64),
+) -> i64 {
+    let mut local = EeUnitsGoalIo::default();
+    invoke_io_in(owner, goal, action, targets, &mut local)
+}
+
+/// Runs one body of `goal` in `owner` with the goal arena's service and a caller-owned `EeUnitsGoalIo`.
+pub(crate) fn invoke_io_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    action: GoalAction,
+    targets: (u64, u64),
+    io: &mut EeUnitsGoalIo,
+) -> i64 {
+    io.list.clear();
+    dispatch_goal(Some(owner), action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
 /// Runs one body of `goal` with the goal arena’s service and a default `EeUnitsGoalIo`.
@@ -673,7 +732,7 @@ pub fn invoke(goal: u64, action: GoalAction, targets: (u64, u64)) -> i64 {
 /// Runs one body of `goal` with the goal arena’s service and a caller-owned `EeUnitsGoalIo`.
 pub(crate) fn invoke_io(goal: u64, action: GoalAction, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
     io.list.clear();
-    dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
+    dispatch_goal(None, action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
 pub(super) fn detach(goal: u64) -> Option<crate::world::GoalKind> {
@@ -852,7 +911,7 @@ pub use crate::units::gather::gather_units;
 /// goal queue's record loads and saves, goals.rs): its result.
 pub(crate) fn call_in(op: GoalAction, goal: u64, a: u64, b: u64, context: EeUnitsGoalContext) -> i64 {
     let mut io = EeUnitsGoalIo::default();
-    dispatch_goal(op, goal, (a, b), &mut io, context)
+    dispatch_goal(None, op, goal, (a, b), &mut io, context)
 }
 
 /// Deletes the goal `goal`: its kind's destroy (the references it holds dropped), then the object.
@@ -1345,5 +1404,82 @@ mod tests {
         f.data.extend_from_slice(&2.5f32.to_le_bytes());
         assert_eq!(load_point(&mut f, &mut point), 0x12);
         assert_eq!(point, [2.5f32.to_bits(), 1, 2]);
+    }
+
+    #[test]
+    fn explore_goal_step_runs_isolated_on_independent_worlds_with_equal_ids() {
+        use crate::astar::cm::EeAStarCmTable;
+        use crate::astar::continent_grid::EePoint;
+        struct Owner(std::sync::Mutex<World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+                f(&self.0.try_lock().expect("no outstanding goal world borrow"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+                f(&mut self.0.try_lock().expect("no outstanding goal world borrow"));
+            }
+        }
+        const CONTINENT: u64 = 0xc201;
+        let action = Box::new(crate::units::script::Action::new(11002));
+        let action_addr = std::ptr::from_ref(action.as_ref()).addr();
+        let make_world = |target: EePoint| {
+            let cell = Owner(std::sync::Mutex::new(World::new()));
+            let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
+            let (goal, unit) = owner.update(|w| {
+                w.goals_mut().set_service(inner_op);
+                let goal = GoalSeed::Explore.insert_in(w, true, true).unwrap();
+                let mut cont = Box::<crate::astar::objects::EeAStarContinentObj>::default();
+                cont.rec.id = 1;
+                cont.rec.category = 1;
+                cont.base.tiles.set.create(&[target]);
+                w.areas_mut().insert_continent_for_test(CONTINENT, cont);
+                crate::astar::world_view::install_manager(w, |mut rec| {
+                    rec.width = 8;
+                    rec.height = 8;
+                    rec.continent_ids = Some(vec![1u16; 64].into_boxed_slice());
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, CONTINENT];
+                    Box::into_raw(Box::new(rec))
+                });
+                let pid = crate::ids::PlayerId::new(1).unwrap();
+                let mut player = Box::new(crate::world::Player::new());
+                player.rts.mPlayerID = 1;
+                player.rts.mSeesAll = true;
+                w.set_player(pid, player);
+                let cid = crate::ids::ClassId::new(0);
+                let mut cls = crate::world::UnitClass::new();
+                cls.fields.mFamily = 1;
+                w.unit_classes_mut().insert(cid, cls);
+                let mut u = Box::new(crate::world::Unit::new(true));
+                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.rts.mPlayer = Some(pid);
+                u.rts.mTileX = 2;
+                u.rts.mTileY = 3;
+                u.unit.mUnitClass = Some(cid);
+                u.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+                u.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
+                let (uid, uh) = w.units_mut().insert(u, true);
+                w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+                (goal, uh)
+            });
+            (cell, goal, unit)
+        };
+        let (first_cell, goal_a, unit_a) = make_world(EePoint { x: 19, y: 23 });
+        let (second_cell, goal_b, unit_b) = make_world(EePoint { x: 61, y: 67 });
+        assert_eq!(goal_a, goal_b);
+        let first: &dyn crate::world::game_hooks::GameWorld = &first_cell;
+        let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
+
+        let prepared_a =
+            first.inspect(|w| GoalLink::read(w, crate::ids::GoalId::from_raw(goal_a)).prepare(GoalAction::Step));
+        prepared_a.invoke_in(first, (unit_a, 0));
+        invoke_in(second, goal_b, GoalAction::Step, (unit_b, 0));
+
+        let mut io_a = EeUnitsGoalIo::default();
+        let mut io_b = EeUnitsGoalIo::default();
+        invoke_io_in(first, goal_a, GoalAction::ExploreTile, (0, 0), &mut io_a);
+        invoke_io_in(second, goal_b, GoalAction::ExploreTile, (0, 0), &mut io_b);
+        assert_eq!((io_a.i[0], io_a.i[1]), (19, 23));
+        assert_eq!((io_b.i[0], io_b.i[1]), (61, 67));
+        drop(action);
     }
 }

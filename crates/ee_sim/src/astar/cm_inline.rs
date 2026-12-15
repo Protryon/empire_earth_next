@@ -74,6 +74,52 @@ impl EeAStarCmRecord {
     pub fn sub_sector_at(&self, x: i32, y: i32) -> u64 {
         self.sub_sector_of_id(self.sub_sector_id_at(x, y))
     }
+
+    pub(crate) fn continent_id_at_in(&self, world: &crate::World, p: EePoint) -> u16 {
+        if let Some(id) = self.grid_continent_id(p.x, p.y) {
+            return id;
+        }
+        let Some(sector) =
+            self.sector_index(p.x, p.y).map(|i| self.table_at(EeAStarCmTable::PathSectors, i)).filter(|&s| s != 0)
+        else {
+            return 0;
+        };
+        let Some(sector) = world.areas().sector(sector) else { return 0 };
+        let h = sector
+            .lists
+            .neighbors
+            .iter()
+            .rev()
+            .copied()
+            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, p))
+            .unwrap_or_default();
+        world.areas().continent(h).map_or(0, |c| c.rec.id)
+    }
+
+    pub(crate) fn continent_at_in(&self, world: &crate::World, p: EePoint) -> u64 {
+        self.continent_of_id(self.continent_id_at_in(world, p))
+    }
+
+    pub(crate) fn sub_sector_id_at_in(&self, world: &crate::World, p: EePoint) -> u16 {
+        if !((p.x as u32) < self.width && (p.y as u32) < self.height) {
+            return 0;
+        }
+        if let Some(g) = self.sub_sector_ids.as_ref() {
+            let at = self.width.wrapping_mul(p.x as u32).wrapping_add(p.y as u32) as usize;
+            return g.get(at).copied().unwrap_or(0);
+        }
+        let Some(s) =
+            self.sector_index(p.x, p.y).map(|i| self.table_at(EeAStarCmTable::PathSectors, i)).filter(|&s| s != 0)
+        else {
+            return 0;
+        };
+        let Some(sec) = world.areas().sector(s) else { return 0 };
+        sec.lists
+            .sub_sectors
+            .iter()
+            .find_map(|e| world.areas().sub_object(e.sub).filter(|o| o.tiles.set.contains(p)).map(|o| o.rec.id))
+            .unwrap_or(0)
+    }
 }
 
 /// `CanGetToUnit(unit, target)`: `CanGetTo(unit, the target's tile)`.
@@ -116,13 +162,93 @@ fn tile_set(world: &crate::World, area: u64) -> Option<ee_base::sparse::set::Spa
     (tiles.size() > 0).then(|| tiles.clone())
 }
 
-/// Exploration goals only select continents. Their context does not yet carry
-/// a simulation owner. Snapshot the selected continent after the choice draw.
-#[cfg(not(test))]
-pub(crate) fn continent_point(area: u64) -> EeHerdPoint {
-    let (set, random) = crate::world::game_hooks::with_world(|w| (tile_set(w, area), w.shared.random.clone()));
-    let point = area_random_point(set, || random.generate());
-    EeHerdPoint::new(point.x, point.y)
+/// Snapshot the selected continent's sparse runs and random stream together so
+/// draws happen after the world borrow ends.
+pub(crate) struct ContinentSample {
+    set: Option<ee_base::sparse::set::SparseArray>,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+
+impl ContinentSample {
+    pub(crate) fn read(world: &crate::World, area: u64) -> Self {
+        Self { set: tile_set(world, area), random: world.shared.random.clone() }
+    }
+
+    pub(crate) fn draw(self) -> EeHerdPoint {
+        let point = area_random_point(self.set, || self.random.generate());
+        EeHerdPoint::new(point.x, point.y)
+    }
+}
+
+/// Sample a random point on `area` in `owner`, snapshotting the sparse tile set
+/// before drawing so a random-stream observer can mutate or delete the area.
+pub(crate) fn continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
+    RegionOwner(owner).inspect(|w| ContinentSample::read(w, area)).draw()
+}
+
+/// Select an exploration continent for `unit` in `owner` and draw a point from it,
+/// preserving choice-before-snapshot draw order so an observer on the choice draw
+/// runs before the chosen continent's tile set is snapshotted.
+pub(crate) fn explore_continent_point_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+) -> Option<(i32, i32)> {
+    const MOVEMENT_AIR: u8 = 1;
+    const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
+    enum Selection {
+        Ready(ContinentSample),
+        Choose(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
+    }
+    let session = RegionOwner(owner);
+    let selection = session.inspect(|world| {
+        let manager = super::world_view::RegisteredManager::in_world(world).record()?;
+        let u = crate::world::UnitView::from_world_handle(world, unit);
+        let class = u.as_ref().and_then(|u| u.class_in(world));
+        let domains = class.as_ref().map_or(0, |c| c.domains());
+        let blocked = domains & MOVEMENT_AIR != 0
+            && super::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
+            && !u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
+                crate::units::cls_answers::can_move_on_terrain(
+                    &c.unit_class().fields,
+                    u.stats().map(|s| &s.upgrade().fields),
+                    12,
+                )
+            });
+        let ground = (domains & MOVEMENT_AIR == 0 || blocked)
+            && class.as_ref().map_or(0, |c| c.unit_type()) != UNIT_TYPE_SP15_SPACE_FIGHTER;
+        if ground {
+            let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+            let area = manager.continent_at_in(world, EePoint { x, y });
+            return (area != 0).then(|| Selection::Ready(ContinentSample::read(world, area)));
+        }
+        let mut candidates = Vec::new();
+        for &c in manager.tables().tables[EeAStarCmTable::Continents as usize].iter().rev() {
+            let Some(continent) = world.areas().continent(c) else {
+                continue;
+            };
+            if continent.rec.category != super::cm_query::CATEGORY_MAP_EDGE {
+                candidates.push(c);
+            }
+        }
+        Some(Selection::Choose(candidates, world.shared.random.clone()))
+    });
+    let sample = match selection? {
+        Selection::Ready(sample) => sample,
+        Selection::Choose(candidates, random) => {
+            if candidates.is_empty() {
+                return None;
+            }
+            let limit = candidates.len() as i32;
+            let k = ee_base::random::float_to_long(random.generate() * limit as f32).min(limit - 1);
+            let area = candidates.get(k as usize).copied().unwrap_or(0);
+            if area == 0 {
+                return None;
+            }
+            session.inspect(|w| ContinentSample::read(w, area))
+        }
+    };
+    let point = sample.draw();
+    Some((point.mX, point.mY))
 }
 
 struct HullSample<'a> {
@@ -320,5 +446,119 @@ mod tests {
         assert_eq!(r.continent_of_id(0), 0);
         assert_eq!(r.continent_of_id(7), 0);
         assert_eq!(r.sub_sector_of_id(0), 0);
+    }
+
+    #[test]
+    fn continent_point_and_explore_choice_isolate_worlds_and_preserve_observer_draw_order() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        };
+        struct Owner(Mutex<crate::World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("no outstanding world borrow"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("no outstanding world borrow"));
+            }
+        }
+        const H1: u64 = 0xc101;
+        const H2: u64 = 0xc102;
+        let make_continent = |id: u16, tile: EePoint| {
+            let mut obj = Box::<crate::astar::objects::EeAStarContinentObj>::default();
+            obj.rec.id = id;
+            obj.rec.category = 1;
+            obj.base.tiles.set.create(&[tile]);
+            obj
+        };
+        let setup = |seed: u32, t1: EePoint, t2: EePoint| {
+            let cell = Arc::new(Owner(Mutex::new(crate::World::new())));
+            let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
+            let unit = owner.update(|w| {
+                w.shared.random.set_seed(seed);
+                let a = w.areas_mut().insert_continent_for_test(H1, make_continent(1, t1));
+                let b = w.areas_mut().insert_continent_for_test(H2, make_continent(2, t2));
+                assert_eq!((a.index(), b.index()), (0, 1));
+                crate::astar::world_view::install_manager(w, |mut rec| {
+                    rec.width = 16;
+                    rec.height = 16;
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, H1, H2];
+                    Box::into_raw(Box::new(rec))
+                });
+                let cid = crate::ids::ClassId::new(0);
+                let mut cls = crate::world::UnitClass::new();
+                cls.fields.mDomains = 1;
+                cls.fields.mUnitType = 0x2f6;
+                w.unit_classes_mut().insert(cid, cls);
+                let mut u = Box::new(crate::world::Unit::new(true));
+                u.unit.mUnitClass = Some(cid);
+                w.units_mut().insert(u, true).1
+            });
+            (cell, unit)
+        };
+        let (first_cell, first_air) = setup(77, EePoint { x: 3, y: 9 }, EePoint { x: 14, y: 15 });
+        let (second_cell, second_air) = setup(901, EePoint { x: 41, y: 42 }, EePoint { x: 88, y: 89 });
+        let first: &dyn crate::world::game_hooks::GameWorld = first_cell.as_ref();
+        let second: &dyn crate::world::game_hooks::GameWorld = second_cell.as_ref();
+        let second_seed_before = second.inspect(|w| w.shared.random.seed());
+
+        // Observer on first draw deletes H1 in `first`; `ContinentSample` already snapshotted its tiles.
+        let first_rng = first.inspect(|w| w.shared.random.clone());
+        let draws = Arc::new(AtomicUsize::new(0));
+        let trace_cell = first_cell.clone();
+        let trace_draws = draws.clone();
+        first_rng.set_trace(Some(Arc::new(move |_, _| {
+            if trace_draws.fetch_add(1, Ordering::Relaxed) == 0 {
+                let owner: &dyn crate::world::game_hooks::GameWorld = trace_cell.as_ref();
+                owner.update(|w| assert!(w.areas_mut().free_by_handle(H1)));
+            }
+        })));
+        let picked_first = continent_point_in(first, H1);
+        assert_eq!((picked_first.mX, picked_first.mY), (3, 9));
+        let draw_count = draws.load(Ordering::Relaxed);
+        assert!(draw_count > 0);
+        let gone = continent_point_in(first, H1);
+        first_rng.set_trace(None);
+        assert_eq!((gone.mX, gone.mY), (0, 0));
+        assert_eq!(draws.load(Ordering::Relaxed), draw_count);
+
+        // `second` uses the exact same continent handle H1 and keeps its own tiles and RNG state.
+        assert_eq!(second.inspect(|w| w.shared.random.seed()), second_seed_before);
+        let picked_second = continent_point_in(second, H1);
+        assert_eq!((picked_second.mX, picked_second.mY), (41, 42));
+
+        // Restore H1 in `first` and verify exact random draw order against a reference stream.
+        first.update(|w| {
+            w.shared.random.set_seed(77);
+            w.areas_mut().insert_continent_for_test(H1, make_continent(1, EePoint { x: 5, y: 6 }));
+        });
+        let ref_rng = ee_base::random::RandomStream::default();
+        ref_rng.set_seed(77);
+        let candidates = [H2, H1];
+        let k = ee_base::random::float_to_long(ref_rng.generate() * 2.0).min(1) as usize;
+        let expected_set = first.inspect(|w| tile_set(w, candidates[k])).unwrap();
+        let expected_pt = expected_set.random_point(&mut || ref_rng.generate());
+        assert_eq!(explore_continent_point_in(first, first_air), Some((expected_pt.x, expected_pt.y)));
+        assert_eq!(first.inspect(|w| w.shared.random.seed()), ref_rng.seed());
+
+        // Observer on draw #0 (the continent choice draw) mutates both continents BEFORE the tile snapshot.
+        let choice_draws = Arc::new(AtomicUsize::new(0));
+        let trace_cell = first_cell.clone();
+        let observed = choice_draws.clone();
+        first_rng.set_trace(Some(Arc::new(move |_, _| {
+            if observed.fetch_add(1, Ordering::Relaxed) == 0 {
+                let owner: &dyn crate::world::game_hooks::GameWorld = trace_cell.as_ref();
+                owner.update(|w| {
+                    for h in [H1, H2] {
+                        w.areas_mut().continent_mut(h).unwrap().base.tiles.set.create(&[EePoint { x: 71, y: 72 }]);
+                    }
+                });
+            }
+        })));
+        assert_eq!(explore_continent_point_in(first, first_air), Some((71, 72)));
+        first_rng.set_trace(None);
+        let second_explore = explore_continent_point_in(second, second_air);
+        assert!(matches!(second_explore, Some((41, 42) | (88, 89))));
     }
 }

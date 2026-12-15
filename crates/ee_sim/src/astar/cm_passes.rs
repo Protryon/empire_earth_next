@@ -192,11 +192,20 @@ struct Cm(NonNull<EeAStarCmRecord>);
 
 /// Publish a restored town or herd under a fresh serial before its owner
 /// adds it to the player list. No area borrow spans table insertion.
+pub fn register_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    let serial = cm.new_serial();
+    session.update(|world| objects::restore_serial(world, handle, Some(serial))).expect("live town or herd");
+    cm.rec_mut().tables_mut().add_area(serial, handle);
+}
+
 #[cfg(not(test))]
 pub(crate) fn register_player_area(handle: u64) {
     let mut cm = Cm::registered().expect("live continent manager");
     let serial = cm.new_serial();
-    objects::with_area(handle, |area, _| area.serial = serial).expect("live town or herd");
+    crate::astar::world_view::write_world(|world| objects::restore_serial(world, handle, Some(serial)))
+        .expect("live town or herd");
     cm.rec_mut().tables_mut().add_area(serial, handle);
 }
 
@@ -1284,16 +1293,21 @@ impl EeAStarCmRecord {
     }
 
     /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
-    pub fn add_sector_tiles(&mut self, tiles: &[EeHullPoint]) {
+    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[EeHullPoint]) {
         let mut list = tiles.to_vec();
         list.sort_by(crate::astar::cm::point_cmp);
         list.dedup();
         for &t in list.iter().rev() {
             let s = self.sector_at(t.x, t.y);
-            if let Some(id) = objects::with_sector(s, |sec| sec.id) {
+            if let Some(id) = areas.sector(s).map(|sec| sec.id) {
                 self.tables_mut().add_sector_tile(id, t);
             }
         }
+    }
+
+    /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
+    pub fn add_sector_tiles(&mut self, tiles: &[EeHullPoint]) {
+        crate::astar::world_view::read_world(|world| self.add_sector_tiles_in(world.areas(), tiles));
     }
 }
 
@@ -1409,8 +1423,11 @@ pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> boo
     } else {
         for &id in tiles.keys() {
             let s = cm.at(EeAStarCmTable::PathSectors, id as usize);
-            session.update(|w| cm.rec_mut().remove_sub_sectors(w.areas_mut(), s));
-            cm_queries::remove_sector_tiles_of(cm.rec_mut(), s);
+            session.update(|w| {
+                let areas = w.areas_mut();
+                cm.rec_mut().remove_sub_sectors(areas, s);
+                cm_queries::remove_sector_tiles_in(areas, cm.rec_mut(), s);
+            });
             let b = sector_rect(p.session, s);
             for (px, py) in [(b.left, b.top), (b.right, b.bottom)] {
                 left = left.min(px);
@@ -1710,6 +1727,12 @@ mod tests {
 }
 
 /// Remove a town or herd from the continent manager before erasing its list entry.
+pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.inspect(|world| cm.rec_mut().remove_object_area_in(world, handle));
+}
+
 #[cfg(not(test))]
 pub(crate) fn unregister_player_area(handle: u64) {
     let mut cm = Cm::registered().expect("live continent manager");

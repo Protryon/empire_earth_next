@@ -71,6 +71,11 @@ pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePo
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    /// Read the current search state before probing rings or continents.
+    fn search_state(&mut self, goal: u64) -> Explore {
+        get(goal)
+    }
+
     /// Publish the new search state and reset path attempts before the next action.
     fn finish_search(&mut self, goal: u64, state: Explore) {
         put(goal, state);
@@ -89,14 +94,14 @@ pub trait ExploreHost: GoalHost {
     /// the unit's `GetLineOfSight()`
     fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
     /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
-    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)>;
+    fn ring_tiles(&mut self, center: (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)>;
     /// whether the ring search passes the tile over: no tile or an edge tile, visible to the unit's player, or an
     /// air unit (that cannot move on space terrain 12 on a space map)
-    fn tile_screen(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn tile_screen(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// the unit's active group has taken the tile's centre (`IsCellTaken`; false without a group)
-    fn cell_taken(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn cell_taken(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// `EECanStandOn(tile, unit)`
-    fn can_stand(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// the path request from `from` to `to` with the unit's terrain flags ends in the tile's path sub sector (or one
     /// whose links to it are blocked)
     fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
@@ -179,16 +184,16 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
         }
         let mut ring = e.radius.wrapping_sub(5).wrapping_add(sight);
         while !found && ring < e.radius.wrapping_add(sight) {
-            let tiles = host.ring_tiles(cx, cy, ring as i32, &random);
+            let tiles = host.ring_tiles((cx, cy), ring as i32, &random);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
-                if host.tile_screen(unit, tx, ty) {
+                if host.tile_screen(unit, (tx, ty)) {
                     continue;
                 }
-                if e.bad.contains(point(tx, ty)) || host.cell_taken(unit, tx, ty) {
+                if e.bad.contains(point(tx, ty)) || host.cell_taken(unit, (tx, ty)) {
                     continue;
                 }
-                if !host.can_stand(unit, tx, ty) {
+                if !host.can_stand(unit, (tx, ty)) {
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
@@ -236,7 +241,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
     if host.unit_command(unit) != ACTION_FIND_UNEXPLORED_AREA {
         return;
     }
-    let mut e = get(goal);
+    let mut e = host.search_state(goal);
     if !e.no_unexplored && host.unit_family(unit) == FAMILY_SHIP {
         let owns = host.owns_lighthouse(unit);
         e.no_unexplored = owns;
@@ -598,19 +603,19 @@ mod tests {
         fn line_of_sight(&mut self, _u: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
             (self.sight, Default::default())
         }
-        fn ring_tiles(&mut self, x: i32, y: i32, ring: i32, _: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
+        fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, _: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
             self.log.push(format!("ring {ring}"));
             // the ring's tiles (no shuffle): the top row, from the left
             (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
         }
-        fn tile_screen(&mut self, _u: u64, x: i32, y: i32) -> bool {
-            self.screened.contains(&(x, y))
+        fn tile_screen(&mut self, _u: u64, tile: (i32, i32)) -> bool {
+            self.screened.contains(&tile)
         }
-        fn cell_taken(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
+        fn cell_taken(&mut self, _u: u64, _tile: (i32, i32)) -> bool {
             false
         }
-        fn can_stand(&mut self, _u: u64, x: i32, y: i32) -> bool {
-            !self.no_stand.contains(&(x, y))
+        fn can_stand(&mut self, _u: u64, tile: (i32, i32)) -> bool {
+            !self.no_stand.contains(&tile)
         }
         fn path_reachable(&mut self, _u: u64, _f: (i32, i32), t: (i32, i32)) -> bool {
             !self.unreachable.contains(&t)

@@ -15,10 +15,20 @@ use crate::units::{
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+    goal_view_in(None, op, a, b, io)
+}
+
+pub(crate) fn goal_view_in(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    op: GoalOp,
+    a: u64,
+    b: u64,
+    io: &mut EeUnitsGoalIo,
+) -> Option<i64> {
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world; the handles are
     // the live objects the C++ dereferenced as such
     {
-        if let Some(v) = crate::units::goal_fwd_view::goal_fwd(op, a, b, io) {
+        if let Some(v) = crate::units::goal_fwd_view::goal_fwd(owner, op, a, b, io) {
             return Some(v);
         }
         match op {
