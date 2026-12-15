@@ -394,6 +394,12 @@ impl AreaTable {
         }
     }
 
+    /// Resolve a path area only inside the current edit of its owning table.
+    pub(super) fn path_record_mut(&mut self, handle: u64) -> Option<&mut EeAStarPathAreaRecord> {
+        let id = self.id_of(handle)?;
+        self.path_area_mut(id).map(|a| &mut a.rec)
+    }
+
     pub(crate) fn continent_mut(&mut self, handle: u64) -> Option<&mut EeAStarContinentObj> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {
