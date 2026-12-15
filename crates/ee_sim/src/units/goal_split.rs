@@ -594,7 +594,7 @@ impl GoalSplitHost for FfiSplit<'_> {
         (self.0.op)(request)
     }
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        crate::units::goal_obj::with_world_read(|token| {
+        crate::world::RecordRead::scope(|token| {
             let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
             match what {
                 UnitRead::ActiveGroup => u.active_group_handle() as i64,

@@ -84,7 +84,7 @@ impl Repair {
         RecordEdit::Unit(edit).commit(self.unit);
     }
     fn command(&self) -> u32 {
-        goal_obj::with_world_read(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
+        crate::world::RecordRead::scope(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
     }
 
     fn patrol(&self, result: i32) -> i32 {

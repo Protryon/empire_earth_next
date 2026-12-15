@@ -30,7 +30,7 @@ mod ag_host {
 }
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::unit_geom::position;
-use crate::world::{UnitView, WorldRead, WorldView};
+use crate::world::{RecordRead, UnitView, WorldView};
 
 /// Values recorded around movement and planning, including the single
 /// random draw at the end of each capture.
@@ -182,7 +182,7 @@ fn roster(world: &crate::World, index: usize) -> Option<Roster> {
 pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn ActiveGroups) {
     let Some((resources, newest)) = groups.inspect(|world, _| targets(world)) else { return };
     let n = newest.len();
-    crate::units::goal_obj::with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         for p in 1..n {
             let Some(Roster { player, mobile, buildings }) = groups.inspect(|world, _| roster(world, p)) else {
                 continue;
@@ -300,7 +300,7 @@ pub fn sweep(groups: &impl crate::units::group_obj::GroupHost, h: &mut dyn Activ
 }
 
 /// Unit `u`'s view.
-fn view<'t>(t: &'t WorldRead, u: u64) -> Option<UnitView<'t>> {
+fn view<'t>(t: &'t RecordRead, u: u64) -> Option<UnitView<'t>> {
     // SAFETY: a live unit the sweep handed out
     crate::units::rec::unit_view(t, u)
 }
@@ -361,7 +361,7 @@ fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g
 /// Finish the record with each unit's goals, command, formation place and group, then one draw.
 #[allow(clippy::unnecessary_cast)]
 fn record_call(h: &mut dyn GroupCapture, r: &mut capture_record::Record, g: u64, units: &[u64]) {
-    crate::units::goal_obj::with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         for &u in units {
             let Some(v) = view(t, u) else { continue };
             r.u32(v.id());

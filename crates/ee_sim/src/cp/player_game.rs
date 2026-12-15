@@ -28,23 +28,20 @@ use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
-use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::view::{ClassView, PlayerView, RecordRead, UnitView, WorldView};
 
 use super::player_world as pw;
-fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::cp::cp_world_read(f)
-}
 
 fn with_player_view<R>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    world_read(|t| crate::cp::cp_player_view(t, player).map(f))
+    RecordRead::scope(|t| crate::cp::cp_player_view(t, player).map(f))
 }
 
 fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
-    world_read(|t| crate::cp::cp_class_view(t, class).map(f))
+    RecordRead::scope(|t| crate::cp::cp_class_view(t, class).map(f))
 }
 
 fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> {
-    world_read(|t| crate::units::rec::node_view(t, node).map(f))
+    RecordRead::scope(|t| crate::units::rec::node_view(t, node).map(f))
 }
 
 fn ptr_mut<T>(h: u64) -> *mut T {

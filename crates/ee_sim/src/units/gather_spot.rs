@@ -273,7 +273,7 @@ mod game {
 
     /// The goal host's `ACCESSIBLE`.
     pub fn game_accessible(unit: u64, resource: u64) -> bool {
-        let (category, terrain) = crate::units::goal_obj::with_world_read(|t| {
+        let (category, terrain) = crate::world::RecordRead::scope(|t| {
             let category = crate::units::rec::unit_view(t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
             let terrain =
                 crate::units::rec::unit_view(t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));

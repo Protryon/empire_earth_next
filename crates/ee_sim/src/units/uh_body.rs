@@ -653,7 +653,7 @@ pub(crate) mod game {
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
             // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
-            let class = crate::units::uu_host::read(|t| {
+            let class = crate::world::RecordRead::scope(|t| {
                 let c = crate::units::rec::unit_view(t, transport)?.class()?;
                 let kinds = crate::units::kinds::class_kinds_of(c.category() as u32);
                 (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.handle())

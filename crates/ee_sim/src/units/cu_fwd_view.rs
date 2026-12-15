@@ -154,7 +154,7 @@ fn with_player_objects<R>(
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
 pub(crate) fn attack_frame_set(unit: u64) -> i32 {
-    crate::units::host_fwd::with_world_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
         let Some(class) = u.class() else { return 0 };
         let Some(stats) = u.stats() else { return 0 };

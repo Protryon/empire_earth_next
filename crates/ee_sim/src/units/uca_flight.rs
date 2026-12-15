@@ -100,7 +100,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         ucn_noted::ee_units_ucn_approach_carrier(class, unit, steep);
     }
     fn traffic(&mut self, unit: u64) -> Option<AtcId> {
-        rec::with_read(|t| uc_view::air_traffic(&rec::unit_view(t, unit)?))
+        crate::world::RecordRead::scope(|t| uc_view::air_traffic(&rec::unit_view(t, unit)?))
     }
     fn remove_plane(&mut self, control: Option<AtcId>, unit: u64) {
         if let Some(id) = control {
@@ -128,7 +128,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         control.map_or(0, |id| atc::host_find_nearest_airport(id, p(unit)) as u64)
     }
     fn home(&mut self, unit: u64) -> u64 {
-        rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
+        crate::world::RecordRead::scope(|t| rec::unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
     }
     fn home_facing(&mut self, unit: u64) -> u32 {
         let base = self.home(unit);

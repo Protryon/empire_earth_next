@@ -14,7 +14,7 @@ pub(super) struct Game;
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
 fn position(unit: u64) -> [f32; 3] {
-    crate::units::uu_host::read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let Some(u) = crate::units::rec::unit_view(t, unit) else { return [0.0; 3] };
         if u.is_complex() {
             return u.location();
