@@ -120,16 +120,7 @@ pub struct GameHooks {
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The owner of this session's simulation and independent resources.
     pub world: &'static dyn GameWorld,
-    /// `&gWorld` (0 if none).
-    pub world_address: u64,
-    /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object.
-    pub world_rts_fields: fn(u64) -> *const crate::records::EeRtsWorldFields,
-    /// `EEWorld`'s record (`EeWorldFields`) of a world object.
-    pub world_fields: fn(u64) -> *mut crate::records::EeWorldFields,
-    /// `&world->mGameOptions` (an `EEGameOptions*`) of a world object.
-    pub world_game_options: fn(u64) -> u64,
-    /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
-    pub world_lobby_options: fn(u64) -> u64,
+    pub records: super::view::WorldRecords,
     /// Game operations used by tech walks.
     pub tech_host: &'static dyn crate::tech::nodes::TechGame,
     /// `gPhysics` pointer (0 before physics exists).
@@ -142,8 +133,8 @@ pub struct GameHooks {
     pub effect_detail: fn() -> u32,
 }
 
-// The registration stores only immutable dispatch and whether capture is enabled.
-// Neither game state nor a handle into a particular recording belongs here.
+// This registration still exposes the active game and is tracked as a
+// global service until its callers take the session explicitly.
 static HOOKS: OnceLock<(GameHooks, bool)> = OnceLock::new();
 
 pub(super) fn hooks() -> Option<&'static GameHooks> {
@@ -349,7 +340,7 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     let (registered, _) = HOOKS.get_or_init(|| {
         let mut enabled = false;
         hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = hooks.world_address;
+            world.published_rts = Some(hooks.records);
             session = Some(Arc::clone(&world.ai_session));
             enabled = world.recording.active();
         });
@@ -367,31 +358,6 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
     hooks().is_some()
-}
-
-/// `&gWorld` (0 if unregistered).
-pub fn world_address() -> u64 {
-    hooks().map_or(0, |h| h.world_address)
-}
-
-/// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).
-pub fn world_rts_fields(world: u64) -> *const crate::records::EeRtsWorldFields {
-    hooks().map_or(std::ptr::null(), |h| (h.world_rts_fields)(world))
-}
-
-/// `EEWorld`'s record (`EeWorldFields`) of a world object (null if unregistered).
-pub fn world_fields(world: u64) -> *mut crate::records::EeWorldFields {
-    hooks().map_or(std::ptr::null_mut(), |h| (h.world_fields)(world))
-}
-
-/// `&world->mGameOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
-pub fn world_game_options(world: u64) -> u64 {
-    hooks().map_or(0, |h| (h.world_game_options)(world))
-}
-
-/// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
-pub fn world_lobby_options(world: u64) -> u64 {
-    hooks().map_or(0, |h| (h.world_lobby_options)(world))
 }
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
