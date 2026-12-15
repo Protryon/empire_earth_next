@@ -68,6 +68,15 @@ const GATE_STEP: f32 = 0.2;
 /// `mTileX` of a unit off the map
 const OFF_MAP: i32 = -10000;
 
+/// Preserve the distinction between an absent mine and a stale mine link
+/// (present, but resolved to the zero handle).
+#[derive(Default)]
+pub(super) struct MiningTick {
+    pub time: i32,
+    pub elapsed: i32,
+    pub mine: Option<u64>,
+}
+
 /// Typed unit work performed at each point of the sequence. The operation numbers in
 /// the live implementation are the USST trace format, never dispatch selectors.
 pub(super) trait UpdateSteps {
@@ -100,12 +109,9 @@ pub(super) trait UpdateSteps {
     fn gather_time_2(&self) -> i32;
     fn gather_time_6(&self) -> i32;
     fn work_time_factor(&self) -> f32;
-    fn work_timer(&self) -> i32;
-    fn mine(&self) -> bool;
+    fn mining_tick(&self) -> MiningTick;
     fn mine_resource_type(&self) -> i32;
-    fn first_part(&self) -> bool;
-    fn has_next_part(&self) -> bool;
-    fn open_fraction(&self) -> f32;
+    fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
     fn clear_conversion_start(&mut self);
     fn set_work_timer(&mut self, time: i32);
@@ -144,7 +150,7 @@ pub(super) trait UpdateSteps {
     fn resource_unit(&mut self);
     fn next_flight_state(&mut self) -> u32;
     fn update_armed(&mut self);
-    fn deplete_mine(&mut self);
+    fn deplete_mine(&mut self, mine: u64);
     fn add_resource(&mut self, resource: i32, amount: i32);
     fn set_open_fraction(&mut self, fraction: f32);
 }
@@ -597,8 +603,7 @@ fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
 /// its last linked carrier and part; then the building's update.
 fn gate(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     let command = u.command();
-    if u.host.first_part() && u.host.has_next_part() && (command == ACTION_OPENING || command == ACTION_CLOSING) {
-        let mut open = u.host.open_fraction();
+    if let Some(mut open) = u.host.gate_opening().filter(|_| matches!(command, ACTION_OPENING | ACTION_CLOSING)) {
         if command == ACTION_OPENING {
             open += GATE_STEP;
             if GATE_OPEN < open {
@@ -623,9 +628,7 @@ fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     if u.command() != ACTION_GATHER_RESOURCE {
         return;
     }
-    let time = u.host.work_timer();
-    let mine = u.host.mine();
-    let mut elapsed = u.host.tick_ms();
+    let MiningTick { time, mut elapsed, mine } = u.host.mining_tick();
     if time > 0 {
         if elapsed == 0 {
             elapsed = 1;
@@ -636,10 +639,12 @@ fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
         }
         u.host.set_work_timer(remaining);
     }
-    if time != 0 || !mine {
+    if time != 0 {
         return;
     }
-    u.host.deplete_mine();
+    let Some(mine) = mine else { return };
+    u.host.deplete_mine(mine);
+    // Depletion can replace or remove the mine. Resolve its resource again.
     let resource = u.host.mine_resource_type();
     u.host.add_resource(resource, 1);
     let gather = u.gather_time_2();
@@ -889,25 +894,15 @@ mod tests {
         fn work_time_factor(&self) -> f32 {
             self.work_time_factor
         }
-        fn work_timer(&self) -> i32 {
-            self.work_timer
-        }
-        fn mine(&self) -> bool {
-            self.mine
+        fn mining_tick(&self) -> MiningTick {
+            MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }
         }
         fn mine_resource_type(&self) -> i32 {
             self.mine_resource_type
         }
-        fn first_part(&self) -> bool {
-            self.first_part
+        fn gate_opening(&self) -> Option<f32> {
+            (self.first_part && self.has_next_part).then_some(self.open_fraction)
         }
-        fn has_next_part(&self) -> bool {
-            self.has_next_part
-        }
-        fn open_fraction(&self) -> f32 {
-            self.open_fraction
-        }
-
         fn combat_timers(&mut self) {
             self.log.push((TRACE_RELOAD_TIMER, 0, 0));
             self.log.push((TRACE_TARGET_SEARCH_TIMER, 0, 0));
@@ -1050,7 +1045,8 @@ mod tests {
         fn update_armed(&mut self) {
             self.log.push((TRACE_UPDATE_ARMED, 0, 0));
         }
-        fn deplete_mine(&mut self) {
+        fn deplete_mine(&mut self, mine: u64) {
+            assert_eq!(mine, 101);
             self.log.push((TRACE_DEPLETE_MINE, 0, 0));
         }
         fn add_resource(&mut self, resource: i32, amount: i32) {
