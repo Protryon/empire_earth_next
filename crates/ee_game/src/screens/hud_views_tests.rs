@@ -415,6 +415,12 @@ fn hud_reads_over_the_views() {
     assert_eq!(units[1], EeScreensHotKeyUnit { unit_id: 88, ..Default::default() });
     assert_eq!(hot_key_units(false, [0.0; 2], &mut keep)[0].distance, 0);
 
+    // A stale next link ends the walk. The removed record must
+    // not leave an extra handle in the companion list.
+    assert!(ee_sim::world::game_hooks::with_world_mut(|w| w.units_mut().remove(dead_id).is_some()));
+    assert_eq!(hot_key_units(true, [1.0, 2.0], &mut keep), vec![u]);
+    assert_eq!(keep, vec![citizen_h]);
+
     // the sends' reads: the current player's index, a unit's id
     assert_eq!((current_player_index(), unit_id(c), unit_id(0)), (1, 77, 0));
 
@@ -431,7 +437,6 @@ fn hud_reads_over_the_views() {
         w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);
-        w.units_mut().remove(dead_id);
     });
     // Nested callbacks may have removed the picked object while the action
     // remains live. The old ID must not be converted into a replacement handle.
