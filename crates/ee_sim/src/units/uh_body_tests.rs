@@ -640,7 +640,8 @@ fn load_goal_reads_the_tile_before_checking_validity() {
 #[test]
 fn research_uses_the_registered_nodes_own_class() {
     let mut world = crate::World::new();
-    assert!(ResearchProperties::read(&world, 0, 1).is_none());
+    use crate::units::player::PlayerQuery;
+    assert!(ResearchOptions(1).read(&world, 0).is_none());
     let node = world.tech_mut().new_node(false);
     assert!(!ResearchProperties::from_node(&world, node).hero);
     let data = world.tech_mut().new_data();

@@ -33,15 +33,21 @@ pub struct ResearchProperties {
     pub makes_unit: bool,
 }
 
-impl ResearchProperties {
-    pub(super) fn read(world: &crate::World, player: u64, technology: i32) -> Option<Self> {
+/// Read the technology and its production flags against the same player and class table.
+pub(super) struct ResearchOptions(pub i32);
+
+impl super::player::PlayerQuery for ResearchOptions {
+    type Output = Option<ResearchProperties>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if player == 0 {
             return None;
         }
-        let tree = world.player(world.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, technology)?;
-        Some(Self::from_node(world, node))
+        let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
+        Some(ResearchProperties::from_node(world, node))
     }
+}
+
+impl ResearchProperties {
     fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
         // A registered node still counts as found before its data is attached.
         let Some(data) = world.tech().node_data(node) else { return Self::default() };
