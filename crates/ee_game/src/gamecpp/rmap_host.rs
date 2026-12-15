@@ -38,6 +38,16 @@ pub(crate) fn create_random_map(
 }
 
 impl MapGame for RmapWorld {
+    fn start_profile(&self, label: &'static str) -> Box<dyn FnOnce()> {
+        let start = ee_base::time::ee_time_get();
+        Box::new(move || {
+            let elapsed = ee_base::time::ee_time_get().wrapping_sub(start) as f32 * 0.001;
+            ee_base::error::debug_out_str(&format!("{label} completed in {:6.2} s\n", elapsed as f64));
+        })
+    }
+    fn debug_out(&self, line: &str) {
+        ee_base::error::debug_out_str(line);
+    }
     fn is_edge_tile(&self, tile: [i32; 2]) -> bool {
         let [x, y] = tile;
         let r = super::map::rts(self.map);

@@ -40,7 +40,7 @@ class CensusTests(unittest.TestCase):
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
             if site['scope'] == 'production':
-                self.assertNotIn(site['category'], ('once', 'environment', 'registration'), site)
+                self.assertNotIn(site['category'], ('once', 'environment', 'registration', 'shutdown'), site)
             if site['category'] == 'service' and site['scope'] == 'production':
                 self.assertEqual((site['path'], site['name']), (SRC + 'world/game_hooks.rs', 'HOOKS'), site)
             if site['category'] in ('mutable', 'ambiguous'):
@@ -51,11 +51,14 @@ class CensusTests(unittest.TestCase):
     def test_process_input_calls_exclude_comments_and_test_helpers(self):
         sites = rows('''
             fn read() { std::env::var_os("A"); game_hooks::is_installed(); }
+            fn poll() { ee_base::time::ee_time_get(); std::time::Instant::now(); ee_util_shutdown_in_progress(); }
             // std::env::vars()
             #[cfg(test)]
             fn helper() { std::env::var("B"); }
         ''')
         counts = sim['summarize'](sites)
+        self.assertEqual(counts['production']['shutdown'], 1)
+        self.assertEqual(counts['production']['wall_clock'], 2)
         self.assertEqual(counts['production']['environment'], 1)
         self.assertEqual(counts['production']['registration'], 1)
         self.assertEqual(counts['test']['environment'], 1)

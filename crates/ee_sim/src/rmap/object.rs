@@ -289,6 +289,11 @@ impl RandomMap {
 
 /// Game operations for one generation attempt. No process-wide registration.
 pub trait MapGame {
+    /// Only the game observes elapsed time. An offline generator has no timer.
+    fn start_profile(&self, _label: &'static str) -> Box<dyn FnOnce()> {
+        Box::new(|| {})
+    }
+    fn debug_out(&self, _line: &str) {}
     fn is_edge_tile(&self, tile: [i32; 2]) -> bool;
     fn paint_terrain(&self, tile: [i32; 2], texture: i32);
     fn set_cliff_texture(&self, texture: i32);
@@ -795,7 +800,7 @@ impl RandomMap {
                 }
             }
         }
-        debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
+        world.game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
     }
 
     /// `CreateTeams`: each player not yet placed starts a team with the later players it is not at war with.
@@ -1003,7 +1008,7 @@ impl RandomMap {
         if !self.players_connected(world) {
             return false;
         }
-        let start = ee_base::time::ee_time_get();
+        let finish = world.game.start_profile("EERandomMap::PaintTiles Processing");
         self.pass(world, |g, host| g.paint_tiles(host));
         if self.aoi {
             // "Age of AI": the biomes over the painted land, before the resources paint their own ground
@@ -1011,8 +1016,7 @@ impl RandomMap {
             let opts = self.aoi_opts;
             self.pass(world, |g, host| g.aoi_biomes(host, &biome_tex, opts));
         }
-        let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
-        debug_out(&format!("EERandomMap::PaintTiles Processing completed in {:6.2} s\n", elapsed as f64));
+        finish();
         world.game.update_cliffs();
         self.pass(world, |g, host| g.mark_features(host));
         self.run_step(Step::Resources);
@@ -1027,7 +1031,7 @@ impl RandomMap {
     /// The instance `CreateRandomMap`: sets up and generates the map, and answers the player's start point (the
     /// centre for 0).
     pub fn create(&mut self, world: World, player: u32, script: &[u8], seed: u32) -> [f32; 3] {
-        let start = ee_base::time::ee_time_get();
+        let finish = world.game.start_profile("EERandomMap::CreateRandomMap processing");
         self.set_up(world, script, seed);
         let complete = self.generate(world);
         let position = (player > 0).then(|| {
@@ -1039,14 +1043,9 @@ impl RandomMap {
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
-        let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
-        debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
+        finish();
         location
     }
-}
-
-fn debug_out(line: &str) {
-    ee_base::error::debug_out_str(line);
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1163,7 +1162,7 @@ pub fn create_random_map(world: World, player: u32, script: &[u8], mut seed: u32
             break;
         }
     }
-    debug_out(&format!("!Playable random map created after {attempts} attempts.\n"));
+    world.game.debug_out(&format!("!Playable random map created after {attempts} attempts.\n"));
     location
 }
 

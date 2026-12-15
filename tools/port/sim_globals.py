@@ -4,8 +4,8 @@
 summaries and evidence. --ratchet REV rejects growth in production mutable, service,
 ambiguous or one-time storage against a Git tree, using today's classifier for both trees.
 
-The additional environment and registration columns count explicit Rust
-environment lookups and game_hooks::is_installed calls. They are input sites,
+The input columns count explicit Rust environment and game registration probes,
+process shutdown checks and wall-clock reads. They are input sites,
 separate from static declarations. Aliases and macro expansions can evade
 these patterns. Each category is compared separately.
 
@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CRATE = 'crates/ee_sim'
 INPUTS = {
     'environment': re.compile(r'\benv\s*::\s*(?:var|vars)(?:_os)?\s*\('),
+    'shutdown': re.compile(r'\bee_util_shutdown_in_progress\s*\('),
+    'wall_clock': re.compile(r'\b(?:ee_time_get|(?:Instant|SystemTime)\s*::\s*now)\s*\('),
     'registration': re.compile(r'\bgame_hooks\s*::\s*is_installed\s*\('),
 }
 KINDS = ('mutable', 'ambiguous', 'service', 'once', 'immutable', *INPUTS)
