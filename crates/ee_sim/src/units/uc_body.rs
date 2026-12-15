@@ -26,10 +26,47 @@ pub struct UnitTick {
     alive: bool,
     disabled: bool,
     standing_foundation: bool,
-    production: i32,
+}
+
+impl super::step::UnitStep<'_> {
+    fn remember_frame(self, class: u64) -> Option<(u32, bool)> {
+        let tick = UnitTick::read_and_remember(self.world.units_mut().get_mut(self.key?)?);
+        Some((tick.frame, tick.physics(self.world, class)))
+    }
+}
+
+/// Inputs resolved before production can run callbacks and replace the unit.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ProductionTick {
+    Disabled,
+    Idle,
+    Advance { time: i32, tick: i32, instant: bool },
+}
+
+impl ProductionTick {
+    fn read(world: &crate::World, u: &crate::world::Unit) -> Self {
+        if u.unit.mHitPoints <= 0 {
+            return Self::Idle;
+        }
+        if u.complex.mIsDisabled {
+            return Self::Disabled;
+        }
+        let time = u.complex.mProductionTime;
+        let view = crate::world::WorldView::from_world(world);
+        if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
+            return Self::Idle;
+        }
+        let tick = view.map_or(0, |w| w.tick_ms() as i32);
+        let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
+        Self::Advance { time, tick, instant }
+    }
 }
 
 impl UnitTick {
+    fn physics(self, world: &crate::World, class: u64) -> bool {
+        self.on_map && world.unit_classes().by_handle(class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
+    }
+
     pub(super) fn read(u: &crate::world::Unit) -> Self {
         let cx = &u.complex;
         let complex = crate::units::kinds::EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize]
@@ -41,7 +78,6 @@ impl UnitTick {
             alive: u.unit.mHitPoints > 0,
             disabled: cx.mIsDisabled,
             standing_foundation: complex && cx.mIsFoundation && cx.mCurrentPhysicsAction != 2,
-            production: cx.mProductionTime,
         }
     }
     pub(super) fn read_and_remember(u: &mut crate::world::Unit) -> Self {
@@ -50,19 +86,15 @@ impl UnitTick {
         start
     }
 
-    /// Animals and priests save health immediately after reading the frame.
-    /// Hosts without a unit arena still get the two individual statements.
-    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (u32, Option<Self>) {
-        let out = h.remember_tick(unit);
-        let frame = out.map_or_else(
-            || {
-                let frame = h.animation_frame(unit);
-                h.edit_unit(unit, UnitEdit::RememberHitPoints);
-                frame
-            },
-            |t| t.frame,
-        );
-        (frame, out)
+    /// Animals and priests sample the frame before recording health. The
+    /// physics test uses the dispatch class even when it differs from the unit's.
+    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> (u32, bool) {
+        if let Some(start) = h.remember_tick(class, unit) {
+            return start;
+        }
+        let frame = h.animation_frame(unit);
+        h.edit_unit(unit, UnitEdit::RememberHitPoints);
+        (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
     }
 
     pub(super) fn skip_armed(self) -> bool {
@@ -580,11 +612,22 @@ pub trait UcHost {
         self.edit_unit(unit, UnitEdit::ModelFrame(frame));
     }
     /// Arena-backed hosts return the initial fields under a single borrow.
-    fn tick_snapshot(&mut self, _unit: u64) -> Option<UnitTick> {
+    fn armed_tick(&mut self, _class: u64, _unit: u64) -> Option<(UnitTick, bool)> {
         None
     }
-    /// Also save the current health before releasing the same unit borrow.
-    fn remember_tick(&mut self, _unit: u64) -> Option<UnitTick> {
+    fn production_tick(&mut self, unit: u64) -> ProductionTick {
+        if self.building_disabled(unit) && self.living(unit) {
+            return ProductionTick::Disabled;
+        }
+        let time = self.production_time(unit);
+        if time > 0 && self.living(unit) && !self.cinematic() {
+            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
+        } else {
+            ProductionTick::Idle
+        }
+    }
+    /// Save health and return the frame and physics eligibility in one turn.
+    fn remember_tick(&mut self, _class: u64, _unit: u64) -> Option<(u32, bool)> {
         None
     }
 
@@ -1560,33 +1603,14 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = if let Some(start) = h.tick_snapshot(unit) {
-        if start.disabled && start.alive {
-            return;
-        }
-        if start.alive {
-            start.production
-        } else {
-            0
-        }
-    } else {
-        if h.building_disabled(unit) && h.living(unit) {
-            return;
-        }
-        let time = h.production_time(unit);
-        if time > 0 && h.living(unit) {
-            time
-        } else {
-            0
-        }
-    };
-    if production > 0 && !h.cinematic() {
-        let mut step = h.tick_ms();
-        if step == 0 {
-            step = 1;
-        }
-        let mut left = production.wrapping_sub(step);
-        if h.instant_build(unit) && left >= 0 {
+    let production = h.production_tick(unit);
+    if production == ProductionTick::Disabled {
+        return;
+    }
+    if let ProductionTick::Advance { time, tick, instant } = production {
+        let step = if tick == 0 { 1 } else { tick };
+        let mut left = time.wrapping_sub(step);
+        if instant && left >= 0 {
             left = -1;
         }
         if left <= 0 {
@@ -1618,8 +1642,8 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let (frame, start) = UnitTick::remember(h, unit);
-    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+    let (frame, physics) = UnitTick::remember(h, class, unit);
+    if physics {
         h.step_physics(class, unit);
     }
     h.advance_effects(class, unit);
@@ -1719,11 +1743,22 @@ pub(crate) mod game {
                 .map(|point| point.offset())
                 .unwrap_or_default()
         }
-        fn tick_snapshot(&mut self, unit: u64) -> Option<UnitTick> {
-            crate::units::rec::with_unit(unit, UnitTick::read)
+        fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| {
+                    let t = UnitTick::read(world.units().get_by_handle(handle)?);
+                    Some((t, t.physics(world, class)))
+                })
+                .flatten()
         }
-        fn remember_tick(&mut self, unit: u64) -> Option<UnitTick> {
-            crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
+        fn production_tick(&mut self, unit: u64) -> ProductionTick {
+            crate::units::player_units::UnitQuery::Unit(unit)
+                .read(|world, handle| world.units().get_by_handle(handle).map(|u| ProductionTick::read(world, u)))
+                .flatten()
+                .unwrap_or(ProductionTick::Idle)
+        }
+        fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
+            crate::units::step::UnitStep::live(unit, |step| step.remember_frame(class))
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
