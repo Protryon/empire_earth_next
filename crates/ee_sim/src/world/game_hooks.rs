@@ -38,8 +38,8 @@ impl Default for SharedWorld {
     fn default() -> Self {
         // Templates may release their media while the world's unit arena is
         // already in use. Keep only the three catalogs alive with them.
-        let areas = Arc::new(AreaRecords::default());
-        let environment = Arc::new(super::environment::Environment::with_effects(areas.graphic_effects.clone()));
+        let environment = Arc::new(super::environment::Environment::default());
+        let areas = environment.areas.clone();
         Self {
             clock: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),
@@ -153,7 +153,6 @@ pub fn shared() -> Arc<SharedWorld> {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
 }
-
 
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely

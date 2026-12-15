@@ -454,11 +454,12 @@ fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) ->
 }
 
 /// `DestroyCalamities`: every active calamity stopped (CALT) and deleted (asserting that all were).
-pub fn calamity_destroy_all(index: &Calamities) {
+pub fn calamity_destroy_all(env: &ee_sim::world::environment::Environment) {
+    let index = &env.calamities;
     let n = index.active_count();
     for i in 0..n {
         let c = index.active_handle(i).expect("active calamity");
-        cap::ee_gamecpp_capture_calamity_start(class_of(c) as *mut c_void, c as *mut c_void, true);
+        cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, true);
         // CALT (TEST ONLY): Stop
     }
     // DeleteVectorContents: each deleted, the list emptied (its storage freed: a std::vector's clear kept it)
@@ -488,7 +489,7 @@ pub fn calamity_load_classes(env: &ee_sim::world::environment::Environment, file
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
-            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data, Arc::clone(&env.graphic_effects)))));
+            rows.push(supported.then(|| LoadedClass::new(GameClass::load(&data, Arc::clone(env.graphic_effects())))));
         }
         env.calamities.replace_classes(rows);
     }
@@ -528,7 +529,7 @@ impl CalamityClass for GameClass {
     fn snapshot(&self) -> cc::ClassSnapshot {
         cc::ClassSnapshot::read(self.handle as u64, klass(self.handle))
     }
-    fn start(&self, index: &Calamities, request: ResolvedCast) {
+    fn start(&self, env: &ee_sim::world::environment::Environment, request: ResolvedCast) {
         use ee_sim::tech::calamity_record::Destination;
         let (at, target) = match request.target {
             Destination::Global => (None, 0),
@@ -537,7 +538,7 @@ impl CalamityClass for GameClass {
         };
         let c = new_calamity(self.handle, request.caster as P, at, target);
         cal(c).mPlayerNumber = request.player;
-        calamity_add(index, c);
+        calamity_add(env, c);
     }
 }
 
@@ -568,8 +569,9 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
 
 /// `Restore`: the loaded calamities (`list`, the calamity chunk's; nulls skipped) replace the active ones; saves
 /// before 0.30 drop kinds 7, 8 and 10 (not deleted).
-pub fn calamity_restore(index: &Calamities, major: u32, minor: u32, list: &[P]) {
-    calamity_destroy_all(index);
+pub fn calamity_restore(env: &ee_sim::world::environment::Environment, major: u32, minor: u32, list: &[P]) {
+    let index = &env.calamities;
+    calamity_destroy_all(env);
     for &c in list {
         if c != 0 {
             let e = klass(class_of(c)).mClassEnum;
@@ -582,8 +584,9 @@ pub fn calamity_restore(index: &Calamities, major: u32, minor: u32, list: &[P]) 
 
 /// `AddCalamity`: the calamity started (CALT, CALS) and kept active, or deleted when it does not start (CALK on
 /// its start).
-fn calamity_add(index: &Calamities, c: P) {
-    let started = cap::ee_gamecpp_capture_calamity_start(class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
+fn calamity_add(env: &ee_sim::world::environment::Environment, c: P) {
+    let index = &env.calamities;
+    let started = cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
     if capture_active() {
         // TEST ONLY (ee/EETechCapture.h)
         Record::new(b"CALS")
@@ -603,16 +606,18 @@ fn calamity_add(index: &Calamities, c: P) {
 }
 
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
-pub fn calamity_destroy_classes(index: &Calamities) {
+pub fn calamity_destroy_classes(env: &ee_sim::world::environment::Environment) {
+    let index = &env.calamities;
     let n = index.class_count();
-    calamity_destroy_all(index);
+    calamity_destroy_all(env);
     let released = index.unload();
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
 /// ones that report 7 (done) stopped (CALT) and deleted.
-pub fn calamity_update_all(index: &Calamities, elapsed: f32) {
+pub fn calamity_update_all(env: &ee_sim::world::environment::Environment, elapsed: f32) {
+    let index = &env.calamities;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
@@ -624,7 +629,8 @@ pub fn calamity_update_all(index: &Calamities, elapsed: f32) {
     let mut i = 0;
     while let Some(c) = index.active_handle(i) {
         let before = cal(c).mTimeAlive;
-        let update = cap::ee_gamecpp_capture_calamity_update(class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
+        let update =
+            cap::ee_gamecpp_capture_calamity_update(env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
         if capture_active() {
             // TEST ONLY (ee/EETechCapture.h)
             Record::new(b"CALU")
@@ -640,7 +646,7 @@ pub fn calamity_update_all(index: &Calamities, elapsed: f32) {
         cap::ee_gamecpp_capture_calamity_aged(index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
         if update == 7 {
             let c = index.active_handle(i).expect("active calamity");
-            cap::ee_gamecpp_capture_calamity_start(class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
+            cap::ee_gamecpp_capture_calamity_start(env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
             calamity_delete(c);
             index.remove_active(i);
         } else {
@@ -822,9 +828,8 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
 }
 
 /// Build the class parameters and sounds for this phase.
-pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
-    let session = crate::sim_world::shared();
-    let table = &session.graphic_effects;
+pub fn run_class(env: &ee_sim::world::environment::Environment, kl: P, c: P, phase: cc::Phase) -> i32 {
+    let table = env.graphic_effects();
     let mut m = media(table, kl);
     if matches!(phase, cc::Phase::Update { .. }) {
         let variant = options_variant();
@@ -837,7 +842,7 @@ pub fn run_class(kl: P, c: P, phase: cc::Phase) -> i32 {
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
     let secondary =
         if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
-    super::calamity_io::class_run(&session, phase, kl, c, &run.params, [sound, secondary])
+    super::calamity_io::class_run(env, phase, kl, c, &run.params, [sound, secondary])
 }
 
 /// The world's game variant (`mGameOptions.mVariant`).
