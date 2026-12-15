@@ -298,14 +298,11 @@ impl TargetHost for Regions {
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
         (1000 - unit) as u32
     }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.check("tech_kind_6", t)
-    }
-    fn enabled_enemy(&mut self, t: u64) -> bool {
-        !self.check("not_enemy", t) && !self.check("disabled", t)
-    }
-    fn nature(&mut self, t: u64) -> bool {
-        self.check("nature", t)
+    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
+        let kind_six = !skip_kind && self.check("tech_kind_6", t);
+        let enemy = !self.check("not_enemy", t) && !self.check("disabled", t);
+        let nature = enemy && self.check("nature", t);
+        TargetCheck { kind_six, enemy, nature }
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.check("attacked_by", t)

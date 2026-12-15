@@ -192,8 +192,8 @@ impl Turn<'_> {
 }
 
 /// Save only the cursor. The roster itself is rebuilt at setup.
-pub fn snapshot() -> SavedSchedule {
-    crate::world::game_hooks::with_world(|world| world.ai_schedule.cursor)
+pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
+    world.ai_schedule.cursor
 }
 
 /// Run at the original first-tick position. Validate and restore in one

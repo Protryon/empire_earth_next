@@ -263,7 +263,7 @@ impl PmHost for Game {
     }
     fn set_location(&mut self, obj: u64, t: &GeTransformation) {
         // `mPhysicalModel.SetLocation(transformation)`
-        crate::units::host_fwd::set_unit_transform(obj, t.m);
+        crate::units::uc_body::EditTarget::Direct(obj).set_transform(t.m);
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
         // `SetLocation(GE3DPoint(x, y, z), true)`

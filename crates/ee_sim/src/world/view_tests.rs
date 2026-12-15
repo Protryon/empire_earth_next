@@ -654,7 +654,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!b.game_options().get().mIsScenarioGame);
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
-    assert!(WorldView::global(&read_token()).is_none());
+    assert!(read_token().view().is_none());
 }
 
 #[test]

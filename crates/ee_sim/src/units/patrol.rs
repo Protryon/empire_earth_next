@@ -8,8 +8,9 @@
 //! The group and the point are reference-counted C++ objects held by handle (their addresses); between `Load` and
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::{detach, with_goals};
 use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -42,11 +43,8 @@ fn get(goal: u64) -> Patrol {
     })
 }
 
-fn replace(goal: u64, state: Option<Patrol>) -> Option<Patrol> {
-    match with_goals_mut(|g| g.replace_kind_state(goal, state.map(GoalKind::Patrol))) {
-        Some(GoalKind::Patrol(p)) => Some(p),
-        _ => None,
-    }
+fn put(goal: u64, state: Patrol) {
+    GoalUpdate::Patrol(state).apply(goal);
 }
 
 pub(super) fn order_point(world: &crate::World, goal: u64) -> u64 {
@@ -81,7 +79,7 @@ pub trait PatrolHost: GoalHost {
 /// `EEUGPatrol(inArg)`: a new empty group, no point, forward.
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
     let group = host.new_group();
-    let _ = replace(goal, Some(Patrol::empty(group)));
+    put(goal, Patrol::empty(group));
 }
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
@@ -92,12 +90,12 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
     if target != 0 {
         host.reference(target, false);
     }
-    let _ = replace(goal, Some(Patrol { group: Held::of(group), target: Held::of(target), forward: true }));
+    put(goal, Patrol { group: Held::of(group), target: Held::of(target), forward: true });
 }
 
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
-    let Some(p) = replace(goal, None) else { return };
+    let Some(GoalKind::Patrol(p)) = detach(goal) else { return };
     release(p, host);
 }
 
@@ -143,7 +141,7 @@ fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
         host.reference(new, true);
     }
     p.group = group;
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     p
 }
 
@@ -199,7 +197,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
     };
     // (the direction is the goal's even when no point follows)
     if next == 0 || current != 0 {
-        let _ = replace(goal, Some(p));
+        put(goal, p);
     }
     if next == 0 {
         return;
@@ -208,7 +206,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
         host.dereference(current, false);
     }
     p.target = Held::Object(next);
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     host.reference(next, false);
     host.reset_path_attempts(goal);
     host.start_action(unit, ACTION_PREPARE_TO_MOVE);
@@ -221,14 +219,14 @@ pub fn start(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
         host.dereference(t, false);
     }
     p.target = Held::None;
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     let (x, y) = host.unit_tile(unit);
     let nearest = host.group_nearest(p.group.object(), x, y);
     if nearest == 0 {
         return;
     }
     p.target = Held::Object(nearest);
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     host.reference(nearest, false);
     host.start_action(unit, ACTION_PREPARE_TO_MOVE);
 }
@@ -273,7 +271,7 @@ pub fn load(goal: u64, host: &mut dyn PatrolHost) -> i32 {
         result = host.read_bool(&mut forward);
         p.forward = forward;
     }
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     result
 }
 
@@ -309,7 +307,7 @@ pub fn repair(goal: u64, host: &mut dyn PatrolHost) -> i32 {
         result = 3;
         p.group = Held::None;
     }
-    let _ = replace(goal, Some(p));
+    put(goal, p);
     result
 }
 

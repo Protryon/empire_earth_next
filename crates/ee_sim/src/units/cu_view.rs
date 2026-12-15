@@ -146,9 +146,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
 pub(crate) fn current_player() -> Option<u64> {
-    crate::units::goal_obj::with_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    })
+    crate::units::goal_obj::with_world_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)

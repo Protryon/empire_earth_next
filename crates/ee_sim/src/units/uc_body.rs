@@ -387,9 +387,12 @@ impl UnitEdit {
     }
 }
 
-pub(crate) enum EditTarget {
+/// The model being edited. Editor commands identify their parent by its
+/// live RTS ID. Resolve the parent and its complex part in the same arena.
+pub enum EditTarget {
     Direct(u64),
     ComplexOf(u64),
+    EditorUnit(u32),
 }
 
 impl From<u64> for EditTarget {
@@ -399,14 +402,18 @@ impl From<u64> for EditTarget {
 }
 
 impl EditTarget {
+    /// Update the model and mirror its translation to the owning store entry.
+    pub fn set_transform(self, matrix: [[f32; 4]; 4]) -> Option<()> {
+        apply_unit_edit(self, UnitEdit::Transform(matrix))
+    }
+
     fn resolve(self, world: &crate::World) -> Option<u64> {
-        match self {
-            Self::Direct(unit) => Some(unit),
-            Self::ComplexOf(unit) => {
-                let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
-                world.units().handle_of(complex)
-            }
-        }
+        let parent = match self {
+            Self::Direct(unit) => return Some(unit),
+            Self::ComplexOf(unit) => world.units().get_by_handle(unit)?,
+            Self::EditorUnit(id) => crate::units::ffi::resolve_unit_in(world, id)?,
+        };
+        world.units().handle_of(parent.unit.mComplexUnit?)
     }
 }
 
@@ -1025,7 +1032,7 @@ pub trait UcHost {
     }
     fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
         crate::units::rec::with_read(|t| {
-            let Some(world) = crate::world::WorldView::global(t) else { return PlacementWorld::default() };
+            let Some(world) = t.view() else { return PlacementWorld::default() };
             PlacementWorld {
                 map: world.map().map_or(0, |map| map.handle()),
                 player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),

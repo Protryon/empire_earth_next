@@ -5,7 +5,7 @@ use crate::screens::game_cpp::Fake;
 
 fn run(f: &mut Fake, op: u32, a: i64, b: i64) -> (Option<i64>, EeScreensMainFormIo) {
     let mut io = EeScreensMainFormIo { f: [1.0, 2.0, 3.0, 4.0], n: [7, 8] };
-    let r = call(f, &mut FormCallHead::default(), op, a, b, &mut io);
+    let r = call(f, &mut FormCallHead::new(&crate::sim_world::WorldScope::read()), op, a, b, &mut io);
     (r, io)
 }
 
@@ -99,7 +99,7 @@ fn the_form() {
     let mut io = EeScreensMainFormIo { n: [(EE_SCREENS_MF_NO_EVENT as i64) | (3 << 32), 4], ..Default::default() };
     call(
         &mut f,
-        &mut FormCallHead::default(),
+        &mut FormCallHead::new(&crate::sim_world::WorldScope::read()),
         EE_SCREENS_MF_OP_ADD_HOT_KEY,
         0x0004_0003_0002_0001,
         (1 << 32) | 9,
@@ -153,7 +153,7 @@ fn the_rest_of_the_host_round_9() {
     // the wall's preview: each tile, then the running placement's wall or the form's
     let tiles: [[i32; 2]; 2] = [[1, 2], [3, 4]];
     let mut f = Fake::default();
-    preview_wall(&mut f, &FormCallHead::default(), &tiles);
+    preview_wall(&mut f, &FormCallHead::new(&crate::sim_world::WorldScope::read()), &tiles);
     assert_eq!(
         f.calls(),
         "mf_tiles_clear()\nmf_tile_x(1)\nmf_tile_y(2)\nmf_tiles_add()\nmf_tile_x(3)\nmf_tile_y(4)\nmf_tiles_add()\n\
@@ -161,7 +161,7 @@ fn the_rest_of_the_host_round_9() {
     );
     let mut f = Fake::default();
     f.answer("mf_has_wall", &[1]);
-    preview_wall(&mut f, &FormCallHead::default(), &[]);
+    preview_wall(&mut f, &FormCallHead::new(&crate::sim_world::WorldScope::read()), &[]);
     assert_eq!(f.calls(), "mf_tiles_clear()\nmf_has_wall(form)\nmf_preview_wall_call(form)");
     // a node, the produce check, the media
     let mut f = Fake::default();

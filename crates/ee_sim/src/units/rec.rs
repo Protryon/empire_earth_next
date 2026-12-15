@@ -166,24 +166,17 @@ pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
     with_world_unit(handle, |w, _, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
 }
 
-pub(crate) fn read_token() -> WorldRead {
-    // SAFETY: the hosts' callers run on the thread that holds the world
-    {
-        WorldRead::begin()
-    }
-}
-
 /// Runs `f` with a [`WorldRead`] token on the simulation thread.
 #[inline]
 pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = read_token();
+    let t = WorldRead::begin();
     f(&t)
 }
 
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
 pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
-    WorldView::global(token)?.map()
+    token.view()?.map()
 }
 
 /// Safe view of a live tile handle (returns `None` when `tile == 0`).
@@ -371,7 +364,7 @@ pub(super) struct Tick {
 
 pub(super) fn current_tick() -> Tick {
     with_read(|token| {
-        let Some(record) = WorldView::global(token).and_then(|w| w.physics()) else {
+        let Some(record) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
         let tick = record.get();

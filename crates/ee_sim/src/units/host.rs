@@ -830,12 +830,13 @@ pub mod game {
             if object == 0 {
                 return false;
             }
-            crate::units::rec::with_unit_class(object, |_, cls| (cls.fields.mIsFlare, cls.fields.mFamily)).is_some_and(
-                |(is_flare, family)| {
-                    !is_flare
-                        && crate::combat::damage_table::ee_combat_damage_factor(family as i32, damage_index as i32) > 0.
-                },
-            )
+            crate::units::rec::with_unit_and_class(object, |world, _, cls| {
+                cls.is_some_and(|c| {
+                    !c.fields.mIsFlare
+                        && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
+                })
+            })
+            .unwrap_or(false)
         }
         fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
             crate::units::grp_fwd_view::rally_targetable(unit, seen)

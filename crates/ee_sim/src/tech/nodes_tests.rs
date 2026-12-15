@@ -611,7 +611,7 @@ fn the_media_table_files_effects_by_unit_type() {
             })
             .to_vec(),
     );
-    let effects = |t| store::with(|s| class_effects(s, t, world.unit_classes(), &events));
+    let effects = |t| store::with(|s, _| class_effects(s, t, world.unit_classes(), &events));
     let mut table = UnitClassTable::new();
     apply_class_effects(&mut table, effects(w.tree));
     assert_eq!(table[&50].techs[0], vec![1000, 1001]);

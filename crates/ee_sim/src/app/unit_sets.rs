@@ -186,7 +186,7 @@ pub fn clear_in(w: &mut crate::World) {
 }
 
 fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
-    let families = w.damage_tables.as_ref().map_or(0, |t| t.rows() as u32);
+    let families = w.unit_classes().damage.rows() as u32;
     let t = &mut w.unit_sets;
     if r.mID > 0 {
         let mut set = EeUnitSet::from_record(r, families);

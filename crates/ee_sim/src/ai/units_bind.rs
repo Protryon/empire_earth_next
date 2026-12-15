@@ -199,7 +199,7 @@ pub(super) struct BindingWorld<'t> {
 
 impl<'t> BindingWorld<'t> {
     pub(super) fn new(token: &'t WorldRead, player: CpHandle) -> Self {
-        Self { token, world: WorldView::global(token), player, commands: None }
+        Self { token, world: token.view(), player, commands: None }
     }
 
     fn map(self) -> Option<crate::world::MapView<'t>> {

@@ -127,7 +127,7 @@ pub(super) fn put_rec<T, V: Copy>(record: crate::world::view::Record<'_, T>, f: 
 
 /// Begins a read token for the simulation thread's world views.
 pub(crate) fn token() -> WorldRead {
-    crate::units::rec::read_token()
+    WorldRead::begin()
 }
 
 /// Begin a read token for the simulation thread's world views.
@@ -533,7 +533,7 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 }
 impl<'w> ScenarioContext<'w> {
     pub fn new(token: &'w WorldRead) -> Self {
-        Self { view: WorldView::global(token) }
+        Self { view: token.view() }
     }
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
         crate::ids::ScenarioManagerId::from_raw(self.view?.fields().get().mScenarioManager as usize as u64)

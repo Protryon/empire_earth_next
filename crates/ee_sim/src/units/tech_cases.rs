@@ -431,18 +431,6 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     })
 }
 
-/// A list walk uses the candidate's player, while retargeting uses the searcher's.
-pub(crate) fn search_kind_six(owner: u64, candidate: u64) -> bool {
-    let Some((player, technology)) = crate::units::rec::with_unit_and_class(candidate, |w, _, class| {
-        let player = crate::units::rec::player_handle_in(w, crate::units::rec::unit_in(w, owner)?.rts.mPlayer);
-        (player != 0).then_some((player as usize, class?.fields.mTechnology as i64))
-    })
-    .flatten() else {
-        return false;
-    };
-    data(node_of(player, technology)).mKind == 6
-}
-
 #[cfg(not(test))]
 pub(super) fn tech_available(player: u64, technology: i64) -> bool {
     available(node_of(player as usize, technology))

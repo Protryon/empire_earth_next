@@ -5,7 +5,7 @@
 
 use crate::combat::search::*;
 use crate::combat::store;
-use crate::combat::walks::EeCombatHandle;
+use crate::combat::walks::{EeCombatHandle, TargetCheck};
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
@@ -23,8 +23,7 @@ pub trait SearchCallbacks {
     fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
     fn pursues(&mut self, unit: EeCombatHandle) -> bool;
     fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: EeCombatHandle) -> f32;
@@ -127,11 +126,8 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn attacks_unit(&mut self, t: u64) -> bool {
         self.calls.attacks_unit(t)
     }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.calls.not_enemy(t)
-    }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.calls.tech_kind_6(t)
+    fn list_target(&mut self, t: u64) -> TargetCheck {
+        self.calls.list_target(t)
     }
     fn alive(&mut self, t: u64) -> bool {
         with_unit(t, |_, u| u.hit_points() > 0)

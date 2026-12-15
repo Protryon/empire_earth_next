@@ -524,10 +524,23 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
     result
 }
 
+/// Bodies that start a load by copying their current record. Capture only
+/// after the base callbacks, and never retain an arena reference while reading.
+pub(super) enum LoadBody {
+    Other,
+    Build(crate::units::build::Build),
+    Calamity(crate::units::calamity::Cast),
+    Gather(crate::units::gather::Gather),
+    Location(crate::units::location::EeUnitsLocationGoal),
+}
+
 /// Loading the six serialized fields must preserve the runtime active flag.
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
+    Build(crate::units::build::Build),
+    Calamity(crate::units::calamity::Cast),
+    Patrol(crate::units::patrol::Patrol),
     Active(bool),
     Attempts { value: i32, has_host: bool },
     Explore { state: crate::units::explore::Explore, reset_attempts: bool },
@@ -535,11 +548,15 @@ pub(super) enum GoalUpdate {
 }
 
 impl GoalUpdate {
-    pub(super) fn apply(self, goal: u64) {
+    pub(super) fn apply(self, goal: u64) -> LoadBody {
         goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
     }
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> LoadBody {
+        use crate::world::GoalKind;
         match self {
+            Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
+            Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
+            Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
             Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
             Self::Explore { state, reset_attempts } => {
                 goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
@@ -554,15 +571,23 @@ impl GoalUpdate {
                 }
             }
             Self::Restore(f) => {
-                let Some(g) = goals.get_raw_mut(goal) else { return };
+                let Some(g) = goals.get_raw_mut(goal) else { return LoadBody::Other };
                 g.action = f.action;
                 g.b1c = f.b1c;
                 g.id = f.id;
                 g.b1d = f.b1d;
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
+                return match &g.state {
+                    GoalKind::Build(b) => LoadBody::Build(*b),
+                    GoalKind::Calamity(c) => LoadBody::Calamity(*c),
+                    GoalKind::Gather(g) => LoadBody::Gather(*g),
+                    GoalKind::Location(l) => LoadBody::Location(*l),
+                    _ => LoadBody::Other,
+                };
             }
         }
+        LoadBody::Other
     }
 }
 
@@ -581,15 +606,6 @@ impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
 impl OpHost<'_> {
     pub(super) fn base_fields(&self, goal: u64) -> GoalBase {
         goal_obj::goal_base(goal).map(GoalBase::from).unwrap_or_default()
-    }
-    /// the base record of a Save or Load (`a`, `b`: the version), before the kind's own; its status
-    fn base_record(&mut self, op: GoalAction, goal: u64, a: u64, b: u64, mut f: GoalBase) -> i32 {
-        if op == GoalAction::Save {
-            return base_save(self, &f);
-        }
-        let result = base_load(self, a as u32, b as u32, &mut f);
-        GoalUpdate::Restore(f).apply(goal);
-        result
     }
 }
 
@@ -2101,9 +2117,33 @@ pub(super) fn run_record(
     host: &EeUnitsGoalHost,
     base: GoalBase,
 ) -> i64 {
-    let result = OpHost(host).base_record(dispatch.0, goal, targets.0, targets.1, base);
-    if result != 0 {
-        return i64::from(result);
+    let mut h = OpHost(host);
+    if dispatch.0 == GoalAction::Save {
+        let result = base_save(&mut h, &base);
+        if result != 0 {
+            return i64::from(result);
+        }
+    } else {
+        let version = (targets.0 as u32, targets.1 as u32);
+        let mut fields = base;
+        let result = base_load(&mut h, version.0, version.1, &mut fields);
+        let start = GoalUpdate::Restore(fields).apply(goal);
+        if result != 0 {
+            return i64::from(result);
+        }
+        match (dispatch.1, start) {
+            (GOAL_BUILD_REPAIR, LoadBody::Build(b)) => {
+                return i64::from(crate::units::build::load_state(b, goal, version, &mut h))
+            }
+            (GOAL_CAST_CALAMITY, LoadBody::Calamity(c)) => {
+                return i64::from(crate::units::calamity::load_state(c, goal, &mut h))
+            }
+            (GOAL_GATHER, LoadBody::Gather(g)) => return i64::from(crate::units::gather::load_state(g, goal, &mut h)),
+            (GOAL_LOCATION, LoadBody::Location(l)) => {
+                return i64::from(crate::units::location::load_state(l, goal, version, &mut h))
+            }
+            _ => {}
+        }
     }
     run_kind(dispatch, goal, targets, io, host)
 }
@@ -2259,5 +2299,35 @@ mod work_site_tests {
         let view = crate::world::UnitView::from_world_handle(&world, handle).unwrap();
         assert!(build_unit_in(&world, &view, false).human);
         assert!(!build_unit_in(&world, &view, true).human);
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use crate::units::location::EeUnitsLocationGoal;
+    use crate::world::{goal::Goals, GoalKind};
+
+    #[test]
+    fn body_load_starts_from_the_live_state_after_base_field_callbacks() {
+        let mut arena = Goals::new();
+        let id = arena.alloc(GOAL_LOCATION, true, 0);
+        let handle = id.to_raw();
+        arena.set_kind_state(handle, GoalKind::Location(EeUnitsLocationGoal::default()));
+        let base = GoalBase { action: 14, id: 77, ..Default::default() };
+        // A stream callback can update the live goal between the initial
+        // dispatch and the last base field. Older versions omit some fields.
+        let updated = EeUnitsLocationGoal { forced_move: true, location: [9., -7., 3.], ..Default::default() };
+        arena.set_kind_state(handle, GoalKind::Location(updated));
+        let start = GoalUpdate::Restore(base).apply_in(&mut arena, handle);
+        assert!(matches!(start,LoadBody::Location(location) if location==updated));
+        let record = arena.get(id).unwrap();
+        assert!(record.is_active);
+        assert_eq!(record.id, 77);
+        arena.remove(id);
+        let replacement = arena.alloc(GOAL_LOCATION, false, 0);
+        let current_id = arena.get(replacement).unwrap().id;
+        assert!(matches!(GoalUpdate::Restore(base).apply_in(&mut arena, handle), LoadBody::Other));
+        assert_eq!(arena.get(replacement).unwrap().id, current_id);
     }
 }

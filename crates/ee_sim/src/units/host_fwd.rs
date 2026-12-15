@@ -177,11 +177,6 @@ pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
     with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
 }
 
-/// Set the physical model and mirror its translation before releasing the world.
-pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
-    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Transform(m));
-}
-
 /// `unit->mPhysicalModel.GetModel() != NULL`: a GE model or a built model's bounds (the farm's ground).
 pub(crate) fn unit_has_model(unit: u64) -> bool {
     with_unit(unit, |u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()).unwrap_or(false)
@@ -230,14 +225,6 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
     crate::world::game_hooks::is_world_units_head(link)
-}
-
-/// `EEComplexUnit::IsProtected()`.
-pub(crate) fn is_protected(unit: u64) -> bool {
-    with_unit(unit, |u| {
-        u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
-    })
-    .unwrap_or(false)
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.
@@ -629,9 +616,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let node = audio::referenced(sound, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, node);
-    }
-    fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32 {
-        crate::world::game_hooks::area_records().radius(area_item(unit, index).raw())
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
         let e = crate::world::game_hooks::area_records().fields(affecting_item(unit, index).raw());
