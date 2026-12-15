@@ -136,12 +136,12 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         })
     }
     fn refresh_group(&mut self, group: usize) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(ui) = self.owner.ui.current() {
             ui.saved_group(group as i64);
         }
     }
     fn background(&mut self) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(ui) = self.owner.ui.current() {
             ui.background_media();
         }
     }
