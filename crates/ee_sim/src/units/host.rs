@@ -673,11 +673,12 @@ pub mod game {
             self.player_event(player, x, y, 0x7c3b)
         }
         fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
-            self.with_player(player, |p| {
-                let node = p.tech_tree()?.node(i64::from(technology))?;
-                Some(node.data().map_or(-1, |d| d.mUnitClass))
+            self.owner.inspect(|world| {
+                let tree = world.player_by_handle(player.0 as u64)?.objects.mTechnologies?;
+                let tech = world.tech();
+                let node = tech.tree_get(tree, technology)?;
+                Some(tech.node_data(node).map_or(-1, |d| d.fields.mUnitClass))
             })
-            .flatten()
         }
         fn player_num_capitols(&mut self, player: HostRef) -> i32 {
             self.with_player(player, |p| p.player().saved.mNumCapitols).unwrap_or(0)
@@ -782,12 +783,15 @@ pub mod game {
         }
         fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
             // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
-            self.with_player(player, |p| {
-                p.tech_tree()
-                    .and_then(|tree| tree.node(i64::from(technology)))
-                    .is_some_and(|n| n.contains_class(unit_type as i32))
+            self.owner.inspect(|world| {
+                let tech = world.tech();
+                world
+                    .player_by_handle(player.0 as u64)
+                    .and_then(|p| p.objects.mTechnologies)
+                    .and_then(|tree| tech.tree_get(tree, technology))
+                    .and_then(|node| tech.node_data(node))
+                    .is_some_and(|data| data.contains_class(unit_type as i32))
             })
-            .unwrap_or(false)
         }
         fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
             use crate::units::rec::UnitKey;
