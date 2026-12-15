@@ -315,13 +315,13 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     u.rts.mTileY = 5;
     u.physical_model.location.m[0][3] = 3.75;
     let (_, unit) = w.units_mut().insert(u, true);
-    assert!(DeathSite::resolve(&w, handle, unit).unwrap().remains().is_none());
+    assert!(crate::units::rec::ClassUnit::resolve(&w, handle, unit).unwrap().remains().is_none());
     let other = w.unit_classes_mut().insert(target, UnitClass::new());
-    let site = DeathSite::resolve(&w, handle, unit).unwrap().remains().unwrap();
+    let site = crate::units::rec::ClassUnit::resolve(&w, handle, unit).unwrap().remains().unwrap();
     assert_eq!((site.class, site.tile, site.size), (other, [-1, 5], 3));
     assert_eq!(site.transform.m[0][3], 3.75);
     assert!(site.human);
-    let missing = DeathSite::resolve(&w, handle, 0).unwrap().remains().unwrap();
+    let missing = crate::units::rec::ClassUnit::resolve(&w, handle, 0).unwrap().remains().unwrap();
     assert!(!missing.human);
     assert_eq!(missing.tile, [0; 2]);
     assert_eq!(missing.transform.m, GeTransformation::IDENTITY.m);
@@ -404,11 +404,11 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     unit.rts.mTileX = -4;
     unit.complex.mContainer = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
-    assert!(DeathSite::resolve(&world, class, u).unwrap().spawn().is_none());
+    assert!(crate::units::rec::ClassUnit::resolve(&world, class, u).unwrap().spawn().is_none());
     let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
-    let spawned = DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap();
+    let spawned = crate::units::rec::ClassUnit::resolve(&world, class, u).unwrap().spawn().unwrap();
     assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
     world.units_mut().remove(carrier);
     world.units_mut().insert(Box::new(Unit::new(true)), true);
-    assert_eq!(DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap().tile[0], -4);
+    assert_eq!(crate::units::rec::ClassUnit::resolve(&world, class, u).unwrap().spawn().unwrap().tile[0], -4);
 }

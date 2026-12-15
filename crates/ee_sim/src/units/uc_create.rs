@@ -42,12 +42,12 @@ impl ClassProfile {
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         super::rec::with_class_ref(class, Self::from_class)
     }
-    fn from_class(record: &crate::world::UnitClass, world: &crate::World) -> Self {
+    fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {
         let k = &record.fields;
         Self {
             handle: record.as_handle(),
             land_building: k.mIsLandBuildingClass,
-            projectile: record.links.mProjectileClass.and_then(|id| world.class(id)).map_or(0, |k| k.as_handle()),
+            projectile: record.links.mProjectileClass.and_then(|id| classes.get(id)).map_or(0, |k| k.as_handle()),
             complex: k.mIsComplex,
             category: i64::from(k.mCategory),
             family: i64::from(k.mFamily),
@@ -528,24 +528,9 @@ pub struct RemainsSite {
     pub human: bool,
 }
 
-/// Resolve the source class and dying unit once for each placement.
-/// The remains search and the immediate death spawn occur independently
-/// and can replace the records before the next placement.
-pub(super) struct DeathSite<'w> {
-    world: &'w crate::World,
-    class: &'w crate::world::UnitClass,
-    unit: Option<&'w crate::world::Unit>,
-}
-
-impl<'w> DeathSite<'w> {
-    fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
-        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: world.units().get_by_handle(unit) })
-    }
-
-    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(DeathSite<'_>) -> Option<R>) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| read(DeathSite::resolve(world, class, unit)?))
-    }
-
+/// Placement can replace records. Each spawn consults its current
+/// source unit, class and owner before the next placement runs.
+impl super::rec::ClassUnit<'_> {
     pub(super) fn spawn(self) -> Option<DeathSpawn> {
         let class = self.world.class(self.class.links.mDeathSpawnClass?)?.as_handle();
         let owner = self
