@@ -232,9 +232,19 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     let applied = prepare(&mut w, p, true).unwrap();
     assert_eq!(w.area_ids.town, 12);
     assert_eq!(w.area_ids.herd, 17);
-    clear_pending(&mut w);
+    w.pending_towns = None;
     assert_eq!(applied.towns.unwrap().counter, 12);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: -1, ..Default::default() }));
     assert!(prepare(&mut w, p, true).is_some());
     assert_eq!(w.area_ids.town, 12);
+}
+
+#[test]
+fn aborting_a_restore_drops_its_towns_before_the_next_game() {
+    let mut world = crate::World::new();
+    PendingTowns::default().install(&mut world);
+    let saved = std::sync::Arc::downgrade(world.pending_towns.as_ref().unwrap());
+    world.shared.fixups.discard();
+    world.clear();
+    assert!(saved.upgrade().is_none());
 }

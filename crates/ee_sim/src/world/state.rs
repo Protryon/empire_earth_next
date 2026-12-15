@@ -271,6 +271,7 @@ impl World {
         self.combat_records.clear();
         self.groups.clear();
         self.patrol_groups.clear();
+        self.pending_towns = None;
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
