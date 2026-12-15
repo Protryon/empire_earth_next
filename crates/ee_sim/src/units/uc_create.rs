@@ -376,9 +376,9 @@ fn add_created<H: UcHost + ?Sized>(
 }
 
 /// The buttons a mobile unit's class preloads
-fn check_buttons<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64) {
-    if !h.is_land_building(class) {
-        h.created(class, CreationEvent::ClassMedia { player, buttons: true });
+fn check_buttons<H: UcHost + ?Sized>(h: &mut H, class: u64, placement: &PlacementWorld) {
+    if !placement.land_building {
+        h.created(class, CreationEvent::ClassMedia { player: placement.player, buttons: true });
     }
 }
 
@@ -394,8 +394,9 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let player = h.placement_world(Some(player_id as usize)).player;
-    check_buttons(h, class, player);
+    let placement = h.placement_world(class, player_id as usize);
+    let player = placement.player;
+    check_buttons(h, class, &placement);
     let unit;
     let kind = h.class_profile(class);
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
@@ -407,7 +408,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         let id = h.class_profile(class).goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        let map = h.world_map();
+        let map = placement.map();
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
         h.level_ground(class, map, [x, y], &mut f[0]);
         t.m[2][3] = f[0];
@@ -435,14 +436,16 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let PlacementWorld { map, player } = h.placement_world(Some(player_id as usize));
+    let placement = h.placement_world(class, player_id as usize);
+    let player = placement.player;
+    let map = placement.map();
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    check_buttons(h, class, player);
+    check_buttons(h, class, &placement);
     let unit;
     let kind = h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
@@ -451,7 +454,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     } else {
         let mut t = GeTransformation::IDENTITY;
         let mut ground = point;
-        let world_map = h.world_map();
+        let world_map = placement.map();
         ground = h.project_ground(world_map, ground);
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
@@ -461,7 +464,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         }
         let goal_count = h.class_profile(class).goal_queues;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        let world_map = h.world_map();
+        let world_map = placement.map();
         h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
         t.m[2][3] = f[0];
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });

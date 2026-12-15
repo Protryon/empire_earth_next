@@ -492,8 +492,8 @@ pub fn create_unit<H: UcHost + ?Sized>(
         t.m[2][3] = 0.0;
     } else if h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
-        let map = h.world_map();
-        ground = h.project_ground(map, ground);
+        // A zero terrain handle selects the current published map at projection.
+        ground = h.project_ground(0, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
