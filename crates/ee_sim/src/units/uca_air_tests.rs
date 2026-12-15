@@ -485,7 +485,10 @@ fn a_plane_leaving_flies_off_the_map() {
             70
         },
     };
-    fly_off_map(&mut h, 1, 2, [3., 4.], instruction);
+    let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
+    assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
+    let plan = DeparturePlan::project([3., 4.], instruction, |xy| h.map_tile(xy) != 0);
+    fly_off_map(&mut h, 1, 2, plan);
     assert_eq!(
         h.events,
         [
