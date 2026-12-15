@@ -1325,7 +1325,7 @@ impl CalamityHost for OpHost<'_> {
         self.op(GoalOp::ContactRange, unit, target) != 0
     }
     fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of(unit, target)
+        crate::units::unit_geom::distance_squared_to_unit_of_for_owner(self.owner, unit, target)
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |_, u| u.height())
@@ -2784,7 +2784,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of(complex, other)
+        crate::units::unit_geom::distance_squared_to_unit_of_for_owner(self.owner, complex, other)
     }
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)> {
         crate::units::uu_direct::resource_spots(resource).into_iter().map(|t| (t[0], t[1])).collect()

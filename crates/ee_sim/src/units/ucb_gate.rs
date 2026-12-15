@@ -501,12 +501,11 @@ pub mod game {
         }
         fn post(&mut self, piece: u64) -> [f32; 3] {
             match self.world_owner() {
-                Some(owner) => owner.inspect(|w| {
-                    let (id, _) = rec::UnitKey::ComplexOf(piece).resolve(w).expect("a live unit");
-                    let view = crate::world::UnitView::from_world_id(w, id).expect("a live unit");
-                    unit_geom::position(&view)
-                }),
-                None => unit_geom::position_of(rec::UnitKey::ComplexOf(piece)),
+                Some(owner) => unit_geom::position_of_for(owner, rec::UnitKey::ComplexOf(piece)),
+                None => unit_geom::position_of_for(
+                    &crate::astar::world_view::RegisteredWorld,
+                    rec::UnitKey::ComplexOf(piece),
+                ),
             }
         }
         fn height(&mut self, x: f32, y: f32) -> f32 {

@@ -259,8 +259,15 @@ mod game {
             })
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
+            let goal = self.current_goal(unit);
             let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io(self.current_goal(unit), rust_goal::GoalAction::Location, (0, 0), &mut io);
+            goal_obj::invoke_io_in(
+                &crate::astar::world_view::RegisteredWorld,
+                goal,
+                rust_goal::GoalAction::Location,
+                (0, 0),
+                &mut io,
+            );
             [io.f[0], io.f[1], io.f[2]]
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
@@ -289,7 +296,7 @@ mod game {
             rec::with_class(class, |c| c.category() == 11).unwrap_or(false)
         }
         fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace) {
-            crate::units::unit_geom::geometry(unit, |world, source| {
+            crate::units::unit_geom::geometry_for(&crate::astar::world_view::RegisteredWorld, unit, |world, source| {
                 Some((crate::units::unit_geom::position(source), FormulaTrace::for_session(&world.shared)))
             })
             .expect("a live unit")

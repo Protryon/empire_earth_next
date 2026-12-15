@@ -10,35 +10,105 @@ use crate::units::uu::UuHost;
 use crate::units::uu_host::Game as WorldUnits;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, uc_view, ucn_noted};
 
+pub(super) fn goal_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u8 {
+    if goal == 0 {
+        0
+    } else {
+        owner.inspect(|w| goal_obj::goal_kind_at_in(w, goal as usize))
+    }
+}
+
+pub(super) fn patrol_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
+    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64
+}
+
+pub(super) fn location_point_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
+    let pt = goal_calls::goal_location_point_any_for(owner, goal);
+    [pt.x, pt.y, pt.z]
+}
+
+pub(super) fn explore_center_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
+    let mut target = [0.; 3];
+    goal_calls::goal_explore_center_in(owner, crate::units::rust_goal::GoalAction::ExploreTile, goal, &mut target);
+    [target[0], target[1], 0.]
+}
+
+pub(super) fn step_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, unit: u64) {
+    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::Step, (unit, 0));
+}
+
+pub(super) fn goal_location_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
+    let mut io = EeUnitsGoalIo::default();
+    goal_obj::invoke_io_in(owner, goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
+    [io.f[0], io.f[1], io.f[2]]
+}
+
+pub(super) fn destination_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    goal: u64,
+    target: &mut [f32; 3],
+) {
+    let mut io = EeUnitsGoalIo::default();
+    io.f[..3].copy_from_slice(target);
+    goal_obj::invoke_io_in(owner, goal, crate::units::rust_goal::GoalAction::Destination, (unit, 0), &mut io);
+    target.copy_from_slice(&io.f[..3]);
+}
+
+pub(super) fn set_attack_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, enemy: u64) {
+    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
+}
+
+pub(super) fn goal_flag_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
+    owner.inspect(|w| goal_obj::goal_b1c_in(w, goal))
+}
+
+pub(super) fn new_location_in(owner: &dyn crate::world::game_hooks::GameWorld, target: [f32; 3], flag: bool) -> u64 {
+    goal_calls::goal_new_location_in(
+        owner,
+        flag,
+        crate::units::location::EeUnitsLocationGoal { location: target, forced_move: true, ..Default::default() },
+    )
+}
+
+pub(super) fn set_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, goal: u64) {
+    crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { index: 0, goal }, false);
+}
+
+pub(super) fn goal_action_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
+    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
+}
+
+pub(super) fn attack_ground_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    target: [f32; 3],
+    flag: bool,
+) -> u64 {
+    goal_calls::attack_ground_in(owner, flag, target)
+}
+
 impl UcaRust for crate::units::uc_body::game::Game {
     fn goal(&mut self, unit: u64) -> u64 {
         crate::units::uc_body::UcHost::current_goal(self, unit)
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
-        if goal == 0 {
-            0
-        } else {
-            goal_obj::goal_kind_at(goal as usize)
-        }
+        goal_kind_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
-        let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
+        let target = patrol_target_in(&crate::astar::world_view::RegisteredWorld, goal);
         self.tile_xy(target)
     }
     fn location_point(&mut self, goal: u64) -> [f32; 3] {
-        let pt = goal_calls::ee_units_goal_location_point_any(goal);
-        [pt.x, pt.y, pt.z]
+        location_point_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn explore_center(&mut self, goal: u64) -> [f32; 3] {
-        let mut target = [0.; 3];
-        goal_calls::ee_units_goal_explore_center(crate::units::rust_goal::GoalAction::ExploreTile, goal, &mut target);
-        [target[0], target[1], 0.]
+        explore_center_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
     }
     fn step_goal(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Step, (unit, 0));
+        step_goal_in(&crate::astar::world_view::RegisteredWorld, goal, unit);
     }
     fn traffic_type(&mut self, unit: u64) -> i32 {
         rec::with_unit_class(unit, |_, c| c.fields.mAirTrafficType).unwrap_or_default()
@@ -48,15 +118,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
         [pt.x, pt.y, pt.z]
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-        let mut io = EeUnitsGoalIo::default();
-        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
-        [io.f[0], io.f[1], io.f[2]]
+        goal_location_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3]) {
-        let mut io = EeUnitsGoalIo::default();
-        io.f[..3].copy_from_slice(target);
-        goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Destination, (unit, 0), &mut io);
-        target.copy_from_slice(&io.f[..3]);
+        destination_in(&crate::astar::world_view::RegisteredWorld, unit, goal, target);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
@@ -84,7 +149,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         rec::with_class(class, |c| c.unit_class().fields.mCruiseAltitude).unwrap_or_default()
     }
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-        crate::units::landing::ee_units_find_landing_point(unit, target);
+        crate::units::landing::find_landing_point_in(&crate::astar::world_view::RegisteredWorld, unit, target);
     }
     fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
         crate::units::uc_body::UcHost::tile_at(self, xy)
@@ -138,22 +203,22 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, tile, radius)
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
-        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
+        set_attack_target_in(&crate::astar::world_view::RegisteredWorld, goal, enemy);
     }
     fn clear_goals(&mut self, unit: u64) {
         crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
     }
     fn goal_flag(&mut self, goal: u64) -> bool {
-        goal_obj::goal_b1c(goal)
+        goal_flag_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn new_location(&mut self, target: [f32; 3], flag: bool) -> u64 {
-        goal_calls::ee_units_goal_new_location(flag, target[0], target[1], target[2], true, false, 0., false, 0)
+        new_location_in(&crate::astar::world_view::RegisteredWorld, target, flag)
     }
     fn set_goal(&mut self, unit: u64, goal: u64) {
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        set_goal_in(&crate::astar::world_view::RegisteredWorld, unit, goal);
     }
     fn goal_action(&mut self, goal: u64) -> i32 {
-        goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0)) as i32
+        goal_action_in(&crate::astar::world_view::RegisteredWorld, goal)
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed(class, unit);
@@ -188,7 +253,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         control.map_or(0, |id| atc::host_queue_request(id, p(self.home(unit)), p(unit), 1))
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
-        let goal = crate::units::goal_calls::attack_ground(flag, [target[0], target[1], target[2]]);
+        let goal = attack_ground_goal_in(&crate::astar::world_view::RegisteredWorld, target, flag);
         self.set_goal(unit, goal);
     }
     fn velocity(&mut self, unit: u64) -> f32 {

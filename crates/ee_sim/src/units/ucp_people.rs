@@ -696,7 +696,12 @@ pub mod game {
             rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
         }
         fn work(&mut self, goal: u64, unit: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
+            crate::units::goal_obj::invoke_in(
+                &crate::astar::world_view::RegisteredWorld,
+                goal,
+                crate::units::rust_goal::GoalAction::Work,
+                (unit, 0),
+            );
         }
         fn fanaticism(&mut self, unit: u64) {
             crate::units::cu_life::pulse_live_colors(unit);
@@ -809,7 +814,7 @@ pub mod game {
             rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()
         }
         fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<audio::Sounds>) {
-            crate::units::unit_geom::geometry(unit, |world, view| {
+            crate::units::unit_geom::geometry_for(&crate::astar::world_view::RegisteredWorld, unit, |world, view| {
                 Some((crate::units::unit_geom::position(view), world.shared.sounds.clone()))
             })
             .expect("a live unit")

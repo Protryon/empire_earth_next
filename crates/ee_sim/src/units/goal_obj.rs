@@ -203,6 +203,15 @@ pub(super) struct GoalOrder {
 }
 
 impl GoalOrder {
+    #[cfg(not(test))]
+    #[inline]
+    fn read(goal: u64) -> Self {
+        use crate::world::game_hooks::GameWorld;
+        let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
+        owner.inspect(|world| Self::read_in(world.goals(), goal))
+    }
+
+    #[cfg(test)]
     #[inline]
     fn read(goal: u64) -> Self {
         crate::world::game_hooks::with_world(|world| Self::read_in(world.goals(), goal))
@@ -324,6 +333,14 @@ pub(super) trait GoalMutation: Sized {
         (service, self.prepare_in(world, service.is_some()))
     }
 
+    #[cfg(not(test))]
+    fn commit(self) -> (Option<GoalServiceFn>, Self::Pending) {
+        use crate::world::game_hooks::GameWorld;
+        let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
+        owner.update(|world| self.bind_in(world))
+    }
+
+    #[cfg(test)]
     fn commit(self) -> (Option<GoalServiceFn>, Self::Pending) {
         crate::world::game_hooks::with_world_mut(|world| self.bind_in(world))
     }
@@ -639,6 +656,7 @@ impl GoalCall {
         Self { service, goal, action, dispatch: resolve_dispatch(record, action) }
     }
 
+    #[cfg(not(test))]
     pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
         self.invoke_for_owner(None, targets)
     }
@@ -1779,5 +1797,115 @@ mod tests {
             assert_eq!(goal_kind_at_in(w, gather_b as usize), GOAL_GATHER);
             assert_eq!(gather_units_in(w, gather_b), (res_b, sto_b));
         });
+    }
+
+    #[test]
+    fn unit_queues_and_goal_geometry_run_isolated_across_two_game_worlds() {
+        use crate::units::goal_calls::{
+            goal_location_point_any_for, goal_location_yaw_any_for, goal_new_location_in,
+            goal_set_location_point_any_for, location_goal_of_for, location_goal_point_for,
+            location_goal_set_point_for, set_group_movement_for, set_path_attempts_for,
+        };
+        use crate::units::goals::{
+            queued_goal_in, unit_drop_finished_goals_in, unit_drop_unsuited_goals_in, unit_queue_goal_in,
+            unit_set_goal_in, EeUnitsGoalQueue, QueueEntry,
+        };
+        use crate::units::location::EeUnitsLocationGoal;
+
+        struct Owner(std::sync::Mutex<World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+                f(&self.0.try_lock().expect("no outstanding goal world borrow"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+                f(&mut self.0.try_lock().expect("no outstanding goal world borrow"));
+            }
+        }
+
+        let make_world = |pos: [f32; 3]| {
+            let cell = Owner(std::sync::Mutex::new(World::new()));
+            let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
+            let unit = owner.update(|w| {
+                w.goals_mut().set_service(inner_op);
+                let cid = crate::ids::ClassId::new(0);
+                let mut cls = crate::world::UnitClass::new();
+                cls.fields.mCategory = 1;
+                w.unit_classes_mut().insert(cid, cls);
+                let mut u = Box::new(crate::world::Unit::new(true));
+                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.unit.mUnitClass = Some(cid);
+                u.physical_model.location.m[0][3] = pos[0];
+                u.physical_model.location.m[1][3] = pos[1];
+                u.physical_model.location.m[2][3] = pos[2];
+                let (id, handle) = w.units_mut().insert(u, true);
+                let u_mut = w.units_mut().get_mut(id).unwrap();
+                u_mut.unit.mComplexUnit = Some(id);
+                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: handle, ..Default::default() }));
+                handle
+            });
+            (cell, unit)
+        };
+
+        let (cell_a, unit_a) = make_world([10.0, 20.0, 3.0]);
+        let (cell_b, unit_b) = make_world([50.0, 60.0, 7.0]);
+        let first: &dyn crate::world::game_hooks::GameWorld = &cell_a;
+        let second: &dyn crate::world::game_hooks::GameWorld = &cell_b;
+
+        let auto_a = goal_new_location_in(
+            first,
+            false,
+            EeUnitsLocationGoal { location: [1.0, 2.0, 0.0], auto_waypoint: true, ..Default::default() },
+        );
+        let auto_b = goal_new_location_in(
+            second,
+            false,
+            EeUnitsLocationGoal { location: [8.0, 9.0, 0.0], auto_waypoint: true, ..Default::default() },
+        );
+        assert_eq!(auto_a, auto_b);
+        // Global TLS world stays untouched.
+        assert_eq!(goal_base(auto_a), None);
+
+        let dest_a = goal_new_location_in(
+            first,
+            true,
+            EeUnitsLocationGoal { location: [11.0, 22.0, 33.0], yaw: 0.5, ..Default::default() },
+        );
+        let dest_b = goal_new_location_in(
+            second,
+            true,
+            EeUnitsLocationGoal { location: [77.0, 88.0, 99.0], yaw: 1.25, ..Default::default() },
+        );
+        assert_eq!(dest_a, dest_b);
+
+        set_path_attempts_for(first, dest_a, 3);
+        set_group_movement_for(first, dest_a, true);
+        location_goal_set_point_for(first, dest_a, [12.0, 23.0, 34.0]);
+        goal_set_location_point_any_for(second, dest_b, [78.0, 89.0, 90.0]);
+
+        assert_eq!(location_goal_of_for(first, dest_a).location, [12.0, 23.0, 34.0]);
+        assert!(location_goal_of_for(first, dest_a).group_movement);
+        assert_eq!(location_goal_point_for(second, dest_b).x, 78.0);
+        assert_eq!(goal_location_point_any_for(first, dest_a).y, 23.0);
+        assert_eq!(goal_location_yaw_any_for(first, dest_a), 0.5);
+        assert_eq!(goal_location_yaw_any_for(second, dest_b), 1.25);
+
+        unit_set_goal_in(first, unit_a, QueueEntry { index: 0, goal: auto_a }, false);
+        unit_queue_goal_in(first, unit_a, QueueEntry { index: 0, goal: dest_a });
+        unit_set_goal_in(second, unit_b, QueueEntry { index: 0, goal: auto_b }, false);
+        unit_queue_goal_in(second, unit_b, QueueEntry { index: 0, goal: dest_b });
+
+        assert_eq!(queued_goal_in(first, unit_a, 0), auto_a);
+        assert_eq!(queued_goal_in(second, unit_b, 0), auto_b);
+
+        // Location goals always suit; drop_unsuited_goals_in preserves them on `first` without touching `second`.
+        unit_drop_unsuited_goals_in(first, unit_a, 0);
+        assert_eq!(queued_goal_in(first, unit_a, 0), auto_a);
+
+        // Dropping finished auto-waypoints on `first` pops `auto_a` and starts `dest_a`, leaving `second` on `auto_b`.
+        unit_drop_finished_goals_in(first, unit_a, false);
+        assert_eq!(queued_goal_in(first, unit_a, 0), dest_a);
+        assert_eq!(queued_goal_in(second, unit_b, 0), auto_b);
+        first.inspect(|w| assert!(goal_base_in(w, auto_a).is_none()));
+        second.inspect(|w| assert!(goal_base_in(w, auto_b).is_some()));
     }
 }
