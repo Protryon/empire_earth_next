@@ -173,7 +173,7 @@ pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
-pub(super) struct UnitModel {
+pub(crate) struct UnitModel {
     pub assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     pub handle: u64,
     pub animation: usize,
@@ -181,7 +181,7 @@ pub(super) struct UnitModel {
     pub frame: u32,
 }
 
-pub(super) fn unit_model_state(unit: u64) -> UnitModel {
+pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
     super::player_units::UnitQuery::Unit(unit)
         .read(|world, handle| {
             let record = world.units().get_by_handle(handle);
