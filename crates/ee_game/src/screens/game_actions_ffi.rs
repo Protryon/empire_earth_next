@@ -348,7 +348,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         // the class table's size; the world's unit i0; a unit referenced, released (the game's shared cases)
-        _ if key == EE_SCREENS_GA_OP_CLASS_COUNT => ClassView::count(token) as i64,
+        _ if key == EE_SCREENS_GA_OP_CLASS_COUNT => ee_sim::world::unit_class::class_table_len() as i64,
         _ if key == EE_SCREENS_GA_OP_WORLD_UNIT => {
             crate::gamecpp::gameops_direct::world_unit(0, &[i[0] as u32 as i64], &[])
         }

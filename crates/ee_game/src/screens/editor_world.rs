@@ -8,8 +8,6 @@
 //! (an action, the tab switch), under its read lock (`UpdateUI`), or on the editor's construction thread with none;
 //! the token takes no lock, so it is right in all three.
 
-use ee_sim::world::ClassView;
-
 use crate::screens::editor_players::*;
 use crate::screens::editor_unit::*;
 
@@ -107,20 +105,21 @@ impl EditorWorld for super::hud_views::ScreenWorld<'_> {
         })
     }
     fn class_count(&self) -> usize {
-        ClassView::count(self.token)
+        ee_sim::world::unit_class::class_table_len()
     }
     fn class(&self, i: usize) -> Option<ClassFacts> {
-        let c = ClassView::by_index(self.token, i)?;
-        let r = &c.unit_class().fields;
-        Some(ClassFacts {
-            unit_type: r.mUnitType as u64,
-            scenario_selectable: r.mIsScenarioSelectable,
-            gaia_placeable: r.mIsGaiaPlaceable,
-            player_placeable: r.mIsPlayerPlaceable,
-            ai_kind: r.mAIKind as u64,
-            category: r.mCategory as u64,
-            domains: r.mDomains,
-            land_building: r.mIsLandBuildingClass,
+        crate::gamecpp::records::with_class_at(i, |c| {
+            let r = &c.unit_class().fields;
+            ClassFacts {
+                unit_type: r.mUnitType as u64,
+                scenario_selectable: r.mIsScenarioSelectable,
+                gaia_placeable: r.mIsGaiaPlaceable,
+                player_placeable: r.mIsPlayerPlaceable,
+                ai_kind: r.mAIKind as u64,
+                category: r.mCategory as u64,
+                domains: r.mDomains,
+                land_building: r.mIsLandBuildingClass,
+            }
         })
     }
 }

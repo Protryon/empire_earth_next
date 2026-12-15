@@ -496,11 +496,7 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 /// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
 fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    let t = token();
-    match usize::try_from(index).ok().and_then(|i| ClassView::by_index(&t, i)) {
-        Some(c) => f(&c),
-        None => default,
-    }
+    usize::try_from(index).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |c| f(&c))).unwrap_or(default)
 }
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {

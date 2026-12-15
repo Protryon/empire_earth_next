@@ -18,7 +18,7 @@
 use super::world_stack;
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
-use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead};
+use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -311,15 +311,19 @@ pub(crate) fn upgrade(op: u32) -> Option<i64> {
 /// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's and the class table's reads.
 pub(crate) fn status_button(op: u32, a: i64) -> Option<i64> {
     let t = token();
-    let class = || ClassView::by_index(&t, a as usize);
     let selected = || group(&t).and_then(|g| unit(&t, g.unit_handle(a as usize) as i64));
     Some(match op {
         EE_SCREENS_SB_OP_GROUP_COUNT => group(&t).map_or(-1, |g| g.len() as i64),
         EE_SCREENS_SB_OP_UNIT => selected().is_some() as i64,
         EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
-        EE_SCREENS_SB_OP_CLASS_PRESENT => class().is_some() as i64,
-        EE_SCREENS_SB_OP_CLASS_GATE => class().is_some_and(|c| c.category() == CATEGORY_GATE) as i64,
-        EE_SCREENS_SB_OP_CLASS_NAME_ID => class().map_or(0, |c| c.unit_class().fields.mNameStringID as i64),
+        EE_SCREENS_SB_OP_CLASS_PRESENT | EE_SCREENS_SB_OP_CLASS_GATE | EE_SCREENS_SB_OP_CLASS_NAME_ID => {
+            crate::gamecpp::records::with_class_at(a as usize, |class| match op {
+                EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
+                EE_SCREENS_SB_OP_CLASS_GATE => i64::from(class.category() == CATEGORY_GATE),
+                _ => class.unit_class().fields.mNameStringID as i64,
+            })
+            .unwrap_or(0)
+        }
         _ => return None,
     })
 }
