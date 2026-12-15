@@ -120,17 +120,17 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
             )
         },
         world: sim_world::cell(),
-        world_address: gamecpp::records::g_world() as u64,
-        world_rts_fields: |w| {
-            core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
+        records: {
+            use gamecpp::global_objects::WorldM;
+            let object = gamecpp::records::g_world();
+            ee_sim::world::view::WorldRecords {
+                object,
+                rts: object + core::mem::offset_of!(WorldM, rts),
+                fields: object + core::mem::offset_of!(WorldM, fields),
+                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+            }
         },
-        world_fields: |w| {
-            core::ptr::with_exposed_provenance_mut(
-                w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, fields),
-            )
-        },
-        world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
-        world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
         tech_host: &tech_tree::host::Game,
         physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
         physics_saved: || {
@@ -154,16 +154,10 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     unsafe {
         gamecpp::global_objects::init_globals();
     }
-    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
-    // global_objects.rs'; never freed, as the process ends with it)
-    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
-    // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
-    ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
-        new: tech_tree::objects::player_tree_new,
-        delete: tech_tree::objects::player_tree_delete,
-        copy_global: tech_tree::objects::player_tree_copy_global,
-        file: tech_tree::objects::player_tree_file,
-        save_version: tech_tree::objects::save_version,
+    // The database tree belongs to the active world's technology store.
+    ee_sim::tech::store::with_mut(|store| {
+        let tree = store.global_tree();
+        store.initialize_tree(tree);
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]

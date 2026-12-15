@@ -304,7 +304,7 @@ mod tests {
         let text = report.render(|goal| {
             calls.borrow_mut().push(goal as u64);
             if calls.borrow().len() == 1 {
-                goals::with_queue(unit, 0, |q| q.goals[0] = b.to_raw());
+                goals::fixture_queue(unit, 0, |q| q.goals[0] = b.to_raw());
             }
             "detail\n".to_owned()
         });

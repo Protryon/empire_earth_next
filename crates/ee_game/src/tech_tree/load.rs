@@ -1,13 +1,5 @@
-//! The tech tree's loads and copies in Rust (game core lane, round 10; was EETechTree.cpp's constructor, SumCosts'
-//! TSUM capture and operator=, EETechTreeEpoch.cpp's Load, GetBuildTime and operator=, EETechTreeNode.cpp's
-//! destructor, ClearClassCosts, Unload, Load, NeedsUnitMedia, SetButton and operator=): the tech tree file's epoch
-//! blocks and node records into the C++ nodes (the record's fill and the class cost tables are ee_sim tech's), the
-//! trees' deep copies (the node data stays shared), the nodes' release. Each C++ call or member is a case of
-//! EETechTreeEpoch.cpp's `EECore10OpB7` or of round 9's tech host (`Tk` ops); the methods forward here.
-//!
-//! Simulation code (RUST_PLAN 2.1): the loads and copies are the C++'s, call for call; TSUM and TNMT are written
-//! where the C++ wrote them.
-
+//! Read database epochs, node data and unit-class costs. Player tree ownership
+//! and save streams are handled by ee_sim::tech.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::cell::Cell;
@@ -15,27 +7,21 @@ use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
 use ee_sim::tech::ffi::ee_tech_needs_unit_media;
-use ee_sim::tech::nodes::{
-    assign as ee_tech_node_assign, fill_from_record, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord,
-};
+use ee_sim::tech::nodes::{fill_from_record, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeRecord};
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::store;
-use ee_sim::tech::tech_ids::{ee_tech_epoch_count, ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
+use ee_sim::tech::tech_ids::{ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
 use ee_sim::tech::tree::{class_cost_factor, class_costs};
 
-use super::host::{
-    ee_gamecpp_tech_epoch_delete_nodes, ee_gamecpp_tech_sum_costs, epoch_insert, epoch_nodes, tree_player,
-};
+use super::host::{ee_gamecpp_tech_sum_costs, epoch_insert};
 use super::objects as ob;
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{h, O, P};
+use crate::gamecpp::P;
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
 /// `kTechFirstNodeID` (static_assert'd in EETechTreeEpoch.cpp): the first id of a node (an epoch's ids are below).
 const TB_FIRST_NODE_ID: i32 = 1000;
-/// `IDS_PREHISTORIC_AGE`: a new tree's epoch title.
-const TB_PREHISTORIC_AGE: i32 = 30145;
 
 /// The tree's player index (`mPlayerIndex`).
 pub(crate) fn player_index(tree: P) -> i32 {
@@ -142,119 +128,11 @@ pub fn ee_gamecpp_tech_epoch_load(epoch: TechNodeId, file: *mut c_void, tree: *m
                 epoch_insert(epoch, node);
             } else {
                 ee_gamecpp_tech_node_unload(node);
-                ob::node_delete(node);
+                ee_sim::tech::tree_objects::delete_node(node);
             }
         }
     }
     result as i32
-}
-
-/// EETechTreeNode::operator=: another node's state, its data (with its class cost tables) shared.
-pub fn ee_gamecpp_tech_node_assign(n: TechNodeId, o: TechNodeId) {
-    if n != o {
-        // the record's fields: ee_tech nodes.rs assign (the original's copy of mData->mMakesUnit onto the same
-        // shared data was a self-assignment, dropped); the shared block already holds the class cost tables
-        ob::share(n, o);
-        let other = ob::nf(o);
-        ob::update(n, |f| ee_tech_node_assign(f, &other, false));
-    }
-}
-
-/// EETechTreeEpoch::operator=: another epoch's state, its nodes deep-copied for this epoch's tree (the node data
-/// stays shared).
-pub fn ee_gamecpp_tech_epoch_assign(e: TechNodeId, o: TechNodeId) {
-    ob::share(e, o);
-    if e != o {
-        let other = ob::nf(o);
-        ob::update(e, |f| ee_tech_node_assign(f, &other, true));
-    }
-    ee_gamecpp_tech_epoch_delete_nodes(e, false);
-    for node in epoch_nodes(o) {
-        let copy = ob::node_new();
-        ee_gamecpp_tech_node_assign(copy, node);
-        ob::set_tree(copy, ob::tree_of(e));
-        epoch_insert(e, copy);
-    }
-}
-
-/// The EETechTree constructor's body: every epoch, the prehistoric one current, the end the last.
-pub fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
-    let tree = tree as P;
-    let end_epoch = ee_tech_epoch_count() as i32 - 1;
-    ob::with_tree_mut(tree, |t| {
-        t.mCurrentEpoch = 0;
-        t.mStartEpoch = 0;
-        t.mEndEpoch = end_epoch;
-        t.mMediaID = 0;
-        t.mEpochNameID = TB_PREHISTORIC_AGE;
-        t.mIsLoaded = false;
-        t.mSaved = None;
-        t.mEpochsBeforeWonders = 1;
-        t.mPlayerIndex = 0;
-        t.mPlayer = ee_sim::units::player_objects::HumanPlayerHandle::NONE;
-        t.mEpochs = None;
-    });
-    ob::epochs_resize(tree, ee_tech_epoch_count() as i64);
-}
-
-/// EETechTree::operator=: another tree's epochs (deep copies), epoch range and player; the copy is not loaded.
-pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_void) -> *mut c_void {
-    let (t, o) = (tree as P, other as P);
-    let (cur, start, end, idx, pl) =
-        ob::with_tree(o, |of| (of.mCurrentEpoch, of.mStartEpoch, of.mEndEpoch, of.mPlayerIndex, of.mPlayer));
-    ob::with_tree_mut(t, |tf| {
-        tf.mCurrentEpoch = cur;
-        tf.mStartEpoch = start;
-        tf.mEndEpoch = end;
-        tf.mPlayerIndex = idx;
-        tf.mPlayer = pl;
-    });
-    let count = ob::epoch_count(o);
-    ob::epochs_resize(t, count);
-    for i in 0..count {
-        let epoch = ob::epoch_at(t, i);
-        ob::set_tree(epoch, t);
-        ee_gamecpp_tech_epoch_assign(epoch, ob::epoch_at(o, i));
-    }
-    ob::with_tree_mut(t, |tf| tf.mIsLoaded = false);
-    tree
-}
-
-/// The node's destructor (`destroy`: its unit media unloaded when loaded and its unit classes given their default
-/// buttons back) and ClearClassCosts (the class cost tables freed).
-pub fn ee_gamecpp_tech_node_free(n: TechNodeId, destroy: bool) {
-    if destroy {
-        let tree = ob::tree_of(n);
-        if node_record(n).mIsUnitMediaLoaded {
-            let player = tree_player(tree);
-            if player != 0 {
-                h(O::PlUnloadClassMedia, player, &[data_of(n).mUnitClass as i64]);
-            }
-        }
-        if ob::has_data(n) {
-            for class in unit_classes(n) {
-                let player = tree_player(tree);
-                if player != 0 {
-                    swap_button(player, class, ob::button(n) as u64, 0);
-                }
-            }
-        }
-    }
-    if ob::has_data(n) {
-        ob::update_data(n, |d| d.classes.costs.clear());
-    }
-}
-
-/// Player `player`'s swap of unit class `class`'s button `old` for `new` (0: none).
-fn swap_button(player: P, class: u32, old: u64, new: i64) {
-    // SAFETY: the node's tree's live player and its class's buttons
-    ee_sim::units::player_body::swap_class_button_media(
-        &mut ee_sim::units::group_host::GameGroups,
-        player as u64,
-        class as i64,
-        old,
-        new as u64,
-    );
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.
@@ -299,41 +177,6 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
     result
 }
 
-impl ee_sim::tech::nodes::TechFile for Pf {
-    fn read_long(&mut self, v: &mut i32) -> i32 {
-        (*self).read_long(v) as i32
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        (*self).read_bool(v) as i32
-    }
-    fn write_long(&mut self, v: i32) -> i32 {
-        (*self).write_long(v) as i32
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        (*self).write_bool(v) as i32
-    }
-}
-
-/// EETechTree::Load (`load`: the saved research, obsolete and editor-obsoleted ids, the epochs and each epoch's
-/// state) and Save (the same written; the last epoch's write result) of a saved game (ee_tech tree_load, tree_save).
-pub(crate) fn ee_gamecpp_tech_tree_save(
-    tree: *mut c_void,
-    file: *mut c_void,
-    load: bool,
-    major: u32,
-    minor: u32,
-) -> i32 {
-    ee_sim::tech::nodes::transfer_tree(
-        &super::host::Game,
-        &mut Pf(file as P),
-        ob::live_tree(tree as P),
-        load,
-        major,
-        minor,
-    )
-}
-
-/// A capture record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
 pub(crate) struct TbRecord(pub(crate) Vec<u8>);
 
@@ -396,6 +239,6 @@ mod tests {
     #[test]
     fn the_tech_record_is_the_files() {
         assert_eq!(std::mem::size_of::<EeTechTreeRecord>(), 0x10c);
-        assert_eq!((TB_FIRST_NODE_ID, TB_PREHISTORIC_AGE), (1000, 30145));
+        assert_eq!((TB_FIRST_NODE_ID, ee_sim::tech::tree_objects::PREHISTORIC_AGE), (1000, 30145));
     }
 }

@@ -127,6 +127,9 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     fn side_scroll_speed() -> f32 {
         gobj::with_pref(|p| p.mSideScrollSpeed)
     }
+    fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+        camera_io::scenario_controls()
+    }
     fn camera_set_start(x: f32, y: f32) {
         let mut s = g_rts().mLine.start;
         s.x = x;
@@ -210,9 +213,6 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn unit_action(action: ee_sim::units::uu_body::UnitAction) {
         super::unit_ai_host::apply_unit_action(action);
     }
-    fn acknowledge(player: u64, sound: u64) {
-        super::utilities::ee_gamecpp_play_for_local(player as *mut c_void, sound as *mut c_void);
-    }
     fn play_creation_sound(sound: u64) {
         crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);
     }
@@ -234,11 +234,16 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn display(text: &[u8]) {
         super::server_direct::display_message(text, false, true);
     }
-    fn graphic(index: u32) -> usize {
-        ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize
-    }
-    fn load_graphic(graphic: usize) {
-        crate::preload_media::effect_load(graphic, false);
+    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
+        let session = crate::sim_world::shared();
+        let table = &session.graphic_effects;
+        let graphic = table.get(index);
+        if graphic == 0 {
+            return None;
+        }
+        table.load(&session.graphics, graphic, true, false);
+        // Media loading can reenter play, so resolve the active kind afterwards.
+        Some((graphic, std::sync::Arc::clone(table)))
     }
     fn unload_graphic(graphic: usize) {
         crate::preload_media::effect_unload(graphic);

@@ -32,7 +32,6 @@ pub trait ScenarioServices {
 pub trait EffectBindings {
     /// Submit grants and farm replants synchronously, before the effect continues.
     fn unit_action(action: crate::units::uu_body::UnitAction);
-    fn acknowledge(player: u64, sound: u64);
     fn play_creation_sound(sound: u64);
     fn scenario_sound(index: u32) -> usize;
     fn play_scenario_sound(sound: usize);
@@ -40,8 +39,7 @@ pub trait EffectBindings {
     fn load_sound(path: &[u8]) -> (u32, u32);
     fn chat_log(text: &[u8], color: u32);
     fn display(text: &[u8]);
-    fn graphic(index: u32) -> usize;
-    fn load_graphic(graphic: usize);
+    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>)>;
     fn unload_graphic(graphic: usize);
     fn weather(tiles: &[[i32; 2]], graphic: usize);
     fn placed(point: &Ge3DPoint, graphic: usize);

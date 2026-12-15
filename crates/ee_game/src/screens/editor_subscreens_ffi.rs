@@ -14,6 +14,9 @@ macro_rules! host {
                 super::editor_sorted::technologies(kept, $cond)
             }
 
+            fn scenario_graphics(&mut self) -> Vec<(u32, u32)> {
+                crate::sim_world::shared().graphic_effects.scenario_choices()
+            }
             fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
                 ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().favorites()
             }

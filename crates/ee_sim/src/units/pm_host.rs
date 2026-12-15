@@ -13,9 +13,7 @@ use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::host_fwd::with_unit_and_class;
-use crate::units::pm::{
-    EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, Kind, PmHost, StepInputs,
-};
+use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::with_unit_class;
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -140,40 +138,7 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 /// The game's host: the C++ functions.
 pub struct Game;
 
-/// Read the game clock alongside the unit and collision period. The layout
-/// and clock are shared records, independent of the unit arena.
-fn game_tick(world: &crate::World) -> EeUnitsPmTick {
-    let mut out = EeUnitsPmTick::default();
-    if let Some(view) = crate::world::WorldView::from_world(world) {
-        if let Some(p) = view.physics() {
-            let p = p.get();
-            out.tick_seconds = p.mTickSeconds;
-            out.ticks_per_second = p.mTicksPerGameSecond;
-            out.tick_time = p.mTickTime;
-            out.game_time = p.mGameTime;
-        }
-        out.detection_flags = view.fields().get().mCollisionDetectionFlags as u32;
-    }
-    out.collision_period = world.collision_period;
-    out.height_epsilon = HEIGHT_EPSILON;
-    out
-}
-
-/// Resolve the caller's selected class independently of the unit's own
-/// class. The model, clock and the step inputs belong to one simulation read.
-pub(super) fn tick_snapshot(step: Option<(u64, u64)>) -> (EeUnitsPmTick, Option<(Kind, StepInputs)>) {
-    let (mut out, inputs) = crate::world::game_hooks::with_world(|world| {
-        let inputs = step.and_then(|(class, unit)| StepInputs::for_class(world, class, unit));
-        (game_tick(world), inputs)
-    });
-    out.trample_min = pm_flight::trample_min();
-    (out, inputs)
-}
-
 impl PmHost for Game {
-    fn tick(&mut self) -> EeUnitsPmTick {
-        tick_snapshot(None).0
-    }
     fn random(&mut self) -> f32 {
         physics_random()
     }
@@ -190,7 +155,14 @@ impl PmHost for Game {
         crate::units::rec::with_unit(obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
         read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
@@ -729,7 +701,7 @@ impl FlightHost for Game {
         with_unit_and_class(obj, |world, u, class| EeCombatFlightIn {
             location: flat(&u.physical_model.location),
             gravity: class.map_or(0., |c| c.fields.mAcceleration),
-            step: game_tick(world).tick_seconds,
+            step: EeUnitsPmTick::from_world(world).tick_seconds,
             speed: u.complex.mVelocity,
             ..Default::default()
         })
@@ -741,7 +713,7 @@ impl FlightHost for Game {
         target: Option<[f32; 3]>,
     ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
         crate::units::step::UnitStep::live(obj, |step| {
-            let seconds = game_tick(step.world).tick_seconds;
+            let seconds = EeUnitsPmTick::from_world(step.world).tick_seconds;
             step.move_missile(seconds, target)
         })
     }
@@ -770,6 +742,3 @@ impl FlightHost for Game {
         r.commit();
     }
 }
-
-/// `kHeightEpsilon` (ee/EEGlobalConstants.h)
-const HEIGHT_EPSILON: f32 = 0.01;

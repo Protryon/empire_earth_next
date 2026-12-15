@@ -33,7 +33,7 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub struct World {
     /// Stable RTS record bound at game registration. Standalone worlds have no game record.
-    pub(super) published_rts: u64,
+    pub(super) published_rts: Option<super::view::WorldRecords>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -206,7 +206,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared,
             recording: Default::default(),
-            published_rts: 0,
+            published_rts: None,
             ai_session,
             towns: TownTable::default(),
             area_ids: Default::default(),

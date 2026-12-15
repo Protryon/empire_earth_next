@@ -7,7 +7,7 @@ use crate::World;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) enum Release<R> {
     Retained(R),
     Complex(super::cu_life::PendingModelRelease),

@@ -224,15 +224,17 @@ fn delete_object_for_tag(tag: i64, object: P) {
 }
 
 /// The game state and restored chunks use the same owning manager slot.
-pub(super) fn new_effect_manager() -> *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(crate::sim_world::shared())))
+pub(super) fn new_effect_manager(
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+) -> *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
+    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(session)))
 }
 
 fn new_object_for_tag(tag: i64) -> P {
     match tag {
         PS_TAG_MAP => super::map_more::map_new_empty() as P,
         PS_TAG_SCENARIO => super::new_scenario_manager(),
-        PS_TAG_EFFECTS => new_effect_manager() as P,
+        PS_TAG_EFFECTS => new_effect_manager(crate::sim_world::shared()) as P,
         PS_TAG_ENVIRONMENT => super::app_direct_ops::st_new_environment_manager(),
         _ => 0,
     }

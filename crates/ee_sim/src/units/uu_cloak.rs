@@ -26,17 +26,23 @@ pub struct Appearance {
     enemy: bool,
 }
 
+pub struct DockTile {
+    kind: i64,
+    edge: bool,
+    free_camera: bool,
+}
 pub trait CkHost {
-    fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)>;
+    fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile>;
     fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
-        self.dock_tile(x, y).map(|(kind, _)| kind)
+        self.dock_tile(x, y).map(|t| t.kind)
     }
     fn land(&mut self, terrain: i64) -> bool;
-    fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
+    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
-    fn create_cloak(&mut self, unit: u64) -> EffectCreated;
-    fn set_cloak(&mut self, unit: u64, handle: u32);
-    fn cloak(&mut self, unit: u64) -> u32;
+    type Target;
+    fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
+    fn set_cloak(&mut self, target: Self::Target, handle: u32);
+    fn cloak(&mut self, unit: u64) -> (Self::Target, u32);
     fn destroy(&mut self, handle: u32);
 }
 
@@ -217,7 +223,7 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
             let t = h.dock_tile(tx, ty);
             if tx == left || ty == bottom || tx == right || ty == top {
                 match t {
-                    Some((kind, false)) => {
+                    Some(DockTile { kind, edge: false, .. }) => {
                         if h.land(kind) {
                             blocking += 1;
                         }
@@ -226,9 +232,9 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
                 }
             } else {
                 let placeable = match t {
-                    Some((t, _)) => {
-                        let p = h.can_place(player, [tx, ty], point);
-                        if h.land(t) {
+                    Some(t) => {
+                        let p = h.can_place(t.free_camera, player, [tx, ty], point);
+                        if h.land(t.kind) {
                             inner = inner.wrapping_add(1);
                         }
                         p
@@ -291,17 +297,17 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
 pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let created = h.create_cloak(unit);
+    let (target, created) = h.create_cloak(unit);
     if created.result == 0 {
-        h.set_cloak(unit, created.handle.0)
+        h.set_cloak(target, created.handle.0)
     }
 }
 
 pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let handle = h.cloak(unit);
+    let (target, handle) = h.cloak(unit);
     if handle as i32 > 0 {
         h.destroy(handle);
-        h.set_cloak(unit, 0);
+        h.set_cloak(target, 0);
     }
 }
 
@@ -445,15 +451,19 @@ pub mod game {
     pub struct Game;
 
     impl CkHost for Game {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            rec::MapSource::Active(0).read(|_, m| dock_tile(m, x, y)).flatten()
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            rec::MapSource::Active(0)
+                .read(|w, m| {
+                    dock_tile(m, x, y).map(|(kind, edge)| DockTile { kind, edge, free_camera: w.shared.camera.free() })
+                })
+                .flatten()
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
-                host_fwd::free_camera(),
+                free_camera,
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
                 tile,
@@ -464,17 +474,19 @@ pub mod game {
         fn facing(&mut self, x: i32, y: i32) -> usize {
             crate::units::ucn_noted::dock_facing(x, y) as usize
         }
-        fn create_cloak(&mut self, unit: u64) -> EffectCreated {
-            let effect =
-                host_fwd::graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape as u32);
-            host_fwd::create_unit_effect(unit, effect, false)
+        type Target = crate::units::uu_cases::Attachment;
+        fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
+            let target = crate::units::uu_cases::read_records(|v| Self::Target::capture(v.0, unit));
+            let created = target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
+            (target, created)
         }
-        fn set_cloak(&mut self, unit: u64, handle: u32) {
-            use crate::units::uc_body::{EditTarget, UnitEdit};
-            EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::Cloaked(handle));
+        fn set_cloak(&mut self, target: Self::Target, handle: u32) {
+            target.commit(&mut crate::units::eu_more::Game, crate::units::uc_body::UnitEdit::Cloaked(handle));
         }
-        fn cloak(&mut self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or(0)
+        fn cloak(&mut self, unit: u64) -> (Self::Target, u32) {
+            crate::units::uu_cases::read_records(|v| {
+                (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
+            })
         }
         fn destroy(&mut self, handle: u32) {
             host_fwd::destroy_effect(handle);
@@ -584,27 +596,29 @@ mod tests {
         destroyed: Vec<u32>,
     }
     impl CkHost for Mock {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            self.tiles.get(&(x.into(), y.into())).map(|&kind| (kind, false))
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            self.tiles.get(&(x.into(), y.into())).map(|&kind| DockTile { kind, edge: false, free_camera: false })
         }
         fn land(&mut self, t: i64) -> bool {
             t == 1
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+            assert!(!free_camera);
             self.placed.push((player, tile, point));
             true
         }
         fn facing(&mut self, _: i32, _: i32) -> usize {
             self.facing
         }
-        fn create_cloak(&mut self, _: u64) -> EffectCreated {
-            self.created
+        type Target = u64;
+        fn create_cloak(&mut self, unit: u64) -> (u64, EffectCreated) {
+            (unit, self.created)
         }
         fn set_cloak(&mut self, _: u64, handle: u32) {
             self.cloak = handle
         }
-        fn cloak(&mut self, _: u64) -> u32 {
-            self.cloak
+        fn cloak(&mut self, unit: u64) -> (u64, u32) {
+            (unit, self.cloak)
         }
         fn destroy(&mut self, handle: u32) {
             self.destroyed.push(handle)
@@ -702,7 +716,10 @@ mod tests {
     #[test]
     fn the_land_continent_is_searched_in_rings() {
         let mut h = grid(|x, y| if (x, y) == (7, 5) { 1 } else { TERRAIN_SPACE });
-        assert_eq!(LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y)), LandQuery::Region(7, 5));
+        assert_eq!(
+            LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y).map(|t| (t.kind, t.edge))),
+            LandQuery::Region(7, 5)
+        );
         let mut count = 0;
         let none = LandQuery::search(true, [5, 5], |_, _| {
             count += 1;

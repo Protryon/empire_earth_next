@@ -8,11 +8,9 @@
 
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
-use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::with_unit;
 use crate::units::step::UnitStep;
@@ -429,10 +427,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
             0
         }
     }
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool {
-        let group = with_player_objects(owner(unit), |o| o.mActiveGroup.cast()).unwrap_or(null_mut());
-        crate::units::group_host::ee_units_group_contains(group, p(other))
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, owner(unit), part);
     }
@@ -457,13 +451,29 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
-    fn disband_effect(&mut self, unit: u64) {
-        // kGraphicEffectDisbandUnitEmitter, kept by its unit
-        unit_effect(unit, graphic_effect(188), true);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+        })??;
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        Some(owner)
     }
-    fn teleport_in_effect(&mut self, _unit: u64, cargo: u64) {
-        // kGraphicEffectCalamityTeleportIn
-        unit_effect(cargo, graphic_effect(180), false);
+
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use super::cu_records::{ClassField, Query};
+        let arrival = super::player_units::UnitQuery::Unit(unit).read(|world, carrier| {
+            (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
+                .then(|| super::uu_cases::Attachment::capture(world, cargo))
+        });
+        if let Some(Some(target)) = arrival {
+            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
@@ -595,8 +605,25 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
-    pub(super) fn selected(&self) -> bool {
-        crate::units::cu_records::Query::Selected.live(self.0) != 0
+    /// Selection uses the selected group of the complex unit, not the
+    /// active group used by the cargo panel.
+    pub(super) fn selected_owner(
+        &self,
+        require_tile: bool,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        super::player_units::UnitQuery::Unit(self.0)
+            .read(|world, unit| {
+                let record = world.units().get_by_handle(unit)?;
+                if require_tile && record.rts.mTileNode.is_none() {
+                    return None;
+                }
+                let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+                if crate::units::rec::player_handle_in(world, record.rts.mPlayer) != local {
+                    return None;
+                }
+                (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.clone())
+            })
+            .flatten()
     }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.0)
@@ -627,8 +654,8 @@ impl UnitLife for LiveUnit {
         if activate != 0 {
             crate::app::active_ffi::queue_unit(activate, true)
         }
-        if with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false) && self.current() && self.selected() {
-            crate::units::host_fwd::post_424();
+        if let Some(owner) = self.selected_owner(true) {
+            crate::units::host_fwd::post_424(&owner);
         }
     }
     fn begin_death(&mut self) {
@@ -719,9 +746,13 @@ impl UnitLife for LiveUnit {
     }
     fn release_camera(&mut self) {
         for slot in 0..2 {
-            let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
-                camera.release(slot, |id| {
+            // Recheck the next slot after release, which can retire the unit.
+            let selected = super::player_units::UnitQuery::Unit(self.0).read(|world, unit| {
+                let id = world.shared.camera.unit(slot);
+                (world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64 == unit).then(|| world.shared.clone())
+            });
+            if let Some(Some(owner)) = selected {
+                owner.camera.release(slot, |id| {
                     let held = crate::units::ffi::UnitLookup::Live.resolve(id);
                     if held != 0 {
                         unit_dereference(held as u64);

@@ -19,7 +19,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         super::app_direct::set_game_speed(g_world(), speed);
     }
     fn redraw_minimap() {
-        super::minimap::ee_gamecpp_minimap_redraw();
+        super::minimap::redraw_if_installed();
     }
     fn enable_environment(enabled: bool) {
         super::weather::ee_gamecpp_env_set_enabled(g_fields().mEnvironmentManager as *mut c_void, enabled);

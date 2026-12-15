@@ -335,6 +335,15 @@ impl UnitQuery {
     /// Queue panel notifications only after the group borrow is gone.
     #[cfg(not(test))]
     pub(crate) fn selected_panel_owner(self) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        self.selected_panel_for(0)
+    }
+
+    /// Loading cargo also affects a selected passenger in the same active group.
+    #[cfg(not(test))]
+    pub(super) fn selected_panel_for(
+        self,
+        passenger: u64,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
         self.read(|world, unit| {
             let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
             let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
@@ -342,7 +351,8 @@ impl UnitQuery {
                 return None;
             }
             let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
-            world.groups().get_raw(group as u64)?.units.contains(&unit).then(|| world.shared.clone())
+            let members = &world.groups().get_raw(group as u64)?.units;
+            (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
         })
         .flatten()
     }
@@ -809,8 +819,7 @@ impl PlayerMutation for RecountRoster<'_> {
 
 #[cfg(not(test))]
 pub fn recount_roster(players: &[u64]) {
-    // The old per-player path did nothing until the player host was installed.
-    if players.iter().any(|&p| p != 0 && super::player::refs_of(p).is_some()) {
+    if players.iter().any(|&p| p != 0) {
         RecountRoster(players).apply();
     }
 }

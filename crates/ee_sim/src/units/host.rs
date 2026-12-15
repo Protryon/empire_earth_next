@@ -902,10 +902,11 @@ pub mod game {
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
             let now = crate::units::goals::game_time_now();
-            crate::units::goals::with_queue(crate::units::goal_spec::resolve(unit), queue as usize, |q| {
-                q.reset_timer();
-                q.add_time(ms as i32, now);
-            });
+            crate::units::goals::change_timer(
+                crate::units::goal_spec::resolve(unit),
+                queue as usize,
+                crate::units::goals::TimerUpdate::Restart { delay: ms as i32, now },
+            );
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
             // mGoalState->Clone()

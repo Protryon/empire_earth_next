@@ -15,7 +15,7 @@ const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = 0x2a0;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_TELEPORTER: i64 = 0x313;
+pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -283,15 +283,6 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     }
 }
 
-/// `pp->mActiveGroup->Contains(...)`'s notice to the current player
-fn notice_if_selected<H: CuHost + ?Sized>(h: &mut H, unit: u64, also: u64) {
-    if h.unit_player(unit) == h.current_player_handle(unit)
-        && (h.active_group_has(unit, unit) || (also != 0 && h.active_group_has(unit, also)))
-    {
-        h.post_production_update(unit);
-    }
-}
-
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
@@ -319,7 +310,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         }
     }
     h.cargo_added(unit, cargo, arg3);
-    notice_if_selected(h, unit, cargo);
+    h.notice_if_selected(unit, cargo);
     0
 }
 
@@ -431,7 +422,7 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     let Some(index) = h.read_record(unit, CargoIndex::Last(cargo)) else { return };
     h.cargo_removed(unit, cargo);
     h.write_record(unit, Change::UnloadCargo { cargo, index });
-    notice_if_selected(h, unit, 0);
+    h.notice_if_selected(unit, 0);
     h.dereference(unit, cargo);
     h.unit_container_dereference(cargo);
     h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
@@ -516,7 +507,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
         drop_container(h, unit, cargo);
     }
     let retained = h.write_record(unit, Change::UnloadCargo { cargo, index: index as usize });
-    notice_if_selected(h, unit, 0);
+    h.notice_if_selected(unit, 0);
     h.dereference(unit, cargo);
     if retained {
         cargo
@@ -649,9 +640,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
             };
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_TELEPORTER {
-                    h.teleport_in_effect(unit, cargo);
-                }
+                h.show_teleport_arrival(unit, cargo);
             }
         } else {
             h.release_cargo(unit, cargo);

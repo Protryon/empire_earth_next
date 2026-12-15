@@ -197,7 +197,6 @@ pub(crate) enum UiSignal {
     SaveAndTest,
     CloseEditor,
     TestScenario,
-    RefreshGroup,
 }
 
 impl UiSignal {
@@ -208,7 +207,6 @@ impl UiSignal {
             Self::SaveAndTest => (0x40f, 0),
             Self::CloseEditor => (0x410, 0),
             Self::TestScenario => (0x415, 0),
-            Self::RefreshGroup => (0x416, 0),
         }
     }
 
@@ -444,13 +442,9 @@ mod tests {
         use UiSignal::*;
         assert_eq!(PauseInformation(true).words(), (0x427, 1));
         assert_eq!(PauseInformation(false).words(), (0x427, 0));
-        for (signal, message) in [
-            (HideMessages, 0x432),
-            (SaveAndTest, 0x40f),
-            (CloseEditor, 0x410),
-            (TestScenario, 0x415),
-            (RefreshGroup, 0x416),
-        ] {
+        for (signal, message) in
+            [(HideMessages, 0x432), (SaveAndTest, 0x40f), (CloseEditor, 0x410), (TestScenario, 0x415)]
+        {
             assert_eq!(signal.words(), (message, 0));
         }
     }

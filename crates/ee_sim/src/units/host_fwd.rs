@@ -115,10 +115,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The game's free camera switch.
-pub(crate) fn free_camera() -> bool {
-    crate::world::game_hooks::shared().camera.free()
-}
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
@@ -262,11 +258,6 @@ pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> cr
     })
 }
 
-/// `EEGraphicEffect::Get(index)`.
-pub(crate) fn graphic_effect(index: u32) -> u64 {
-    crate::world::game_hooks::shared().graphic_effects.get(index) as u64
-}
-
 pub(super) use super::uu_cases::linked_tail_in;
 
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
@@ -344,16 +335,43 @@ pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
 use crate::astar::cm_unit::PATH_NON_SPACE;
 use crate::world::preload::MediaPost;
 
-/// `gDataPreLoading->Post*(player->mPlayerID, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
-/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
-pub(crate) fn preload_post(message: MediaPost, player: u64, value: i32) {
-    let id = player_id_of(player) as i32;
-    crate::world::game_hooks::shared().preload.post_media(message, id, value);
+pub(super) enum UnitMedia {
+    Class { load: bool },
+    LoadTechnology(i32),
+    UnloadTechnology,
+}
+
+impl UnitMedia {
+    /// Resolve the media and the owning player together, then release the
+    /// unit before posting to the preloader. Ownerless records use player 0.
+    pub(super) fn post(self, unit: u64) {
+        let (assets, message, player, value) = super::player_units::UnitQuery::Unit(unit)
+            .read(|world, key| {
+                let record = world.units().get_by_handle(key);
+                let player = record
+                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
+                    .map_or(0, |p| p.player().raw_id() as i32);
+                let (message, value) = match self {
+                    Self::Class { load } => {
+                        let class = record.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+                        (MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
+                    }
+                    Self::LoadTechnology(technology) => (MediaPost::LoadTechnology, technology),
+                    Self::UnloadTechnology => {
+                        (MediaPost::UnloadTechnology, record.map_or(0, |u| u.complex.mCurrentResearch))
+                    }
+                };
+                (world.shared.clone(), message, player, value)
+            })
+            .expect("unit media requires an installed simulation");
+        assets.preload.post_media(message, player, value);
+    }
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-pub(super) fn post_424() {
-    if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
+    if let Some(ui) = owner.ui.current() {
         ui.icon_bar_once();
     }
 }
@@ -448,7 +466,7 @@ impl ModelSource {
         };
         // Revalidate the generation after collision cleanup and publish the
         // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(cur, model);
+        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, cur, model);
         UnitStep::live(unit, |step| change.install(step, id, placement));
     }
 }
@@ -471,11 +489,7 @@ pub(super) fn update_influence(unit: u64, change: crate::cp::influence::Influenc
 /// Only queue media after releasing the owner and class records.
 pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     if background {
-        let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
-            (crate::units::rec::player_handle_in(w, u.rts.mPlayer), cls.map_or(0, |c| c.fields.mUnitType as i32))
-        })
-        .unwrap_or_default();
-        preload_post(MediaPost::class(load), owner, ty);
+        UnitMedia::Class { load }.post(unit);
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
         unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
@@ -719,7 +733,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
-        crate::units::goals::with_queue(unit, queue, |q| q.goals.push(goal));
+        use crate::units::{dop_records::RecordUpdate, goals::QueueChange};
+        QueueChange::Insert { index: queue, at: usize::MAX, goal }.commit(unit);
     }
     fn goal_set_queue_owner(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -928,15 +943,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn lower_statistics(&mut self, unit: u64, series: i32) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series).lower(1);
     }
-    fn post_production_update(&mut self, _unit: u64) {
-        post_424();
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
+        if let Some(owner) = super::player_units::UnitQuery::Unit(unit).selected_panel_for(passenger) {
+            post_424(&owner);
+        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
-        let res = with_unit(unit, |u| u.complex.mCurrentResearch).unwrap_or(0);
-        preload_post(MediaPost::UnloadTechnology, crate::units::rec::unit_player_handle(unit), res);
+        UnitMedia::UnloadTechnology.post(unit);
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
-        preload_post(MediaPost::LoadTechnology, crate::units::rec::unit_player_handle(unit), technology as i32);
+        UnitMedia::LoadTechnology(technology as i32).post(unit);
     }
     fn continent_category(&mut self, _unit: u64, continent: u64) -> u8 {
         crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
@@ -1025,9 +1041,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         super::uu_cases::gate_side_part(unit) != 0
-    }
-    fn free_camera(&mut self, _unit: u64) -> bool {
-        free_camera()
     }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         crate::ids::AreaEffectHandle::opt_raw(

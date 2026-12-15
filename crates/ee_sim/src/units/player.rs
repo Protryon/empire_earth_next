@@ -243,9 +243,6 @@ pub trait PlayerHost {
         let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
         sounds.play(sound, super::audio::Playback::Once([1., 0., 1.]));
     }
-    fn redraw_minimap(&mut self) {
-        self.live().host.redraw_minimap();
-    }
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::rec::{self, UnitKey};
         rec::with_unit(UnitKey::ComplexOf(unit), |u| u.complex.mIsFoundation).unwrap_or(false)
@@ -1124,15 +1121,6 @@ fn player_presentations_follow_their_own_world() {
     assert!(!Arc::ptr_eq(&PlayerSounds.read(&first, 0), &second.shared.sounds));
 }
 
-pub trait PlayerServices: Sync {
-    fn redraw_minimap(&self);
-}
-
-static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = std::sync::OnceLock::new();
-pub fn ee_units_player_set_host(host: &'static dyn PlayerServices) {
-    let _ = PLAYER_HOST.set(host);
-}
-
 /// A registered handle addresses the allocation, including an unplaced
 /// player. A slot lookup requires an installed player. During
 /// reload a registered player can still be waiting for its slot.
@@ -1191,24 +1179,21 @@ pub fn with_player_mut<R>(
     crate::world::game_hooks::with_world_mut(|world| key.get_mut(world).map(f))
 }
 
-/// The player and its registered host. Resolve the live statistics only when
-/// requested, so constructing a host context never retains a world pointer to them.
+/// Optional simulation callers have no player before a slot is assigned.
+/// The handle also covers staged players during loading.
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
-    let host = PLAYER_HOST.get().copied()?;
-    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host })
+    (player != 0).then_some(EeUnitsPlayerRefs { player: player as *mut c_void })
 }
 
-/// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
-/// [`refs_of`] of a made player.
+/// UI callers can retain an empty slot and use the query's usual fallback.
 pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
-    refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
+    EeUnitsPlayerRefs { player: player.cast_mut() }
 }
 
-/// The player handle and the registered game services.
+/// Player identity only. Each operation resolves its own live records.
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
-    pub host: &'static dyn PlayerServices,
 }
 
 /// A query copies its result from a borrowed simulation world. A result

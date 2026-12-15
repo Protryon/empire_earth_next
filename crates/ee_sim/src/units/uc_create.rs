@@ -785,7 +785,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         if !h.can_attack_target(unit, target) {
             h.start_unit_action(unit, ACTION_IDLE);
         }
-        h.edit_unit(unit, UnitEdit::ClearSpecial);
+        h.edit_unit(unit, UnitEdit::SpecialAttack(false));
     }
     if cargo != 0 {
         created = cargo;

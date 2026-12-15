@@ -544,9 +544,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64 {
         self.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool {
-        self.record(Trace::ActiveGroupHas, unit, other, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         self.record(Trace::Deselect, unit, part, 0, 0, &mut [0.0; 4]);
     }
@@ -571,11 +568,19 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn disband_effect(&mut self, unit: u64) {
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let player = self.unit_player(unit);
+        if player != self.current_player_handle(unit) {
+            return None;
+        }
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);
+        Some(player)
     }
-    fn teleport_in_effect(&mut self, unit: u64, cargo: u64) {
-        self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use crate::units::cu_records::{ClassField, Query};
+        if self.read_record(unit, Query::Class(ClassField::UnitType)) == crate::units::cu_cargo::UNIT_TYPE_TELEPORTER {
+            self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -870,8 +875,14 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn lower_statistics(&mut self, unit: u64, series: i32) {
         self.record(Trace::LowerStatistics, unit, 0, i64::from(series), 0, &mut [0.0; 4]);
     }
-    fn post_production_update(&mut self, unit: u64) {
-        self.record(Trace::PostProductionUpdate, unit, 0, 0, 0, &mut [0.0; 4]);
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
+        if self.unit_player(unit) != self.current_player_handle(unit) {
+            return;
+        }
+        let mut active = |other| self.record(Trace::ActiveGroupHas, unit, other, 0, 0, &mut [0.0; 4]) != 0;
+        if active(unit) || (passenger != 0 && active(passenger)) {
+            self.record(Trace::PostProductionUpdate, unit, 0, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
         self.record(Trace::PostUnloadTechnology, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -962,9 +973,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn free_camera(&mut self, unit: u64) -> bool {
-        self.record(Trace::FreeCamera, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         self.record(Trace::CreateAreaEffect, unit, 0, template, 0, &mut [0.0; 4]) as u64

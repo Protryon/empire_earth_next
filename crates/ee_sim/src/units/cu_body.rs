@@ -225,7 +225,6 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn part_owner(&mut self, unit: u64, part: u64) -> u64;
     fn off_map_info(&mut self, unit: u64, cargo: u64) -> u64;
-    fn active_group_has(&mut self, unit: u64, other: u64) -> bool;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
@@ -234,8 +233,8 @@ pub trait UnitServices {
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
-    fn disband_effect(&mut self, unit: u64);
-    fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
@@ -328,7 +327,7 @@ pub trait UnitActions {
     fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i32);
-    fn post_production_update(&mut self, unit: u64);
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
@@ -358,7 +357,6 @@ pub trait UnitActions {
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
-    fn free_camera(&mut self, unit: u64) -> bool;
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
@@ -788,6 +786,40 @@ fn floor(value: f32) -> i32 {
     }
 }
 
+/// A spawn can run scripts, so resolve the two choices independently.
+#[derive(Clone, Copy)]
+enum DeathObject {
+    Spawn,
+    Remains,
+}
+
+impl DeathObject {
+    fn eligible(self, mut read: impl FnMut(Query) -> i64) -> bool {
+        let class_ok = match self {
+            Self::Spawn => read(Query::Class(ClassField::HasDeathSpawn)) != 0,
+            Self::Remains => {
+                read(Query::Class(ClassField::HasRemains)) != 0 && read(Query::Class(ClassField::IsProjectile)) == 0
+            }
+        };
+        class_ok && read(Query::WorldClearing) == 0
+    }
+}
+impl RecordQuery for DeathObject {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        self.eligible(|q| q.get(world, unit)) && !world.shared.camera.free()
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
+    ) -> bool {
+        self.eligible(|q| q.recorded(peer, &mut read)) && read(crate::units::cu_records::Trace::FreeCamera, 0, 0) == 0
+    }
+}
+
 /// `Kill(killed, keep_research, other)`: the dying unit's world released (the statistics, the insurance, its
 /// references, cargo, holder, paths, air traffic, parts, death and remains units, goals and effects), then
 /// `EEUnit::Kill`.
@@ -879,17 +911,10 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.kill_part(next, killed);
     }
     if !suppress {
-        if h.read_record(unit, Query::Class(ClassField::HasDeathSpawn)) != 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Spawn) {
             h.create_death_unit(unit);
         }
-        if h.read_record(unit, Query::Class(ClassField::HasRemains)) != 0
-            && h.read_record(unit, Query::Class(ClassField::IsProjectile)) == 0
-            && h.read_record(unit, Query::WorldClearing) == 0
-            && !h.free_camera(unit)
-        {
+        if h.read_record(unit, DeathObject::Remains) {
             h.create_remains_unit(unit);
         }
     }
@@ -1324,11 +1349,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         let value = total.wrapping_add(resource.wrapping_sub(old_resources[i]));
         h.set_refund_total(player, (i as i64, i64::from(value)));
     }
-    let player = h.unit_player(unit);
-    if player != h.current_player_handle(unit) {
-        return;
-    }
-    h.disband_effect(unit);
+    let Some(player) = h.show_local_refund(unit) else { return };
     for resource in 2..7i64 {
         let k = (resource - 2) as usize;
         let value = h.refund_total(player, resource - 2);
