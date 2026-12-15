@@ -11,7 +11,6 @@ use std::os::raw::c_void;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
-use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::with_unit;
 use crate::units::step::UnitStep;
@@ -133,11 +132,6 @@ pub(super) fn unit_type(unit: u64) -> i32 {
     owner_and_type(unit).1
 }
 
-/// `IsHuman()` (the player's kind tag; false for none)
-pub(crate) fn human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-}
-
 /// `IsAircraft()` of the class `class`
 pub(crate) fn is_aircraft(class: u64) -> i64 {
     i64::from(
@@ -151,22 +145,6 @@ fn with_player_objects<R>(
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
     crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
-}
-
-/// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
-pub(crate) fn attack_frame_set(unit: u64) -> i32 {
-    crate::units::host_fwd::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-        let Some(class) = u.class() else { return 0 };
-        let Some(stats) = u.stats() else { return 0 };
-        let cx = u.complex_fields();
-        crate::units::cu_wheel::ee_units_cu_attack_frame_set(
-            cx.mIsSpecialAttack,
-            class.unit_type() as u32,
-            stats.upgrade().fields.mCanFireOverWalls,
-            cx.mIsFiringHigh,
-        )
-    })
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's
@@ -452,13 +430,29 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
-    fn disband_effect(&mut self, unit: u64) {
-        // kGraphicEffectDisbandUnitEmitter, kept by its unit
-        unit_effect(unit, graphic_effect(188), true);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
+        let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+        })??;
+        target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        Some(owner)
     }
-    fn teleport_in_effect(&mut self, _unit: u64, cargo: u64) {
-        // kGraphicEffectCalamityTeleportIn
-        unit_effect(cargo, graphic_effect(180), false);
+
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
+        use super::cu_records::{ClassField, Query};
+        let arrival = super::player_units::UnitQuery::Unit(unit).read(|world, carrier| {
+            (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
+                .then(|| super::uu_cases::Attachment::capture(world, cargo))
+        });
+        if let Some(Some(target)) = arrival {
+            target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn, false);
+        }
     }
     fn reference_unit(&mut self, unit: u64) {
         unit_reference(unit);
@@ -503,11 +497,11 @@ pub(super) struct LiveUnit(pub(super) u64);
 impl Relocation for LiveUnit {
     fn prepare(&mut self, origin: &MoveOrigin, (x, y): (i64, i64)) {
         use crate::app::minimap::live::{move_unit, Movement};
-        use crate::units::{cu_view, host_fwd, player_lists};
+        use crate::units::{cu_view, player_lists};
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = if host_fwd::physics() != 0 { crate::units::goals::game_time_now() } else { 0 };
+            let time = crate::units::goals::game_time_now();
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
@@ -614,7 +608,8 @@ impl LiveUnit {
         crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
-        crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
+        let local = super::cu_view::LocalOwnership.live(self.0);
+        local.viewer == Some(local.owner)
     }
 }
 
@@ -731,9 +726,13 @@ impl UnitLife for LiveUnit {
     }
     fn release_camera(&mut self) {
         for slot in 0..2 {
-            let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
-                camera.release(slot, |id| {
+            // Recheck the next slot after release, which can retire the unit.
+            let selected = super::player_units::UnitQuery::Unit(self.0).read(|world, unit| {
+                let id = world.shared.camera.unit(slot);
+                (world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64 == unit).then(|| world.shared.clone())
+            });
+            if let Some(Some(owner)) = selected {
+                owner.camera.release(slot, |id| {
                     let held = crate::units::ffi::UnitLookup::Live.resolve(id);
                     if held != 0 {
                         unit_dereference(held as u64);
@@ -746,6 +745,6 @@ impl UnitLife for LiveUnit {
         crate::units::player_kind::unit_taken(owner(self.0), self.0, keep);
     }
     fn remove(&mut self) {
-        crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(self.0), self.0, false);
+        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.0), self.0, false);
     }
 }

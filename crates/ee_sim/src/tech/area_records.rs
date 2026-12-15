@@ -162,16 +162,17 @@ impl ae::AreaEffectHost for Owner {
         }
         let Some(owner) = self.0 else { return r };
         let handle = owner.raw() as u64;
-        match call.op {
-            OwnerScale => {
-                r.ok = true;
-                r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
+        r.ok = matches!(call.op, OwnerScale);
+        rec::with_unit_and_class(handle, |world, unit, class| {
+            let stats = || world.upgrade(unit.unit.mStats?.raw_u64());
+            match call.op {
+                OwnerScale => r.x = stats().map_or(0., |s| s.fields.mAreaEffectScale),
+                OwnerHitPoints => r.value = unit.unit.mHitPoints as i32,
+                OwnerLeadership => r.x = stats().map_or(0., |s| s.fields.mLeadership),
+                OwnerGarrisonBonus => r.x = class.map_or(0., |c| c.fields.mGarrisonBonus),
+                _ => unreachable!("not an area owner query"),
             }
-            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints as i32).unwrap_or(0),
-            OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
-            OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
-            _ => unreachable!("not an area owner query"),
-        }
+        });
         r
     }
 }
@@ -273,6 +274,37 @@ fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(
 }
 
 impl AreaRecords {
+    /// Populate both effect links before the game resolves the optional sound.
+    /// Only positive database indices replace an existing slot.
+    pub fn init_template_effects(&self, id: AreaTemplateHandle, data: &ae::EeAreaEffectData) {
+        self.templates.update(id.raw(), |t| ae::template_init(&mut t.fields, data));
+        for (secondary, index) in [(false, data.mGraphicEffect), (true, data.mGraphicEffect18)] {
+            if index <= 0 {
+                continue;
+            }
+            let effect = AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32));
+            self.templates.update(id.raw(), |t| {
+                if secondary {
+                    t.links.mGraphicEffect18 = effect;
+                } else {
+                    t.links.mGraphicEffect = effect;
+                }
+            });
+            if let Some(effect) = effect {
+                self.graphic_effects.retain(effect.raw());
+            }
+        }
+    }
+
+    /// Capture the links against the effect table that owns this template,
+    /// without keeping either lock while the caller writes output.
+    pub fn capture_template(&self, id: AreaTemplateHandle) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
+        let (fields, links) = self.templates.read(id.raw(), |t| (t.fields, t.links));
+        let indices = [links.mGraphicEffect, links.mGraphicEffect18]
+            .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e.raw()) as i32));
+        (fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.mMedia))
+    }
+
     /// Snapshot the active list without holding the manager lock across unit
     /// reads or continent queries. Preserve the first match in manager order.
     pub fn find(
@@ -584,18 +616,6 @@ impl AreaRecords {
         self.winners(&list.items)
     }
 
-    /// Retain the entire replacement before releasing any original reference.
-    /// The caller installs the result after the final destructor returns.
-    #[cfg(not(test))]
-    pub(crate) fn replace_affecting(&self, unit: u64) -> ae::EeAreaEffectList {
-        let kept = self.strongest(unit);
-        for effect in &kept.items {
-            self.effects.retain(effect.raw());
-        }
-        release_list(unit, UnitEffectList::Affecting);
-        kept
-    }
-
     /// Every modifier sees the original value. A graphic can re-enter the
     /// simulation, so re-resolve the next entry after each application.
     pub(crate) fn apply_modifiers(&self, unit: u64, request: Modifier) -> i32 {
@@ -634,10 +654,10 @@ impl AreaRecords {
     pub fn mark_dirty(&self, effect: usize) {
         self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
     }
-    pub fn mark_generated_dirty(&self, unit: u64) {
-        rec::with_unit(unit, |u| {
+    pub fn mark_generated_dirty(unit: u64) {
+        rec::with_world_unit(unit, |world, _, u| {
             for effect in u.complex.mAreaEffects.items() {
-                self.mark_dirty(effect.raw());
+                world.shared.areas.mark_dirty(effect.raw());
             }
         })
         .expect("live effect owner");
@@ -657,20 +677,45 @@ impl AreaRecords {
     }
 }
 
-/// Keep the complete list visible during callbacks. Release in list order.
-/// The caller re-resolves the unit after the last destructor and clears its list.
-#[cfg(not(test))]
-pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
-    let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
-    release_effects(items);
+/// The handles are meaningful only in their original area table. Copy them
+/// in list order so media callbacks can re-enter the unit arena.
+#[derive(Default)]
+pub struct AreaLinks {
+    pub records: std::sync::Arc<AreaRecords>,
+    pub items: Vec<AreaEffectHandle>,
 }
 
-#[cfg(not(test))]
-pub(crate) fn release_effects(items: Vec<AreaEffectHandle>) {
-    let records = crate::world::game_hooks::area_records();
-    for effect in items {
-        records.release(effect);
+impl AreaLinks {
+    pub(crate) fn read(unit: u64, kind: UnitEffectList) -> Option<Self> {
+        rec::with_world_unit(unit, |world, _, u| Self {
+            records: world.shared.areas.clone(),
+            items: kind.get(&u.complex).items.clone(),
+        })
     }
+    /// Keep every winner alive before the first release. Callers install
+    /// the replacement only once the final destructor returns.
+    #[cfg(not(test))]
+    pub(crate) fn replace_affecting(self) -> ae::EeAreaEffectList {
+        let kept = self.records.winners(&self.items);
+        for effect in &kept.items {
+            self.records.effects.retain(effect.raw());
+        }
+        self.release();
+        kept
+    }
+    #[cfg(not(test))]
+    pub(crate) fn release(self) {
+        for effect in self.items {
+            self.records.release(effect);
+        }
+    }
+}
+
+/// Keep the complete list visible during callbacks. The caller re-resolves
+/// the unit after the last destructor and clears its list.
+#[cfg(not(test))]
+pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
+    AreaLinks::read(unit, kind).expect("live effect owner").release();
 }
 
 /// The four lines of an area effect in an out-of-sync report.
@@ -821,6 +866,9 @@ mod tests {
         let sound = AreaMediaHandle::from_raw(8).unwrap();
         let links = EeAreaEffectTemplateLinks { mGraphicEffect: None, mGraphicEffect18: Some(g), mMedia: Some(sound) };
         records.templates.update(template.raw(), |r| r.links = links);
+        let (_, indices, media) = records.capture_template(template);
+        // The empty table uses count (0) for an unknown non-null handle.
+        assert_eq!((indices, media), ([-1, 0], 8));
         let events = RefCell::new(Vec::new());
         let record = |op| events.borrow_mut().push(Some(op));
         // The output may mutate the template without changing this traversal.
@@ -856,12 +904,11 @@ mod tests {
     #[test]
     fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
         use crate::units::uc_body::UnitEdit;
-        use crate::world::game_hooks::{area_records, with_world_mut};
-        let records = area_records();
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit, records) = crate::world::game_hooks::with_world_mut(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert(u, false)
+            let (id, unit) = w.units_mut().insert(u, false);
+            (id, unit, w.shared.areas.clone())
         });
         let make = |kind| {
             let effect = records.effects.insert(AreaEffectHead {
@@ -874,12 +921,16 @@ mod tests {
                 },
             });
             let handle = AreaEffectHandle::from_raw(effect).unwrap();
-            with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
+            crate::world::game_hooks::with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit))
+                .unwrap();
             handle
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
-        records.mark_generated_dirty(unit);
+        AreaRecords::mark_generated_dirty(unit);
+        let links = AreaLinks::read(unit, UnitEffectList::Generated).unwrap();
+        assert_eq!(links.items, [morale, healing]);
+        assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
         assert_eq!(records.checksum(morale), 0x123 + 5);
@@ -887,7 +938,7 @@ mod tests {
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});
         }
-        with_world_mut(|w| {
+        crate::world::game_hooks::with_world_mut(|w| {
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
             w.units_mut().remove(id);
@@ -944,14 +995,19 @@ mod tests {
         a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
         let owned = std::sync::Arc::downgrade(&a.shared());
+        let catalog = std::sync::Arc::downgrade(&a.shared().graphic_effects);
         a.update(|world| {
             assert!(std::sync::Arc::ptr_eq(&areas.graphics, &world.shared.graphics));
             assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.graphic_effects));
             assert!(std::sync::Arc::ptr_eq(&areas.sounds, &world.shared.sounds));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.environment.graphic_effects));
         });
         drop(a);
         assert!(owned.upgrade().is_none());
         assert!(!std::sync::Arc::ptr_eq(&areas.graphics, &b.areas().graphics));
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphic_effects, &b.shared().environment.graphic_effects));
+        drop(areas);
+        assert!(catalog.upgrade().is_none());
     }
 
     #[test]

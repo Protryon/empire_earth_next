@@ -88,12 +88,13 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
 
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
+    const GROUP_MARKER: ee_sim::units::ag::MarkerSender = super::message::group_marker;
     fn seed() -> u32 {
         let physics = g::get!(gPhysics);
         if physics.is_null() {
             return 0;
         }
-        crate::gamecpp::records::physics_obj(physics as P).random.seed
+        crate::gamecpp::records::physics_obj(physics as P).shared.random.seed()
     }
     fn last_checksum() -> u32 {
         let physics = g::get!(gPhysics);
@@ -234,11 +235,8 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn display(text: &[u8]) {
         super::server_direct::display_message(text, false, true);
     }
-    fn graphic(index: u32) -> usize {
-        ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize
-    }
-    fn load_graphic(graphic: usize) {
-        crate::preload_media::effect_load(graphic, false);
+    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
+        crate::preload_media::load_graphic_effect(index)
     }
     fn unload_graphic(graphic: usize) {
         crate::preload_media::effect_unload(graphic);

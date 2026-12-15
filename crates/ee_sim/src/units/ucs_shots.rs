@@ -318,7 +318,7 @@ mod game {
             effect.detailed()
         }
         fn is_complex(&mut self, target: u64) -> bool {
-            rec::with_read(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
+            crate::world::RecordRead::scope(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
         }
         fn flight(&mut self, unit: u64) -> (i32, f32) {
             rec::with_unit(unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z)).unwrap_or_default()
@@ -332,7 +332,7 @@ mod game {
             (target, at)
         }
         fn first_cargo(&mut self, unit: u64) -> u64 {
-            rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.cargo_handle(0)))
+            crate::world::RecordRead::scope(|t| rec::unit_view(t, unit).map_or(0, |u| u.cargo_handle(0)))
         }
         fn unload(&mut self, unit: u64, cargo: u64) {
             crate::units::cu_cargo::unload_cargo_now(&mut crate::units::cu_body::game::Game::default(), unit, cargo);

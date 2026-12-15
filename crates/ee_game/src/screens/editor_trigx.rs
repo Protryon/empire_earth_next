@@ -21,7 +21,6 @@ use crate::screens::editor_area::*;
 use crate::screens::editor_effects::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
-use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
 
 /// One synchronous trigger statement. The input and output cannot outlive the caller.
 #[derive(Default)]
@@ -60,10 +59,6 @@ pub const EE_SCREENS_SEETX_TRIGGER_NAME: u32 = 32;
 pub const EE_SCREENS_SEETX_CALAMITY: u32 = 33;
 pub const EE_SCREENS_SEETX_CALAMITY_ID: u32 = 34;
 pub const EE_SCREENS_SEETX_CALAMITY_NAME: u32 = 35;
-pub const EE_SCREENS_SEETX_GRAPHIC: u32 = 36;
-pub const EE_SCREENS_SEETX_GRAPHIC_LISTED: u32 = 37;
-pub const EE_SCREENS_SEETX_GRAPHIC_ID: u32 = 38;
-pub const EE_SCREENS_SEETX_GRAPHIC_NAME: u32 = 39;
 /// `gCPBehaviors[i0]`'s field `EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_*`.
 pub const EE_SCREENS_SEETX_BEHAVIOR: u32 = 40;
 /// The editor form's `TriggerCall(i0)`.
@@ -138,7 +133,6 @@ pub const EE_SCREENS_SETSX_SET_GAME_VIEW: u32 = 429;
 pub const EE_SCREENS_SETSX_GAME_VIEW_RECT: u32 = 430;
 /// Reset camera tracking, refresh the minimap and request a frame.
 pub const EE_SCREENS_SETSX_CLEAR_529066: u32 = 434;
-pub const EE_SCREENS_SETSX_CLEAR_FOLLOWING: u32 = 435;
 pub const EE_SCREENS_SETSX_CLEAR_529068: u32 = 436;
 pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
 pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
@@ -357,15 +351,6 @@ pub fn seet(
             }
             i[2] = st(x, EE_SCREENS_SEETX_CALAMITY_ID, [c, 0, 0], [0; 4]);
             i[3] = st(x, EE_SCREENS_SEETX_CALAMITY_NAME, [c, 0, 0], [0; 4]);
-            1
-        }
-        EE_SCREENS_SEET_OP_GRAPHIC => {
-            let g = find(x, EE_SCREENS_SEETX_GRAPHIC, 0, 0, [i[2], 0, 0, 0]);
-            if g == 0 || st(x, EE_SCREENS_SEETX_GRAPHIC_LISTED, [g, 0, 0], [0; 4]) == 0 {
-                return Some(0);
-            }
-            i[2] = st(x, EE_SCREENS_SEETX_GRAPHIC_ID, [g, 0, 0], [0; 4]);
-            i[3] = st(x, EE_SCREENS_SEETX_GRAPHIC_NAME, [g, 0, 0], [0; 4]);
             1
         }
         EE_SCREENS_SEET_OP_BEHAVIOR => {
@@ -695,20 +680,14 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
 
 // ---------------------------------------------------------------------------------------- the trigger tab's host
 
-/// The trigger tab's host op composed (`ee_screenscpp_sets`), or `None` for the C++ host's.
-pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
-    Some(match op {
-        EE_SCREENS_SETS_OP_VIEW => {
-            sets_view(x, p[0], i[0] != 0);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// `SetsView`: Leave's and Enter's views (the game view, the camera flags, the mini map, the
 /// redraw).
-fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
+pub(crate) fn sets_view(
+    x: &mut Trgx,
+    editor: usize,
+    enter: bool,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let width = crate::screens::editor_form::editor_width();
     if !enter {
         stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], [0.0, 0.0, width, 606.0]);
@@ -718,7 +697,7 @@ fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
         stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], view);
     }
     st(x, EE_SCREENS_SETSX_CLEAR_529066, [0; 3], [0; 4]);
-    st(x, EE_SCREENS_SETSX_CLEAR_FOLLOWING, [0; 3], [0; 4]);
+    camera.set_following(false);
     st(x, EE_SCREENS_SETSX_CLEAR_529068, [0; 3], [0; 4]);
     if st(x, EE_SCREENS_SETSX_MINIMAP, [0; 3], [0; 4]) != 0 {
         st(x, EE_SCREENS_SETSX_MINIMAP_REFRESH, [0; 3], [0; 4]);

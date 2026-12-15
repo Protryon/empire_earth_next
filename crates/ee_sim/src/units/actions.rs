@@ -1656,7 +1656,7 @@ mod tests {
         assert!(!ops(&m.log).contains(&ActionNote::ClearGoals));
         assert_eq!(m.queued_goals_reads, 0);
         // one goal: cleared
-        assert_eq!(goals::with_queue(object, 0, |q| q.goals.pop()), Some(Some(2)));
+        assert_eq!(goals::fixture_queue(object, 0, |q| q.goals.pop()), Some(Some(2)));
         let mut m = unit(ACTION_IDLE);
         ActionSequence::Base.run(&mut m, &mut || Some(record));
         assert!(ops(&m.log).contains(&ActionNote::ClearGoals));

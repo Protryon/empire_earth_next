@@ -17,7 +17,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj, world, EffectPtr};
-use crate::gfx::effect_reads::{self, Gobj, GraphicEffect};
+use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
 use crate::gfx::ffi_manager::EeGfxEffectArgs;
@@ -51,8 +51,8 @@ fn call(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_v
     crate::gfx::effect_obj::ee_gfx_effect_call_arg(token, e, op, arg);
 }
 
-fn attach(e: EffectPtr, unit: u64, g: u64, slot: i32, keeps_unit: bool) {
-    obj::ee_gfx_effect_attach(e, unit, g, slot, keeps_unit);
+fn attach(token: EffectScope<'_>, e: EffectPtr, unit: u64, g: u64, slot: i32, keeps_unit: bool) {
+    obj::ee_gfx_effect_attach(token, e, unit, g, slot, keeps_unit);
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
@@ -141,7 +141,7 @@ fn weapon_point(unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
 }
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
-fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
+fn start_particle(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     obj::ee_gfx_effect_set_position(e, at);
     let r = rec(e);
     r.particle.draw_position = at;
@@ -150,7 +150,7 @@ fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     }
     r.particle.last_time = (world().tick)().game_clock;
     // SAFETY: a live effect
-    let g = GraphicEffect(unsafe { (*e).graphic_effect } as usize);
+    let g = token.graphic(unsafe { (*e).graphic_effect } as usize);
     r.particle.duration = g.fields().mDuration as f32;
 }
 
@@ -159,12 +159,12 @@ fn start_particle(e: EffectPtr, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
 fn place_at(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint) {
     let kind = rec(e).kind;
     if kind == PARTICLE_2D {
-        start_particle(e, at, None);
+        start_particle(token, e, at, None);
         return;
     }
     if kind == DECAL {
         // SAFETY: a live effect
-        let f = GraphicEffect(unsafe { (*e).graphic_effect } as usize).fields();
+        let f = token.graphic(unsafe { (*e).graphic_effect } as usize).fields();
         let n = EeGfxAmbientNew {
             start_size: f.mStartSize,
             size: f.mSize,
@@ -200,13 +200,13 @@ fn on_unit(
     let (unit, g, keeps, tag, goal) =
         (args.unit, args.graphic_effect, args.keeps_unit, args.tag_point, args.goal_index);
     if let Geometry::Smoke { at, radius } = geometry {
-        attach(e, 0, g, kind, false);
+        attach(token, e, 0, g, kind, false);
         place_at(token, e, at);
         rec(e).smoke.radius = radius;
         return;
     }
     if let Geometry::Particle { at, tile, half } = geometry {
-        attach(e, unit, g, kind, false);
+        attach(token, e, unit, g, kind, false);
         let at = match at {
             Some(p) => p,
             None => {
@@ -216,10 +216,10 @@ fn on_unit(
                 Ge3DPoint { x, y, z }
             }
         };
-        start_particle(e, at, None);
+        start_particle(token, e, at, None);
         return;
     }
-    attach(e, if kind == MULTI_EFFECT { 0 } else { unit }, g, kind, kind == LIGHT_GLOW && keeps);
+    attach(token, e, if kind == MULTI_EFFECT { 0 } else { unit }, g, kind, kind == LIGHT_GLOW && keeps);
     if kind == CONFIRMATION {
         rec(e).confirm.goal_index = goal;
     }
@@ -241,14 +241,14 @@ fn unit_to_point(
     let kind = graphic.mKind as i32;
     let (unit, target, g, goal) = (args.unit, args.at, args.graphic_effect, args.goal_index);
     if kind == SMOKE_MUZZLE_BLAST || kind == PROJECTILE_2D {
-        attach(e, 0, g, kind, false);
+        attach(token, e, 0, g, kind, false);
         let (start, _) = if kind == PROJECTILE_2D { weapon_point(unit, 2, true) } else { weapon_point(unit, 5, false) };
         rec(e).sprite.start = start;
         rec(e).sprite.draw_position = target;
         call(token, e, EeGfxEffect3DOp::CreateBetween, std::ptr::null_mut());
         return;
     }
-    attach(e, unit, g, kind, false);
+    attach(token, e, unit, g, kind, false);
     if kind == CONFIRMATION {
         rec(e).position = target;
         rec(e).confirm.goal_index = goal;
@@ -294,7 +294,7 @@ fn between_units(
     let kind = fields.mKind as i32;
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     if let Geometry::Beam { tag } = geometry {
-        attach(e, from, g, kind, false);
+        attach(token, e, from, g, kind, false);
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
@@ -308,7 +308,7 @@ fn between_units(
         return;
     }
     if let Geometry::Shot { target, color: c } = geometry {
-        attach(e, to, g, kind, false);
+        attach(token, e, to, g, kind, false);
         let mut t = target.location;
         let (start, tagged) = weapon_point(from, 7, true);
         rec(e).shot.path.start = start;
@@ -321,7 +321,7 @@ fn between_units(
         call(token, e, EeGfxEffect3DOp::Create, std::ptr::null_mut());
         return;
     }
-    attach(e, 0, g, kind, false);
+    attach(token, e, 0, g, kind, false);
     if let Geometry::Breath { physical, animation, unit_type, moving } = geometry {
         let mut t = physical.location;
         let mouths = graphic(from).tag_points(animation, 0x16);
@@ -371,11 +371,11 @@ pub(crate) fn construct(
         EeGfxEffectEntry::BetweenUnits => between_units(token, e, a, fields, geometry),
         EeGfxEffectEntry::UnitToPoint => unit_to_point(token, e, a, fields, geometry),
         EeGfxEffectEntry::Placed => {
-            attach(e, 0, g, kind, false);
+            attach(token, e, 0, g, kind, false);
             place_at(token, e, a.at);
         }
         EeGfxEffectEntry::Transformation => {
-            attach(e, 0, g, kind, false);
+            attach(token, e, 0, g, kind, false);
             if kind == DECAL {
                 place_at(token, e, position(&a.transformation));
             } else {
@@ -384,12 +384,12 @@ pub(crate) fn construct(
             }
         }
         EeGfxEffectEntry::Line => {
-            attach(e, 0, g, kind, false);
+            attach(token, e, 0, g, kind, false);
             let line: Ge3DLine = a.line;
             let d = line.direction;
             let velocity = Ge3DPoint { x: d.x, y: d.y, z: d.z };
             if kind == PARTICLE_2D {
-                start_particle(e, line.start, Some(velocity));
+                start_particle(token, e, line.start, Some(velocity));
                 return e;
             }
             if kind == VELOCITY_PARTICLE {
@@ -407,7 +407,7 @@ pub(crate) fn construct(
             call(token, e, EeGfxEffect3DOp::CreateLine, &mut arg as *mut Ge3DLine as *mut c_void);
         }
         EeGfxEffectEntry::Between => {
-            attach(e, 0, g, kind, false);
+            attach(token, e, 0, g, kind, false);
             if kind == MARCHING_LINE {
                 rec(e).march.from = a.at;
                 rec(e).march.to = a.to;
@@ -418,7 +418,7 @@ pub(crate) fn construct(
             }
         }
         EeGfxEffectEntry::Weather => {
-            attach(e, 0, g, kind, false);
+            attach(token, e, 0, g, kind, false);
             // SAFETY: the effect's live record; the entry's tiles
             unsafe {
                 let tiles = if a.tiles.is_null() || a.tile_count == 0 {

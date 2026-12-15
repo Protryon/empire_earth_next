@@ -139,7 +139,7 @@ pub enum UnitEdit {
     PhysicsAction(u32),
     DisableCommands,
     Commandable(bool),
-    Ammunition(u32),
+    Refuel(u64),
     AnimationPaused(bool),
     AnimationTime(u32),
     NextFrame(i32),
@@ -187,7 +187,14 @@ pub enum UnitEdit {
     Roll(f32),
     HealEffect(u32),
     Camouflaged(bool),
-    ClearSpecial,
+    SpecialAttack(bool),
+    Formation {
+        slot: Option<u32>,
+        rank: i32,
+    },
+    EmptyLoad(u32),
+    BuilderDelta(i32),
+    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -312,7 +319,19 @@ impl UnitEdit {
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
-            Self::ClearSpecial => c.mIsSpecialAttack = false,
+            Self::SpecialAttack(v) => c.mIsSpecialAttack = v,
+            Self::Formation { slot, rank } => {
+                if let Some(slot) = slot {
+                    c.mFormationSlot = slot;
+                }
+                c.mFormationRank = rank;
+            }
+            Self::EmptyLoad(resource) => {
+                u.unit.mResourceAmount = 0;
+                u.unit.mResourceType = resource;
+            }
+            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
+            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
@@ -373,7 +392,22 @@ impl UnitEdit {
             Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
             Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
             Self::Commandable(allowed) => c.mIsCommandable = allowed,
-            Self::Ammunition(count) => c.mAmmunition = count,
+            Self::Refuel(class) => {
+                let stats = u.unit.mStats;
+                let flight = stats.and_then(|s| world.upgrade(s.raw_u64())).map(|s| s.fields.mFlightTime);
+                let ammo = world
+                    .unit_classes()
+                    .by_handle(class)
+                    .filter(|c| !c.fields.mIsParatrooperBomber)
+                    .map(|c| c.fields.mAmmunition as u32);
+                let aircraft = &mut world.units_mut().get_mut(id)?.complex;
+                if let Some(time) = flight {
+                    aircraft.mFlightTime = time;
+                }
+                if let Some(amount) = ammo {
+                    aircraft.mAmmunition = amount;
+                }
+            }
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,
@@ -456,12 +490,50 @@ pub struct UnitSound {
     pub sound: u64,
 }
 
-/// The published map and optional placement owner at one point in creation.
-/// Callbacks can replace either, so later projections read the map again.
+/// Resolve the published player slot and class before loading buttons.
+/// Keep the publication token, not a map reference or world borrow, so
+/// later ground queries see map changes made by creation callbacks.
 #[derive(Default)]
 pub struct PlacementWorld {
-    pub map: u64,
+    publication: Option<crate::world::WorldRead>,
     pub player: u64,
+    pub land_building: bool,
+}
+
+impl PlacementWorld {
+    pub(super) fn map(&self) -> u64 {
+        self.publication
+            .as_ref()
+            .and_then(|token| token.view())
+            .and_then(|world| world.map())
+            .map_or(0, |map| map.handle())
+    }
+}
+
+struct PlacementForClass(u64);
+
+impl super::player::PlayerQuery for PlacementForClass {
+    type Output = PlacementWorld;
+    fn read(self, world: &crate::World, player: u64) -> PlacementWorld {
+        let token = crate::world::view::WorldPublication::from_world(world).read();
+        // A pending class need not occupy a registered slot yet.
+        let land_building = super::rec::class_view(&token, self.0)
+            .is_some_and(|class| super::cls_dispatch::is_land_building(class.category() as usize));
+        PlacementWorld { publication: Some(token), player, land_building }
+    }
+}
+
+#[test]
+fn placement_keeps_the_resolved_player_and_pending_class() {
+    use super::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let pending = world.unit_classes_mut().alloc_pending();
+    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = 2;
+    let placement = PlacementForClass(pending).read(&world, 71);
+    assert_eq!(placement.player, 71);
+    assert!(placement.land_building);
+    assert_eq!(placement.map(), 0);
+    assert!(!PlacementForClass(0).read(&world, 0).land_building);
 }
 
 /// The passenger count is fixed after the timer capture. The occupants are
@@ -511,7 +583,7 @@ pub trait UcHost {
         crate::units::uc_anim::AnimationSnapshot::sample(class, unit).apply_clock(input);
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
         })
         .unwrap_or_default()
@@ -519,24 +591,18 @@ pub trait UcHost {
     fn idle_random(&mut self) -> f32 {
         crate::world::game_hooks::physics_generate()
     }
-    fn cold_enough_for_breath(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            use crate::units::uc_anim::BreathWeather;
-            let weather = crate::units::step::UnitStep::live(unit, |step| {
-                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-                step.breath_weather(time)
-            });
-            match weather {
-                BreathWeather::Cold => true,
-                BreathWeather::CheckStorm(tile) => {
-                    crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
-                }
-                BreathWeather::MissingUnit => false,
-            }
+    #[cfg(not(test))]
+    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
+        use crate::units::uc_anim::BreathWeather;
+        let weather = crate::units::step::UnitStep::live(unit, |step| {
+            let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+            step.breath_weather(time)
+        });
+        match weather {
+            BreathWeather::Cold => true,
+            BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
+            BreathWeather::MissingUnit => false,
         }
-        #[cfg(test)]
-        panic!("unexpected horse weather check {unit}")
     }
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
@@ -552,7 +618,7 @@ pub trait UcHost {
                 )
                 .tag_count
                 .is_none()
-                || !self.cold_enough_for_breath(unit)
+                || !self.cold_enough_for_breath(unit, &model.assets.environment)
                 || !self.seen_by_current(unit)
             {
                 return;
@@ -704,7 +770,7 @@ pub trait UcHost {
 
     /// Model scale and angular speed are read from the same upgrade.
     fn turret_motion(&mut self, unit: u64) -> (f32, f32) {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             let stats = crate::units::rec::unit_view(t, unit)?.stats()?;
             Some((stats.scale(), stats.upgrade().fields.mTurretMaxAngularVelocity))
         })
@@ -734,13 +800,10 @@ pub trait UcHost {
         let frame = self.animation_frame(unit);
         (self.animation_state(unit) == index && advanced && !self.animation_paused(unit)).then_some(frame)
     }
-    fn attack_frame_set(&mut self, unit: u64) -> u32 {
-        #[cfg(not(test))]
-        {
-            crate::units::cu_fwd_view::attack_frame_set(unit) as u32
-        }
-        #[cfg(test)]
-        panic!("unexpected attack frame read for unit {unit}")
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
+        let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
+        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Attack, &mut frames);
+        frames
     }
     fn fire_shot(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -756,7 +819,7 @@ pub trait UcHost {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
     }
     fn computer_controlled(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             crate::units::rec::unit_view(t, unit)
                 .and_then(|u| u.player())
                 .is_some_and(|p| p.computer_player_handle() != 0)
@@ -769,11 +832,12 @@ pub trait UcHost {
         panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn flight_height(&mut self, unit: u64) -> f32 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height())).unwrap_or_default()
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height()))
+            .unwrap_or_default()
     }
     fn restore_health(&mut self, unit: u64) {
         if let Some(max) =
-            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
+            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
         {
             self.set_unit_hit_points(unit, max as i32);
         }
@@ -952,7 +1016,7 @@ pub trait UcHost {
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        super::rec::ClassUnit::inspect(class, unit, |site| site.spawn())
+        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_class(unit, |_, c| c.links.mMuzzleFlashEffect.raw() as u64).unwrap_or_default()
@@ -961,14 +1025,14 @@ pub trait UcHost {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        use crate::units::rec::ClassUnit;
-        ClassUnit::inspect(class, unit, |site| site.remains())
+        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.remains())
     }
     fn place_death_class(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            use crate::units::rec::ClassUnit;
-            if let Some((death, owner, tile)) = ClassUnit::inspect(class, unit, |site| site.immediate()) {
+            if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
+                .inspect_target(|target| target.dispatch()?.immediate())
+            {
                 crate::units::uck_dispatch::game::create_unit(death, 0, tile, owner, false);
             }
         }
@@ -1056,14 +1120,9 @@ pub trait UcHost {
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
         panic!("unexpected creation event {class} {event:?}");
     }
-    fn placement_world(&mut self, player: Option<usize>) -> PlacementWorld {
-        crate::units::rec::with_read(|t| {
-            let Some(world) = t.view() else { return PlacementWorld::default() };
-            PlacementWorld {
-                map: world.map().map_or(0, |map| map.handle()),
-                player: player.and_then(|i| world.player(i)).map_or(0, |p| p.handle()),
-            }
-        })
+    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
+        use super::player::PlayerQuery;
+        PlacementForClass(class).query(super::player_units::Roster::Slot(slot))
     }
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
         #[cfg(test)]
@@ -1193,10 +1252,6 @@ pub trait UcHost {
         }
     }
 
-    /// Only the map published as gWorld.mMap is visible during creation.
-    fn world_map(&mut self) -> u64 {
-        self.placement_world(None).map
-    }
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]
         crate::units::uck_dispatch::game::ground_location(class, at);
@@ -1207,17 +1262,19 @@ pub trait UcHost {
         self.new_location([x, y, 0.0])
     }
     fn next_part(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
     }
     fn previous_part(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle()))
+        crate::world::RecordRead::scope(|t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle())
+        })
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
     fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+        crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
     }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
         self.spawn_owner(unit).unwrap_or_default()
@@ -1252,8 +1309,8 @@ pub trait UcHost {
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(crate::world::Player::is_human))
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
@@ -1310,8 +1367,7 @@ pub trait UcHost {
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, viewer, true)
+            crate::combat::cg_query::seen_by_current(unit)
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");
@@ -1329,8 +1385,8 @@ pub trait UcHost {
     }
 
     fn instant_build(&self, unit: u64) -> bool {
-        let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::rec::with_player(player, |p| p.player().fields.mInstantBuild).unwrap_or(false)
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
     }
 
     fn play_animation(&mut self, unit: u64, animation: u32) {
@@ -1519,10 +1575,7 @@ pub trait UcHost {
 
     /// Read one animation state from the current graphic, including both sound cues.
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        #[cfg(not(test))]
-        crate::units::uc_anim::animation_model(unit, input);
-        #[cfg(test)]
-        let _ = (unit, input);
+        crate::units::uc_anim::animation_model(unit, crate::units::uc_anim::FrameSet::Current, input);
     }
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()

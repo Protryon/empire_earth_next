@@ -82,21 +82,6 @@ pub fn loaded(i: usize) -> P {
     lists(|l| l.loaded.get(i).copied().unwrap_or(0))
 }
 
-/// `mRestorables.push_back(m)` for the loaded effect manager (`m` an `EEEffectManager*`).
-pub fn restorable_push_effects(manager: P) {
-    crate::sim_world::shared().restorables.push(Restorable::Effects(manager));
-}
-
-/// `mRestorables.push_back(m)` for the loaded environment manager (`m` an `EEEnvironmentManager*`).
-pub fn restorable_push_environment(manager: P) {
-    crate::sim_world::shared().restorables.push(Restorable::Environment(manager));
-}
-
-/// The loaded calamity helper among the restorables (its place in the load order).
-pub fn restorable_push_calamities(helper: P) {
-    crate::sim_world::shared().restorables.push(Restorable::Calamities(helper));
-}
-
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
 pub fn ee_gamecpp_state_player(i: i32) -> *mut c_void {
     player(i as usize) as *mut c_void
@@ -606,13 +591,15 @@ fn create_new(st: P, opt: P, l: &Locals) {
     };
     let (width, height) = super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void);
     let terrain = super::globals::get!(gDefaultTerrain);
-    tail(st).mMap = super::map_more::map_new(width, height, player_count(st), terrain).cast();
+    let (map, session) = super::map_more::map_new(width, height, player_count(st), terrain);
+    tail(st).mMap = map.cast();
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
-    tail(st).mEffectManager = super::persistent::new_effect_manager().cast();
+    let environment = session.environment.clone();
+    tail(st).mEffectManager = super::persistent::new_effect_manager(session).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
-    tail(st).mEnvironmentManager = super::app_direct_ops::st_new_environment_manager() as *mut _;
+    tail(st).mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
     let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);

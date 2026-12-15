@@ -1,5 +1,5 @@
 //! TEST ONLY: the dry host (the units' lane, round 2; it was C++, `EEUnitHost.cpp`'s `sDry` branches). Each
-//! sweep case owns a fresh dry host. Every group command body (`ee_units_explore` ... `ee_units_cast_calamity`)
+//! sweep case owns a fresh dry host. Every group command body used by `ffi::unit_order`
 //! runs over `DryHost` instead of the game's host: every call logs what it would do and answers without changing the
 //! world (no group, goal, draw, order or effect: groups are plain unit lists, a goal a record of its arguments, a draw a
 //! counter), so a body's decisions over the live world can be recorded at any point of a game without changing it. The
@@ -691,15 +691,11 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CONTAINS, pid(player), technology as u32, unit_type as u32, u32::from(r)]);
         r
     }
-    fn unit_power(&mut self, unit: u32) -> i32 {
-        let p = self.game.unit_power(unit);
+    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
+        let (p, c) = self.game.casting_power(unit, class);
         self.log(&[POWER, unit, p as u32]);
-        p
-    }
-    fn calamity_cost(&mut self, class: HostRef) -> i32 {
-        let c = self.game.calamity_cost(class);
         self.log(&[COST, c as u32]);
-        c
+        (p, c)
     }
     fn unit_player(&mut self, unit: u32) -> HostRef {
         let p = self.game.unit_player(unit);
@@ -721,8 +717,8 @@ impl<G: Host> Host for DryHost<G> {
         while i < units.len() {
             let u = units[i];
             if reads::caster_type(u).is_some_and(|kind| {
-                self.game.unit_power(u) >= self.game.calamity_cost(class)
-                    && self.game.technology_contains(player, technology, i64::from(kind))
+                let (power, cost) = self.game.casting_power(u, class);
+                power >= cost && self.game.technology_contains(player, technology, i64::from(kind))
             }) {
                 i += 1;
             } else {

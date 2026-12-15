@@ -21,7 +21,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
-    EE_SCREENS_SEETX_GRAPHIC,
     EE_SCREENS_SEETX_EFFECT_ENTRY,
     EE_SCREENS_SEETX_CONDITION_ENTRY,
     EE_SCREENS_SETRX_CONDITION,
@@ -138,16 +137,9 @@ fn handle(op: u32) -> usize {
 // ---- the generic host
 
 #[test]
-fn an_op_the_cpp_answers_is_not_composed() {
+fn unknown_and_inapplicable_operations_are_ignored() {
     let (r, fake) = with(&[], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_GRAPHIC_COUNT,
-            &mut Statement { args: [1, 0, 0], ..Default::default() },
-            &mut [0; 4],
-            &mut [0.0; 4],
-        )
+        seet(x, false, u32::MAX, &mut Statement { args: [1, 0, 0], ..Default::default() }, &mut [0; 4], &mut [0.0; 4])
     });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
@@ -236,17 +228,12 @@ fn the_unit_type_domain() {
 }
 
 #[test]
-fn calamity_and_graphic_reads() {
+fn calamity_and_behavior_reads() {
     let mut i = [0, 0, 2, 0];
     let (r, _) = with(&[(EE_SCREENS_SEETX_CALAMITY_ID, 8), (EE_SCREENS_SEETX_CALAMITY_NAME, 9)], |x| {
         seet(x, false, EE_SCREENS_SEET_OP_CALAMITY, &mut Statement::default(), &mut i, &mut [0.0; 4])
     });
     assert_eq!((r, i[2], i[3]), (Some(1), 8, 9));
-    let (r, fake) = with(&[], |x| {
-        seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC, &mut Statement::default(), &mut [0, 0, 2, 0], &mut [0.0; 4])
-    });
-    assert_eq!(r, Some(0), "not listed");
-    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_GRAPHIC, EE_SCREENS_SEETX_GRAPHIC_LISTED]);
     let (r, _) = with(&[], |x| {
         seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, &mut Statement::default(), &mut [0, 0, 2, 99], &mut [0.0; 4])
     });
@@ -430,22 +417,30 @@ fn a_trigger_jump_selects_the_target_before_switching_pages() {
 
 #[test]
 fn the_views_leave_and_enter() {
-    let (_, fake) = with(&[], |x| sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
+    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_following(true);
+    let (_, fake) = with(&[], |x| {
+        sets_view(x, 1, false, &camera);
+        None
+    });
+    assert!(!camera.following());
     assert_eq!(
         fake.ops(),
         [
             EE_SCREENS_SETSX_SET_GAME_VIEW,
             EE_SCREENS_SETSX_CLEAR_529066,
-            EE_SCREENS_SETSX_CLEAR_FOLLOWING,
             EE_SCREENS_SETSX_CLEAR_529068,
             EE_SCREENS_SETSX_MINIMAP,
             EE_SCREENS_SETSX_REDRAW_ALL,
         ]
     );
     assert_eq!(fake.seen[0].f[3], 606.0);
+    camera.set_following(true);
     let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
-        sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [1, 0, 0, 0], &mut [0.0; 4])
+        sets_view(x, 1, true, &camera);
+        None
     });
+    assert!(!camera.following());
     let ops = fake.ops();
     assert_eq!(
         ops[..3],

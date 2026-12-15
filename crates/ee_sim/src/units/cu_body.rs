@@ -47,6 +47,24 @@ impl AnimationModel {
     }
 }
 
+/// A positive area template index is scoped to the owner's effect table.
+/// No arena borrow survives the media callbacks made during construction.
+pub struct AreaTemplate {
+    pub(super) index: u32,
+    pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
+}
+
+impl AreaTemplate {
+    pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
+        let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
+        (index > 0).then(|| Self { index: index as u32, records: world.shared.areas.clone() })
+    }
+    #[cfg(test)]
+    pub(super) fn recorded(index: i64) -> Option<Self> {
+        (index > 0).then(|| Self { index: index as u32, records: Default::default() })
+    }
+}
+
 pub trait UnitProperties {
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
@@ -67,7 +85,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
-    fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
+    fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
     fn model_start_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> i32;
     fn model_sound1_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
@@ -144,6 +162,7 @@ pub trait UnitProperties {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn not_current_player(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn current_player_handle(&mut self, unit: u64) -> u64;
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);
@@ -233,8 +252,8 @@ pub trait UnitServices {
     fn random(&mut self, unit: u64) -> f32;
     fn transport_class(&mut self, unit: u64) -> u64;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
-    fn disband_effect(&mut self, unit: u64);
-    fn teleport_in_effect(&mut self, unit: u64, cargo: u64);
+    fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
+    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
@@ -304,7 +323,6 @@ pub trait UnitActions {
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
-    fn add_generated_effect(&mut self, unit: u64, effect: u64);
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
     fn start_fanaticism(&mut self, unit: u64);
     fn initialize_collision(&mut self, unit: u64, class: u64);
@@ -316,7 +334,6 @@ pub trait UnitActions {
     fn camouflage_set(&mut self, unit: u64) -> u64;
 
     fn model(&mut self, unit: u64) -> AnimationModel;
-    fn effect_dereference(&mut self, unit: u64, effect: u64);
     fn activate(&mut self, unit: u64);
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
@@ -357,23 +374,72 @@ pub trait UnitActions {
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     fn gate_is_side_part(&mut self, unit: u64) -> bool;
-    fn create_area_effect(&mut self, unit: u64, template: i64) -> u64;
+    fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
 
+/// Resolve the current UI registration at delivery time, after any intervening
+/// payment or technology changes, against the queue owner's world.
+pub struct ProductionNotice {
+    #[cfg(not(test))]
+    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl ProductionNotice {
+    pub(super) fn for_world(_world: &crate::World) -> Self {
+        Self {
+            #[cfg(not(test))]
+            owner: _world.shared.clone(),
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn recorded() -> Self {
+        Self {}
+    }
+}
+
+#[cfg(not(test))]
+struct ProductionEdit(Field);
+
+#[cfg(not(test))]
+impl crate::units::dop_records::RecordUpdate for ProductionEdit {
+    type Output = ProductionNotice;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        Change::Field(self.0).apply(world, unit);
+        ProductionNotice::for_world(world)
+    }
+}
+
 pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
-    fn post_jit(&mut self) {
-        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
-            ui.refresh_group();
+    fn production_edit(&mut self, unit: u64, edit: Field) -> ProductionNotice {
+        #[cfg(not(test))]
+        {
+            use crate::units::dop_records::RecordUpdate;
+            ProductionEdit(edit).commit(unit)
+        }
+        #[cfg(test)]
+        {
+            self.write_record(unit, Change::Field(edit));
+            ProductionNotice::recorded()
         }
     }
 
+    #[cfg(not(test))]
+    fn post_jit(&mut self, notice: ProductionNotice) {
+        if let Some(ui) = notice.owner.ui.current() {
+            ui.refresh_group();
+        }
+    }
+    #[cfg(test)]
+    fn post_jit(&mut self, _: ProductionNotice) {}
+
     fn affecting_template(
         &mut self,
+        records: &crate::tech::area_records::AreaRecords,
         effect: crate::ids::AreaEffectHandle,
     ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-        crate::world::game_hooks::area_records().affecting_template(effect)
+        records.affecting_template(effect)
     }
 
     #[cfg(not(test))]
@@ -384,14 +450,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     #[cfg(test)]
     fn cancel_paths(&mut self, _unit: u64) {}
 
-    #[cfg(not(test))]
-    fn affecting_effects(&mut self, unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        crate::units::rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items().to_vec()).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn affecting_effects(&mut self, _unit: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        Vec::new()
+    fn affecting_effects(&mut self, unit: u64) -> Option<crate::tech::area_records::AreaLinks> {
+        crate::tech::area_records::AreaLinks::read(unit, crate::tech::area_effect::UnitEffectList::Affecting)
     }
 
     #[cfg(test)]
@@ -511,7 +571,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
-        change.commit(unit)
+        super::step::UnitStep::live(unit, |mut step| step.change(change))
     }
     #[cfg(test)]
     fn write_record(&mut self, unit: u64, change: Change) -> bool {
@@ -524,9 +584,24 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         result
     }
 
+    /// Store a fixed group of changes with no intervening callbacks.
+    /// Recording fixtures must still observe every write in order.
+    fn write_records<const N: usize>(&mut self, unit: u64, changes: [Change; N]) {
+        #[cfg(not(test))]
+        super::step::UnitStep::live(unit, |mut step| {
+            for change in changes {
+                step.change(change);
+            }
+        });
+        #[cfg(test)]
+        for change in changes {
+            self.write_record(unit, change);
+        }
+    }
+
     #[cfg(not(test))]
     fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
-        change.commit(peer);
+        super::step::UnitStep::live(peer, |mut step| step.change(change));
     }
     #[cfg(test)]
     fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
@@ -889,8 +964,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     h.release_heal_effect(unit);
     h.write_record(unit, Change::Field(Field::Tinted(false)));
     h.release_fire_effect(unit);
-    h.write_record(unit, Change::Field(Field::ClearGoal));
-    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
+    h.write_records(unit, [Change::Field(Field::ClearGoal), Change::Field(Field::ClearActiveGoal)]);
     let flags = i64::from(killed) | i64::from(keep_research) << 1 | i64::from(other) << 2;
     h.unit_kill(unit, flags);
 }
@@ -961,8 +1035,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     release(h, unit, Query::Owner, Link::Owner);
     release(h, unit, Query::LastAttacker, Link::LastAttacker);
     crate::units::cu_world::clear_contacts(h, unit);
-    h.write_record(unit, Change::Field(Field::ClearActiveGoal));
-    h.write_record(unit, Change::Field(Field::ClearGoal));
+    h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
     if h.read_record(unit, Query::Holder) != 0 {
         h.holder_release(unit);
         h.clear_holder(unit);
@@ -1043,18 +1116,18 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             } else {
                 1
             };
-            h.write_record(unit, Change::Field(Field::ProductionTime(time)));
+            let notice = h.production_edit(unit, Field::ProductionTime(time));
             if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit();
+                h.post_jit(notice);
             }
             h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
             return;
         }
         while !h.node_available(unit, node) {
             // every dropped entry is refunded, the last one too
-            h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
+            let notice = h.production_edit(unit, Field::RemoveProduction(0));
             if h.node_unit_class(unit, node) as i32 <= 0 {
-                h.post_jit();
+                h.post_jit(notice);
             }
             h.refund_technology(unit, node, 1.0);
             if h.read_record(unit, Query::QueueEmpty) != 0 {
@@ -1301,11 +1374,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         let value = total.wrapping_add(resource.wrapping_sub(old_resources[i]));
         h.set_refund_total(player, (i as i64, i64::from(value)));
     }
-    let player = h.unit_player(unit);
-    if player != h.current_player_handle(unit) {
-        return;
-    }
-    h.disband_effect(unit);
+    let Some(player) = h.show_local_refund(unit) else { return };
     for resource in 2..7i64 {
         let k = (resource - 2) as usize;
         let value = h.refund_total(player, resource - 2);

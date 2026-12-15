@@ -244,6 +244,21 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
 }
 
 #[test]
+fn reading_handles_and_following_links_does_not_require_a_published_world() {
+    let f = fixture();
+    let published = read_token();
+    assert!(published.view().is_none());
+    let handle = UnitView::of(&published, f.soldier_id).unwrap().handle();
+    drop(published);
+    super::view::RecordRead::scope(|records| {
+        let soldier = UnitView::of(records, handle).unwrap();
+        assert_eq!(soldier.id(), 0x0100_0002);
+        assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
+        assert_eq!(soldier.class().unwrap().category(), 6);
+    });
+}
+
+#[test]
 fn overlapping_reads_can_end_in_either_order() {
     let f = fixture();
     let first = read_token();
@@ -695,6 +710,28 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
     assert!(read_token().view().is_none());
+}
+
+#[test]
+fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
+    let mut a = FakeWorld::default();
+    a.rts.mNumPlayers = 3;
+    let mut b = FakeWorld::default();
+    b.rts.mNumPlayers = 8;
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    first.published_rts = Some(WorldView::fixture(&a).fixture_records());
+    second.published_rts = Some(WorldView::fixture(&b).fixture_records());
+    let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
+    let player = crate::ai::CpHandle::from(handle);
+    let read = || player.read_world(|t| t.view().unwrap().num_players());
+    assert_eq!(read(), 3);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    first.install_player_from_handle(slot, handle);
+    assert_eq!(read(), 3);
+    second.set_player(slot, first.take_player(slot).unwrap());
+    assert_eq!(read(), 8);
+    assert!(crate::ai::CpHandle::default().read_world(|t| t.view().is_none()));
 }
 
 #[test]

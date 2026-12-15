@@ -142,12 +142,13 @@ pub trait UuWorld: UuHost {
     /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
     fn can_take(&mut self, container: u64, unit: u64, kind: u32);
     fn deposit_factor(&mut self) -> f32;
-    fn last_resource(&mut self, unit: u64) -> u64;
+    type DepositTarget;
+    fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget);
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// the deposit's bonus effect on the unit (`kGraphicEffectDisbandUnitEmitter`); the container's player's
     /// `AddResource(kind, amount)` (the trace of a computer player's deposit with it); its statistics'
     /// `Reset(series, amount)`
-    fn deposit_effect(&mut self, unit: u64);
+    fn deposit_effect(&mut self, target: Self::DepositTarget);
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32);
     fn statistic(&mut self, container: u64, series: i32, amount: i32);
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
@@ -1163,14 +1164,15 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64) {
         let room = second.wrapping_sub(low) as u32;
         (low, if rest < room { rest } else { room })
     };
-    let last = if kind == UU_RESOURCE_GOLD
+    let (last, target) = if kind == UU_RESOURCE_GOLD
         || kind == UU_RESOURCE_IRON
         || kind == UU_RESOURCE_STONE
         || kind == UU_RESOURCE_FOOD
     {
-        h.last_resource(unit)
+        let (last, target) = h.last_resource(unit);
+        (last, Some(target))
     } else {
-        0
+        (0, None)
     };
     if (kind == UU_RESOURCE_GOLD || kind == UU_RESOURCE_IRON || kind == UU_RESOURCE_STONE)
         && last != 0
@@ -1202,7 +1204,7 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64) {
     }
     if near && bonus > 0.0 {
         amount = lrintf((bonus + 1.0) * amount as f32);
-        h.deposit_effect(unit);
+        h.deposit_effect(target.expect("bonus requires a resource site"));
     }
     h.add_resource(container, unit, amount, carried, near, bonus);
     let series = match kind {

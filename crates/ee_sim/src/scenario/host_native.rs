@@ -165,7 +165,11 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<G> {
     }
     fn kill_resource(&mut self) {
         if crate::world::game_hooks::is_installed() {
-            crate::units::player_units::kill_unit(player_of(self.unit), self.unit, false);
+            crate::units::player_units::kill_unit(
+                crate::units::player_units::Roster::OwnerOf(self.unit),
+                self.unit,
+                false,
+            );
         }
     }
     fn add_garrison(&mut self, delta: i32) {

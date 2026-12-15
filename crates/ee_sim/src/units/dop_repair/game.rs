@@ -5,8 +5,8 @@ use crate::ids::PatrolGroupId;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
 use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
+use crate::world::unit::PendingComplexUnitRefs;
 use crate::world::unit_fields::behavior_id_from_index;
-use crate::world::{game_hooks as world, unit::PendingComplexUnitRefs};
 
 struct Repair {
     unit: u64,
@@ -63,8 +63,8 @@ impl GoalRepair for Repair {
 }
 
 pub(crate) fn model_parts(unit: u64) -> i64 {
-    let model = host_fwd::unit_model(unit);
-    world::shared().graphics.turret_count(model) as i64
+    let model = host_fwd::unit_model_state(unit);
+    model.assets.graphics.turret_count(model.handle) as i64
 }
 
 impl Repair {
@@ -84,7 +84,7 @@ impl Repair {
         RecordEdit::Unit(edit).commit(self.unit);
     }
     fn command(&self) -> u32 {
-        goal_obj::with_world_read(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
+        crate::world::RecordRead::scope(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
     }
 
     fn patrol(&self, result: i32) -> i32 {
@@ -138,14 +138,31 @@ impl Repair {
             }
         }
     }
+    // Repair uses the stats graphic, even while the linked model is a foundation.
+    fn stats_model(&self) -> host_fwd::UnitModel {
+        crate::units::player_units::UnitQuery::Unit(self.unit)
+            .read(|world, handle| {
+                let record = rec::unit_in(world, handle);
+                let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+                host_fwd::UnitModel::from_record(
+                    world,
+                    record,
+                    model.map_or(0, |stats| stats.links.mModel.raw() as u64),
+                )
+            })
+            .expect("repair on a registered game")
+    }
     fn model_and_wonder(&self) {
         let parts = model_parts(self.unit) as usize;
         self.edit(UnitEdit::ResizeTurrets(parts));
-        let model = host_fwd::unit_stats_model(self.unit) as u64;
-        let (anim, frame) = self.read(|u| (u.complex.mAnimation as usize, u.physical_model.frame));
-        let (start, last) =
-            rec::with_graphic_fields(model, |g| (g.mStartFrames[anim], g.mLastFrames[anim])).unwrap_or_default();
-        if last <= frame {
+        let model = self.stats_model();
+        let (start, last) = model
+            .assets
+            .graphics
+            .fields(model.handle)
+            .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
+            .unwrap_or_default();
+        if last <= model.frame {
             crate::units::cu_small::set_animation_frame(&mut Game::default(), self.unit, start as i64);
         }
         let research = self.read(|u| u.complex.mCurrentResearch);
@@ -178,10 +195,9 @@ impl Repair {
         let class = rec::with_unit_class(self.unit, |_, class| class.links.mBehavior).flatten();
         self.edit(UnitEdit::Behavior(behavior(self.version, index, current, class, behavior_id_from_index)));
         if self.player() != 0 {
-            let model = host_fwd::unit_stats_model(self.unit) as u64;
-            let (anim, tag) = self.read(|u| (u.complex.mAnimation as usize, u.complex.mWeaponTagPoint));
-            let part = world::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            if part.tag_count.is_some_and(|count| count as u32 <= tag) {
+            let model = self.stats_model();
+            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+            if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
                 self.edit(UnitEdit::WeaponTag(0));
             }
         }

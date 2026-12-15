@@ -218,11 +218,15 @@ mod stubs {
         unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_add(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_area_effects_add(
+        _: &ee_sim::tech::area_records::AreaRecords,
+        _: P,
+        _: ee_sim::ids::AreaEffectHandle,
+    ) {
         unreachable!("CxAreaEffectsAdd: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_remove(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_area_effects_remove(_: &ee_sim::tech::area_records::AreaRecords, _: P, _: i32) {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
@@ -318,18 +322,6 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn ae_has(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeHas: no C++ in the tests")
-    }
-
-    pub(crate) fn ae_create(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("AeCreate: no C++ in the tests")
-    }
-
-    pub(crate) fn ref_dereference(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("RefDereference: no C++ in the tests")
-    }
-
     pub(crate) fn unit_set_contains(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnitSetContains: no C++ in the tests")
     }
@@ -380,10 +372,6 @@ mod stubs {
 
     pub(crate) fn eff_finish_damaged(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("EffFinishDamaged: no C++ in the tests")
-    }
-
-    pub(crate) fn gfx_effect_get(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("GfxEffectGet: no C++ in the tests")
     }
 
     pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -482,7 +470,7 @@ mod stubs {
         unreachable!("PhysRandomRange: no C++ in the tests")
     }
 
-    pub(crate) fn ae_radius_f(_: P, _: &[i64], _: &[f32]) -> f64 {
+    pub(crate) fn ae_radius_f(_: &ee_sim::tech::area_records::AreaRecords, _: P) -> f32 {
         unreachable!("AeRadius: no C++ in the tests")
     }
 
@@ -492,10 +480,6 @@ mod stubs {
 
     pub(crate) fn ge_model_radius_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("GeModelRadius: no C++ in the tests")
-    }
-
-    pub(crate) fn gfx_effect_size_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("GfxEffectSize: no C++ in the tests")
     }
 
     pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
@@ -513,7 +497,7 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
-    use ee_render::gfx::effect_reads::{model_radius, Gobj, GraphicEffect};
+    use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
@@ -524,7 +508,6 @@ mod imp {
     use super::super::{map, rast, P};
 
     use ee_base::fs::{CppFile, FsFile};
-    use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
@@ -1237,20 +1220,17 @@ mod imp {
     }
 
     /// `CxAreaEffectsAdd`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_area_effects_add(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let effect = ee_sim::ids::AreaEffectHandle::from_raw(a[0] as usize).expect("live area effect");
-        ee_screens_ael_add(p, effect);
-        0
+    pub(crate) fn cx_area_effects_add(
+        records: &ee_sim::tech::area_records::AreaRecords,
+        p: P,
+        effect: ee_sim::ids::AreaEffectHandle,
+    ) {
+        ee_screens_ael_add(records, p, effect)
     }
 
     /// `CxAreaEffectsRemove`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_area_effects_remove(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_screens_ael_remove(p, l(a[0]));
-        0
+    pub(crate) fn cx_area_effects_remove(records: &ee_sim::tech::area_records::AreaRecords, p: P, kind: i32) {
+        ee_screens_ael_remove(records, p, kind);
     }
 
     /// `CombatFindDrop`.
@@ -1477,48 +1457,6 @@ mod imp {
         rast::world_terrain().is_space_map() as i64
     }
 
-    /// `AeHas`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(
-            ee_sim::world::game_hooks::area_records()
-                .find(
-                    ee_sim::tech::area_records::Search::Effect(l(a[0])),
-                    ee_base::math::types::Ge2DPoint { x: l(a[1]) as f32, y: l(a[2]) as f32 },
-                    l(a[3]) as u32,
-                    None,
-                )
-                .is_some(),
-        )
-    }
-
-    /// `AeCreate`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            ee_sim::ids::AreaEffectHandle::opt_raw(
-                ee_sim::world::game_hooks::area_records()
-                    .create(a[0] as u32, ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize)),
-            ) as i64
-        }
-    }
-
-    /// `RefDereference`.
-    #[allow(unused_variables)]
-    pub(crate) fn ref_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                if let Some(effect) = ee_sim::ids::AreaEffectHandle::from_raw(p) {
-                    ee_sim::world::game_hooks::area_records().release(effect);
-                }
-                0
-            }
-        }
-    }
-
     /// `UnitSetContains`.
     #[allow(unused_variables)]
     pub(crate) fn unit_set_contains(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1674,13 +1612,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `GfxEffectGet`.
-    #[allow(unused_variables)]
-    pub(crate) fn gfx_effect_get(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_gfx_geffect_get(l(a[0]) as u32) as i64
     }
 
     /// `SoundObjectGet`.
@@ -1903,10 +1834,8 @@ mod imp {
     }
 
     /// `AeRadius`.
-    #[allow(unused_variables)]
-    pub(crate) fn ae_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(ee_screens_ae_radius(p))
+    pub(crate) fn ae_radius_f(records: &ee_sim::tech::area_records::AreaRecords, p: P) -> f32 {
+        ee_screens_ae_radius(records, p)
     }
 
     /// `SoVolume`.
@@ -1921,13 +1850,6 @@ mod imp {
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(model_radius(ee_sim::geom::model_handle::ModelHandle::from_raw(p as u64), a[0] as u32 as usize))
-    }
-
-    /// `GfxEffectSize`.
-    #[allow(unused_variables)]
-    pub(crate) fn gfx_effect_size_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(GraphicEffect(p).fields().mSize)
     }
 
     /// `UnStatsAttack`.

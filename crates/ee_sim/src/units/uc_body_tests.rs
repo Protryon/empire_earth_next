@@ -233,9 +233,11 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         false
     }
-    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         self.attack_frame_reads.push((unit, self.animation_models.len()));
-        3
+        let mut frames = crate::units::animate::EeUnitsAnimateIn { state: 3, ..Default::default() };
+        self.animation_model(unit, &mut frames);
+        frames
     }
     fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.animation_models.push((unit, model.state));
@@ -671,4 +673,58 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
     EditTarget::EditorUnit(editor_id).edit(&mut live, UnitEdit::FireEffect(21)).unwrap();
     assert_eq!(live.units().get(live_part).unwrap().complex.mFireEffect.mValue, 21);
     assert_eq!(old.units().get(old_part).unwrap().complex.mFireEffect.mValue, 7);
+}
+
+#[test]
+fn goal_edits_keep_optional_slots_and_signed_counter_wraps() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let record = world.units_mut().get_mut(id).unwrap();
+    record.unit.mResourceAmount = 7;
+    record.complex.mNumBuilders = i32::MAX;
+    for edit in [
+        UnitEdit::Formation { slot: Some(12), rank: 3 },
+        UnitEdit::Formation { slot: None, rank: -1 },
+        UnitEdit::BuilderDelta(1),
+        UnitEdit::EmptyLoad(91),
+        UnitEdit::SpecialAttack(true),
+        UnitEdit::SearchTimer(-1),
+    ] {
+        EditTarget::Direct(unit).edit(&mut world, edit).unwrap();
+    }
+    let record = world.units().get(id).unwrap();
+    assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
+    assert_eq!(record.complex.mNumBuilders, i32::MIN);
+    assert_eq!((record.unit.mResourceType, record.unit.mResourceAmount), (91, 0));
+    assert!(record.complex.mIsSpecialAttack);
+    assert_eq!(record.complex.mTargetSearchTimer, -1);
+}
+
+#[test]
+fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut airframe = UnitClass::new();
+    airframe.fields.mAmmunition = 12;
+    let class = world.unit_classes_mut().insert(ClassId::new(4), airframe);
+    let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(2)));
+    upgrade.fields.mFlightTime = 80;
+    let stats = world.register_upgrade(upgrade);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mFlightTime = 7;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units_mut().get_mut(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
+    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.complex.mAmmunition = 3;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (80, 3));
+    world.upgrade_mut(stats).unwrap().fields.mFlightTime = -1;
+    UnitEdit::Refuel(0).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
 }

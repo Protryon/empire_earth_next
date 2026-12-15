@@ -9,6 +9,14 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
+    fn open_world(
+        &mut self,
+        camera: &ee_sim::world::camera_targets::CameraTargets,
+        players: usize,
+        scroll: usize,
+    ) -> [f32; 4] {
+        super::editor_sefmx::open_world(&mut super::editor_sefmx::cpp, camera, players, scroll)
+    }
     fn new_scroll(&mut self) -> usize {
         super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
@@ -82,10 +90,10 @@ impl SeplHost for Host {
 static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
 
 /// Publish the editor before building the tabs that access its model.
-pub(crate) fn construct_editor(form: *mut c_void) {
+pub(crate) fn construct_editor(form: *mut c_void, session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let shell = form as usize;
     construct(&mut super::editor_sefmx::cpp, shell, || {
-        let editor = EDITORS.register(shell);
+        let editor = EDITORS.register(shell, session);
         super::camera_ffi::ee_screens_camera_grab_reset(1);
         editor.build(&mut Host);
     });
@@ -101,11 +109,11 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
     read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
 }
 
-pub(super) fn building_units(
+pub(super) fn building_tab(
     shell: usize,
 ) -> (SharedEditorModel, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     read_editor(shell, |form| (form.model.clone(), form.session.clone()))
-        .expect("editor registered before building the Units tab")
+        .expect("editor registered before building the tab")
 }
 
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
@@ -462,8 +470,8 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => EDITORS.dispatch(world.address(), |_| {
-            super::editor_sefmx::close(&mut super::editor_sefmx::cpp);
+        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, &editor.session.camera);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {

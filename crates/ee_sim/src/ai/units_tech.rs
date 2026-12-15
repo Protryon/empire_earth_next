@@ -2,7 +2,6 @@
 //! known at the binding, so look them up by typed key, without another player lookup.
 use crate::cp::Selection;
 use crate::ids::TechNodeId;
-use crate::tech::nodes::EeTechNodeOp;
 use crate::tech::tree_objects as to;
 
 /// The listed price comes from the node's default table. The actual
@@ -48,5 +47,5 @@ pub(super) fn player_node(player: &crate::world::PlayerView<'_>, tech: i32) -> O
 }
 
 pub(in crate::ai) fn available(node: TechNodeId) -> bool {
-    to::walk_node(node, EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    to::is_available(node)
 }

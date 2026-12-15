@@ -33,15 +33,21 @@ pub struct ResearchProperties {
     pub makes_unit: bool,
 }
 
-impl ResearchProperties {
-    pub(super) fn read(world: &crate::World, player: u64, technology: i32) -> Option<Self> {
+/// Read the technology and its production flags against the same player and class table.
+pub(super) struct ResearchOptions(pub i32);
+
+impl super::player::PlayerQuery for ResearchOptions {
+    type Output = Option<ResearchProperties>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if player == 0 {
             return None;
         }
-        let tree = world.player(world.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, technology)?;
-        Some(Self::from_node(world, node))
+        let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
+        Some(ResearchProperties::from_node(world, node))
     }
+}
+
+impl ResearchProperties {
     fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
         // A registered node still counts as found before its data is attached.
         let Some(data) = world.tech().node_data(node) else { return Self::default() };
@@ -87,7 +93,6 @@ pub trait UnitOrders {
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32);
     fn is_epoch(&mut self, tech: i64) -> bool;
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
@@ -110,7 +115,11 @@ pub trait PlacementServices {
 /// Services used by unit orders, placement, patrol and research.
 pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitProperties {
     /// The node's class and command metadata in one manager lookup.
-    fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot>;
+    fn technology_calamity(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     /// The tile list in traversal order, detached before the first unit callback.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
@@ -350,29 +359,12 @@ pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) -> (u64, i32, bool) {
-    let node = h.tech_node(player, i64::from(technology));
-    if node == 0 {
-        return (0, 0, false);
-    }
-    h.node_calamity(node).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
+    h.technology_calamity(player, technology).map_or((0, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
 pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i32 {
     h.can_cast_at(unit, class, [x, y], target)
-}
-
-/// `ee_units_host_group_split_calamity_casters`
-pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
-    h: &mut H,
-    group: u64,
-    class: u64,
-    player: u64,
-    technology: i32,
-    target: u32,
-) {
-    let node = h.tech_node(player, i64::from(technology));
-    h.split_casters(group, (class, node), target);
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by
@@ -566,9 +558,13 @@ pub(crate) mod game {
     #[derive(Default)]
     pub(crate) struct UhGame {}
     impl UhHost for UhGame {
-        fn node_calamity(&mut self, node: u64) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            let index = crate::units::rec::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
+        fn technology_calamity(
+            &mut self,
+            player: u64,
+            technology: i32,
+        ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
+            use crate::units::player::PlayerQuery;
+            crate::units::tech_cases::TechnologyCalamity(technology).query(player)?.1
         }
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
@@ -649,7 +645,7 @@ pub(crate) mod game {
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
             // EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(a)->mUnitClass)
-            let class = crate::units::uu_host::read(|t| {
+            let class = crate::world::RecordRead::scope(|t| {
                 let c = crate::units::rec::unit_view(t, transport)?.class()?;
                 let kinds = crate::units::kinds::class_kinds_of(c.category() as u32);
                 (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.handle())

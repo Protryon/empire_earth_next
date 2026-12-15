@@ -93,7 +93,8 @@ pub fn build_chunks() -> Vec<P> {
         super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
     super::persistent::chunk_unown(scenario);
     list.push(scenario);
-    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, super::records::g_fields().mEffectManager as P);
+    let manager = super::records::g_fields().mEffectManager as P;
+    let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, manager);
     super::persistent::chunk_unown(effects);
     list.push(effects);
     let environment =
@@ -101,7 +102,14 @@ pub fn build_chunks() -> Vec<P> {
     super::persistent::chunk_unown(environment);
     list.push(environment);
     list.push(super::persist_parts::new_players(true));
-    list.push(super::persistent::new_world(true));
+    let areas = (manager != 0)
+        .then(|| {
+            let effects =
+                *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(manager, 0);
+            (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
+        })
+        .flatten();
+    list.push(super::persistent::new_world(true, areas));
     list.push(super::persistent::new_multiplayer());
     list.push(super::persist_parts::new_calamities());
     list
@@ -773,12 +781,12 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
-fn read_persistent(file: P, out: &mut P) -> i64 {
+fn read_persistent(file: P, out: &mut P, session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> i64 {
     let mut chunk = Chunk::new();
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out));
+        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out, session));
     }
     r
 }
@@ -786,13 +794,16 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
 /// `EEGameStateLoader::RestorePersistents`: every saved chunk in tag order into the game state while the load
 /// progress bar advances; 3 for an unknown tag or a chunk of the wrong type.
 fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
+    use ee_sim::world::restore::Restorable;
+    // Keep the destination queue stable while each chunk loads and posts UI progress.
+    let session = crate::sim_world::shared();
     let mut r = PF_OK;
     let n = tags.len();
     let mut i = 0;
     while i < n && r == PF_OK {
         crate::screens::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
         let mut item: P = 0;
-        r = read_persistent(file, &mut item);
+        r = read_persistent(file, &mut item, &session);
         if r != PF_OK {
             i += 1;
             continue;
@@ -817,7 +828,7 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 let manager = super::persistent::chunk_object(c);
                 super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
                 tail(st).mEffectManager = manager as *mut _;
-                super::state::restorable_push_effects(manager);
+                session.restorables.push(Restorable::Effects(manager));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
@@ -842,13 +853,13 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
             }
             PS_TAG_CALAMITIES => {
                 super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
-                super::state::restorable_push_calamities(c);
+                session.restorables.push(Restorable::Calamities(c));
                 item = 0;
             }
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
-                super::state::restorable_push_environment(manager);
+                session.restorables.push(Restorable::Environment(manager));
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_MULTIPLAYER => {}

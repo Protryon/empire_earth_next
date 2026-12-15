@@ -270,7 +270,7 @@ mod live {
             let goal = location(tile.map(|v| v as f32), true);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = goal;
-            plan_group(state, kActionPrepareToMove as i32);
+            plan_group::<G>(state, kActionPrepareToMove as i32);
         }
         fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool) {
             aircraft_queues(
@@ -284,7 +284,7 @@ mod live {
                 |queue, delay| {
                     let cx = complex_unit(unit);
                     let now = crate::units::goals::game_time_now();
-                    goals::with_queue(cx, queue, |q| q.add_time(delay, now));
+                    goals::change_timer(cx, queue, goals::TimerUpdate::Extend { delay, now });
                 },
             );
         }

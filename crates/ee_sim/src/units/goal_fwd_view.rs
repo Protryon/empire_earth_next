@@ -78,7 +78,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 i64::from(order.execute())
             }
             GoalOp::ResetSavedGroup => {
-                crate::units::player_stats::series(rec::unit_player_handle(a), 6).raise(1);
+                crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6).raise(1);
                 0
             }
             GoalOp::CanCastAt => i64::from(
@@ -103,7 +103,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::HighTechTools => {
-                let epoch = crate::units::host_fwd::player_epoch(rec::unit_player_handle(a));
+                let epoch = crate::units::host_fwd::unit_epoch(a);
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
@@ -270,7 +270,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`
             GoalOp::TakeHit => {
                 let damage =
-                    ee_base::math::um::lrintf(rec::with_unit_stats(b, |s| s.mAttack).unwrap_or(0.0)) as i32 as i64;
+                    ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live(b)) as i32 as i64;
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(a), p(b), damage, 0, 1);
                 0
             }
@@ -279,7 +279,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
                 0
             }
-            GoalOp::IsHuman => cu_fwd_view::human(cu_fwd_view::owner(a)),
+            GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live(a),
             GoalOp::AreaRandomPoint => {
                 let at = crate::cp::town_game::ee_cp_area_random_point(p(a));
                 io.i[0] = at.mX as i32 as i64;
@@ -384,19 +384,6 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 let (tx, ty) = rec::with_unit(b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
                 crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32);
                 0
-            }
-            // the calamity manager's class of the enum i[0]
-            GoalOp::CalamityClassOf => {
-                use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
-                let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(io.i[0] as u32)) else {
-                    return Some(0);
-                };
-                io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));
-                io.i[2] = i64::from(class.cost);
-                io.i[3] = i64::from(class.range);
-                io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
-                io.i[5] = i64::from(class.unit_class);
-                class.handle as i64
             }
             GoalOp::RestoreTarget { complex } => {
                 crate::units::world_save::restore_goal_target(a as u32, complex) as i64

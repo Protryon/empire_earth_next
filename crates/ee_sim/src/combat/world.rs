@@ -322,21 +322,22 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected firing_ring")
         }
     }
-    fn tracks_visibility(&mut self, player: u64) -> bool {
+    /// None selects the current published player, including staged slots.
+    /// Visibility storage remains attached to installed players only.
+    fn tracked_viewer(&mut self, requested: Option<u64>) -> Option<u64> {
         #[cfg(not(test))]
         {
             crate::combat::world_views::read_world(|w| {
-                w.map().is_some()
-                    && w.player_id_of_addr(player as usize)
-                        .and_then(|id| w.player(id))
-                        .is_some_and(|p| p.rts.mSaveVisMap)
+                w.map()?;
+                let viewer = match requested {
+                    Some(player) => player,
+                    None => crate::world::WorldView::from_world(w)?.current_player()?.handle(),
+                };
+                w.player(w.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
             })
         }
         #[cfg(test)]
-        {
-            let _ = (player,);
-            panic!("unexpected tracks_visibility")
-        }
+        panic!("unexpected viewer query {requested:?}")
     }
     fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
         #[cfg(not(test))]
@@ -376,8 +377,8 @@ pub trait WorldHost: QueryHost {
     fn model_offset(&mut self, target: u64) -> Option<[f32; 3]> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(target);
-            let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
+            let model = crate::units::host_fwd::unit_model_state(target);
+            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.map(|_| part.default_point)
         }
         #[cfg(test)]

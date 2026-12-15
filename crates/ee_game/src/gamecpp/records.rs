@@ -597,13 +597,12 @@ pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
     at_head_mut(physics, 0)
 }
 
-/// The physics' saved block (`static_cast<EeUnitsPhysicsSaved*>(physics)`).
-pub fn physics_saved<'a>(physics: P) -> &'a mut EeUnitsPhysicsSaved {
-    &mut physics_obj(physics).saved
+/// Copy the record before any call that can reenter the physics worker.
+pub fn physics_saved(physics: P) -> EeUnitsPhysicsSaved {
+    physics_obj(physics).shared.clock.saved()
 }
 
-/// `gPhysics`' saved block.
-pub fn g_physics_saved<'a>() -> &'a mut EeUnitsPhysicsSaved {
+pub fn g_physics_saved() -> EeUnitsPhysicsSaved {
     physics_saved(super::globals::get!(gPhysics) as P)
 }
 

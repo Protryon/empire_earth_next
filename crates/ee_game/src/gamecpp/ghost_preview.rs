@@ -40,13 +40,13 @@ impl PlacementQueries for Cursor {
     }
 
     #[cfg(test)]
-    fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
+    fn volcano_blocked(&self, _: &ee_sim::tech::area_records::AreaRecords, _: u32, _: [i32; 2]) -> bool {
         false
     }
 
     #[cfg(not(test))]
-    fn volcano_blocked(&self, player: u32, [x, y]: [i32; 2]) -> bool {
-        ee_sim::world::game_hooks::area_records()
+    fn volcano_blocked(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: u32, [x, y]: [i32; 2]) -> bool {
+        areas
             .find(
                 ee_sim::tech::area_records::Search::Immunity(
                     ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,

@@ -66,13 +66,15 @@ mod live {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
-            let Some(mut placement) = Placement::get(g) else { return };
+            let Some((mut placement, graphics)) = ghosts::inspect(GhostKey::Handle(g), |list| list.pose_source())
+            else {
+                return;
+            };
             let index = turn(&mut placement.transformation);
             let frame = placement
                 .model
-                .and_then(|model| {
-                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
-                })
+                .and_then(|model| graphics.fields(model))
+                .and_then(|gfx| gfx.mStartFrames.get(index as usize).copied())
                 .unwrap_or(0) as i32;
             self.edit(g, |o| {
                 o.transformation = placement.transformation;
@@ -172,7 +174,8 @@ mod live {
             host_fwd::is_edge_tile(x, y)
         }
         fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
-            self.placement(g).player_id.is_some_and(|id| self.queries.volcano_blocked(id, tile))
+            ghosts::inspect(GhostKey::Handle(g), |list| list.immunity_source())
+                .is_some_and(|(id, areas)| self.queries.volcano_blocked(&areas, id, tile))
         }
         fn space_site_open(&self, g: u64) -> bool {
             let p = self.placement(g);
@@ -212,9 +215,7 @@ mod live {
             crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let p = self.placement(g);
-            let [mut x, mut y] = p.tile;
-            crate::units::uck_dispatch::game::location_to_tile(p.class.handle, position, &mut x, &mut y);
+            let Some([x, y]) = ghosts::location_to_tile(g, position) else { return };
             self.edit(g, |o| o.tile(x, y));
         }
         fn pick(&self) -> u64 {

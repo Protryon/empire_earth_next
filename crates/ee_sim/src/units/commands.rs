@@ -283,8 +283,8 @@ pub fn cast_calamity(
             let casts = hit_points(host, unit) > 0 && result == 0 && {
                 let kind = unit_type(host, unit);
                 host.technology_contains(player, technology, kind) && {
-                    let power = host.unit_power(unit);
-                    power >= host.calamity_cost(class)
+                    let (power, cost) = host.casting_power(unit, class);
+                    power >= cost
                 }
             };
             if casts {

@@ -429,9 +429,10 @@ impl UuWorld for World {
     fn deposit_factor(&mut self) -> f32 {
         1.5
     }
-    fn last_resource(&mut self, unit: u64) -> u64 {
+    type DepositTarget = u64;
+    fn last_resource(&mut self, unit: u64) -> (u64, u64) {
         // the unit's site: the unit after it
-        unit + 0x100
+        (unit + 0x100, unit)
     }
     fn distance_squared_to_unit(&mut self, _complex: u64, _other: u64) -> f32 {
         4.0

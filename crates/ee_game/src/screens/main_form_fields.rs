@@ -22,10 +22,10 @@ pub(crate) struct RustMainGameForm {
     pub(super) group_key: AtomicUsize,
 }
 
-impl Default for RustMainGameForm {
-    fn default() -> Self {
+impl RustMainGameForm {
+    pub(super) fn new(session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) -> Self {
         Self {
-            session: crate::sim_world::shared(),
+            session,
             wall: Placement::new(EeScreensBuildWallFields::new(false)),
             gate: Placement::new(EeScreensBuildGateFields::new(false)),
             fields: Default::default(),
@@ -342,10 +342,11 @@ mod tests {
 
     #[test]
     fn replaced_and_removed_groups_never_resolve_to_a_new_panel() {
-        let form = super::super::world_form::register_hud(super::super::world_form::FormSpec {
-            form_id: crate::iced_ui::FORM_MAIN_GAME,
-            ..Default::default()
-        });
+        let session = std::sync::Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
+        let form = super::super::world_form::register_hud(
+            super::super::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            session.clone(),
+        );
         let address = form as usize;
         assert_eq!(main_group_key(address), 0);
         assert_eq!(wall(address).unwrap().snapshot().start.x, -99.0);
@@ -365,9 +366,10 @@ mod tests {
         call.o.mForm = form;
         assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
         assert!(call.session.is_some());
-        let session = with_registered_fields(address, |_, live| live.clone()).unwrap();
         replace_group(address, true);
         let first = main_group_key(address);
+        let old_reset = with_group(first, |g| g.fields.mReset.clone()).unwrap();
+        old_reset.set(false);
         let status = with_group(first, |g| {
             assert_eq!(g.owner, address);
             g.fields.mMode = 3;
@@ -378,6 +380,10 @@ mod tests {
         assert!(with_registered_fields(address, |_, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
         let second = main_group_key(address);
         assert_ne!(first, second);
+        with_group(second, |g| g.fields.mReset.set(false)).unwrap();
+        session.ui.reset_panel();
+        assert_eq!(with_group(second, |g| g.fields.mReset.pending()), Some(true));
+        assert!(!old_reset.pending());
         assert!(with_group(first, |_| ()).is_none());
         assert_eq!(with_group(second, |g| g.fields.mMode), Some(0));
         status.lock().unwrap().mAttributeCount = 4;

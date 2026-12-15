@@ -137,7 +137,7 @@ pub fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: i32) {
 
 /// Set up the base terrain and render resources before publishing the map.
 /// The grid constructor requires an installed handle for its terrain edits.
-fn alloc_map_base(terrain: Option<i32>) -> *mut c_void {
+fn alloc_map_base(terrain: Option<i32>) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = crate::rts::map::new_map(0.40824828f32);
     super::rast::attach_render_terrain(&mut map);
     map.terrain = ee_sim::terrain::TerrainField::new();
@@ -150,20 +150,25 @@ fn alloc_map_base(terrain: Option<i32>) -> *mut c_void {
     if let Some(terrain) = terrain {
         map.fields.mU195650 = terrain as u32;
     }
-    crate::sim_world::with_world_mut(|w| w.install_map(map)) as *mut c_void
+    crate::sim_world::with_world_mut(|w| (w.install_map(map) as *mut c_void, w.shared.clone()))
 }
 
 /// Allocates and constructs an empty `Map` owned by `ee_sim::World`.
 pub fn map_new_empty() -> *mut c_void {
-    alloc_map_base(None)
+    alloc_map_base(None).0
 }
 
 /// Allocates and constructs a `Map(width, height, players, terrain)` owned by `ee_sim::World`.
-pub fn map_new(width: i32, height: i32, players: u32, terrain: i32) -> *mut c_void {
-    let map = alloc_map_base(Some(terrain));
+pub fn map_new(
+    width: i32,
+    height: i32,
+    players: u32,
+    terrain: i32,
+) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+    let (map, session) = alloc_map_base(Some(terrain));
     ee_gamecpp_mx_create_map(map, width, height, players);
     fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
-    map
+    (map, session)
 }
 
 /// Destroys and frees the `Map` owned by `ee_sim::World`.

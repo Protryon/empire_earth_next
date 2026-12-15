@@ -5,7 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::write_complex;
+use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
@@ -281,10 +281,13 @@ pub enum GoalOp {
     /// `a->mActiveGroup->TellGroup(a, f[0..3])`
     NotifyGroup,
     /// `a->mPlayer->mTechnologies->Get(i[0])`
+    #[cfg(test)]
     PlayerTech,
     /// node `a`'s `mData->mCalamity`
+    #[cfg(test)]
     NodeCalamity,
     /// `EECalamityManager::GetInstance()->GetCalamityClass(i[0])`
+    #[cfg(test)]
     CalamityClassOf,
     /// `a->mPlayer->GetPlayerID()`
     UnitPlayerId,
@@ -751,11 +754,10 @@ fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassVi
 /// Resolve linked fields under the same borrow as the unit. No host calls or
 /// independent arena lookups may run inside the read.
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R) -> R {
-    crate::units::rec::with_world_unit(unit, |world, id, _| {
-        let view = crate::world::UnitView::from_world_id(world, id).expect("validated unit");
-        f(world, &view)
+    super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let view = target.view().expect("a unit handle");
+        f(target.world, &view)
     })
-    .expect("a unit handle")
 }
 
 fn same_player(unit: u64, other: u64) -> bool {
@@ -1019,7 +1021,7 @@ impl GoalHost for OpHost<'_> {
         self.op_with_point(GoalOp::TellGroup, unit, 0, point);
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
-        write_complex(unit, |c| c.mCurrentPhysicsAction = action as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::PhysicsAction(action as u32));
     }
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(|g| g.set_animation(unit, animation as i32));
@@ -1160,7 +1162,7 @@ impl CalamityHost for OpHost<'_> {
         self.op(GoalOp::ResetSavedGroup, unit, 0);
     }
     fn spend_power(&mut self, unit: u64, cost: i32) {
-        write_complex(unit, |c| c.mPower = (c.mPower as i32).wrapping_sub(cost) as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SpendFaith(cost));
     }
     fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
         self.op_ints(GoalOp::CanCastAt, class, unit, &[i64::from(x), i64::from(y)]) != 0
@@ -1672,7 +1674,7 @@ impl BuildHost for OpHost<'_> {
         read_class(class, |c| c.unit_type() as i32)
     }
     fn builders_add(&mut self, unit: u64, delta: i32) {
-        write_complex(unit, |c| c.mNumBuilders = (c.mNumBuilders as i32).wrapping_add(delta) as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::BuilderDelta(delta));
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(unit, target)
@@ -1692,10 +1694,10 @@ impl BuildHost for OpHost<'_> {
         self.op_ints(GoalOp::PlayEffect, unit, 0, &[i64::from(effect)]);
     }
     fn set_production_time(&mut self, unit: u64, time: i32) {
-        write_complex(unit, |c| c.mProductionTime = time as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::ProductionTime(time));
     }
     fn set_work_timer(&mut self, unit: u64, time: i32) {
-        write_complex(unit, |c| c.mWorkTimer = time as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::WorkTimer(time));
     }
     fn face_target(&mut self, unit: u64, target: u64) {
         self.op(GoalOp::FaceTarget, unit, target);
@@ -1801,7 +1803,9 @@ impl BuildHost for OpHost<'_> {
         read_unit(target, work_site_in)
     }
     fn set_paid(&mut self, outer: u64) {
-        write_complex(outer, |c| c.mIsPaidFor = true);
+        use super::cu_records::{Change, Field};
+        use super::eu_more::UnitRecords;
+        super::eu_more::Game.records(|world| Change::Field(Field::Paid).apply(world, outer));
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         let mut io = EeUnitsGoalIo::default();
@@ -1842,7 +1846,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.set_transformation(unit, t));
     }
     fn set_target_search_timer(&mut self, unit: u64, value: i64) {
-        write_complex(unit, |c| c.mTargetSearchTimer = value as _);
+        EditTarget::Direct(unit).edit(&mut super::eu_more::Game, UnitEdit::SearchTimer(value as i32));
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
         self.op(GoalOp::GoalQueueLen, unit, 0)

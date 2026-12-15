@@ -27,10 +27,15 @@ impl UpdateTarget {
     }
 
     /// Record reads validate the original unit identity after each callback.
-    pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
+    pub(super) fn update(
+        self,
+        class: u64,
+        sequence: crate::units::update::UpdateSequence,
+        calamities: &crate::tech::calamity_record::Calamities,
+    ) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
         let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { queries, conversion_due: false };
+        let mut run = LiveUpdate { queries, calamities, conversion_due: false };
         sequence.run(self.frame, &mut run, &mut || self.record(queries));
         run.conversion_due
     }

@@ -94,8 +94,7 @@ impl crate::units::step::UnitStep<'_> {
     /// unit identity before releasing the world to publish the record.
     pub(super) fn note_physics(self, kind: u32, action: u32) -> Option<PmStepOut> {
         let w = self.world;
-        let ticks =
-            crate::world::WorldView::from_world(w).and_then(|v| v.physics()).map_or(0, |p| p.get().mNumTicksDone);
+        let ticks = crate::world::WorldView::from_world(w).and_then(|v| v.physics()).map_or(0, |p| p.mNumTicksDone);
         let u = w.units().get(self.key?)?;
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;

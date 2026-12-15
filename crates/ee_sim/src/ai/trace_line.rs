@@ -77,7 +77,7 @@ struct TraceOutput {
 #[cfg(not(test))]
 impl TraceSample {
     pub(super) fn capture(player: CpHandle) -> Self {
-        crate::ai::ai_world_read(|t| {
+        player.read_world(|t| {
             let input = super::units_bind::BindingWorld::new(t, player);
             Self::from_player(input.time() as u32, input.player_view())
         })

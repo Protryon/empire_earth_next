@@ -495,11 +495,10 @@ impl TimerStep {
     #[cfg(not(test))]
     fn apply(handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
         crate::units::step::UnitStep::live(handle, |frame| {
-            // Both addresses come from the installed world and physics records.
-            // The address getters perform no simulation work or registration.
+            // Read both fields from the same clock snapshot.
             let (ms, seconds) = crate::world::WorldView::from_world(frame.world)
                 .and_then(|view| view.physics())
-                .map(|p| (p.get().mTickTimeMs as i32, p.get().mTickTime))
+                .map(|p| (p.mTickTimeMs, p.mTickTime))
                 .unwrap_or_default();
             step(ms, seconds).advance(frame).unwrap_or(0)
         })
@@ -614,7 +613,7 @@ pub mod game {
             crate::combat::goal_attack::attack_of(goal).target
         }
         fn is_enemy(&self, unit: u64, target: u64) -> bool {
-            rec::with_read(|t| {
+            crate::world::RecordRead::scope(|t| {
                 let owner = rec::unit_view(t, unit)?.player()?;
                 let other = rec::unit_view(t, target)?.player()?;
                 Some(owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
@@ -663,19 +662,28 @@ pub mod game {
             self.work_timer(unit)
         }
         fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
-            let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
-            let adaptation = resistance == 1.
-                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
-                && !rec::with_unit_class(unit, |_, c| {
-                    c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
-                })
-                .unwrap_or(false)
-                && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
-                    .unwrap_or(false);
-            let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
-            let factor =
-                rec::with_read(|t| Some(rec::unit_view(t, target)?.player()?.player().fields.mConversionFactor))
-                    .unwrap_or_default();
+            use crate::units::cu_records::{FloatField, RecordQuery};
+            use crate::units::unit_queries::UnitQueries;
+            let resistance = FloatField::ConversionResistance.live(target);
+            let can_adapt = resistance == 1.
+                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32);
+            let (rate, factor, adaptation) = (UnitQueries { unit, class: 0 }).inspect_target(|source| {
+                let world = source.world;
+                let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
+                let adaptation = can_adapt
+                    && !source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| {
+                        let fields = &c.fields;
+                        fields.is_crusader() || fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
+                    })
+                    && other
+                        .unit()
+                        .and_then(|u| world.class(u.unit.mUnitClass?))
+                        .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
+                let rate = source.stats().map_or(0., |s| s.mConversionRate);
+                let factor =
+                    other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor);
+                (rate, factor, adaptation)
+            });
             EeCombatConversionIn {
                 work_timer,
                 tick_seconds,
@@ -701,15 +709,17 @@ pub mod game {
             rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or_default()
         }
         fn area_conversion(&self, unit: u64) -> bool {
-            rec::with_read(|t| Some(rec::unit_view(t, unit)?.player()?.player().fields.mAreaConversion))
-                .unwrap_or(false)
+            crate::world::RecordRead::scope(|t| {
+                Some(rec::unit_view(t, unit)?.player()?.player().fields.mAreaConversion)
+            })
+            .unwrap_or(false)
         }
         fn nearby(&self, at: [f32; 3]) -> Vec<u64> {
             let radius = ee_data::tables::ee_data_world_entry(35).mFloatValue;
             crate::units::uu_ffi::units_near(at, radius)
         }
         fn seen(&self, unit: u64, other: u64) -> bool {
-            rec::with_read(|t| {
+            crate::world::RecordRead::scope(|t| {
                 let player = rec::unit_view(t, unit).and_then(|u| u.player());
                 let pid = player.as_ref().map_or(0, |p| p.id() as usize);
                 rec::unit_view(t, other).and_then(|u| u.tile()).is_some_and(|tile| tile.visibility(pid) > 1)
@@ -752,7 +762,7 @@ pub mod game {
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
             // The class and player queries may call other simulation bodies. Keep
             // their order and never hold a mutable world borrow across them.
-            rec::with_read(|t| {
+            crate::world::RecordRead::scope(|t| {
                 let p = rec::unit_view(t, priest);
                 let u = rec::unit_view(t, target);
                 if let Some(p) = &p {

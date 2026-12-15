@@ -249,8 +249,6 @@ pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
 #[cfg(test)]
 const ACTION_IDLE: u32 = 5000;
 
-pub(crate) use crate::units::rec::with_read as with_world_read;
-
 /// Allocates a new goal in `w` stamped with `time`.
 pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
     w.goals_mut().alloc(kind, arg, time).to_raw()

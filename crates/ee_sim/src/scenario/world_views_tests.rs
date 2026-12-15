@@ -281,7 +281,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     });
     assert!(locked());
     // Detached effects remain usable by their owners but cease to be scenario rows.
-    let shared = crate::world::game_hooks::shared();
+    let shared = crate::world::game_hooks::test_shared();
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
@@ -290,12 +290,12 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     })]);
     let row = records.get(0);
     records.retain(row);
-    assert_eq!(graphic_kind(row), GraphicKind::Weather);
+    assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
-    assert_eq!(graphic_kind(row), GraphicKind::Single);
+    assert_eq!(graphic_kind(records, row), GraphicKind::Single);
     assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
     records.release(row);
-    assert_eq!(graphic_kind(0), GraphicKind::Single);
+    assert_eq!(graphic_kind(records, 0), GraphicKind::Single);
 }
 
 #[test]

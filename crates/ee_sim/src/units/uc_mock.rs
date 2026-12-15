@@ -502,8 +502,10 @@ impl UcHost for Mock {
             .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
             .collect()
     }
-    fn attack_frame_set(&mut self, _: u64) -> u32 {
-        self.attack_frame
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
+        let mut frames = crate::units::animate::EeUnitsAnimateIn { state: self.attack_frame, ..Default::default() };
+        self.animation_model(unit, &mut frames);
+        frames
     }
     fn fire_shot(&mut self, class: u64, unit: u64) {
         self.fired_shots.push((class, unit));
@@ -666,7 +668,7 @@ impl UcHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, _: Option<usize>) -> crate::units::uc_body::PlacementWorld {
+    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
         Default::default()
     }
     fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {

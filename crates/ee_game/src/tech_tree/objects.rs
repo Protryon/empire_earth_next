@@ -7,10 +7,7 @@
 use std::ffi::c_void;
 
 use ee_sim::ids::{TechNodeId, TechTreeId};
-use ee_sim::tech::nodes::{
-    ee_tech_walk_node, ee_tech_walk_tree, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechTreeFields,
-    EeTechTreeOp,
-};
+use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use ee_sim::tech::store;
 use ee_sim::tech::tree_objects as to;
 
@@ -149,29 +146,14 @@ pub(crate) fn player_tree(player: P) -> P {
     to::player_tree(player)
 }
 
-/// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
-pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
-    let tree = tree_of(node);
-    let actor = ee_sim::tech::nodes::WalkActor { researcher: None, player: unit };
-    ee_tech_walk_node(&super::host::Game, op, live_tree(tree), node, a, b, actor)
-}
-
-/// `EETechTree::Walk`.
-pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
-    ee_tech_walk_tree(&super::host::Game, op, live_tree(tree), a, b, None)
-}
-
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
 pub(crate) fn is_available(node: TechNodeId) -> bool {
-    walk(node, EeTechNodeOp::IsAvailable, 0, false, 0) != 0
+    to::is_available(node)
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's walk.
 pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
-    if is_epoch(node) {
-        return nf(node).mIsObsolete;
-    }
-    walk(node, EeTechNodeOp::IsObsolete, 0, false, 0) != 0
+    to::is_obsolete(node)
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
@@ -187,7 +169,7 @@ pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bo
         (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(node, player),
         (_, false) => to::unload_media(node, player as P),
         _ => {
-            walk(node, EeTechNodeOp::Media, load as i32, false, player as P);
+            super::host::Game.tree(tree_of(node)).node_media(node, player as P, true);
         }
     }
 }
@@ -203,6 +185,7 @@ pub(crate) fn global_tree() -> P {
 }
 
 /// The saved game's version.
+#[cfg(not(test))]
 pub(crate) fn save_version() -> (u32, u32) {
     use crate::gamecpp::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
     (kSaveGameMajorVersion, kSaveGameMinorVersion)

@@ -217,7 +217,7 @@ fn calamity_media(shared: &crate::world::game_hooks::SharedWorld, player: u64, i
         EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
     };
 
-    if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(id)) {
+    if let Some(class) = shared.environment.calamities.class(ClassKey::Index(id)) {
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {

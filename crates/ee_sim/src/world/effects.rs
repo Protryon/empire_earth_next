@@ -124,18 +124,6 @@ impl Provider {
     }
 }
 
-/// Load the unit's graphic effect and its linked media.
-pub fn load_media(effect: usize, load: bool) {
-    let shared = super::game_hooks::shared();
-    shared.graphic_effects.load(&shared.graphics, effect, load, false);
-}
-pub fn release_media(effect: usize) {
-    super::game_hooks::shared().graphic_effects.release(effect);
-}
-pub fn retain_media(effect: usize) {
-    super::game_hooks::shared().graphic_effects.retain(effect);
-}
-
 /// The registered effects, else [`NoEffects`].
 pub fn effects() -> &'static dyn Effects {
     super::game_hooks::hooks().map_or(&NoEffects as &dyn Effects, |hooks| hooks.effects.0)
@@ -212,7 +200,7 @@ mod tests {
     #[test]
     fn no_effects_make_nothing() {
         let e = NoEffects;
-        assert_eq!(super::super::game_hooks::shared().graphic_effects.get(15), 0);
+        assert_eq!(super::super::game_hooks::test_shared().graphic_effects.get(15), 0);
         let r = e.create(&EffectRequest { graphic_effect: 5, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
         assert_eq!(r, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
         assert_eq!(e.kind(EffectHandle(1)), None);

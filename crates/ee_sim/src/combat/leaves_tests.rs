@@ -132,9 +132,9 @@ impl WorldHost for World {
         self.log.push(Ring(range));
         self.ring
     }
-    fn tracks_visibility(&mut self, _: u64) -> bool {
+    fn tracked_viewer(&mut self, viewer: Option<u64>) -> Option<u64> {
         self.log.push(Map);
-        self.track
+        self.track.then_some(viewer.unwrap_or(PLAYER))
     }
     fn footprint(&mut self, _: u64) -> Vec<[i32; 2]> {
         self.log.push(Footprint);
@@ -436,25 +436,26 @@ fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
     const OWNER: u64 = 0x200;
     // no map (or a player without visibility): seen, nothing else asked
     let mut w = World::default();
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     assert_eq!(w.log, [Map]);
     // no complex unit (a simple unit): its tile
     w.track = true;
     w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     // a cloaked enemy: never; a cloaked ally: its tile
     w.handles.insert((Link::Complex, TARGET), COMPLEX);
     w.handles.insert((Link::Player, TARGET), OWNER);
     w.set(Field::Cloakable, COMPLEX, 1).set(Field::Cloaked, COMPLEX, 1);
     w.set(Field::PlayerId, OWNER, 3).set(Field::Enemy, PLAYER, 1);
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
+    assert!(!is_seen_by(&mut w, TARGET, None, true));
     w.set(Field::Enemy, PLAYER, 0);
     w.set(Field::TileX, TARGET, 7).set(Field::TileY, TARGET, 9);
     w.log.clear();
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, false));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), false));
     assert!(w.log.contains(&Seen(PLAYER, [7, 9], false)));
     w.seen = false;
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, false));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), false));
 }
 
 #[test]
@@ -466,14 +467,14 @@ fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     w.set(Field::TileSize, TARGET, 2);
     w.footprint = 4;
     w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     // the first tile seen ends the walk
     assert_eq!(w.log, [Map, Footprint, Seen(PLAYER, [0, 0], true)]);
     // none seen: every tile asked; a gate's footprint too
     w.log.clear();
     w.seen = false;
     w.set(Field::TileSize, TARGET, 1).set(Field::Category, TARGET, 0x19);
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     assert_eq!(w.log.iter().filter(|c| matches!(c, Seen(..))).count(), 4);
 }
 

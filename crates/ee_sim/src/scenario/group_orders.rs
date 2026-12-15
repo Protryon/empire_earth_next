@@ -102,10 +102,10 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
 }
 
 #[cfg(not(test))]
-pub(crate) fn plan_group(state: &mut EeScenarioRunState, action: i32) {
+pub(crate) fn plan_group<G: crate::scenario::entry::ScenarioGame>(state: &mut EeScenarioRunState, action: i32) {
     group_obj::set_goal(&mut go::GameGroups, state.mGroup, state.mGroupGoal, false);
     group_obj::with_fields_mut(state.mGroup as u64, |f| f.mAction = action);
-    ag::ee_units_ag_plan(state.mGroup as u64);
+    ag::ee_units_ag_plan(G::GROUP_MARKER, state.mGroup as u64);
 }
 
 #[cfg(not(test))]
@@ -177,19 +177,19 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
         state.mGroupGoal = goals::gather(true, world_unit(target), 0);
-        plan_group(state, Action::kActionGatherResource as i32);
+        plan_group::<G>(state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
         let (unit, [x, y]) = target_tile(target).unwrap_or_default();
-        ag::ee_units_ag_spread_around_unit(state.mGroup as u64, unit, x, y);
+        ag::ee_units_ag_spread_around_unit(G::GROUP_MARKER, state.mGroup as u64, unit, x, y);
         clear_group_goal(state);
         state.mGroupGoal = goals::attack(true, group_obj::unit_at(state.mGroup, 0), world_unit(target), false);
-        plan_group(state, Action::kActionAttackEnemyUnit as i32);
+        plan_group::<G>(state, Action::kActionAttackEnemyUnit as i32);
     }
     fn group_spread(&mut self, x: i32, y: i32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        ag::ee_units_ag_spread_around_tile(state.mGroup as u64, x, y, 0);
+        ag::ee_units_ag_spread_around_tile(G::GROUP_MARKER, state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         crate::units::cu_cargo::order_repair(
@@ -205,7 +205,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
         state.mGroupGoal = goals::gather(true, 0, complex_unit(target));
-        plan_group(state, Action::kActionDropoffResource as i32);
+        plan_group::<G>(state, Action::kActionDropoffResource as i32);
     }
     fn acknowledge_group(&mut self, player: u32) {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
@@ -221,7 +221,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         .unwrap_or_default();
         state.mGroupGoal = goals::patrol(true, patrol, unit);
         clear_group_goal(state);
-        plan_group(state, Action::kActionMoveToNextPatrolPoint as i32);
+        plan_group::<G>(state, Action::kActionMoveToNextPatrolPoint as i32);
     }
     fn group_patrol_to(&mut self, player: u32, x: f32, y: f32, require_on_map: bool) {
         use crate::units::{
@@ -239,16 +239,16 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             game_add_point(patrol(), tx as f32, ty as f32, player);
             game_add_point(patrol(), x, y, player);
             let group = patrol();
-            player_op(rec::unit_player_handle(first()), PlayerList::Patrols, ListOp::Add(group));
+            player_op(crate::units::player_units::Roster::OwnerOf(first()), PlayerList::Patrols, ListOp::Add(group));
         }
         clear_group_goal(state);
-        plan_group(state, Action::kActionMoveToNextPatrolPoint as i32);
+        plan_group::<G>(state, Action::kActionMoveToNextPatrolPoint as i32);
     }
     fn group_move(&mut self, x: f32, y: f32, normal: bool) {
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(state);
         state.mGroupGoal = goals::ee_units_goal_new_location(true, x, y, 0.0, normal, false, 0.0, false, 0);
-        plan_group(state, Action::kActionPrepareToMove as i32);
+        plan_group::<G>(state, Action::kActionPrepareToMove as i32);
     }
     fn update_active_units(&mut self) {
         G::update_active_units();

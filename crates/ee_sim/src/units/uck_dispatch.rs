@@ -139,7 +139,7 @@ fn creation(k: u64) -> Creation {
     }
 }
 
-const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
+pub(super) const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
 
 /// Apply the ground rules to a resolved class. Both the renderer and simulation
 /// provide a terrain sampler, used only for submerged objects.
@@ -206,10 +206,7 @@ fn sound_kind(k: u64) -> SoundKind {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        uc_body::UcHost,
-        uc_rest::{self, SoundOuts},
-    };
+    use crate::units::uc_rest::{self, SoundOuts};
     use std::os::raw::c_void;
 
     pub(crate) fn kinds(class: u64) -> u64 {
@@ -305,9 +302,16 @@ pub mod game {
         }
     }
     pub fn simple_unit_created(class: u64, unit: u64) {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
+        let (resource, maximum) = (crate::units::unit_queries::UnitQueries { unit, class }).inspect_target(|target| {
+            let resource = target.world.unit_classes().by_handle(class).is_some_and(|c| {
+                crate::units::kinds::class_kinds_of(c.fields.mCategory) & crate::units::kinds::EE_CLASS_KIND_RESOURCE
+                    != 0
+            });
+            (resource, target.stats().map(|stats| i64::from(stats.mMaxHitPoints)))
+        });
+        if resource {
             crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-        } else if let Some(max) = crate::units::rec::with_unit_stats(unit, |stats| i64::from(stats.mMaxHitPoints)) {
+        } else if let Some(max) = maximum {
             crate::units::eu_body::game::set_hit_points(unit, max);
         }
     }
@@ -381,8 +385,9 @@ pub mod game {
             }
             Creation::Submerged => {
                 // Use the published terrain even during map generation.
-                let map = h.world_map();
-                let z = if map == 0 { 0. } else { crate::units::uu_host::ee_units_uu_host_mesh_z(map, x, y) };
+                let z = crate::units::rec::MapSource::Published
+                    .read(|_, map| map.terrain.z(x as u32, y as u32))
+                    .unwrap_or(0.);
                 ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
             }
             Creation::Base => {
@@ -486,23 +491,6 @@ pub mod game {
                 found & 1 != 0,
                 creator,
             ) as i64,
-        }
-    }
-
-    /// Typed `LocationToTile` dispatch: passes `point` by value and writes `(x, y)` through typed references.
-    pub fn location_to_tile(class: u64, point: [f32; 3], x: &mut i32, y: &mut i32) {
-        use crate::units::{uc_body::game::Game, ucg_sea};
-        let out = ucg_sea::OutTile { x, y };
-        let h = &mut Game::default();
-        let k = kinds(class);
-        if k & (SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, false);
-        } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, true);
-        } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-            ucg_sea::ambient_location_to_tile(h, class, point, out);
-        } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-            ucg_sea::submerged_location_to_tile(h, class, point, out);
         }
     }
 

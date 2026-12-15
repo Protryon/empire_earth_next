@@ -66,20 +66,20 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (_l, g, _o) = setup();
     world_once();
     let token =
-        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::shared() };
-    let session = ee_sim::world::game_hooks::shared();
+        EffectScope { world: &ee_sim::world::WorldRead::begin(), session: &ee_sim::world::game_hooks::test_shared() };
+    let session = ee_sim::world::game_hooks::test_shared();
     let baseline = std::sync::Arc::strong_count(&session);
     let m = ee_gfx_manager_new(std::sync::Arc::clone(&session));
     assert!(std::sync::Arc::ptr_eq(&session, &super::session(m)));
     CURRENT.store(m, Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
-    crate::gfx::effect_reads::GraphicEffect(g.0).set_kind(0x50);
+    token.graphic(g.0).set_kind(0x50);
     let args = EeGfxEffectArgs { graphic_effect: g.0 as u64, ..EeGfxEffectArgs::default() };
     let mut handle = 0u32;
     assert_eq!(create(token, m, &args, &mut handle), 10);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (0, 0));
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
-    crate::gfx::effect_reads::GraphicEffect(g.0).set_kind(4);
+    token.graphic(g.0).set_kind(4);
     assert_eq!(create(token, m, &args, &mut handle), 0);
     assert_eq!(handle, 1);
     assert_eq!(create(token, m, &args, &mut handle), 0);

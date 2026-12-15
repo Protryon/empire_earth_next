@@ -500,7 +500,7 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
     let h =
         crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(Box::new(Unit::new(true)), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, h, 2, &NOW), 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, 2, &NOW), 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -521,4 +521,20 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert_eq!(current.unit, unit);
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
     assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
+}
+
+#[test]
+fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
+    for depth in 0..=2 {
+        let mut world = crate::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let before = world.units().get(id).unwrap();
+        let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
+        let mut file = saved(&NOW);
+        assert_eq!(load_with(&mut file, &mut world, handle, depth, &NOW), 0);
+        let after = world.units().get(id).unwrap();
+        assert_eq!(after.rts.mTileX, 40);
+        assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
+        assert_eq!(after.complex.mHeight, if depth == 2 { 1.25 } else { height });
+    }
 }

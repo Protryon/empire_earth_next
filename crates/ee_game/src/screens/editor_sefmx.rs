@@ -131,11 +131,9 @@ pub const EE_SCREENS_SEFMX_AMBIENT_STOP: u32 = 132;
 pub const EE_SCREENS_SEFMX_AMBIENT_PAUSE: u32 = 133;
 /// The edge scroll p0's `mEdges` the window less a pixel.
 pub const EE_SCREENS_SEFMX_SCROLL_EDGES: u32 = 134;
-/// `gFreeCamera = i0 != 0`, `gB529065 = i0 != 0`, `gB529066 = false`, `gCameraFollowing = false`, `gB529068 = false`.
-pub const EE_SCREENS_SEFMX_FREE_CAMERA: u32 = 135;
+/// Set the editor view flag and clear the two movement flags.
 pub const EE_SCREENS_SEFMX_B529065: u32 = 136;
 pub const EE_SCREENS_SEFMX_B529066_OFF: u32 = 137;
-pub const EE_SCREENS_SEFMX_FOLLOWING_OFF: u32 = 138;
 pub const EE_SCREENS_SEFMX_B529068_OFF: u32 = 139;
 /// The viewport's view rectangle's left, top, right, bottom into f0.
 pub const EE_SCREENS_SEFMX_VIEW_LEFT: u32 = 140;
@@ -284,10 +282,37 @@ pub(crate) fn load_triggers(x: &mut Sefmx) {
     file_done(x, file);
 }
 
+/// Open the editor viewport and return the view to restore on exit.
+pub(crate) fn open_world(
+    x: &mut Sefmx,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    players: usize,
+    scroll: usize,
+) -> [f32; 4] {
+    on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
+    calls::with_players(players, |tab, h| tab.refresh(h));
+    on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
+    on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, scroll, 0);
+    camera.set_free(true);
+    st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], [0.0; 4]);
+    let saved = view(x);
+    st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
+    on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
+    camera.set_following(false);
+    on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
+    if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0) != 0 {
+        on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0);
+    }
+    on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0);
+    saved
+}
+
 /// `EEUIFScenarioEditor::Close`: the game camera mode, the full background unloaded, the game's render list, the
 /// window's mouse bounds.
-pub fn close(x: &mut Sefmx) {
-    st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [0; 4], [0.0; 4]);
+pub fn close(x: &mut Sefmx, camera: &ee_sim::world::camera_targets::CameraTargets) {
+    camera.set_free(false);
     on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CLEAR_RENDER, 0, 0);
@@ -495,26 +520,6 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_OPEN_WORLD => {
-            on(x, EE_SCREENS_SEFMX_FADE_IN, 0, 0);
-            calls::with_players(out, |tab, h| tab.refresh(h));
-            on(x, EE_SCREENS_SEFMX_MUSIC_PAUSE, 0, 0);
-            on(x, EE_SCREENS_SEFMX_AMBIENT_STOP, 0, 0);
-            on(x, EE_SCREENS_SEFMX_AMBIENT_PAUSE, 0, 0);
-            on(x, EE_SCREENS_SEFMX_SCROLL_EDGES, form, 0);
-            st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
-            st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
-            *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
-            on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
-            on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
-            on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
-            if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0) != 0 {
-                on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0);
-            }
-            on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0);
-            0
-        }
         EE_SCREENS_SEFM_OP_OPEN_FORM => {
             on(x, EE_SCREENS_SEFMX_CAMERA_MOVE_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_MINIMAP_REDRAW, 0, 0);
@@ -667,7 +672,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// records; None for the C++'s.
 #[cfg(not(test))]
 fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
-    use crate::screens::editor_world::current_manager;
+    use ee_sim::scenario::lists::ScenarioElementKind;
     use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
@@ -694,89 +699,59 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     ) {
         return None;
     }
-    let mid = current_manager();
-    // `GetEntry(list, (unsigned long)i[1])` (None past the end) and the C++'s `(unsigned long)i[2]` index
-    let at = |l: u32| {
-        mid.and_then(|mid| {
-            store::with_manager(mid, |mgr| {
-                mgr.lists
-                    .list(ee_sim::scenario::lists::ScenarioElementKind::from_slot(l))
-                    .get(i[1] as u32 as usize)
-                    .copied()
-            })
-            .flatten()
-        })
-    };
-    let k = i[2] as u32 as usize;
-    // `EESEOut(i, v)`: the handle into i0 (low) and i1 (high)
-    let handle = |i: &mut [i32; 4], v: usize| {
-        i[0] = v as u32 as i32;
-        i[1] = ((v as u64) >> 32) as u32 as i32;
-        0
-    };
-    Some(match op {
-        EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => mid
-            .and_then(|mid| {
-                store::with_manager(mid, |mgr| {
-                    mgr.lists
-                        .list(ee_sim::scenario::lists::ScenarioElementKind::from_slot(op - EE_SCREENS_SEFMX_SM_COUNT))
-                        .len() as i32
-                })
-            })
-            .unwrap_or(0),
-        EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
-            let l = op - EE_SCREENS_SEFMX_SM_RECORD;
-            handle(i, at(l).map_or(0, |id| id.to_raw() as usize))
-        }
-        EXISTS_FIRST..=EXISTS_END => at(op - EE_SCREENS_SEFMX_SM_EXISTS).is_some() as i32,
-        EE_SCREENS_SEFMX_SM_NAME..=NAME_END => {
-            handle(i, at(op - EE_SCREENS_SEFMX_SM_NAME).map_or(0, |id| id.to_raw() as usize))
-        }
-        EE_SCREENS_SEFMX_SM_TRIGGER_TEXT => {
-            handle(i, at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32).map_or(0, |id| id.to_raw() as usize))
-        }
-        EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS => at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)
-            .and_then(|id| store::with_effect(id, |e| e.mObjects.items.len() as i32))
-            .unwrap_or(0),
-        EE_SCREENS_SEFMX_SM_EFFECT_OBJECT => at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)
-            .and_then(|id| store::with_effect(id, |e| e.mObjects.items[k] as i32))
-            .unwrap_or(0),
-        _ => {
-            let tid = at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32)?;
-            match op {
-                EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS => {
-                    store::with_trigger(tid, |t| t.mConditions.items.len() as i32).unwrap_or(0)
-                }
-                EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS => {
-                    store::with_trigger(tid, |t| t.mEffects.items.len() as i32).unwrap_or(0)
-                }
-                EE_SCREENS_SEFMX_SM_CONDITION_NOT => {
-                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
-                    store::cond_entry(cid)?.mIsNot as i32
-                }
-                EE_SCREENS_SEFMX_SM_CONDITION_VALUE => {
-                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
-                    store::cond_entry(cid)?.mValue as i32
-                }
-                EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR => {
-                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
-                    store::cond_entry(cid)?.mOperator as i32
-                }
-                EE_SCREENS_SEFMX_SM_EFFECT_DELAY => {
-                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
-                    store::eff_entry(eid)?.mDelay as i32
-                }
-                EE_SCREENS_SEFMX_SM_EFFECT_INDEX => {
-                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
-                    store::eff_entry(eid)?.mEffectIndex as i32
-                }
-                EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR => {
-                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
-                    store::eff_entry(eid)?.mOperator as i32
-                }
-                _ => return None,
+    store::current_lists(|lists| {
+        let index = i[1] as u32 as usize;
+        let at = |l: u32| lists.list(ScenarioElementKind::from_slot(l)).get(index).copied();
+        let k = i[2] as u32 as usize;
+        // `EESEOut(i, v)`: the handle into i0 (low) and i1 (high)
+        let handle = |i: &mut [i32; 4], v: usize| {
+            i[0] = v as u32 as i32;
+            i[1] = ((v as u64) >> 32) as u32 as i32;
+            0
+        };
+        Some(match op {
+            EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => {
+                lists.list(ScenarioElementKind::from_slot(op - EE_SCREENS_SEFMX_SM_COUNT)).len() as i32
             }
-        }
+            EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
+                let l = op - EE_SCREENS_SEFMX_SM_RECORD;
+                handle(i, at(l).map_or(0, |id| id.to_raw() as usize))
+            }
+            EXISTS_FIRST..=EXISTS_END => at(op - EE_SCREENS_SEFMX_SM_EXISTS).is_some() as i32,
+            EE_SCREENS_SEFMX_SM_NAME..=NAME_END => {
+                handle(i, at(op - EE_SCREENS_SEFMX_SM_NAME).map_or(0, |id| id.to_raw() as usize))
+            }
+            EE_SCREENS_SEFMX_SM_TRIGGER_TEXT => {
+                handle(i, at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32).map_or(0, |id| id.to_raw() as usize))
+            }
+            EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS | EE_SCREENS_SEFMX_SM_EFFECT_OBJECT => {
+                lists.element(ScenarioElementKind::Effects, index).and_then(|e| e.as_effect()).map_or(0, |e| {
+                    if op == EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS {
+                        e.mObjects.items.len() as i32
+                    } else {
+                        e.mObjects.items[k] as i32
+                    }
+                })
+            }
+            _ => {
+                at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32)?;
+                match op {
+                    EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS => {
+                        lists.trigger(index).map_or(0, |t| t.mConditions.items.len() as i32)
+                    }
+                    EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS => {
+                        lists.trigger(index).map_or(0, |t| t.mEffects.items.len() as i32)
+                    }
+                    EE_SCREENS_SEFMX_SM_CONDITION_NOT => lists.trigger_condition(index, k)?.mIsNot as i32,
+                    EE_SCREENS_SEFMX_SM_CONDITION_VALUE => lists.trigger_condition(index, k)?.mValue as i32,
+                    EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR => lists.trigger_condition(index, k)?.mOperator as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_DELAY => lists.trigger_effect(index, k)?.mDelay as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_INDEX => lists.trigger_effect(index, k)?.mEffectIndex as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR => lists.trigger_effect(index, k)?.mOperator as i32,
+                    _ => return None,
+                }
+            }
+        })
     })
 }
 

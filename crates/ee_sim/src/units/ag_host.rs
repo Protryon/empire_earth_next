@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use crate::units::rec::write_complex;
+use crate::units::uc_body::{EditTarget, UnitEdit};
 use std::ffi::c_void;
 
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect};
@@ -12,7 +12,7 @@ use crate::units::group_obj as go;
 use super::{cu_body::game::Game as ComplexUnitGame, cu_misc, cu_world, goals};
 
 /// The game's world for the active group bodies.
-pub struct AgGame;
+pub(crate) struct AgGame(pub(crate) Option<ag::MarkerSender>);
 
 impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
@@ -67,7 +67,9 @@ impl AgHost for AgGame {
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         let player = go::player_of(g);
         let id = GameGroups.player_id(player) as u32;
-        crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
+        if let Some(send) = self.0 {
+            send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
+        }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
         use super::player::PlayerMutation;
@@ -123,7 +125,7 @@ impl AgHost for AgGame {
     }
     fn add_time(&mut self, u: u64) {
         let now = goals::game_time_now();
-        goals::with_queue(u, 1, |queue| queue.add_time(1, now));
+        goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1, now });
     }
     fn act(&mut self, u: u64, action: i32) {
         super::cu_body::start_action(&mut ComplexUnitGame::default(), u, i64::from(action));
@@ -144,15 +146,10 @@ impl AgHost for AgGame {
         cu_misc::set_gathered_resource(&mut ComplexUnitGame::default(), u, 0);
     }
     fn set_special_attack(&mut self, u: u64, v: bool) {
-        write_complex(u, |c| c.mIsSpecialAttack = v);
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::SpecialAttack(v));
     }
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        write_complex(u, |c| {
-            if let Some(s) = slot {
-                c.mFormationSlot = s;
-            }
-            c.mFormationRank = rank;
-        });
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::Formation { slot, rank });
     }
     fn can_take(&mut self, storage: u64, _unit: u64, resource_type: u32) -> bool {
         // Storage accepts any cargo of its own type, or everything for kResourceAny.
@@ -201,9 +198,7 @@ impl AgHost for AgGame {
     }
     fn command_type(&mut self, u: u64) -> i32 {
         // SAFETY: as above; `u` is a live complex unit
-        crate::units::host_fwd::with_world_read(|t| {
-            crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32)
-        })
+        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, u).map_or(0, |v| v.command_type() as i32))
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
         // `GetComplexUnit()->GetNumCargoUnits()`
@@ -236,11 +231,21 @@ impl AgHost for AgGame {
         crate::units::uu_body::game::can_priest_convert(u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        let cost =
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(calamity))
-                .map_or(0, |c| i64::from(c.cost));
-        let power = super::rec::with_unit(u, |unit| unit.complex.mPower as i64).unwrap_or(0);
-        power >= cost && super::tech_cases::node_contains_unit_type(node, u)
+        super::rec::with_unit_and_class(u, |world, unit, class| {
+            let cost = world
+                .shared
+                .environment
+                .calamities
+                .class(crate::tech::calamity_class::ClassKey::Handle(calamity))
+                .map_or(0, |c| c.cost);
+            unit.complex.mPower >= cost
+                && class.is_some_and(|ty| {
+                    crate::ids::TechNodeId::from_raw(node)
+                        .and_then(|id| world.tech().node_data(id))
+                        .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
+                })
+        })
+        .unwrap_or(false)
     }
     fn reference(&mut self, u: u64) {
         GameGroups.reference_unit(u)
@@ -388,38 +393,33 @@ fn goal_b1c(goal: u64) -> bool {
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-pub fn ee_units_ag_plan(group: u64) {
-    ag::plan(&mut AgGame, group)
+pub fn ee_units_ag_plan(send: ag::MarkerSender, group: u64) {
+    ag::plan(&mut AgGame(Some(send)), group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
 pub fn ee_units_ag_keep_attackers(group: u64) {
-    ag::keep_attackers(&mut AgGame, group)
+    ag::keep_attackers(&mut AgGame(None), group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
 pub fn ee_units_ag_keep_mobile(group: u64) {
-    ag::keep_mobile(&mut AgGame, group)
+    ag::keep_mobile(&mut AgGame(None), group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
-pub fn ee_units_ag_spread_around_unit(group: u64, target: u64, x: i32, y: i32) {
-    ag::spread_around_unit(&mut AgGame, group, target, x, y)
+pub fn ee_units_ag_spread_around_unit(send: ag::MarkerSender, group: u64, target: u64, x: i32, y: i32) {
+    ag::spread_around_unit(&mut AgGame(Some(send)), group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-pub fn ee_units_ag_spread_around_resource(group: u64, target: u64) {
-    ag::spread_around_resource(&mut AgGame, group, target)
+pub fn ee_units_ag_spread_around_resource(send: ag::MarkerSender, group: u64, target: u64) {
+    ag::spread_around_resource(&mut AgGame(Some(send)), group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
-pub fn ee_units_ag_spread_around_tile(group: u64, x: i32, y: i32, for_unload: u8) {
-    ag::spread_around_tile(&mut AgGame, group, x, y, for_unload != 0)
-}
-
-/// `EEActiveGroup::SplitCalamityCasters(calamity, node, target)`.
-pub fn ee_units_ag_split_calamity_casters(group: u64, calamity: u64, node: u64, target: u64) {
-    ag::split_calamity_casters(&mut AgGame, group, calamity, node, target)
+pub fn ee_units_ag_spread_around_tile(send: ag::MarkerSender, group: u64, x: i32, y: i32, for_unload: u8) {
+    ag::spread_around_tile(&mut AgGame(Some(send)), group, x, y, for_unload != 0)
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)

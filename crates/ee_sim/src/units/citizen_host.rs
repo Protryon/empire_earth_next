@@ -17,7 +17,7 @@ struct Game;
 
 impl CzHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
-        crate::units::goal_obj::with_world_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             crate::units::rec::unit_view(t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
         })
     }
@@ -126,10 +126,8 @@ impl CzHost for Game {
     }
     fn empty_load(&mut self, u: u64, resource_type: u32) {
         // SetResourceAmount(0), SetResourceType(type): the unit record's member stores
-        crate::units::rec::with_unit_mut(u, |unit| {
-            unit.unit.mResourceAmount = 0;
-            unit.unit.mResourceType = resource_type as _;
-        });
+        use super::uc_body::{EditTarget, UnitEdit};
+        EditTarget::Direct(u).edit(&mut super::eu_more::Game, UnitEdit::EmptyLoad(resource_type));
     }
     fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
         unit_geom::distance_squared_to_unit_of(a, b)

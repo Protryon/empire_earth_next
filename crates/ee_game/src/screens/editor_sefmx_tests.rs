@@ -114,13 +114,48 @@ fn the_records_text_and_report() {
 }
 
 #[test]
+fn opening_uses_the_editor_camera_during_view_changes() {
+    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_following(true);
+    let mut r = Rec::new(makes);
+    r.run(|x| {
+        open_world(
+            &mut |op, p, i, f| {
+                match op {
+                    EE_SCREENS_SEFMX_SCROLL_EDGES => assert!(!camera.free()),
+                    EE_SCREENS_SEFMX_B529065 => assert!(camera.free()),
+                    EE_SCREENS_SEFMX_B529066_OFF => assert!(camera.following()),
+                    EE_SCREENS_SEFMX_B529068_OFF => assert!(!camera.following()),
+                    _ => {}
+                }
+                x(op, p, i, f)
+            },
+            &camera,
+            0,
+            0,
+        )
+    });
+    assert!(camera.free());
+    assert!(!camera.following());
+}
+
+#[test]
 fn close_restores_the_game_in_order() {
     let mut r = Rec::new(makes);
-    r.run(close);
+    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_free(true);
+    r.run(|x| {
+        close(
+            &mut |op, p, i, f| {
+                assert!(!camera.free());
+                x(op, p, i, f)
+            },
+            &camera,
+        )
+    });
     assert_eq!(
         r.ops(),
         vec![
-            EE_SCREENS_SEFMX_FREE_CAMERA,
             EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED,
             EE_SCREENS_SEFMX_CAMERA_CHANGED,
             EE_SCREENS_SEFMX_CLEAR_RENDER,
@@ -129,7 +164,7 @@ fn close_restores_the_game_in_order() {
             EE_SCREENS_SEFMX_B529065,
         ]
     );
-    assert_eq!(r.log[0].2[0], 0);
+    assert_eq!(r.log.last().unwrap().2[0], 0);
 }
 
 #[test]

@@ -1372,7 +1372,7 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            Change::Field(Field::ProductionTime(0)).commit(unit);
+            crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ProductionTime(0))));
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {
@@ -1402,16 +1402,16 @@ pub mod game {
 
         fn energy_wall(&mut self, unit: u64, gate: bool) {
             use crate::game_ids::EEGraphicEffectID;
-            use crate::units::{host_fwd, uc_body};
+            use crate::units::{uc_body, uu_cases};
             let id = if gate {
                 EEGraphicEffectID::kGraphicEffectSpaceGateEnergyWall
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let created = host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), false);
+            let target = uu_cases::read_records(|v| uu_cases::Attachment::capture(v.0, unit));
+            let created = target.create(id, false);
             if !created.handle.is_none() {
-                uc_body::EditTarget::Direct(unit)
-                    .edit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
+                target.commit(&mut self.lifecycle, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 
@@ -1540,7 +1540,9 @@ pub mod game {
             let goal = host_fwd::calamity_goal(unit);
             let mut target = [0.; 3];
             goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut target, true);
-            let (origin, range) = tech_cases::calamity_origin_range(unit, goal_calls::calamity_type(goal))?;
+            let tech_cases::Caster { origin, class, .. } =
+                tech_cases::Caster::read(unit, goal_calls::calamity_type(goal))?;
+            let range = class.map_or(0, |row| row.range as u32);
             Some(Cast { target, origin, range })
         }
 
@@ -1657,7 +1659,7 @@ pub mod game {
         }
 
         fn mark_area_effects(&mut self, unit: u64) {
-            crate::world::game_hooks::area_records().mark_generated_dirty(unit);
+            crate::tech::area_records::AreaRecords::mark_generated_dirty(unit);
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {

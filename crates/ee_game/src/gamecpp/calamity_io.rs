@@ -21,13 +21,14 @@ use super::P;
 const ERROR_OK: i32 = 0;
 
 /// The I/O context of one calamity's Load or Save.
-struct CalamityIoCtx {
+struct CalamityIoCtx<'a> {
+    db: &'a ee_sim::tech::calamity_record::Calamities,
     calamity: P,
     file: Pf,
     loading: bool,
 }
 
-impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
+impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
         self.file.read_ulong(out) as i32
     }
@@ -53,7 +54,7 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
         self.file.write_bool(value) as i32
     }
 }
-impl CalamityFile for CalamityIoCtx {
+impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self) -> u32 {
         unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit as P)
     }
@@ -88,7 +89,7 @@ impl CalamityFile for CalamityIoCtx {
         effect_generations(self.calamity, self.file, self.loading)
     }
     fn class(&mut self) -> i32 {
-        ee_gamecpp_calamity_io_class(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
+        ee_gamecpp_calamity_io_class(self.db, self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading)
     }
     fn tile_x(&mut self) -> i32 {
         ee_gamecpp_calamity_io_tile(self.calamity as *mut c_void, self.file.0 as *mut c_void, self.loading, false)
@@ -156,9 +157,14 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 ///
 /// # Safety
 /// `calamity` and `file` are live.
-pub fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io(
+    db: &ee_sim::tech::calamity_record::Calamities,
+    calamity: *mut c_void,
+    file: *mut c_void,
+    loading: bool,
+) -> i32 {
     let c = calamity as P;
-    let mut io = CalamityIoCtx { calamity: c, file: Pf(file as P), loading };
+    let mut io = CalamityIoCtx { db, calamity: c, file: Pf(file as P), loading };
     let fields = super::records::ref_mut(crate::gamecpp::records::cal_fields(c));
     if loading {
         let mut f = *fields;
@@ -187,6 +193,7 @@ pub struct CalHost {
 
 /// The active phase owns its input, including the time step only for updates.
 pub fn class_run(
+    session: &ee_sim::world::game_hooks::SharedWorld,
     phase: ee_sim::tech::calamity_class::Phase,
     class: P,
     calamity: P,
@@ -197,7 +204,7 @@ pub fn class_run(
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
+    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(session, &mut host, s, c);
     let r = match phase {
         Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
         Phase::Stop => {
@@ -277,10 +284,6 @@ impl ContagionWorld for GameContagion {
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
-    }
-    fn calamity_index(&mut self, calamity: u64) -> Option<u32> {
-        let manager = super::calamity_objects::calamity_manager();
-        super::calamity_objects::calamity_index(manager, calamity as P, false).and_then(|i| u32::try_from(i).ok())
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         let class = super::records::cal_links(calamity as P).mClass as P;

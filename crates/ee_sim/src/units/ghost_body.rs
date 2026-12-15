@@ -455,7 +455,7 @@ pub mod game {
         fn ground(&self) -> (bool, [f32; 3]);
         fn pick_unit(&self) -> u64;
         fn tile(&self, out: &mut [i32; 2]);
-        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
+        fn volcano_blocked(&self, areas: &crate::tech::area_records::AreaRecords, player: u32, tile: [i32; 2]) -> bool;
     }
 
     pub struct Preview<'a, C> {

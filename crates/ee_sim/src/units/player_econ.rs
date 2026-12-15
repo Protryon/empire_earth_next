@@ -301,7 +301,7 @@ pub mod game {
             crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32).unwrap_or(0)
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_read(|t| {
+            crate::world::RecordRead::scope(|t| {
                 crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
             })
         }

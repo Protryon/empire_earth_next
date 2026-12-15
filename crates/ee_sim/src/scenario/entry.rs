@@ -123,6 +123,7 @@ pub mod game {
     pub trait ScenarioGame:
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
+        const GROUP_MARKER: crate::units::ag::MarkerSender;
         fn seed() -> u32;
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
@@ -180,20 +181,11 @@ pub mod game {
         });
     }
 
-    pub(crate) fn current_element_in(
-        world: &crate::World,
-        kind: lists::ScenarioElementKind,
-        index: usize,
-    ) -> Option<crate::ids::ScenarioElementId> {
-        let manager = world.scenario().manager(current_manager_in(world)?)?;
-        manager.lists.list(kind).get(index).copied()
-    }
-
     pub(crate) fn current_element(
         kind: lists::ScenarioElementKind,
         index: usize,
     ) -> Option<crate::ids::ScenarioElementId> {
-        v::read_world(|world| current_element_in(world, kind, index))
+        store::current_lists(|lists| lists.list(kind).get(index).copied())
     }
     fn unit_id(unit: u64) -> i32 {
         if unit == 0 {
@@ -487,7 +479,7 @@ pub mod game {
     }
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
         fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
-            store::with_mut(|store| store.delete_list(self.manager, kind));
+            crate::scenario::world_views::write_world(|world| world.scenario_mut().delete_list(self.manager, kind));
         }
         fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
             store::with_manager(self.manager, |m| {
@@ -608,7 +600,9 @@ pub mod game {
             lists::ScenarioElementKind::Areas => ee_scenario_en_area_copy(to, from),
             lists::ScenarioElementKind::Objects => ee_scenario_en_object_copy(to, from),
             lists::ScenarioElementKind::Triggers => {
-                crate::scenario::store::with_mut(|s| s.copy_trigger(elem_id(to), elem_id(from)));
+                crate::scenario::world_views::write_world(|world| {
+                    world.scenario_mut().copy_trigger(elem_id(to), elem_id(from))
+                });
             }
             lists::ScenarioElementKind::Effects | lists::ScenarioElementKind::Pending => {
                 crate::scenario::store::with_two_elements(elem_id(to), elem_id(from), |dst, src| {
@@ -1012,7 +1006,7 @@ pub mod game {
 
     /// Queue a detached effect copy. Editor replay also uses this with no running game.
     pub fn add_pending_copy(mid: crate::ids::ScenarioManagerId, effect: Option<crate::ids::ScenarioElementId>) {
-        crate::scenario::store::with_mut(|store| store.add_pending_copy(mid, effect));
+        crate::scenario::world_views::write_world(|world| world.scenario_mut().add_pending_copy(mid, effect));
     }
 
     pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
@@ -1166,7 +1160,7 @@ pub mod game {
         let (tick, stale) = v::write_world(|world| {
             let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
-                .map_or(0, |p| p.get().mCurrentTick as u32);
+                .map_or(0, |p| p.mCurrentTick as u32);
             let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
             let count = area.mTiles.len();
             let stale = if area.mFields.tiles_stale(count, tick) {

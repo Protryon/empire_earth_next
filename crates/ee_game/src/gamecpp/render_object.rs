@@ -907,11 +907,13 @@ impl FillHost for GameFill<'_> {
         #[cfg(not(test))]
         for &item in list.items() {
             let effect = item.raw();
-            let template = crate::screens::civ_direct::ae_template(effect);
-            let kind = crate::screens::area_effect_obj::tfields(template).mKind;
+            let records = &self.0.shared.areas;
+            let template = crate::screens::civ_direct::ae_template(records, effect);
+            let kind = crate::screens::area_effect_obj::tfields(records, template).mKind;
             if RO_AE_MORALE.contains(&(kind as i64)) {
                 morale.found = true;
-                morale.strength = crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as i32 as u32;
+                morale.strength =
+                    crate::screens::area_effect_ffi::ee_screens_ae_strength(records, effect) as i32 as u32;
                 break;
             }
         }

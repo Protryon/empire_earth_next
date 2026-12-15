@@ -210,10 +210,8 @@ pub trait Host {
     fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
     /// `player->mTechnologies->Get(technology)->Contains(unit_type)`
     fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool;
-    /// `unit->mPower`, read on the object
-    fn unit_power(&mut self, unit: u32) -> i32;
-    /// `class->GetCost()`
-    fn calamity_cost(&mut self, class: HostRef) -> i32;
+    /// The caster's power and its class's cost in the same world.
+    fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32);
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
     fn unit_player(&mut self, unit: u32) -> HostRef;
     /// `EEActiveGroup::SplitCalamityCasters(class, player's node of the technology, target)`
@@ -356,20 +354,18 @@ pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 /// still run, but only the live host emits independent geometry records.
 pub(super) struct GameHost<C = ()> {
     commands: C,
+    /// Only a live order host can present markers. Dry sweeps record the orders themselves.
+    pub(super) markers: Option<super::ag::MarkerSender>,
     pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
 }
 
 impl GameHost {
-    pub(super) fn live() -> Self {
-        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
-    }
-
-    pub(super) fn building<C>(commands: C) -> GameHost<C> {
-        GameHost { commands, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+    pub(super) fn orders<C>(commands: C, send: super::ag::MarkerSender) -> GameHost<C> {
+        GameHost { commands, markers: Some(send), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     pub(super) fn for_sweep() -> Self {
-        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
+        Self { commands: (), markers: None, town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
     }
 }
 
@@ -387,14 +383,9 @@ pub mod game {
     /// the world views (the units' round 1: the host's plain reads moved here).
     use crate::units::patrol_group as pg;
 
-    /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
-    fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-        crate::units::host_fwd::with_world_read(f)
-    }
-
     /// Runs `f` on a live `PlayerView`.
     fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-        read_world_view(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
+        crate::world::RecordRead::scope(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
     }
 
     /// Wraps a handle integer as a [`HostRef`].
@@ -436,7 +427,7 @@ pub mod game {
         if id == u32::MAX {
             return None;
         }
-        read_world_view(|t| {
+        crate::world::RecordRead::scope(|t| {
             let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })
@@ -491,7 +482,7 @@ pub mod game {
             GameGroups.player_groups_push(player.0 as u64, crate::units::group_obj::GroupList::Pending, group.0 as u64)
         }
         fn group_keep_mobile(&mut self, group: HostRef) {
-            crate::units::ag::keep_mobile(&mut AgGame, group.0 as u64)
+            crate::units::ag::keep_mobile(&mut AgGame(self.markers), group.0 as u64)
         }
         fn group_clear_goal(&mut self, group: HostRef) {
             go::clear_goal(&mut GameGroups, grp(group))
@@ -503,7 +494,7 @@ pub mod game {
             group_fields(group, |f| f.mAction = action as _)
         }
         fn group_plan(&mut self, group: HostRef) {
-            crate::units::ag::plan(&mut AgGame, group.0 as u64)
+            crate::units::ag::plan(&mut AgGame(self.markers), group.0 as u64)
         }
         fn random(&mut self, low: i32, high: i32) -> i32 {
             // `gPhysics->GetRandom((long)low, (long)high)` (units round 20: the C++ shims of this impl went)
@@ -523,13 +514,15 @@ pub mod game {
             go::keep(&mut GameGroups, grp(group), 1)
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            crate::world::game_hooks::msg_group_command(
-                group.0 as u64,
-                by_id(target),
-                player_id(player),
-                command,
-                queue,
-            )
+            if let Some(send) = self.markers {
+                send(crate::units::ag::GroupMarker {
+                    group: group.0 as u64,
+                    target: by_id(target),
+                    player_id: player_id(player),
+                    command,
+                    queue,
+                });
+            }
         }
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
             crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit))
@@ -565,10 +558,10 @@ pub mod game {
         }
         fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
             let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
-            crate::units::ag::spread_around_resource(&mut AgGame, group.0 as u64, target)
+            crate::units::ag::spread_around_resource(&mut AgGame(self.markers), group.0 as u64, target)
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, false)
+            crate::units::ag::spread_around_tile(&mut AgGame(self.markers), group.0 as u64, x as i32, y as i32, false)
         }
         fn unit_add_build_target(&mut self, unit: u32, target: u32) {
             uh::unit_add_build_target(&mut UhGame::default(), unit, target)
@@ -610,7 +603,7 @@ pub mod game {
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
             let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
-            crate::units::ag::spread_around_unit(&mut AgGame, group.0 as u64, target, x as i32, y as i32)
+            crate::units::ag::spread_around_unit(&mut AgGame(self.markers), group.0 as u64, target, x as i32, y as i32)
         }
         fn unit_complex_id(&mut self, unit: u32) -> u32 {
             // `GetComplexUnit()`: `mComplexUnit`
@@ -632,7 +625,7 @@ pub mod game {
             crate::units::uu_ffi::build_wall(group.0 as u64, pieces)
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
+            crate::units::ag::spread_around_tile(&mut AgGame(self.markers), group.0 as u64, x as i32, y as i32, true)
         }
         fn unit_can_unload(&mut self, unit: u32) -> bool {
             GameGroups.inspect(|world, _| crate::units::goal_spec::can_unload_in(world, unit))
@@ -770,14 +763,26 @@ pub mod game {
             })
             .unwrap_or(false)
         }
-        fn unit_power(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.complex_fields().mPower).unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, class: HostRef) -> i32 {
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(
-                class.0 as usize as u64,
-            ))
-            .map_or(0, |c| c.cost)
+        fn casting_power(&mut self, unit: u32, class: HostRef) -> (i32, i32) {
+            use crate::units::rec::UnitKey;
+            crate::units::uu_cases::read_records(|view| {
+                let world = view.0;
+                let power = if unit == u32::MAX {
+                    0
+                } else {
+                    UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(unit))
+                        .resolve(world)
+                        .and_then(|(id, _)| crate::world::UnitView::from_world_id(world, id))
+                        .map_or(0, |u| u.complex_fields().mPower)
+                };
+                let cost = world
+                    .shared
+                    .environment
+                    .calamities
+                    .class(crate::tech::calamity_class::ClassKey::Handle(class.0 as usize as u64))
+                    .map_or(0, |c| c.cost);
+                (power, cost)
+            })
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
@@ -791,14 +796,15 @@ pub mod game {
             technology: i32,
             target: u32,
         ) {
-            uh::group_split_calamity_casters(
-                &mut UhGame::default(),
-                group.0 as usize as u64,
-                class.0 as usize as u64,
-                player.0 as usize as u64,
-                technology,
+            let node = uh::ResearchQueries::tech_node(&mut UhGame::default(), player.0 as u64, i64::from(technology));
+            let target = if target == u32::MAX { 0 } else { crate::units::goal_spec::resolve(target) };
+            crate::units::ag::split_calamity_casters(
+                &mut AgGame(self.markers),
+                group.0 as u64,
+                class.0 as u64,
+                node,
                 target,
-            )
+            );
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
             // SAFETY: a goal the host created and nothing consumed
@@ -892,10 +898,11 @@ pub mod game {
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
             let now = crate::units::goals::game_time_now();
-            crate::units::goals::with_queue(crate::units::goal_spec::resolve(unit), queue as usize, |q| {
-                q.reset_timer();
-                q.add_time(ms as i32, now);
-            });
+            crate::units::goals::change_timer(
+                crate::units::goal_spec::resolve(unit),
+                queue as usize,
+                crate::units::goals::TimerUpdate::Restart { delay: ms as i32, now },
+            );
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
             // mGoalState->Clone()
@@ -937,14 +944,18 @@ pub mod game {
             crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
-            use crate::units::{
-                host_fwd::{class_fields_opt, p, with_player},
-                rec,
-            };
+            use crate::units::host_fwd::p;
             let object = crate::units::goal_spec::resolve(unit);
-            let player = rec::unit_player_handle(object);
-            let idx = class_fields_opt(rec::unit_class_handle(object)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
+            let atc = crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.inspect_target(|target| {
+                let idx = target
+                    .unit()?
+                    .unit
+                    .mUnitClass
+                    .and_then(|id| target.world.class(id))
+                    .map_or(0, |class| class.fields.mAirTrafficType as usize - 1);
+                target.owner()?.objects.mAirTraffic[idx]
+            });
+            if let Some(atc) = atc {
                 crate::units::atc::host_clear_airport_queue(atc, p(object), 0);
             }
         }
@@ -1092,9 +1103,9 @@ pub(crate) mod tests {
     fn construction_routes_replants_to_the_active_sender() {
         use crate::units::uu_body::UnitAction;
         let mut sent = Vec::new();
-        let mut first = GameHost::building(|action| sent.push(action));
+        let mut first = GameHost::orders(|action| sent.push(action), |_| unreachable!());
         let mut other = Vec::new();
-        let mut second = GameHost::building(|action| other.push(action));
+        let mut second = GameHost::orders(|action| other.push(action), |_| unreachable!());
         first.replant(17);
         second.replant(9);
         first.replant(42);
@@ -1639,13 +1650,10 @@ pub(crate) mod tests {
             self.calls.push(Call::Contains(unit_type));
             self.contains.contains(&unit_type)
         }
-        fn unit_power(&mut self, unit: u32) -> i32 {
+        fn casting_power(&mut self, unit: u32, _class: HostRef) -> (i32, i32) {
             self.calls.push(Call::Power(unit));
-            self.power.get(&unit).copied().unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, _class: HostRef) -> i32 {
             self.calls.push(Call::Cost);
-            self.cost
+            (self.power.get(&unit).copied().unwrap_or(0), self.cost)
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             self.calls.push(Call::UnitPlayer(unit));

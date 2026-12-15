@@ -77,8 +77,7 @@ pub fn world_clear_ghosts() {
 
 /// `gWorld.mMap->PrepareSave()` (scenario/RTS 5: was EEUserInterface.cpp's shim).
 pub fn ug_prepare_save() {
-    let map = crate::gamecpp::map::world_map() as *mut core::ffi::c_void;
-    crate::gamecpp::map::ee_gamecpp_map_sight_pass(map, 2, core::ptr::null_mut());
+    crate::gamecpp::map::prepare_save();
 }
 
 /// `gWorld.RestartUnits()`.
