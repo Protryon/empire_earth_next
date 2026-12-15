@@ -422,6 +422,17 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
             0
         }
         GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
+        GoalOp::NodeNewClass => {
+            let node = nd(a).expect("a live tech node");
+            crate::tech::store::with(|store, _| {
+                let effect = store
+                    .research_step(node, Some(0), None)
+                    .1
+                    .and_then(|step| step.effect)
+                    .expect("researched event effect");
+                i64::from(effect.mNewUnitClass)
+            })
+        }
         GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
         GoalOp::NodeId => data(nd(a)).mID as i64,
