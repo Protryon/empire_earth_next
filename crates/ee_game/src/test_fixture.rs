@@ -426,29 +426,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 rec::cx(p).mAffectingAreaEffects.len() as i64
             }
         }
-        O::DmCalClass => {
-            if p == 0 {
-                return Some(-1);
-            }
-            let cl = rec::cal_links(p).mClass as usize;
-            gc::persist_parts::calamity_owner(rec::g_fields().mCalamityHelper as usize)
-                .and_then(|env| gc::calamity_objects::calamity_class_fields(&env.calamities, cl as u64))
-                .map_or(-1, |class| class.mClassEnum as i64)
-        }
-        O::DmCalTileX => {
-            if p == 0 {
-                0
-            } else {
-                rec::cal_tile(p)[0] as i64
-            }
-        }
-        O::DmCalTileY => {
-            if p == 0 {
-                0
-            } else {
-                rec::cal_tile(p)[1] as i64
-            }
-        }
         O::PlayerAddPendingUnits => {
             if p != 0 {
                 gc::h(gc::O::PlAddPendingUnits, p, &[0, 1]);
@@ -893,7 +870,6 @@ mod tests {
             assert_eq!(sim_direct(op, 0, &zeros, &fzeros), Some(0), "sim_direct({op:?})");
         }
         assert_eq!(sim_direct(EeSimDriverSim::DmCxCommand, 0, &zeros, &fzeros), Some(-1));
-        assert_eq!(sim_direct(EeSimDriverSim::DmCalClass, 0, &zeros, &fzeros), Some(-1));
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxAeX, 0, &zeros), Some(0.0));
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 

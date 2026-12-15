@@ -66,13 +66,7 @@ pub enum EeSimDriverSim {
     DmCxAeCount = 78,
     DmCxAffectingCount,
     DmCxAffectingUnitId,
-    DmCalClass = Self::DmCxAffectingUnitId as u32 + 3,
-    DmCalOos,
-    DmCalTileX,
-    DmCalTileY,
-    DmCalTargetUnitId,
-    DmCalCasterId,
-    DmCxLocX = Self::DmCalCasterId as u32 + 2,
+    DmCxLocX = Self::DmCxAffectingUnitId as u32 + 10,
     DmCxLocY,
     DmCxLocZ,
     DmCxWpX,
@@ -202,16 +196,13 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));
             i64::from(r as i32 as u32)
         }
-        O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
-        O::DmCalTargetUnitId => unit_id(rec::cal_links(p).mTargetUnit as usize),
-        O::DmCalCasterId => unit_id(rec::cal_links(p).mCasterUnit as usize),
         _ => return crate::test_fixture::sim_direct(op, p, a, f),
     };
     Some(r)
 }
 
 /// `u != NULL ? u->GetUnitID() : 0` (the record's id).
-fn unit_id(u: usize) -> i64 {
+pub(super) fn unit_id(u: usize) -> i64 {
     if u == 0 {
         0
     } else {
