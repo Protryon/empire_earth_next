@@ -1261,11 +1261,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = if !crate::ai::next_game::capabilities(me_ptr).is_some_and(|e| e.sees_all) {
-        crate::ai::next_game::enemy_near(&g, x, y)
-    } else {
-        world_ops::enemy_near_all(&g, &map, x, y) > 0
-    };
+    let near = crate::ai::next_game::enemy_near(&g, &map, x, y);
     l.push_boolean(near);
     1
 }
@@ -1736,8 +1732,10 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, host_ops::wall_line);
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let wall_tiles = EeAiUnitsTiles { xy: s.with(|st| st.tiles.clone()), from: [0; 2], to: [0; 2] };
-    let blocked = host_ops::wall_blocked(me_ptr.as_ptr(), &wall_tiles);
+    let blocked = {
+        let line = s.with(|st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>());
+        host_ops::wall_blocked(me_ptr, &line)
+    };
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {

@@ -54,6 +54,7 @@ pub mod units_lua;
 mod units_research;
 pub mod units_save;
 pub mod units_state;
+mod wall_scan;
 
 #[cfg(test)]
 mod golden;

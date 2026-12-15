@@ -70,16 +70,16 @@ impl LiveNext {
         (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
     }
 
+    fn active_in(player: &crate::world::Player) -> Option<Self> {
+        let objects = &player.computer().expect("computer player").objects;
+        (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
+    }
+
     fn active(me: CpHandle) -> Option<Self> {
         if me.is_null() {
             return None;
         }
-        crate::cp::Owner::Player(me.0)
-            .read(|_, player| {
-                let objects = &player.computer().expect("computer player").objects;
-                (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
-            })
-            .expect("registered computer player")
+        crate::cp::Owner::Player(me.0).read(|_, player| Self::active_in(player)).expect("registered computer player")
     }
 
     fn apply<R>(self, f: impl FnOnce(&mut NextState) -> R) -> R {
@@ -2398,8 +2398,16 @@ pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
     with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
-pub(super) fn enemy_near(g: &Game<'_>, x: i32, y: i32) -> bool {
-    with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0)
+pub(super) fn enemy_near(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> bool {
+    // The all-visible branch only reads region values, unit fields and
+    // diplomacy. The ordinary threat lookup can enter the game again.
+    let visible = crate::cp::Owner::Player(g.me_ptr.0)
+        .read(|world, player| {
+            let sees_all = LiveNext::active_in(player)?.apply(|s| s.capabilities.is_some_and(|c| c.sees_all));
+            sees_all.then(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, map, x, y) > 0)
+        })
+        .flatten();
+    visible.unwrap_or_else(|| with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0))
 }
 
 // the reflexes (EECPReflexes.cpp before)
