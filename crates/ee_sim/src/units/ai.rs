@@ -553,7 +553,7 @@ pub mod game {
             uai_fwd_view::start_action(self.unit, i64::from(action));
         }
         fn action_changed(&mut self) {
-            uai_fwd_view::action_changed(self.current_class(), self.unit);
+            crate::units::uck_kinds::game::action_for_owner(self.owner, self.current_class(), self.unit);
         }
         fn drop_finished_goals(&mut self) {
             crate::units::goals::ee_units_unit_drop_finished_goals(self.unit, false);
@@ -567,7 +567,7 @@ pub mod game {
         }
         fn change_command(&mut self, action: u64) {
             let class = self.owner.update(|w| UnitStep::for_tick(w, self.unit).change_command(action));
-            uai_fwd_view::action_changed(class, self.unit);
+            crate::units::uck_kinds::game::action_for_owner(self.owner, class, self.unit);
         }
         fn set_next_trigger_time(&mut self, time: u32) {
             self.owner.update(|w| UnitEdit::NextTriggerTime(time).apply_in(w, self.unit));

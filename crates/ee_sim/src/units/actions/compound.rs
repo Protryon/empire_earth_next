@@ -160,17 +160,27 @@ impl ActionReads<'_> {
         self.note(ActionNote::NextPartAction, i64::from(action), 0);
         #[cfg(not(test))]
         {
-            let part = self.host.inspect_link(|world, unit| door(world, unit, false));
+            let part = match self.owner {
+                Some(owner) => owner.inspect(|world| door(world, self.host.resolve(world).unit(), false)),
+                None => self.host.inspect_link(|world, unit| door(world, unit, false)),
+            };
             live::start_action(part, i64::from(action));
-            let (part, class) = self
-                .host
-                .inspect_link(|world, unit| {
-                    let next = next_part(world, unit)?;
-                    let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
-                    Some((next.as_handle(), class))
-                })
-                .unwrap_or_default();
-            live::action_changed(class, part);
+            let current = |world: &crate::World, unit: Option<&crate::world::Unit>| {
+                let next = next_part(world, unit)?;
+                let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
+                Some((next.as_handle(), class))
+            };
+            match self.owner {
+                Some(owner) => {
+                    let (part, class) =
+                        owner.inspect(|world| current(world, self.host.resolve(world).unit())).unwrap_or_default();
+                    crate::units::uck_kinds::game::action_for_owner(owner, class, part);
+                }
+                None => {
+                    let (part, class) = self.host.inspect_link(current).unwrap_or_default();
+                    live::action_changed(class, part);
+                }
+            }
         }
     }
     pub(super) fn kill_unit_and_parts(&mut self) {
@@ -197,7 +207,19 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(unit, i64::from(super::ACTION_IDLE));
-            live::action_changed(live::class_of(unit), unit);
+            match self.owner {
+                Some(owner) => {
+                    let class = owner.inspect(|world| {
+                        self.host
+                            .resolve(world)
+                            .unit()
+                            .and_then(|u| world.class(u.unit.mUnitClass?))
+                            .map_or(0, crate::world::UnitClass::as_handle)
+                    });
+                    crate::units::uck_kinds::game::action_for_owner(owner, class, unit);
+                }
+                None => live::action_changed(live::class_of(unit), unit),
+            }
         }
     }
     pub(super) fn find_healee(&mut self) -> Option<u64> {
