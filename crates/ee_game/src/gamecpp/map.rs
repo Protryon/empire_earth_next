@@ -628,14 +628,14 @@ pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, 
 }
 
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
-pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
+pub fn ee_gamecpp_map_checksum(recording: &ee_sim::app::capture::Recording, map: *mut c_void) -> i32 {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
     let dm = dims(m);
     let mut host = MapIoHost { map: m };
     // SAFETY: the map's record (read and written by the checksum in place)
     let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
-    ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
+    ee_app_capture_map_checksum(recording, before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
     sum
 }
 

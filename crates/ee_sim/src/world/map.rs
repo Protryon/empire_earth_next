@@ -311,6 +311,11 @@ impl Default for Map {
 }
 
 impl Map {
+    /// The installing session records terrain edits even on a staged map.
+    pub fn recording(&self) -> Option<&crate::app::capture::Recording> {
+        self.sight_display.as_ref().map(|display| display.recording.as_ref())
+    }
+
     /// Creates an empty map with the given tile scale (`mF1955F4`).
     pub fn new(scale: f32) -> Self {
         let rts = EeUnitsRtsMapFields { mF1955F4: scale, ..Default::default() };

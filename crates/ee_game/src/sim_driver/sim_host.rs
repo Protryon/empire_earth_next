@@ -686,7 +686,7 @@ pub fn sight_capture_sweep(recording: &cap::Recording) {
     let bands = (map_size + 63) / 64;
     let map = crate::gamecpp::map::world_map() as *mut c_void;
     for _ in 0..2 * bands * bands + 1 {
-        crate::gamecpp::map::ee_gamecpp_map_checksum(map);
+        crate::gamecpp::map::ee_gamecpp_map_checksum(recording, map);
     }
 }
 
@@ -715,9 +715,12 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead, shared: &ee
     sys::capture_unit_sweeps(&rates);
 }
 
-pub(super) fn capture_minute(recording: &cap::Recording) {
-    if crate::rts::minimap::installed() {
-        h(O::MiniMapSnapshot, 0, &[]);
+pub(super) fn capture_minute(shared: &ee_sim::world::game_hooks::SharedWorld) {
+    let recording = shared.recording.as_ref();
+    if recording.active() {
+        shared.minimap.visit(|map| {
+            crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, &map.layers);
+        });
     }
     ee_sim::app::sight_capture::whole(Some(recording), SIGHT_SNAPSHOT, 0, || {});
 }

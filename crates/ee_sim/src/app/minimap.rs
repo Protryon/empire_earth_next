@@ -698,7 +698,7 @@ mod resource_tests {
 /// holds a reference back to the map or to its simulation arena.
 #[derive(Clone, Debug)]
 pub(crate) struct SightDisplay {
-    pub(super) recording: std::sync::Arc<super::capture::Recording>,
+    pub(crate) recording: std::sync::Arc<super::capture::Recording>,
     camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     minimap: std::sync::Arc<crate::app::minimap_state::MiniMap>,
 }
@@ -724,6 +724,8 @@ fn installing_a_map_rebinds_its_minimap_and_camera() {
     let new = second.map_by_handle(key).unwrap().sight_display.as_ref().unwrap();
     assert!(std::sync::Arc::ptr_eq(&old.recording, &first.shared.recording));
     assert!(std::sync::Arc::ptr_eq(&new.recording, &second.shared.recording));
+    let owner = second.map_by_handle(key).unwrap().recording().unwrap();
+    assert!(std::ptr::eq(owner, second.shared.recording.as_ref()));
     old.camera.set_free(true);
     new.camera.set_free(false);
     assert!(first.shared.camera.free());

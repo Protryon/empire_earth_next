@@ -961,7 +961,8 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
     if flags & 4 != 0 {
         let map = frame.world.rts().get().mMap as usize;
-        add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(map as *mut c_void) as i64);
+        let recording = object(p).shared.recording.clone();
+        add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(&recording, map as *mut c_void) as i64);
     }
     if flags & 0x100 != 0 {
         add(&mut sum, continent_checksum() as i64);
