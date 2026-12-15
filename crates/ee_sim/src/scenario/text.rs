@@ -588,7 +588,7 @@ mod tests {
         fn set_anchor(&mut self, _: Element, _: i32, _: i32) {
             unimplemented!()
         }
-        fn load_media(&mut self, _: i32, _: u32) {
+        fn load_media(&mut self, _: i32, _: u64, _: u32) {
             unimplemented!()
         }
         fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
