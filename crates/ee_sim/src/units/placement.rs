@@ -390,10 +390,6 @@ fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, check: impl FnOnc
 pub fn reset_in(world: &mut crate::World) {
     Change::Reset.apply_in(world, 0);
 }
-#[cfg(not(test))]
-pub(super) fn resort(unit: u64) {
-    crate::world::game_hooks::with_world_mut(|w| Change::Resort.apply_in(w, unit));
-}
 
 #[cfg(test)]
 mod tests {

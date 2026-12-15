@@ -56,46 +56,147 @@ impl UnitLife for Mock {
     }
 }
 
-#[derive(Default)]
-struct Moves(Vec<&'static str>);
-impl Relocation for Moves {
+struct Moves<'a> {
+    log: Vec<&'static str>,
+    destination: Option<bool>,
+    on_entry: Option<&'a mut dyn FnMut()>,
+}
+
+impl Default for Moves<'_> {
+    fn default() -> Self {
+        Self { log: Vec::new(), destination: Some(true), on_entry: None }
+    }
+}
+
+impl Relocation for Moves<'_> {
     fn prepare(&mut self, _: &MoveOrigin, _: (i64, i64)) {
-        self.0.push("sight")
+        self.log.push("sight")
     }
     fn leave(&mut self, o: &MoveOrigin, to: (i64, i64)) -> bool {
         let same = within_region(o.coords, to, 8);
         if !same {
-            self.0.push("leave region")
+            self.log.push("leave region")
         }
-        self.0.push("leave tile");
+        self.log.push("leave tile");
         same
     }
-    fn relocate(&mut self, _: (i64, i64)) -> Option<bool> {
-        self.0.push("relocate");
-        Some(true)
+    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+        self.log.push("relocate");
+        set_moved_coordinates(world.units_mut().get_by_handle_mut(unit).unwrap(), to);
+        self.destination
     }
-    fn enter(&mut self, _: &MoveOrigin, _: (i64, i64), same: bool) {
-        self.0.push("enter tile");
+    fn enter(&mut self, _: (i64, i64), same: bool) {
+        self.log.push("enter tile");
         if !same {
-            self.0.push("enter region")
+            self.log.push("enter region")
+        }
+        if let Some(action) = &mut self.on_entry {
+            action();
         }
     }
-    fn resort(&mut self) {
-        self.0.push("resort")
+}
+
+struct MoveOwner<'a> {
+    world: &'a std::cell::RefCell<crate::World>,
+    edits: usize,
+}
+impl crate::units::eu_more::UnitRecords for MoveOwner<'_> {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.edits += 1;
+        change(&mut self.world.borrow_mut())
     }
+}
+
+fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [u64; 2]) {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut after = crate::units::placement::HEAD;
+    let handles = xs.map(|x| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.unit.mUnitClass = Some(class);
+        u.unit.mComplexUnit = Some(id);
+        u.rts.mIsValid = true;
+        u.rts.mTileX = x;
+        u.rts.mUnitID = if after == crate::units::placement::HEAD { 1 } else { 2 };
+        u.tile_node = Some(Default::default());
+        crate::units::placement::link_in(&mut world, handle, after);
+        after = handle as usize;
+        handle
+    });
+    (std::cell::RefCell::new(world), handles)
 }
 
 #[test]
 fn a_move_within_a_region_keeps_the_region() {
-    let mut h = Moves::default();
-    update_move(&mut h, MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }, (11, 10));
-    assert_eq!(h.0, ["sight", "leave tile", "relocate", "enter tile", "resort"]);
+    let (world, [unit, other]) = moving_pair([10, 11]);
+    let mut owner = MoveOwner { world: &world, edits: 0 };
+    let mut entry = || {
+        let mut w = world.borrow_mut();
+        assert_eq!(w.units().first_placed().unwrap().as_handle(), unit);
+        w.units_mut().get_by_handle_mut(unit).unwrap().rts.mTileX = 12;
+    };
+    let mut h = Moves { on_entry: Some(&mut entry), ..Default::default() };
+    update_move(
+        &mut owner,
+        &mut h,
+        unit,
+        MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() },
+        (11, 10),
+    );
+    assert_eq!(h.log, ["sight", "leave tile", "relocate", "enter tile"]);
+    assert_eq!(world.borrow().units().first_placed().unwrap().as_handle(), other);
+    assert_eq!(owner.edits, 2);
 }
 #[test]
 fn a_move_into_another_region_updates_the_influence() {
+    let (world, [unit, other]) = moving_pair([7, 8]);
+    let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
-    update_move(&mut h, MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }, (8, 0));
-    assert_eq!(h.0, ["sight", "leave region", "leave tile", "relocate", "enter tile", "enter region", "resort"]);
+    update_move(&mut owner, &mut h, unit, MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }, (9, 0));
+    assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate", "enter tile", "enter region"]);
+    assert_eq!(world.borrow().units().first_placed().unwrap().as_handle(), other);
+}
+
+#[test]
+fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting() {
+    for destination in [Some(false), None] {
+        let (world, [other, unit]) = moving_pair([7, 8]);
+        let mut owner = MoveOwner { world: &world, edits: 0 };
+        let mut h = Moves { destination, ..Default::default() };
+        update_move(
+            &mut owner,
+            &mut h,
+            unit,
+            MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() },
+            (OFF_MAP, 0),
+        );
+        assert_eq!(owner.edits, 1);
+        assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
+        assert_eq!(
+            world.borrow().units().first_placed().unwrap().as_handle(),
+            if destination.is_some() { unit } else { other }
+        );
+    }
+}
+
+#[test]
+fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
+    let (world, [unit, other]) = moving_pair([OFF_MAP as i32, 7]);
+    let mut owner = MoveOwner { world: &world, edits: 0 };
+    let mut h = Moves::default();
+    update_move(
+        &mut owner,
+        &mut h,
+        unit,
+        MoveOrigin { coords: (OFF_MAP, 0), complex: true, ..Default::default() },
+        (9, 0),
+    );
+    assert_eq!(owner.edits, 2);
+    let w = world.borrow();
+    assert_eq!(w.units().first_placed().unwrap().as_handle(), other);
+    assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [1]);
 }
 
 #[test]
