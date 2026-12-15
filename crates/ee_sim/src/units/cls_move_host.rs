@@ -12,9 +12,7 @@ use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_ffi;
 use crate::units::uu_host::Game;
-use crate::units::uu_note::Note;
 use crate::units::uu_tiles::Tile;
-use crate::units::uu_world;
 
 use crate::units::{goal_obj, rec, waypoints};
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
@@ -105,12 +103,7 @@ impl MoveHost for ClsGame {
     }
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile> {
         // `EEGetUnitTiles` (53) on an empty vector, noted as its entry point notes it
-        let n = Note::begin(53);
-        let mut tiles = Vec::new();
-        n.u(unit).f(margin).t(&tiles);
-        uu_world::unit_tiles(&mut Game, unit, &mut tiles, margin);
-        n.t(&tiles);
-        tiles
+        crate::units::uu_ffi::unit_tiles(unit, margin)
     }
     fn tile_line(
         &mut self,

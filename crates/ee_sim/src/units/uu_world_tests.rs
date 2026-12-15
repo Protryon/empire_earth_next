@@ -472,15 +472,16 @@ fn a_submarine_dives_to_its_depth_above_the_seabed() {
     let mut w = World::new(8, 8);
     let sub = w.add(2, 3, 9, 1, |c| c.mCruiseAltitude = 1.5);
     // its disc of tiles (0.5 + 1 around (2.5, 3.5)); the highest mesh point under them
-    let ground = seabed_under(&mut w, sub, 2.5, 3.5);
+    let map = w.map();
+    let ground = seabed_under(&mut w, sub, map, 2.5, 3.5);
     assert!((ground - 0.9).abs() < 1e-6, "{ground}");
-    assert_eq!(seabed_depth(&mut w, sub, [2.5, 3.5, 0.5]), -0.4);
-    assert_eq!(seabed_depth(&mut w, sub, [2.5, 3.5, 1.0]), -1.5);
-    assert_eq!(adjust_dive_depth(&mut w, sub, [2.5, 3.5, 0.5]), -0.4);
-    assert_eq!(adjust_dive_depth(&mut w, sub, [2.5, 3.5, 1.0]), 0.995);
+    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 0.5]), -0.4);
+    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 1.0]), -1.5);
+    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 0.5]), -0.4);
+    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 1.0]), 0.995);
     // off the mesh: 0
     let edge = w.add(7, 7, 9, 1, |c| c.mCruiseAltitude = 1.0);
-    assert_eq!(seabed_under(&mut w, edge, 7.5, 7.5), 0.0);
+    assert_eq!(seabed_under(&mut w, edge, map, 7.5, 7.5), 0.0);
 }
 
 #[test]
@@ -509,8 +510,10 @@ fn the_radius_and_the_angle_from_north_follow_the_facing() {
     let ahead = w.add(4, 6, 1, 1, |_| {});
     let side = w.add(6, 4, 1, 1, |_| {});
     // facing north: a unit straight north sees it end on (the full radius); one to the side a tenth
-    assert_eq!(unit_radius(&mut w, a, ahead), 2.0);
-    assert_eq!(unit_radius(&mut w, a, side), 0.2);
+    let actor = w.record(a);
+    let transform = w.transform(actor.0.complex);
+    assert_eq!(unit_radius(&actor, w.record(ahead).0.location, transform), 2.0);
+    assert_eq!(unit_radius(&actor, w.record(side).0.location, transform), 0.2);
     assert_eq!(angle_from_north([0.0, 5.0, 0.0], [0.0, 0.0, 0.0]), 0.0);
     let east = angle_from_north([5.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
     assert!((east - std::f32::consts::FRAC_PI_2).abs() < 1e-3);

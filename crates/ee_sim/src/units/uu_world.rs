@@ -188,8 +188,7 @@ fn zero_or_normalize(v: &mut GeVector) {
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.
-pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -> f32 {
-    let map = h.map();
+pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32, y: f32) -> f32 {
     let mut z = h.mesh_ground(x, y);
     let mut tiles = Vec::new();
     unit_tiles(h, unit, &mut tiles, 1.0);
@@ -220,8 +219,8 @@ pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -
 }
 
 /// `EEGetSeabedDepth` (0x23f27e): the cruise depth, or the surface (-0.4) when the seabed is as high as the point.
-pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, at[0], at[1]);
+pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
         -0.4
@@ -231,8 +230,8 @@ pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> 
 }
 
 /// `EEAdjustDiveDepth` (0x23f2c0): one step of 0.005 up (to the surface at most) or down (to the cruise depth).
-pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]) -> f32 {
-    let ground = seabed_under(h, unit, at[0], at[1]);
+pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+    let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = -view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
         let z = at[2] + 0.005;
@@ -255,12 +254,23 @@ pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, at: [f32; 3]
 /// along its heading (`EEGetTileLine` with both ends), else the disc around its position (appended).
 pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>, margin: f32) {
     let (u, capture) = h.read_placement(|r| (r.record(unit), r.capture()));
+    unit_tiles_from(h, unit, u, &capture, out, margin);
+}
+
+pub(super) fn unit_tiles_from<H: UuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    u: UuView,
+    capture: &crate::units::uu_line::CombatCapture,
+    out: &mut Vec<Tile>,
+    margin: f32,
+) {
     if u.tile_x() == -10000 || u.tile_y() == -10000 {
         return;
     }
     let class = u.class();
     if class.tile_size() > 1 {
-        footprint_tiles(h, unit, out);
+        crate::units::uu::footprint_from(h, u, out);
     } else if u.0.complex != 0 && class.domains() & UU_MOVEMENT_SEA != 0 {
         let mut direction = h.location(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
@@ -269,7 +279,7 @@ pub fn unit_tiles<H: UuHost + ?Sized>(h: &mut H, unit: u64, out: &mut Vec<Tile>,
         let p = h.position(unit);
         let front = [direction.x * 0.5 + p[0], direction.y * 0.5 + p[1]];
         let back = [direction.x * -0.5 + p[0], direction.y * -0.5 + p[1]];
-        *out = h.tile_line(&capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
+        *out = h.tile_line(capture, [floor(front[0]), floor(front[1])], [floor(back[0]), floor(back[1])], true, false);
     } else {
         let p = h.position(unit);
         tiles_near_point(p[0], p[1], margin + class.inner(), out);
@@ -322,12 +332,8 @@ pub fn selection_bounds<H: UuHost + ?Sized>(h: &mut H, units: &[u64], bounds: &m
 
 /// `EEGetUnitRadius` (0x248d05): the unit's collision radius seen from the other: whole ahead or behind, down to a
 /// tenth from the side.
-pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 {
-    let (o, u, transform) = h.read_placement(|reader| {
-        let o = reader.record(other).0.location;
-        let u = reader.record(unit).0;
-        (o, u, reader.transform(u.complex))
-    });
+pub fn unit_radius(unit: &UuView, o: [f32; 3], transform: GeTransformation) -> f32 {
+    let u = &unit.0;
     let heading = transform.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let facing = um_arctan2(-heading.x, heading.y);
     let delta = facing - um_arctan2(o[0] - u.location[0], -(o[1] - u.location[1]));
@@ -342,7 +348,7 @@ pub fn unit_radius<H: UuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> f32 
     if angle <= 0.1 {
         angle = 0.1;
     }
-    UuView(u).class().inner() * angle
+    unit.class().inner() * angle
 }
 
 /// `EEGetHeadingBetween`: the ground heading from `from` to `to`, `UMArcTan2(-(dx), dy)` (0 north, a quarter turn
