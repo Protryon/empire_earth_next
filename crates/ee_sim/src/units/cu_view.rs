@@ -296,11 +296,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
     }
-    fn has_computer(&mut self, unit: u64) -> bool {
-        Query::HasComputer.live(unit) != 0
-    }
-    fn has_human(&mut self, unit: u64) -> bool {
-        Query::HasHuman.live(unit) != 0
+    fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
+        crate::units::uai_cond::ReadOwner.live(unit)
     }
     fn disabled(&mut self, target: u64) -> bool {
         Query::ComplexDisabled.live(target) != 0
@@ -314,22 +311,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
         Query::Stance(target).live(unit) == 0
     }
-    fn cp_response_range(&mut self, unit: u64) -> Option<f32> {
-        crate::units::host_fwd::with_world_unit(unit, |world, u| {
-            let owner = world.player_handle(u.rts.mPlayer?);
-            Some(world.player_by_handle(owner)?.computer()?.fields.mMaxAttackResponseRange)
-        })
-        .flatten()
-    }
     fn default_response_range(&mut self) -> f32 {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        rec::with_published_map(|m| m.tile(x as i32 as i64, y as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
-            .unwrap_or(false)
+    fn in_space(&mut self, unit: u64) -> bool {
+        Query::InSpace.live(unit) != 0
     }
     fn stray(&mut self, unit: u64) -> bool {
         let Some((m, tx, ty, height)) =
