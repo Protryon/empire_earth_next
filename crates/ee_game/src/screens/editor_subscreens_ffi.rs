@@ -10,18 +10,24 @@ use std::sync::Arc;
 // Retain the effect table of the editor that built the page across reentrant callbacks.
 struct DetailHost<'a> {
     condition: bool,
+    owner: &'static crate::sim_world::WorldCell,
     graphics: &'a GraphicEffects,
 }
 impl SeplHost for DetailHost<'_> {
     fn technologies(&mut self, kept: &[i32]) -> Vec<(i32, Vec<u8>)> {
-        super::editor_sorted::technologies(kept, self.condition)
+        let classes = self.owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot(world.unit_classes())
+        });
+        super::editor_sorted::technologies(kept, self.condition, &classes)
     }
 
     fn scenario_graphics(&mut self) -> Vec<(u32, u32)> {
         self.graphics.scenario_choices()
     }
     fn scenario_unit_types(&mut self) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
-        ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot().favorites()
+        self.owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot(world.unit_classes()).favorites()
+        })
     }
 
     fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
@@ -48,21 +54,35 @@ impl SeplHost for DetailHost<'_> {
         crate::screens::editor_hosts::seet(op, call)
     }
 }
-pub(super) struct ConditionPage(ConditionScreen, Arc<GraphicEffects>);
+pub(super) struct ConditionPage(ConditionScreen, Arc<GraphicEffects>, &'static crate::sim_world::WorldCell);
 impl ConditionPage {
-    pub(super) fn new(index: &mut u32, model: SharedEditorModel, graphics: Arc<GraphicEffects>) -> Self {
-        Self(ConditionScreen::new(index, model), graphics)
+    pub(super) fn new(
+        index: &mut u32,
+        model: SharedEditorModel,
+        owner: &'static crate::sim_world::WorldCell,
+        graphics: Arc<GraphicEffects>,
+    ) -> Self {
+        Self(ConditionScreen::new(index, model), graphics, owner)
     }
     pub(super) fn call(&self, what: u32, selection: i32) {
-        self.0.call(&mut DetailHost { condition: true, graphics: &self.1 }, what, selection);
+        self.0.call(&mut DetailHost { condition: true, graphics: &self.1, owner: self.2 }, what, selection);
     }
 }
-pub(super) struct EffectPage(EffectScreen, Arc<GraphicEffects>);
+pub(super) struct EffectPage(EffectScreen, Arc<GraphicEffects>, &'static crate::sim_world::WorldCell);
 impl EffectPage {
-    pub(super) fn new(index: &mut u32, model: SharedEditorModel, graphics: Arc<GraphicEffects>) -> Self {
-        Self(EffectScreen::new(&mut DetailHost { condition: false, graphics: &graphics }, index, model), graphics)
+    pub(super) fn new(
+        index: &mut u32,
+        model: SharedEditorModel,
+        owner: &'static crate::sim_world::WorldCell,
+        graphics: Arc<GraphicEffects>,
+    ) -> Self {
+        Self(
+            EffectScreen::new(&mut DetailHost { condition: false, graphics: &graphics, owner }, index, model),
+            graphics,
+            owner,
+        )
     }
     pub(super) fn call(&self, what: u32, selection: i32) {
-        self.0.call(&mut DetailHost { condition: false, graphics: &self.1 }, what, selection);
+        self.0.call(&mut DetailHost { condition: false, graphics: &self.1, owner: self.2 }, what, selection);
     }
 }

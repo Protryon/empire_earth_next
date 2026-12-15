@@ -1,6 +1,5 @@
 use super::*;
 use crate::units::uc_mock::Mock;
-use crate::world::unit_class::ClassQuery;
 
 const VOLCANO_RADII: i32 = -71;
 const VOLCANO_DRAW: i32 = -72;
@@ -576,7 +575,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
         table.push_sorted_type(crate::ids::ClassId::new(index));
     }
     assert_eq!(
-        EditorClasses.read(table).favorites(),
+        ScenarioUnitCatalog::snapshot(table).favorites(),
         [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
     );
 }
@@ -594,9 +593,9 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     table.push_sorted_type(ClassId::new(9));
     table.push_sorted_type(ClassId::new(1));
     let mut expected = [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ClassId::new(id), name));
-    assert_eq!(EditorClasses.read(&table).objects(), expected);
+    assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
-    let catalog = EditorClasses.read(&table);
+    let catalog = ScenarioUnitCatalog::snapshot(&table);
     assert_eq!(catalog.class_name(5), Some(105));
     assert_eq!(catalog.class_name(-1), None);
     assert_eq!(catalog.class_name(8), None);
@@ -606,7 +605,7 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     zero.fields.mIsScenarioSelectable = true;
     table.insert(ClassId::new(0), zero);
     expected[0].1 = Some(42);
-    assert_eq!(EditorClasses.read(&table).objects(), expected);
+    assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 }
 
 #[test]

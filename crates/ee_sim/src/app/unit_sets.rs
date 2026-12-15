@@ -278,33 +278,21 @@ pub fn set_name_in(w: &crate::World, index: usize) -> Option<Vec<u8>> {
 
 /// Display names and the original database slot numbers. Keep holes and
 /// hidden rows out of the editor without renumbering subsequent sets.
-struct EditorSets;
-impl ClassQuery for EditorSets {
-    type Output = Vec<(u32, Vec<u8>)>;
-    fn read(self, classes: &UnitClassTable) -> Self::Output {
-        classes
-            .unit_sets
-            .sets
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| {
-                let set = row.as_ref()?;
-                if !set.show_in_editor {
-                    return None;
-                }
-                let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
-                Some((index as u32, name.to_vec()))
-            })
-            .collect()
-    }
-}
-
 pub fn editor_sets_in(w: &crate::World) -> Vec<(u32, Vec<u8>)> {
-    EditorSets.read(w.unit_classes())
-}
-
-pub fn editor_sets() -> Vec<(u32, Vec<u8>)> {
-    EditorSets.query()
+    w.unit_classes()
+        .unit_sets
+        .sets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let set = row.as_ref()?;
+            if !set.show_in_editor {
+                return None;
+            }
+            let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
+            Some((index as u32, name.to_vec()))
+        })
+        .collect()
 }
 
 fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {

@@ -104,14 +104,14 @@ pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
     pub(crate) fn new(form: *mut c_void, index: &mut u32) -> Self {
-        let (model, session) = crate::screens::editor_form_ffi::building_tab(form as usize);
+        let (model, owner, session) = crate::screens::editor_form_ffi::building_tab(form as usize);
         let tab = TriggerTab::new(form as usize, index, model.clone());
         let pages = Self {
             camera: session.camera.clone(),
             trigger: TriggerPage::new(index, model.clone()),
-            condition: ConditionPage::new(index, model.clone(), session.graphic_effects.clone()),
-            effect: EffectPage::new(index, model.clone(), session.graphic_effects.clone()),
-            object: ObjectPage::new(index, model.clone()),
+            condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
+            effect: EffectPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
+            object: ObjectPage::new(index, model.clone(), owner),
             area: AreaPage::new(index, model),
             tab,
             pages: Subs::default(),
