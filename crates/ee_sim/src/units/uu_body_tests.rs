@@ -188,9 +188,14 @@ impl UbHost for Mock {
         self.ignored.push((unit, target));
     }
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-        let (selected,tile,radius) = site.center(target, |_| {
-            (self.unit_class(target).category == CATEGORY_GATE).then(|| self.ends.map(|end|(end,self.distances[&end])))
-        }, |u| self.placement(u).tile);
+        let (selected, tile, radius) = site.center(
+            target,
+            |_| {
+                (self.unit_class(target).category == CATEGORY_GATE)
+                    .then(|| self.ends.map(|end| (end, self.distances[&end])))
+            },
+            |u| self.placement(u).tile,
+        );
         self.searches.push((unit, selected, tile, radius));
     }
     fn target_site(&self, unit: u64) -> TargetSite {
@@ -888,15 +893,15 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
     );
     world.units_mut().get_mut(last).unwrap().rts.mTileX = 6;
     world.units_mut().get_mut(middle).unwrap().rts.mTileY = 7;
-    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier,[0,7],1,0));
+    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
     let gate = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = CATEGORY_GATE as u32;
-    world.unit_classes_mut().insert(gate,class);
+    world.unit_classes_mut().insert(gate, class);
     world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail,[6,0],1,0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail, [6, 0], 1, 0));
     world.units_mut().get_mut(middle).unwrap().physical_model.location.m[0][3] = 2.;
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier,[0,7],1,0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
     world.units_mut().remove(first).unwrap();
     world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units().get(last).unwrap();

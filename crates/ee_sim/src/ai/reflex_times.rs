@@ -29,9 +29,7 @@ impl ReflexTimes {
         // A timestamp does not publish any other data. Keep a rejected
         // attempt from extending the interval, including after loading an
         // earlier save or rolling the game clock over.
-        stamp
-            .try_update(Relaxed, Relaxed, |last| (last == 0 || now < last || now - last >= ms).then_some(now))
-            .is_err()
+        stamp.try_update(Relaxed, Relaxed, |last| (last == 0 || now < last || now - last >= ms).then_some(now)).is_err()
     }
 }
 
