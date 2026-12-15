@@ -774,11 +774,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn continent_id(&mut self, x: i64, y: i64) -> u16 {
         cm().continent_id_at(x as i32, y as i32)
     }
-    fn waiting_gatherer(&mut self, unit: u64) -> u64 {
-        let gathered =
-            crate::units::rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mGatheredResource))
-                .unwrap_or(0);
-        crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), gathered)
+    fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
+        let resource = super::step::UnitStep::live(unit, |step| step.release_resource())?;
+        Some(if resource == 0 {
+            0
+        } else {
+            crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
+        })
     }
     fn queue_push_goal(&mut self, unit: u64, entry: (u64, usize)) {
         let (goal, queue) = entry;
@@ -849,8 +851,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(unit, Movement::Show);
     }
-    fn set_gathering(&mut self, unit: u64, active: bool) {
-        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, active));
+    fn start_gathering(&mut self, unit: u64) {
+        crate::units::rec::with_units_mut(|units| units.set_gathering(unit, true));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
