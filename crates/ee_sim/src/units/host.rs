@@ -1115,6 +1115,7 @@ pub mod game {
     impl<C: FnMut(crate::units::uu_body::UnitAction)> ConstructionHost for GameHost<C, &dyn GameWorld> {
         fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             let building = crate::units::uu_body::game::place(
+                self.owner,
                 player.0 as usize as u64,
                 unit_type,
                 [x as i32, y as i32],

@@ -178,6 +178,19 @@ impl SeaxHost for Seax<'_> {
         use std::panic::Location;
         match op {
             #[cfg(not(test))]
+            EE_SCREENS_SEAX_BUILD_GATE => {
+                let owner = self.0.expect("queued gate placement");
+                ee_sim::units::ucb_gate::game::build(
+                    owner,
+                    [a.i[0], a.i[1]],
+                    a.i[2],
+                    a.i[3],
+                    a.i[4],
+                    crate::gamecpp::unit_ai_host::apply_unit_action,
+                );
+                return 0;
+            }
+            #[cfg(not(test))]
             EE_SCREENS_SEAX_WORLD_RESET => {
                 let owner = self.0.expect("queued editor reset");
                 crate::gamecpp::world::ee_gamecpp_world_reset(owner, crate::gamecpp::records::g_world() as *mut c_void);

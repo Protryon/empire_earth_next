@@ -427,16 +427,6 @@ pub(crate) fn native(
             crate::rts::graphics::request_pause(false);
             0
         }
-        EE_SCREENS_SEAX_BUILD_GATE => {
-            ee_sim::units::ucb_gate::game::build(
-                [i(0) as i32, i(1) as i32],
-                i(2) as i32,
-                i(3) as i32,
-                i(4) as i32,
-                crate::gamecpp::unit_ai_host::apply_unit_action,
-            );
-            0
-        }
         EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => {
             ee_sim::units::ffi::UnitLookup::Live.resolve(i(0) as u32) as isize
         }

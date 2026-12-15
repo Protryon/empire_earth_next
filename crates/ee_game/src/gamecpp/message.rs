@@ -792,13 +792,19 @@ pub fn ee_gamecpp_msg_load_or_save(m: P) -> i32 {
 /// the lobby's, the loading's, the chat's and the world's one calls (a the sender, b the
 /// local player where the act names them).
 ///
-pub fn msg_world_act(m: P, command: WorldCommand, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn msg_world_act(
+    m: P,
+    command: WorldCommand,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+) {
     match command {
         WorldCommand::AttackPlayers { unit_id, target } => {
             super::startup::ee_gamecpp_startup_attack_players(unit_id as i32, target as u8);
         }
         WorldCommand::BuildGate { gate, start, end, x, y } => {
             ee_sim::units::ucb_gate::game::build(
+                owner,
                 [x as i32, y as i32],
                 gate as i32,
                 start as i32,

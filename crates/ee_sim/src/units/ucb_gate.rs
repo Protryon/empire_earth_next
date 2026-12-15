@@ -60,7 +60,6 @@ pub trait GateHost {
     fn height(&mut self, x: f32, y: f32) -> f32;
     fn place_post(&mut self, piece: u64, point: [f32; 3]);
     fn set_health(&mut self, piece: u64, health: f32);
-    fn complete(&mut self, plan: GatePlan, gate: u64);
     fn replacement(&mut self, unit: u64) -> (u64, i32);
     fn complex(&mut self, unit: u64) -> u64;
     fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
@@ -109,16 +108,16 @@ fn build_gate<H: GateHost + ?Sized>(
     technology: i32,
     direction: i32,
     mut replace: impl FnMut(&mut H, crate::units::uu_body::Replacement) -> u64,
-) {
+) -> Option<(GatePlan, u64)> {
     let plan = h.owner_class(player, technology);
     let mut health = 1.0f32;
     let tiles = h.gate_tiles(tile, direction);
     let mut candidates = Vec::new();
     h.on_tiles(&tiles, None, &mut candidates);
     let walls: Vec<_> = candidates.into_iter().filter_map(|u| h.wall_type(u).map(|kind| (u, kind))).collect();
-    let Some(&(_, kind)) = walls.first() else { return };
+    let &(_, kind) = walls.first()?;
     if !h.fits(tile, direction, kind as u32, &mut Vec::new()) {
-        return;
+        return None;
     }
     let mut gate = Vec::new();
     for (j, &(wall, _)) in walls.iter().take(5).enumerate() {
@@ -147,7 +146,7 @@ fn build_gate<H: GateHost + ?Sized>(
         h.start(gate[index], if index == 4 || index == 0 { ACTION_IDLE } else { ACTION_CLOSED });
     }
     h.set_health(gate[2], health);
-    h.complete(plan, gate[2]);
+    Some((plan, gate[2]))
 }
 
 /// `GateGateReplaced(gate, unit)`: the other four pieces of a gate whose gate piece was replaced (new owner and
@@ -348,15 +347,34 @@ pub mod game {
     /// Replace the five wall pieces in order, synchronously issuing any inputs
     /// before measuring and turning the next one.
     pub fn build(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         tile: [i32; 2],
         player: i32,
         technology: i32,
         direction: i32,
         mut commands: impl FnMut(crate::units::uu_body::UnitAction),
     ) {
-        build_gate(&mut GameG, tile, player, technology, direction, |_, request| {
-            crate::units::uu_body::game::replace_for_player(request, &mut commands)
+        let Some((GatePlan { player, class }, gate)) =
+            build_gate(&mut GameG, tile, player, technology, direction, |_, request| {
+                crate::units::uu_body::game::replace_for_player(request, &mut commands)
+            })
+        else {
+            return;
+        };
+        use crate::units::player::PlayerQuery;
+        let research = tech_cases::GateResearch::BeforePlacement.query(player).unwrap_or_else(|| {
+            crate::units::placement::flush_in(crate::app::active::Lists::Session(owner));
+            crate::units::player_units::add_pending_units(player, false, true);
+            crate::units::player_roster::remove_killed_units(player);
+            tech_cases::GateResearch::AfterPlacement.query(player).expect("gate research after placement")
         });
+        if tech_cases::space_gates(research, class) {
+            crate::units::uu_body::space_energy_wall(
+                &mut crate::units::uu_body::game::host(),
+                rec::complex_handle(gate),
+                true,
+            );
+        }
     }
 
     /// Child replacements share the parent conversion's command sink. Resolve
@@ -435,23 +453,6 @@ pub mod game {
             if let Some(max) = with_unit(piece, |u| u.stats().map(|s| s.max_hit_points())).flatten() {
                 let hp = ((max as i32 as f32) * health).round_ties_even() as i32 as i64;
                 eu_body::game::set_hit_points(piece, hp);
-            }
-        }
-        fn complete(&mut self, plan: GatePlan, gate: u64) {
-            let GatePlan { player, class } = plan;
-            use crate::units::player::PlayerQuery;
-            let research = tech_cases::GateResearch::BeforePlacement.query(player).unwrap_or_else(|| {
-                crate::units::placement::flush();
-                crate::units::player_units::add_pending_units(player, false, true);
-                crate::units::player_roster::remove_killed_units(player);
-                tech_cases::GateResearch::AfterPlacement.query(player).expect("gate research after placement")
-            });
-            if tech_cases::space_gates(research, class) {
-                crate::units::uu_body::space_energy_wall(
-                    &mut crate::units::uu_body::game::host(),
-                    rec::complex_handle(gate),
-                    true,
-                );
             }
         }
         fn replacement(&mut self, unit: u64) -> (u64, i32) {
