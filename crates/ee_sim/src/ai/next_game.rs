@@ -1826,7 +1826,7 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        session.game_log.line(c.to_bytes());
+        session.shared.log.line(c.to_bytes());
     }
     if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
@@ -1845,7 +1845,7 @@ fn truncate(s: &mut String, n: usize) {
 fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
         ee_base::error::debug_out(line);
-        session.game_log.line(line);
+        session.shared.log.line(line);
     });
 }
 

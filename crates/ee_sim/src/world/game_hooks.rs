@@ -305,10 +305,16 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
 }
 
 /// The session resources needed by the two phases of game startup.
-#[derive(Default)]
 pub struct GameSession {
     pub ai: Arc<crate::ai::Session>,
     pub shared: Arc<SharedWorld>,
+}
+
+impl Default for GameSession {
+    fn default() -> Self {
+        let ai = Arc::new(crate::ai::Session::default());
+        Self { shared: ai.shared.clone(), ai }
+    }
 }
 
 /// Registers the game's bodies once. Hand the world-owned AI session to the
