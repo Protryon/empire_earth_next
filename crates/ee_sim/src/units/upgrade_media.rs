@@ -8,31 +8,34 @@
 use crate::world::game_hooks::SharedWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 
-/// Mixed media lists contain graphics, sound samples and graphic effects.
-/// Resolve each resource synchronously and release the library lock before I/O.
-#[cfg(not(test))]
-pub(crate) fn object_media(handle: usize, load: bool) -> i32 {
-    if handle == 0 {
-        return 0;
-    }
-    crate::world::game_hooks::shared().object_media(handle, load)
-}
-
 #[cfg(not(test))]
 impl SharedWorld {
     pub(crate) fn object_media(&self, handle: usize, load: bool) -> i32 {
-        if handle == 0 {
-            return 0;
-        }
-        if let Some(graphic) = self.graphics.lookup(handle) {
-            return graphic.load_media(load);
-        }
-        if let Some(result) = self.sounds.try_load(handle, load) {
-            return result;
-        }
-        self.graphic_effects.load(&self.graphics, handle, load, false);
-        0
+        load_object(&self.graphics, &self.graphic_effects, &self.sounds, handle, load)
     }
+}
+
+/// Resolve graphics, sound samples and graphic effects in the owning
+/// catalogs. Release each library lock before I/O.
+#[cfg(not(test))]
+pub(crate) fn load_object(
+    graphics: &crate::geom::graphic_store::GraphicLibrary,
+    effects: &crate::world::graphic_effects::GraphicEffects,
+    sounds: &crate::units::audio::Sounds,
+    handle: usize,
+    load: bool,
+) -> i32 {
+    if handle == 0 {
+        return 0;
+    }
+    if let Some(graphic) = graphics.lookup(handle) {
+        return graphic.load_media(load);
+    }
+    if let Some(result) = sounds.try_load(handle, load) {
+        return result;
+    }
+    effects.load(graphics, handle, load, false);
+    0
 }
 
 impl ButtonHandle {
