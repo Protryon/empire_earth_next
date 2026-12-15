@@ -180,7 +180,7 @@ impl Scope {
         // and its tile under one owner, then release it before calling the writer.
         let Some((map_record, sight)) = MapSource::Active(0).read(|world, map| {
             let Some(map) = published_map(WorldView::from_world(world), map) else { return (None, None) };
-            let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID as u32);
+            let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
             let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
             let sight = outer.is_some().then(|| self.capture_sight(map, player));
             (map_record, sight)

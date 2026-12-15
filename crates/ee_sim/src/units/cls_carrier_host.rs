@@ -99,7 +99,7 @@ impl CarrierHost for ClsGame {
     }
     fn home_first_slot(&mut self, unit: u64) -> u64 {
         let airport = cls_host::air_control(unit).and_then(|id| {
-            crate::units::atc::AtcRef::new(id).with(|a| (a.slot_count() as u32 > 0).then(|| a.slot_airport(0)))
+            crate::units::atc::AtcRef::new(id).with(|a| (a.slot_count() > 0).then(|| a.slot_airport(0)))
         });
         let mut host = crate::units::cu_body::game::Game::default();
         if let Some(airport) = airport {

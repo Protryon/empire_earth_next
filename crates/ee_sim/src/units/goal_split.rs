@@ -84,7 +84,7 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self { ticks: ticks as i32, stone: kind == RESOURCE_STONE }
+        Self { ticks, stone: kind == RESOURCE_STONE }
     }
 }
 

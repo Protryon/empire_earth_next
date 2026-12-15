@@ -427,7 +427,7 @@ mod live {
             let power = |id| {
                 w.units().get(id)?.unit.mStats.and_then(|h| w.upgrade(h.raw() as u64)).map(|stats| stats.fields.mPower)
             };
-            if power(cid).is_some_and(|v| v as i32 > 0) {
+            if power(cid).is_some_and(|v| v > 0) {
                 if let Some(value) = power(uid) {
                     if let Some(u) = w.units_mut().get_mut(cid) {
                         u.complex.mPower = value;
@@ -501,7 +501,7 @@ mod live {
                 o.mAttributeMin as i32,
                 o.mAttributeMax,
                 o.mHasAttributeCheck == 2,
-                crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32,
+                crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
             );
         }
         if copy_from.is_none() {

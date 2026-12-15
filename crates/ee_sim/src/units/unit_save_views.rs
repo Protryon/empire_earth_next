@@ -62,7 +62,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
     let id = match key {
         SavedId::Frame => u.model_frame() as u32,
         SavedId::LauncherClass => {
-            u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType as u32)
+            u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType)
         }
         SavedId::PatrolGroup => match u.patrol_group_id() {
             None => NONE,
@@ -75,7 +75,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
             Some(c) if c.class_in(world)?.unit_class().fields.mTransportCapacity != 0 => c.id(),
             _ => NONE,
         },
-        SavedId::Command => u.command_type() as u32,
+        SavedId::Command => u.command_type(),
         SavedId::GatheredResource => saved_unit_id(world, u.gathered_resource_id()),
         SavedId::LastAttacker => saved_unit_id(world, u.last_attacker_id()),
         SavedId::Owner => saved_unit_id(world, u.owner_id()),

@@ -36,8 +36,8 @@ impl SightHost for Game<'_> {
             wonder_bonus,
             node_kind: player
                 .and_then(|p| p.tech_tree())
-                .and_then(|tree| tree.node(class.technology() as i64))
-                .and_then(|node| node.data().map(|d| d.mKind as i32))
+                .and_then(|tree| tree.node(class.technology()))
+                .and_then(|node| node.data().map(|d| d.mKind))
                 .unwrap_or(-1),
         }
     }

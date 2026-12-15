@@ -1208,12 +1208,12 @@ pub mod game {
         type Output = Option<player_lists::OffMapOp>;
         fn read(self, w: &crate::World, _: u64) -> Self::Output {
             let u = rec::unit_in(w, self.0)?;
-            let x = u.rts.mTileX as i32;
+            let x = u.rts.mTileX;
             if x != OFF_MAP {
                 return None;
             }
             let time = crate::world::WorldView::from_world(w)?.game_time() as u32;
-            Some(player_lists::OffMapOp::Add { unit: self.0, x, y: u.rts.mTileY as i32, time })
+            Some(player_lists::OffMapOp::Add { unit: self.0, x, y: u.rts.mTileY, time })
         }
     }
     /// The fast client path already has its network group active.
@@ -1325,13 +1325,13 @@ pub mod game {
         fn atc_repair(&mut self, player: u64, index: usize) -> i32 {
             with_player(player, |p| p.objects.mAirTraffic[index])
                 .flatten()
-                .map_or(0, |id| crate::units::atc::host_repair_pointers(id) as i32)
+                .map_or(0, crate::units::atc::host_repair_pointers)
         }
         fn world_long(&mut self, row: u32) -> i32 {
             ee_data::tables::ee_data_world_entry(row).mLongValue
         }
         fn graphic_effect(&mut self, id: i64) -> u64 {
-            crate::units::host_fwd::graphic_effect(id as u32) as u64
+            crate::units::host_fwd::graphic_effect(id as u32)
         }
         fn media_load(&mut self, media: u64) {
             upgrade_media::object_media(media as usize, true);
@@ -1472,7 +1472,7 @@ pub mod game {
             Camouflage { player, on }.apply();
         }
         fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
-            rec::with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+            rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
         }
         fn class_stats(&mut self, player: u64, class: i64) -> u64 {
             player_upgrades::SlotAt(class as u32 as usize).query(player).upgrade
@@ -1484,7 +1484,7 @@ pub mod game {
             TeamIndex(id).query(player)
         }
         fn button_loads(&mut self, stats: u64) -> i32 {
-            rec::with_stats(stats, |s| s.fields().get().mButtonLoadCount as i32).unwrap_or_default()
+            rec::with_stats(stats, |s| s.fields().get().mButtonLoadCount).unwrap_or_default()
         }
         fn is_human(&mut self, player: u64) -> bool {
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};

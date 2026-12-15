@@ -487,7 +487,7 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
                 h.pulse_sight(player, e.unit_type as i64, power.mAmount);
             }
             K_POWER_SET_MINING_LIMIT => {
-                h.mining_limit(player, power.mMiningLimit as i32);
+                h.mining_limit(player, power.mMiningLimit);
             }
             K_POWER_ENABLE_CAMOUFLAGE => {
                 h.camouflage(player);

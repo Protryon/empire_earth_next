@@ -346,7 +346,7 @@ mod game {
         }
         fn footprint(&mut self, unit: u64) -> Footprint {
             rec::with_unit_and_class(unit, |world, u, c| {
-                let size = c.map_or(0, |c| c.fields.mTileSize as i32);
+                let size = c.map_or(0, |c| c.fields.mTileSize);
                 Footprint {
                     origin: [u.rts.mTileX, u.rts.mTileY],
                     size,

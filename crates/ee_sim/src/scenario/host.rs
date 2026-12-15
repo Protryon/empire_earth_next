@@ -356,7 +356,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
         crate::scenario::world_views::read_saved_unit(id, |world, handle| {
-            world.units().get_by_handle(handle).map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+            world.units().get_by_handle(handle).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default()
         })
     }
 

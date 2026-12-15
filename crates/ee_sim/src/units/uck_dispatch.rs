@@ -113,7 +113,7 @@ enum Creation {
 }
 
 fn creation_for_class(class: &crate::world::UnitClass) -> (u64, Creation) {
-    (class.as_handle(), creation(class_kinds_of(class.fields.mCategory as u32)))
+    (class.as_handle(), creation(class_kinds_of(class.fields.mCategory)))
 }
 
 fn creation(k: u64) -> Creation {

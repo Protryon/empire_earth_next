@@ -791,7 +791,7 @@ impl PatrolGroupHost for Ffi {
         unit
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
-        crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), unit, group as u64);
+        crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), unit, group);
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
         with_unit_or(unit, |u| u.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw))

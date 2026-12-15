@@ -66,7 +66,7 @@ impl AgHost for AgGame {
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         let player = go::player_of(g);
-        let id = GameGroups.player_id(player) as u32;
+        let id = GameGroups.player_id(player);
         crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
     }
     fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> ag::Arrangement {

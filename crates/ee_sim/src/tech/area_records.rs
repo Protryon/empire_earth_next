@@ -161,7 +161,7 @@ impl ae::AreaEffectHost for Owner {
                 r.ok = true;
                 r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
             }
-            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints as i32).unwrap_or(0),
+            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints).unwrap_or(0),
             OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
             OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
             _ => unreachable!("not an area owner query"),
@@ -331,9 +331,7 @@ impl AreaRecords {
                 area.rect,
                 |unit| {
                     let kind = MoraleBuilding { unit, area: &area }.query(Roster::Slot(player as usize));
-                    kind.is_some_and(|ty| {
-                        crate::tech::civ::rules().combat.morale_buildings.iter().any(|&id| id as i32 == ty)
-                    })
+                    kind.is_some_and(|ty| crate::tech::civ::rules().combat.morale_buildings.contains(&ty))
                 },
                 &mut Vec::new(),
             )

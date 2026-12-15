@@ -355,7 +355,7 @@ pub(crate) mod game {
                 ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
                 pid,
                 None,
-            )) as usize;
+            ));
             if effect != 0 && records.fields(effect).mUnit.is_some() && records.covers_from_owner(effect, created) {
                 crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }

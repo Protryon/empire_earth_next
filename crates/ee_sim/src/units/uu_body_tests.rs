@@ -790,7 +790,7 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     units.get_mut(first).unwrap().rts.mNext = Some(next);
     units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
     let next = |world: &crate::World| {
-        let unit = crate::units::player_units::next_unit_in(world, 0, start)? as u64;
+        let unit = crate::units::player_units::next_unit_in(world, 0, start)?;
         (unit != 0).then(|| (unit, complex_in(world, unit)))
     };
     assert_eq!(next(&w), Some((linked, complex)));

@@ -175,7 +175,7 @@ impl PlayerQuery for ClassAt {
             handle: class.as_handle(),
             tech: f.mTechnology,
             weight: f.mWeight as i64,
-            population: f.mWeight as i32,
+            population: f.mWeight,
             teleporter: f.mUnitType == 0x313,
             hero: f.mAIKind == 0x1b,
             improvements: class.links.mImprovements.raw() != 0,
@@ -199,12 +199,7 @@ impl PlayerQuery for UpgradeStats {
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
         let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
         let u = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0)?)?;
-        Some([
-            class.fields.mFlightTime as i32,
-            u.fields.mFlightTime as i32,
-            u.fields.mPower as i32,
-            u.fields.mMaxHitPoints as i32,
-        ])
+        Some([class.fields.mFlightTime, u.fields.mFlightTime, u.fields.mPower, u.fields.mMaxHitPoints])
     }
 }
 
@@ -251,7 +246,7 @@ impl Improvement {
         limit: i32,
     ) -> Self {
         self.points_max = limit;
-        self.max_level = table.map_or(0, |t| t.mMaxLevel as i32);
+        self.max_level = table.map_or(0, |t| t.mMaxLevel);
         if let Some(f) = table.and_then(|t| t.mFactors.get(index)) {
             self.step = if index == 12 { 0. } else { f.mOffset };
             self.factor = f.mScale;

@@ -278,7 +278,7 @@ fn sector(world: &crate::World, obj: Obj) -> SubSector {
         id: s.id as i32,
         kind: s.kind as i64,
         neighbors: s.lists.neighbors.len() as u32,
-        center: (c.x as i32, c.y as i32),
+        center: (c.x, c.y),
         links: s.lists.links.len(),
         sector: s.sector,
     }

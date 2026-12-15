@@ -372,7 +372,7 @@ mod live {
     }
 
     pub(super) fn weapon_tag(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mWeaponTagPoint as u32))
+        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mWeaponTagPoint))
             .unwrap_or_default()
     }
 
@@ -461,8 +461,7 @@ mod live {
     }
 
     pub(super) fn ammunition(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition as u32))
-            .unwrap_or_default()
+        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
     }
 
     pub(super) fn turret_parts(_: &Host<'_>, object: u64) -> u32 {

@@ -279,7 +279,7 @@ impl ActionReads<'_> {
         {
             let sound = crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32);
             if sound != 0 {
-                audio::one_shot(sound as usize, self.sound_parameters(sound as u64));
+                audio::one_shot(sound, self.sound_parameters(sound as u64));
             }
         }
     }

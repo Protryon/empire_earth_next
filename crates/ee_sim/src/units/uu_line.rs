@@ -276,7 +276,7 @@ pub(crate) mod game {
         }
         fn sound_frame(&mut self, unit: u64) -> u32 {
             let model = self.model(unit);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as u32).unwrap_or(0)
+            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0]).unwrap_or(0)
         }
         fn tag_chain(&mut self, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
             crate::world::game_hooks::shared().models.tag_chain(tag, frame)

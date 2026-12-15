@@ -66,7 +66,7 @@ impl PlaneRecords for Live {
 
 impl AtcHost for Live {
     fn capacity(&mut self, unit: Unit) -> i32 {
-        read(unit, |u| Some(u.class()?.unit_class().fields.mTransportCapacity as i32)).unwrap_or_default()
+        read(unit, |u| Some(u.class()?.unit_class().fields.mTransportCapacity)).unwrap_or_default()
     }
     #[cfg(not(test))]
     fn reference(&mut self, unit: Unit) {
@@ -156,7 +156,7 @@ impl AtcHost for Live {
         read(unit, |u| Some(u.home_base_handle())).unwrap_or_default() as usize as Unit
     }
     fn unit_id(&mut self, unit: Unit) -> u32 {
-        read(unit, |u| Some(u.id() as u32)).unwrap_or_default()
+        read(unit, |u| Some(u.id())).unwrap_or_default()
     }
     fn resolve(&mut self, id: u32) -> Unit {
         crate::world::game_hooks::world_complex(id) as usize as Unit

@@ -308,7 +308,7 @@ pub mod game {
             let animal = ee_data::db_tables::find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
-            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch as i32);
+            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
             let upgrade = ee_data::tables::ee_data_list_get(
                 ee_data::tables::EeDataList::Upgrades,
                 row.integer(offset_of!(D, mUpgradeTableIndex)) as usize,
