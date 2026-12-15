@@ -329,14 +329,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::Container.live(unit) as u64;
         crate::units::cu_cargo::release_cargo(&mut crate::units::cu_body::game::Game::default(), target, unit);
     }
-    fn held_clear_holder(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::Held(index as usize).live(unit) as u64;
-        crate::units::u12a_small::clear_holder(&mut crate::units::cu_body::game::Game::default(), target);
-    }
-    fn held_dereference(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::Held(index as usize).live(unit) as u64;
-        crate::units::cu_fwd_view::unit_dereference(target);
-    }
     fn build_target_dereference(&mut self, unit: u64, index: i64) {
         let target = crate::units::cu_records::Query::BuildTarget(index as usize).live(unit) as u64;
         crate::units::cu_fwd_view::unit_dereference(target);

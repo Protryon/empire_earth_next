@@ -188,6 +188,7 @@ pub enum Query {
     Locked,
     Collidable,
     Deletable,
+    #[cfg(test)]
     HeldCount,
     TargetCount,
     UnitId,
@@ -202,7 +203,7 @@ pub enum Query {
     Passenger(i64),
     PassengerIndex(i64),
     BuildTarget(usize),
-    Held(usize),
+    #[cfg(test)]
     HeldByUnit(usize),
     ContactMissing(u64),
     FindHeld(u64),
@@ -397,7 +398,7 @@ impl Query {
             }
             _ => {}
         }
-        let Some((id, x)) = rec::unit_id_in(world, handle).and_then(|id| units.get(id).map(|x| (id, x))) else {
+        let Some(x) = rec::unit_in(world, handle) else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
@@ -552,6 +553,7 @@ impl Query {
             Self::Locked => i64::from(cx.mIsLocked),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),
+            #[cfg(test)]
             Self::HeldCount => cx.mHeldUnits.len() as i64,
             Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
             Self::UnitId => i64::from(x.rts.mUnitID as i32),
@@ -566,9 +568,11 @@ impl Query {
             Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
-            Self::Held(index) => linked(cx.mHeldUnits[index]),
+            #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
-                cx.mHeldUnits[index].and_then(|id| units.get(id)).is_some_and(|held| held.complex.mHolder == Some(id)),
+                cx.mHeldUnits[index]
+                    .and_then(|id| units.get(id))
+                    .is_some_and(|held| held.complex.mHolder == rec::unit_id_in(world, handle)),
             ),
             Self::ContactMissing(other) => i64::from(!x.has_contact(other)),
             Self::FindHeld(other) => {
@@ -647,6 +651,7 @@ pub enum Field {
     CountEffect,
     ClearGarrison,
     ClearCollision,
+    #[cfg(test)]
     ClearHeld,
     ClearBuildTargets,
     ClearIgnored,
@@ -892,6 +897,7 @@ impl Field {
             Self::CountEffect => cx.mNumAreaEffects = cx.mNumAreaEffects.wrapping_add(1),
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(cx),
             Self::ClearCollision => crate::units::u12a_small::clear_collision_state(cx),
+            #[cfg(test)]
             Self::ClearHeld => cx.mHeldUnits.clear(),
             Self::ClearBuildTargets => cx.mCitizenBuildQueue.clear(),
             Self::ClearIgnored => cx.mIgnoredTargets.clear(),

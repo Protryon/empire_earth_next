@@ -947,14 +947,14 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::calamity_objects::contagion_rust()
             .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
-    let mut unit = crate::gamecpp::records::world_units_first();
-    while unit != 0 {
-        if let Some(text) =
-            ee_sim::units::cu_dump::game::unit_dump(unit as u64, crate::gamecpp::unit_ai_host::goal_dump)
-        {
-            put(file, &text);
-        }
-        unit = hp(O::UnitNext, unit, &[]);
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    use ee_sim::units::cu_dump::UnitDump;
+    let mut next = read_unit(UnitKey::Handle(crate::gamecpp::records::world_units_first()), UnitDump::first);
+    while let Some(report) = next {
+        let id = report.id();
+        let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);
+        put(file, &text);
+        next = read_unit(UnitKey::Id(id), UnitDump::following);
     }
     let r = p;
     put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
