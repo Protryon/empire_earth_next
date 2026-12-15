@@ -151,7 +151,7 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// (ee/EECPNextUnits.h, EESaveHasUnitsLuaState); 281 the computer players without the C++ managers' timers and
 /// intelligence files, main's next engine state block (EESaveHasLuaOnlyComputers); 282 the players' tech nodes that
 /// are not allowed (EESaveHasTechAllowed), the location goals' group path state; 283 every map tile's terrain type
-/// (EESaveHasTileTypes).
+/// (EESaveHasTileTypes); 284 the base goal's path attempt count (EESaveHasGoalPathAttempts).
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -696,7 +696,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
         assert_eq!(core::mem::align_of::<Storage<8>>(), 16);
-        assert_eq!(kSaveGameMinorVersion, 283);
+        assert_eq!(kSaveGameMinorVersion, 284);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
