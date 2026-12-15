@@ -746,9 +746,13 @@ impl UnitLife for LiveUnit {
     }
     fn release_camera(&mut self) {
         for slot in 0..2 {
-            let camera = &crate::world::game_hooks::shared().camera;
-            if crate::units::ffi::UnitLookup::Live.resolve(camera.unit(slot)) as u64 == self.0 {
-                camera.release(slot, |id| {
+            // Recheck the next slot after release, which can retire the unit.
+            let selected = super::player_units::UnitQuery::Unit(self.0).read(|world, unit| {
+                let id = world.shared.camera.unit(slot);
+                (world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64 == unit).then(|| world.shared.clone())
+            });
+            if let Some(Some(owner)) = selected {
+                owner.camera.release(slot, |id| {
                     let held = crate::units::ffi::UnitLookup::Live.resolve(id);
                     if held != 0 {
                         unit_dereference(held as u64);
