@@ -51,8 +51,7 @@ pub enum EeSimDriverSed {
     SmFindEffect,
     SmFindObject,
     SmObjectIndex,
-    SmGetTrigger,
-    SmGetObject,
+    SmGetObject = Self::SmObjectIndex as u32 + 2,
     SmGetArea,
     SmExportText,
     SmImportText,
@@ -68,17 +67,7 @@ pub enum EeSimDriverSed {
     SmMoveEntry,
     SmDeleteEntry,
     SmDuplicateEntry,
-    TriggerName,
-    TriggerText,
-    TriggerConditionCount,
-    TriggerConditionAt,
-    TriggerEffectCount,
-    TriggerEffectAt,
-    TriggerGetConditionCount,
-    TriggerGetConditionAt,
-    TriggerGetEffectCount,
-    TriggerGetEffectAt,
-    TriggerSetIsOn,
+    TriggerSetIsOn = Self::SmDuplicateEntry as u32 + 11,
     TriggerSetIsLooping,
     TriggerSetConditionDuration,
     TriggerSetName,
@@ -583,7 +572,6 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         O::SmFindCondition => find(ScenarioElementKind::Conditions),
         O::SmFindEffect => find(ScenarioElementKind::Effects),
         O::SmFindObject => find(ScenarioElementKind::Objects),
-        O::SmGetTrigger => at(ScenarioElementKind::Triggers),
         O::SmGetObject => at(ScenarioElementKind::Objects),
         O::SmGetArea => at(ScenarioElementKind::Areas),
         O::SmClearImportErrors => {
@@ -603,18 +591,6 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         O::SmDuplicateEntry => {
             lists::duplicate(&mut manager(), lists::ScenarioElementKind::from_slot(a[0] as u32), a[1] as u32);
             0
-        }
-        O::TriggerConditionCount | O::TriggerGetConditionCount => {
-            store::with_trigger(elem_id(), |tr| tr.mConditions.items.len() as i64).unwrap_or(0)
-        }
-        O::TriggerConditionAt | O::TriggerGetConditionAt => {
-            store::with_trigger(elem_id(), |tr| tr.mConditions.items[index].to_raw() as i64).unwrap_or(0)
-        }
-        O::TriggerEffectCount | O::TriggerGetEffectCount => {
-            store::with_trigger(elem_id(), |tr| tr.mEffects.items.len() as i64).unwrap_or(0)
-        }
-        O::TriggerEffectAt | O::TriggerGetEffectAt => {
-            store::with_trigger(elem_id(), |tr| tr.mEffects.items[index].to_raw() as i64).unwrap_or(0)
         }
         O::TriggerSetIsOn => {
             store::with_trigger_mut(elem_id(), |tr| tr.mFields.mIsOn = a[0] != 0);
@@ -698,8 +674,6 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
     }
     let id = ScenarioElementId::from_raw(p as u64)?;
     match op {
-        O::TriggerName => store::with_trigger(id, |t| t.mName.bytes_vec()),
-        O::TriggerText => store::with_trigger(id, |t| t.mText.bytes_vec()),
         O::ConditionName => store::with_condition(id, |c| c.mName.bytes_vec()),
         O::ConditionText => store::with_condition(id, |c| c.mText.bytes_vec()),
         O::ConditionChatText => store::with_condition(id, |c| c.mChatText.bytes_vec()),

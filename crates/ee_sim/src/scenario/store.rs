@@ -657,14 +657,6 @@ pub fn set_element_name_bytes(id: ScenarioElementId, bytes: &[u8]) {
     });
 }
 
-pub fn cond_entry(id: ScenarioCondEntryId) -> Option<EeScenarioTConditionWrapper> {
-    super::world_views::read_world(|world| world.scenario().cond_entry(id).copied())
-}
-
-pub fn eff_entry(id: ScenarioEffEntryId) -> Option<EeScenarioTEffectWrapper> {
-    super::world_views::read_world(|world| world.scenario().eff_entry(id).copied())
-}
-
 pub fn clone_message(m: &EESMDialogMessage) -> ScenarioMessageId {
     let cloned = m.clone_of();
     super::world_views::write_world(|world| world.scenario_mut().insert_message(cloned))
