@@ -3,13 +3,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::rec::write_complex;
 use crate::units::rust_goal::*;
-fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option<i64> {
-    crate::units::rec::with_unit_mut(unit, |u| {
-        f(u);
-        0
-    })
-}
 use crate::world::{UnitView, WorldView};
 
 /// `kResourceAny`
@@ -40,9 +35,8 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).read(a).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
-            GoalOp::SetWorkTimer => edit_unit(a, |u| u.complex.mWorkTimer = i0 as i32)?,
-            GoalOp::SetFireEffect => edit_unit(a, |u| u.complex.mFireEffect.mValue = b as u32)?,
-            GoalOp::AddResourceAmount => edit_unit(a, |u| u.unit.mResourceAmount += 1)?,
+            GoalOp::SetWorkTimer => write_complex(a, |u| u.mWorkTimer = i0 as i32).then_some(0)?,
+            GoalOp::SetFireEffect => write_complex(a, |u| u.mFireEffect.mValue = b as u32).then_some(0)?,
             GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).read(a).unwrap_or(0),
             GoalOp::UnitPlayerId => Query::PlayerId.read(a)?,
             GoalOp::ClassDomains => Query::Domains.read(a)?,
@@ -126,12 +120,9 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
-            GoalOp::SetLastResource => {
-                crate::units::cu_world::set_last_resource(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b as u64,
-                );
+            GoalOp::CreditGatherer => {
+                let change = crate::units::step::UnitStep::live(a, |step| step.credit_gatherer(b));
+                change.apply(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             GoalOp::DepleteOne => {

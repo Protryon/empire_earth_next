@@ -713,15 +713,28 @@ pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 
 /// `SetBlockingUnit(other)` and `SetLastResource(other)`: a reference-counted link (`get`, `set`).
 fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(unit, get) as u64;
-    if old != 0 {
-        s.h.dereference(s.unit, old);
-        s.h.write_record(unit, Change::Link(set, 0));
-    }
-    if other != 0 {
-        s.h.write_record(unit, Change::Link(set, other));
-        s.h.reference_other(s.unit, other);
+    let old = h.read_record(unit, get) as u64;
+    LinkChange { previous: old, next: other, link: set }.apply(h, unit);
+}
+
+pub(super) struct LinkChange {
+    pub previous: u64,
+    pub next: u64,
+    pub link: Link,
+}
+
+impl LinkChange {
+    /// Release may invoke arbitrary unit callbacks, so the link is still live
+    /// when the reference is released and each subsequent write resolves anew.
+    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        if self.previous != 0 {
+            h.dereference(unit, self.previous);
+            h.write_record(unit, Change::Link(self.link, 0));
+        }
+        if self.next != 0 {
+            h.write_record(unit, Change::Link(self.link, self.next));
+            h.reference_other(unit, self.next);
+        }
     }
 }
 

@@ -441,10 +441,8 @@ pub enum GoalOp {
     FindLoadedGhostUnit,
     /// `a->DepleteResource(1)`
     DepleteOne,
-    /// `a->AddResourceAmount(1)`
-    AddResourceAmount,
-    /// `a->SetLastResource(b)`
-    SetLastResource,
+    /// Credit one unit to the gatherer and replace its last resource.
+    CreditGatherer,
     /// `a->mStats->mGatherTimes[i[0]]`
     GatherTime,
     /// the game variant's `mWorkTimeFactor` into `f[0]`
@@ -1316,8 +1314,21 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn mining_beam(&mut self, unit: u64, resource: u64) {
         self.op(GoalOp::MiningBeam, unit, resource);
     }
-    fn set_resource_type(&mut self, unit: u64, resource_type: i32) {
-        crate::units::rec::with_unit_mut(unit, |u| u.unit.mResourceType = resource_type as u32);
+    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
+        use crate::units::{dop_records::RecordUpdate, world::AdoptResource};
+        let facing = AdoptResource { kind: resource_type, face }.commit(unit);
+        #[cfg(not(test))]
+        {
+            use crate::units::{cu_more, world::Facing};
+            let game = &mut crate::units::cu_body::game::Game::default();
+            match facing {
+                None => {}
+                Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),
+                Some(Facing::Square { x, y, size }) => cu_more::face_toward_square(game, unit, x, y, size),
+            }
+        }
+        #[cfg(test)]
+        let _ = facing;
     }
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64 {
         // the naval citizen's FindResourceOfKind around the fish: five times its sight, the fish's type

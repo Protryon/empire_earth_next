@@ -372,8 +372,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
         // the gathering's (world.rs)
         GoalOp::TakeOne => {
             op0(h, GoalOp::DepleteOne, a, 0);
-            op0(h, GoalOp::AddResourceAmount, b, 0);
-            op0(h, GoalOp::SetLastResource, b, a);
+            op0(h, GoalOp::CreditGatherer, b, a);
             0
         }
         GoalOp::WorkTimer => {
