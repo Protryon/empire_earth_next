@@ -666,7 +666,7 @@ impl UcHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, _: Option<usize>) -> crate::units::uc_body::PlacementWorld {
+    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
         Default::default()
     }
     fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {

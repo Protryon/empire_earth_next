@@ -206,10 +206,7 @@ fn sound_kind(k: u64) -> SoundKind {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        uc_body::UcHost,
-        uc_rest::{self, SoundOuts},
-    };
+    use crate::units::uc_rest::{self, SoundOuts};
     use std::os::raw::c_void;
 
     pub(crate) fn kinds(class: u64) -> u64 {
@@ -388,8 +385,9 @@ pub mod game {
             }
             Creation::Submerged => {
                 // Use the published terrain even during map generation.
-                let map = h.world_map();
-                let z = if map == 0 { 0. } else { crate::units::uu_host::ee_units_uu_host_mesh_z(map, x, y) };
+                let z = crate::units::rec::MapSource::Published
+                    .read(|_, map| map.terrain.z(x as u32, y as u32))
+                    .unwrap_or(0.);
                 ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
             }
             Creation::Base => {
