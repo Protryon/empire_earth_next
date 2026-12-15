@@ -1486,9 +1486,11 @@ impl EeAStarCmRecord {
 }
 
 /// `EEWriteAreaBytes`: one area (`h` an `EEAIArea*`) as the save writes it.
-pub fn area_bytes(h: u64) -> Vec<u8> {
+pub fn area_bytes(world: &crate::World, h: u64) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: false };
-    crate::astar::objects::with_area(h, |a, tiles| write_area(&mut o, a, tiles));
+    if let Some(base) = crate::astar::objects::area_ref_in(world.areas(), world.towns(), h) {
+        write_area(&mut o, &base.area, &base.tiles);
+    }
     o.bytes
 }
 
@@ -1502,6 +1504,19 @@ pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn town_bytes_come_from_the_selected_save_world() {
+        let mut world = crate::World::new();
+        let (_, handle) = world.towns_mut().alloc_town(0);
+        let town = world.towns_mut().get_mut(handle).unwrap();
+        town.area.area.serial = 0x12345678;
+        town.area.area.area_type = 5;
+        let mut expected = Out { bytes: Vec::new(), capture: false };
+        write_area(&mut expected, &town.area.area, &town.area.tiles);
+        assert_eq!(area_bytes(&world, handle), expected.bytes);
+        assert!(area_bytes(&crate::World::new(), handle).is_empty());
+    }
 
     #[test]
     fn serials_keep_first_manager_slot_and_input_order() {

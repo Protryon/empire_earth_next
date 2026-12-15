@@ -21,16 +21,23 @@ pub struct AreaIds {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(super) enum Reservation {
-    Town(i32),
+    Town(u64),
     Herd { animal: i32, id: u16 },
 }
 
-pub(super) fn reserve(world: &mut crate::World, kind: AreaKind, unit: u64) -> Option<Reservation> {
+pub(super) fn reserve(world: &mut crate::World, kind: AreaKind, player: u64, unit: u64) -> Option<Reservation> {
     match kind {
         Town => {
-            let ids = &mut world.area_ids;
-            ids.town = ids.town.wrapping_add(1);
-            Some(Reservation::Town(ids.town))
+            use crate::astar::objects::PlayerArea;
+            use crate::cp::town::EeTownFields;
+            world.area_ids.town = world.area_ids.town.wrapping_add(1);
+            let id = world.area_ids.town;
+            let handle = EeTownFields::allocate(world, player);
+            // A fresh town has no patrol to release. Its counters and continent are already zero.
+            let town = &mut world.towns_mut().get_mut(handle).expect("new town").town;
+            town.mTownID = id;
+            town.mReach = 0x100;
+            Some(Reservation::Town(handle))
         }
         Herd => {
             let u = world.units().get_by_handle(unit)?;

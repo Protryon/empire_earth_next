@@ -148,11 +148,11 @@ use super::player_areas::{
 use super::player_lists::{player_op, ListOp, PlayerList};
 use crate::cp::{herd_game, town_game};
 
-struct ReserveArea(AreaKind, u64);
+struct ReserveArea(AreaKind, u64, u64);
 impl PlayerMutation for ReserveArea {
     type Output = Option<super::player_areas::Reservation>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        super::player_areas::reserve(world, self.0, self.1)
+        super::player_areas::reserve(world, self.0, self.1, self.2)
     }
 }
 
@@ -274,13 +274,13 @@ impl Areas for EeUnitsPlayerRefs {
     }
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
         use super::player_areas::Reservation;
-        // Validate the animal class and reserve the ID together, releasing
-        // the world before invoking either reentrant constructor.
-        let reservation = ReserveArea(kind, unit).apply();
+        // Construct empty towns in the reservation. Herd creation can reenter
+        // the simulation and must wait until the borrow has ended.
         let player = self.player as u64;
+        let reservation = ReserveArea(kind, player, unit).apply();
         match reservation {
             Some(Reservation::Herd { animal, id }) => herd_game::new_herd(player, animal, id),
-            Some(Reservation::Town(id)) => town_game::new_town(player, id),
+            Some(Reservation::Town(handle)) => handle,
             None => 0,
         }
     }
