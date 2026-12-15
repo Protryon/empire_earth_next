@@ -299,6 +299,10 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
 
 fn destroy(goal: u64, host: &mut dyn GatherHost) {
     let g = forget(goal);
+    release(g, host);
+}
+
+pub(super) fn release(g: Gather, host: &mut dyn GatherHost) {
     if let Held::Object(r) = g.resource {
         host.dereference(r, false);
     }

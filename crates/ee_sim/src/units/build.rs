@@ -132,11 +132,14 @@ pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
 }
 
 fn put(goal: u64, state: Build) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Build(state)));
+    let _ = replace(goal, Some(state));
 }
 
-fn forget(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+fn replace(goal: u64, state: Option<Build>) -> Option<Build> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Build))) {
+        Some(GoalKind::Build(previous)) => Some(previous),
+        _ => None,
+    }
 }
 
 /// Initial facts for one build tick. Re-read changes after work callbacks.
@@ -294,8 +297,12 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
-    forget(goal);
+    if let Some(state) = replace(goal, None) {
+        release(state, host);
+    }
+}
+
+pub(super) fn release(b: Build, host: &mut dyn BuildHost) {
     if let Held::Object(t) = b.target {
         if b.worker_counted && host.build_unit(t).builders > 0 {
             host.builders_add(t, -1);
