@@ -383,8 +383,8 @@ impl UnitMedia {
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
-pub(super) fn post_424() {
-    if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
+    if let Some(ui) = owner.ui.current() {
         ui.icon_bar_once();
     }
 }
@@ -955,8 +955,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn lower_statistics(&mut self, unit: u64, series: i32) {
         crate::units::player_stats::series(crate::units::rec::unit_player_handle(unit), series).lower(1);
     }
-    fn post_production_update(&mut self, _unit: u64) {
-        post_424();
+    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
+        if let Some(owner) = super::player_units::UnitQuery::Unit(unit).selected_panel_for(passenger) {
+            post_424(&owner);
+        }
     }
     fn post_unload_technology(&mut self, unit: u64) {
         UnitMedia::UnloadTechnology.post(unit);
