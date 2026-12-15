@@ -85,17 +85,30 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
 /// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
 /// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
 #[derive(Clone, Copy)]
-struct StateRef(UnitsStateId);
+struct StateRef {
+    key: UnitsStateId,
+    owner: &'static dyn crate::world::game_hooks::GameWorld,
+}
 
 impl StateRef {
-    fn of(me: CpHandle) -> Self {
-        Self(BindingEntry { player: me, used: false, events: None }.apply().0)
+    fn enter(l: LuaCtx<'_>, entry: BindingEntry<'_>) -> (Self, usize) {
+        let owner = crate::ai::lua_host::binding_owner(l);
+        let mut entry = Some(entry);
+        let mut result = None;
+        owner.write(std::panic::Location::caller(), &mut |world| {
+            result = Some(entry.take().expect("one binding entry").begin_in(world));
+        });
+        let (key, n) = result.expect("live script owner");
+        (Self { key, owner }, n)
     }
 
-    /// When a binding charges on entry, create the state and mark it used
-    /// together. A Lua budget error can longjmp, so release World first.
+    fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
+        Self::enter(l, BindingEntry { player: me, used: false, events: None }).0
+    }
+
+    /// A Lua budget error can longjmp, so release World before charging.
     fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
-        let state = Self(BindingEntry { player: me, used: true, events: None }.apply().0);
+        let state = Self::enter(l, BindingEntry { player: me, used: true, events: None }).0;
         l.charge(amount);
         state
     }
@@ -107,15 +120,30 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.0.read(f).expect("live UnitsState")
+        let mut read = Some(f);
+        let mut out = None;
+        self.owner.read(std::panic::Location::caller(), &mut |world| {
+            let state = self.key.select_in(world).expect("live UnitsState");
+            out = Some(read.take().expect("one state read")(world, state));
+        });
+        out.expect("live script owner")
+    }
+
+    fn change<C: Change>(&self, change: C) -> C::Output {
+        let mut edit = Some(change);
+        let mut out = None;
+        self.owner.write(std::panic::Location::caller(), &mut |world| {
+            out = Some(edit.take().expect("one state change").apply_in(world));
+        });
+        out.expect("live script owner")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        ScanState(self.0, f).apply()
+        self.change(ScanState(self.key, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        EditState(self.0, f).apply()
+        self.change(EditState(self.key, f))
     }
 
     /// Runs `f` with temporary ownership of the `UnitsState` outside any `World` borrow.
@@ -577,7 +605,7 @@ impl StateRef {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        UpdateHeld { key: self.0, count, take, select }.apply()
+        self.change(UpdateHeld { key: self.key, count, take, select })
     }
 }
 
@@ -823,7 +851,7 @@ fn passes(
 
 macro_rules! game {
     ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        let $s = StateRef::of($input.player);
+        let $s = StateRef::of($l, $input.player);
         let Some($g) = $input.game() else {
             $l.push_nil();
             return 1;
@@ -1307,8 +1335,7 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let mut events = [UnitsEvent::default(); MAX_EVENTS];
-    let (key, n) = BindingEntry { player: me_ptr, used: true, events: Some(&mut events) }.apply();
-    let s = StateRef(key);
+    let (s, n) = StateRef::enter(l, BindingEntry { player: me_ptr, used: true, events: Some(&mut events) });
     l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
     for (k, e) in events[..n].iter().enumerate() {
@@ -1472,7 +1499,7 @@ fn lua_danger(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
 fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::of(me_of(l));
+    let s = StateRef::of(l, me_of(l));
     let layer = layer_arg(l, 5);
     let empty = s.with(|st| st.danger_w <= 0 || layer.is_none_or(|y| st.layer(y).is_empty()));
     for i in 1..=4 {
@@ -1558,7 +1585,7 @@ fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) 
 /// `ai.route(x1, y1, x2, y2, {avoid, avoid_lost, sea})` -> waypoints and the cost; nil: no way
 fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let Some(g) = input.game() else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 5000);
@@ -1596,7 +1623,7 @@ fn lua_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.path_len(x1, y1, x2, y2, {sea})` -> the way's length in tiles over the cells (no danger), nil: none
 fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let Some(g) = input.game() else { return 0 };
     let Some(a) = route_args(l, 5, &g, s) else { return 0 };
     charge(l, s, 2000);
@@ -1865,7 +1892,7 @@ fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 macro_rules! command {
     ($l:ident, $input:ident, $g:ident, $s:ident, $inside:expr, $test:expr, $verb:expr) => {
-        let $s = StateRef::of($input.player);
+        let $s = StateRef::of($l, $input.player);
         let Some($g) = $input.game() else {
             return result($l, BAD_ARGUMENT, 0, 0);
         };
@@ -2710,7 +2737,7 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// can be placed, ring by ring; nil: none
 fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let Some(g) = input.game() else { return 0 };
     let unit_type = class_arg(l, s, 1);
     let Some(size) = s.read(|world, _| class_at(world, unit_type).map(|c| tile_size(&c))) else { return 0 };
@@ -2768,7 +2795,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
 fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    let s = StateRef::of(me_ptr);
+    let s = StateRef::of(l, me_ptr);
     let Some(g) = input.game() else { return 0 };
     let Some(map) = g.world.map() else { return 0 };
     if !is_int(l, 1) || !is_int(l, 2) {
@@ -2971,7 +2998,7 @@ unsafe extern "C-unwind" fn traced<E: CommandExecutor + Copy + Default, const K:
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
 pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_>, player: *mut c_void) {
-    StateRef::of(CpHandle::from_ptr(player));
+    StateRef::of(l, CpHandle::from_ptr(player));
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
     if trace {
