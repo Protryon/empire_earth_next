@@ -1714,10 +1714,6 @@ shims! {
     fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
     fn up_node(technology: i64) -> usize = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
-    fn uh_class_exists(index: i32) -> bool = uit_direct::uh_class_exists;
-    fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
-    fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
-    fn uh_class_name(index: i32, name: EeScreensShimOut) = ui15a_direct::uh_class_name;
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
     fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
@@ -1725,9 +1721,6 @@ shims! {
     fn uh_point_y() -> f32 = obj_direct::uh_point_y;
     fn uh_point_reset() = obj_direct::uh_point_reset;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
-    fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
-    fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
-    fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
     fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_local_player() -> i32 = ui14a_direct::uh_local_player;

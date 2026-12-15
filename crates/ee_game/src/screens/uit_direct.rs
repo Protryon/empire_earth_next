@@ -469,21 +469,6 @@ fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) ->
     records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
 }
 
-pub(crate) fn uh_class_exists(index: i32) -> bool {
-    with_class_at(index as i64, false, |_| true)
-}
-pub(crate) fn uh_class_enabled(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsEnabled)
-}
-pub(crate) fn uh_class_placeable(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsPlayerPlaceable)
-}
-pub(crate) fn uh_class_category(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.category() as i32)
-}
-pub(crate) fn uh_class_type(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.unit_type() as i32)
-}
 /// The unit's class turns (`mAngularAcceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: usize) -> bool {
     with_unit_class(unit, false, |c| c.unit_class().fields.mAngularAcceleration > 0.0)

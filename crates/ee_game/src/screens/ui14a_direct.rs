@@ -252,10 +252,6 @@ pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) {
 pub(crate) fn uh_send_load(unit_type: i32) {
     send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
 }
-/// `EEUnitClassCount()`.
-pub(crate) fn uh_class_count() -> i32 {
-    crate::tech_tree::objects::class_count() as i32
-}
 /// `gWorld.GetCurrentPlayer()->mPlayerID`.
 pub(crate) fn uh_local_player() -> i32 {
     super::hud_views::local_player_id()
@@ -556,8 +552,9 @@ use crate::screens::unit_hack::UnitHack;
 use crate::screens::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
 
 pub(crate) fn mf_new_unit_hack(rec: &FormCallHead) {
-    let mut lists = UnitLists::default();
-    let units = UnitHack::new(&mut FormHost { c: &mut Ffi, lists: &mut lists });
+    let Some(owner) = rec.owner else { return };
+    let units = owner.inspect(std::panic::Location::caller(), |world| UnitHack::new(world.unit_classes()));
+    let lists = UnitLists::default();
     with_objects(form(rec) as usize, |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
 }
 
