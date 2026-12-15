@@ -709,23 +709,8 @@ impl PmHost for Game {
     fn home_base(&mut self, obj: u64) -> u64 {
         with_world_unit(obj, |w, u| w.units().handle_of_opt(u.complex.mHomeBase)).unwrap_or(0)
     }
-    fn gate_links(&mut self, obj: u64, carrier: &mut u64, last: &mut u64) -> bool {
-        // a gate's first part (no previous part, a next one): its last linked carrier and last linked part
-        let Some((previous, tail)) = with_world_unit(obj, |w, u| {
-            if w.units().handle_of_opt(u.complex.mPreviousPart) != 0
-                || w.units().handle_of_opt(u.complex.mNextPart) == 0
-            {
-                return None;
-            }
-            let last = crate::units::host_fwd::linked_tail_in(w, u);
-            Some((w.units().handle_of_opt(last.complex.mPreviousPart), last.as_handle()))
-        })
-        .flatten() else {
-            return false;
-        };
-        *carrier = previous;
-        *last = tail;
-        true
+    fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
+        crate::units::step::UnitStep::live(obj, |step| step.collapse(transform, gate))
     }
     fn projectile_step0(&mut self, obj: u64) {
         pm_flight::projectile_step0(self, obj)
