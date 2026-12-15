@@ -992,3 +992,41 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
     let f = &w.units().get(id).unwrap().rts;
     assert_eq!((f.mTileX, f.mTileY, f.mTile), (-10000, -10000, None));
 }
+
+#[test]
+fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
+    use super::super::player::PlayerQuery;
+    use crate::units::player_objects::UnitPtrHandle;
+    let mut w = crate::World::new();
+    let mut class = crate::world::unit_class::UnitClass::new();
+    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mUnitType = TYPE_TELEPORTER;
+    let id = crate::ids::ClassId::new(5);
+    w.unit_classes_mut().insert(id, class);
+    let store = w.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let data = store.new_data();
+    let fields = &mut store.data_mut(data).unwrap().fields;
+    fields.mID = 0;
+    fields.mUnitClass = 5;
+    store.fields_mut(epoch).mData = Some(data);
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
+    let (unit, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let u = w.units_mut().get_mut(unit).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(unit);
+    u.unit.mUnitClass = Some(id);
+    u.unit.mHitPoints = 1;
+    u.complex.mCurrentResearch = 0;
+    u.complex.mBuildQueue.push(Default::default());
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    p.objects.mTechnologies = Some(tree);
+    let player = w.register_unplaced_player(p);
+    assert_eq!(CountHeroes.read(&w, player), HeroCounts { living: 1, in_production: 2, teleporters: 1 });
+    w.player_by_handle_mut(player).unwrap().objects.mTechnologies = None;
+    assert_eq!(CountHeroes.read(&w, player).in_production, 0);
+    w.units_mut().get_mut(unit).unwrap().unit.mHitPoints = 0;
+    assert_eq!(CountHeroes.read(&w, player), HeroCounts::default());
+}
