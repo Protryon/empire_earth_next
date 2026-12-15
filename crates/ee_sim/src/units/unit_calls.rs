@@ -11,7 +11,7 @@ use crate::units::rec;
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
 fn unit_is_passable_by(unit: u64, other: u64) -> bool {
-    crate::units::uu_host::read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let Some(u) = rec::unit_view(t, unit) else { return false };
         let Some(c) = u.class() else { return false };
         let class = &c.unit_class().fields;

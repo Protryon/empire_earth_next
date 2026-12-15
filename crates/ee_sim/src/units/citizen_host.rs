@@ -17,7 +17,7 @@ struct Game;
 
 impl CzHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
-        crate::units::goal_obj::with_world_read(|t| {
+        crate::world::RecordRead::scope(|t| {
             crate::units::rec::unit_view(t, u).map_or_else(EeUnitsCzUnit::default, |v| cz_unit_fields(&v))
         })
     }

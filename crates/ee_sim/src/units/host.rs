@@ -387,14 +387,9 @@ pub mod game {
     /// the world views (the units' round 1: the host's plain reads moved here).
     use crate::units::patrol_group as pg;
 
-    /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
-    fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-        crate::units::host_fwd::with_world_read(f)
-    }
-
     /// Runs `f` on a live `PlayerView`.
     fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-        read_world_view(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
+        crate::world::RecordRead::scope(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
     }
 
     /// Wraps a handle integer as a [`HostRef`].
@@ -436,7 +431,7 @@ pub mod game {
         if id == u32::MAX {
             return None;
         }
-        read_world_view(|t| {
+        crate::world::RecordRead::scope(|t| {
             let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
             Some(f(&u))
         })

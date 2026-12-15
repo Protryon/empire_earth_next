@@ -108,7 +108,7 @@ const CLASS_EFFECT_SHELL_HOLE: usize = 26;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    crate::units::rec::with_read(|t| match crate::units::rec::unit_view(t, obj) {
+    crate::world::RecordRead::scope(|t| match crate::units::rec::unit_view(t, obj) {
         Some(u) => f(&u),
         None => R::default(),
     })

@@ -7,13 +7,13 @@ use crate::cp::fields::EeCpFields;
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store;
-use crate::world::view::{PlayerView, Record, WorldRead};
+use crate::world::view::{PlayerView, Record, RecordRead};
 
 /// A player's tech tree: its id in the world's tech store.
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
     id: TechTreeId,
-    _t: PhantomData<&'t WorldRead>,
+    _t: PhantomData<&'t RecordRead>,
 }
 
 /// A node of a tech tree (an `EETechTreeNode*`; an epoch is one too): its id in the world's tech store, read
@@ -21,7 +21,7 @@ pub struct TechTreeView<'t> {
 #[derive(Clone, Copy)]
 pub struct NodeView<'t> {
     id: TechNodeId,
-    _t: PhantomData<&'t WorldRead>,
+    _t: PhantomData<&'t RecordRead>,
 }
 
 impl<'t> PlayerView<'t> {
@@ -39,12 +39,12 @@ impl<'t> PlayerView<'t> {
 
 impl<'t> TechTreeView<'t> {
     /// The view of the tree `id`.
-    pub fn of_id(token: &'t WorldRead, id: TechTreeId) -> Self {
+    pub fn of_id(token: &'t RecordRead, id: TechTreeId) -> Self {
         let _ = token;
         TechTreeView { id, _t: PhantomData }
     }
     /// The view of the tree `handle` ([`TechTreeId::to_raw`]; None for 0).
-    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
+    pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
         TechTreeId::from_raw(handle).map(|id| Self::of_id(token, id))
     }
     /// The tree's id in the world's tech store.
@@ -92,12 +92,12 @@ impl<'t> TechTreeView<'t> {
 
 impl<'t> NodeView<'t> {
     /// The view of the node `id`.
-    pub fn of_id(token: &'t WorldRead, id: TechNodeId) -> Self {
+    pub fn of_id(token: &'t RecordRead, id: TechNodeId) -> Self {
         let _ = token;
         NodeView { id, _t: PhantomData }
     }
     /// The view of the node a host call names by its handle ([`TechNodeId::to_raw`]; None for 0).
-    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
+    pub fn of(token: &'t RecordRead, handle: u64) -> Option<Self> {
         TechNodeId::from_raw(handle).map(|id| Self::of_id(token, id))
     }
     /// The node's id in the world's tech store.

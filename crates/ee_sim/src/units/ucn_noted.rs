@@ -6,18 +6,14 @@
 use crate::combat::cg_query::CaptureScope;
 use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
-use crate::world::WorldRead;
+use crate::world::RecordRead;
 
 /// The views a note reads.
 struct W;
 
-fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::units::uu_host::read(f)
-}
-
 impl NoteWorld for W {
     fn unit_id(&mut self, unit: u64) -> u32 {
-        read(|t| unit_view(t, unit).map_or(0, |u| u.id()))
+        RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.id()))
     }
     fn class_type(&mut self, class: u64) -> u32 {
         crate::units::uu_host::class_read(class, |c| c.unit_type() as u32)
@@ -32,14 +28,14 @@ impl NoteWorld for W {
         .unwrap_or_default()
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
-        read(|t| unit_view(t, unit).map_or([0.0; 3], |u| u.location()))
+        RecordRead::scope(|t| unit_view(t, unit).map_or([0.0; 3], |u| u.location()))
     }
     fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
-        let goal = read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
+        let goal = RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
         if goal == 0 {
             return None;
         }
-        let kind = read(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(0, |g| g.0));
+        let kind = RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(0, |g| g.0));
         // EEGoalHasLocation: a location goal or a heal goal
         let point = (kind == crate::units::location::GOAL_LOCATION || kind == crate::combat::goal_heal::GOAL_HEAL_UNIT)
             .then(|| {
@@ -49,10 +45,12 @@ impl NoteWorld for W {
         Some((kind, point))
     }
     fn home_base(&mut self, unit: u64) -> u64 {
-        read(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
+        RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
     }
     fn resource(&mut self, unit: u64) -> (i32, u32) {
-        read(|t| unit_view(t, unit).map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32)))
+        RecordRead::scope(|t| {
+            unit_view(t, unit).map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
+        })
     }
 }
 
@@ -230,7 +228,7 @@ pub fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
     crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(class, unit);
     // SAFETY: the live complex unit
-    let scale = read(|t| unit_view(t, unit).map_or(0.0, |u| u.model_scale()));
+    let scale = RecordRead::scope(|t| unit_view(t, unit).map_or(0.0, |u| u.model_scale()));
     n.s(&mut W, unit).f(scale);
     done(n);
 }
@@ -524,7 +522,7 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
         // GetLastLinkedCarrier: the last linked part's previous part
         0 => {
             let last = r::game::last_linked(gate);
-            read(|t| unit_view(t, last).map_or(0, |u| u.previous_part_handle()))
+            RecordRead::scope(|t| unit_view(t, last).map_or(0, |u| u.previous_part_handle()))
         }
         _ => 0,
     };
@@ -548,7 +546,7 @@ pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
 /// from before it (0: none).
 pub fn ee_units_ucn_attacked(class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    let attacker = read(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
+    let attacker = RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.last_attacker_handle()));
     let before = if attacker != 0 { W.unit_id(attacker) } else { 0 };
     crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::attacked(h, unit));
     crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_ATTACKED, unit, 0, before);

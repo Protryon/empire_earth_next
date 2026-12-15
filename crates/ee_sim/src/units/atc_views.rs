@@ -11,7 +11,7 @@ fn read<R>(unit: Unit, query: impl FnOnce(&crate::world::UnitView<'_>) -> Option
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    rec::with_read(|t| {
+    crate::world::RecordRead::scope(|t| {
         let u = rec::unit_view(t, unit as u64)?;
         if !u.is_complex() {
             return None;
