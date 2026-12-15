@@ -394,8 +394,8 @@ impl UcHost for Mock {
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }
-    fn unit_sound(&self, _: u64) -> Option<crate::ids::SoundInstanceHandle> {
-        None
+    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+        Default::default()
     }
     fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
         [0; 2]
