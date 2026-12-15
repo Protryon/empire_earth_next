@@ -259,10 +259,9 @@ pub struct EeHerdUnit {
     pub last_attacker: u64,
     /// `mStats->mModel` (its `EEMedia`)
     pub model: u64,
-    /// the class's `mAttack`, `mAmmoType`, `mFamily`, `mAnimalID`
+    /// the class's `mAttack`, `mAmmoType`, `mAnimalID`
     pub attack: i32,
     pub ammo_type: i32,
-    pub family: u32,
     pub animal_id: i32,
     pub disabled: bool,
     /// `mStats->mIsInitialized`
@@ -271,8 +270,6 @@ pub struct EeHerdUnit {
     pub has_goal: bool,
     pub regrowing: bool,
     pub b34f: bool,
-    /// the class's `CanBeAttacked()`
-    pub can_be_attacked: bool,
 }
 
 /// Queries shared by towns and herds when sampling their area.
@@ -376,7 +373,7 @@ pub trait HerdHost: AreaHost {
     fn animal(&mut self, index: i32) -> u64;
     fn animal_media(&mut self, animal: u64) -> u64;
     fn flee(&mut self, u: u64);
-    fn damage_factor(&mut self, source: i32, target: i32) -> f32;
+    fn can_damage(&mut self, unit: u64, ammo: i32) -> bool;
     fn clear_attacker(&mut self, u: u64);
     fn release_holder(&mut self, u: u64);
     fn held(&mut self, u: u64, index: usize) -> u64;
@@ -612,13 +609,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
         let predator = self.h.animal_fields(herd_animal).mIsPredator;
         if predator && !(self.h.draw() < 0.75) {
-            if attacker != 0 && u.attack > 0 {
-                let target = u.ammo_type;
-                let a = self.h.unit(attacker);
-                let source = a.family;
-                if a.can_be_attacked && self.h.damage_factor(source as i32, target) > 0.0 {
-                    self.attack(attacker, &[unit]);
-                }
+            if attacker != 0 && u.attack > 0 && self.h.can_damage(attacker, u.ammo_type) {
+                self.attack(attacker, &[unit]);
             }
         } else {
             self.h.flee(unit);
@@ -987,9 +979,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if attacker == 0 || u.attack <= 0 {
             return;
         }
-        let target = u.ammo_type;
-        let a = self.h.unit(attacker);
-        if !a.can_be_attacked || !(self.h.damage_factor(a.family as i32, target) > 0.0) {
+        if !self.h.can_damage(attacker, u.ammo_type) {
             return;
         }
         let units = if all { self.units() } else { vec![unit] };

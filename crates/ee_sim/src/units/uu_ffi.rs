@@ -1117,11 +1117,11 @@ pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
 /// never targetable.
 pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
     let input = crate::units::uu_host::class_read(class, |c| {
-        use crate::units::uh_body::targetable_fields;
         Some(if attacker == 0 {
-            targetable_fields(c, false, None)
+            crate::units::uh_body::target_class(c)
         } else {
-            crate::world::RecordRead::scope(|t| targetable_fields(c, true, crate::units::rec::unit_view(t, attacker)))
+            crate::units::unit_queries::UnitQueries { unit: attacker, class }
+                .inspect_target(|target| crate::units::uh_body::targetable_input(target.world, attacker, c))
         })
     });
     let Some(input) = input else { return 0 };

@@ -381,38 +381,33 @@ pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, ch
     have == 1 || have == resource(carrier)
 }
 
-pub(super) fn targetable_fields(
-    class: crate::world::ClassView<'_>,
-    has_attacker: bool,
-    attacker: Option<crate::world::UnitView<'_>>,
-) -> crate::combat::leaves::EeCombatTargetableIn {
-    use crate::combat::leaves;
-    let mut input = leaves::EeCombatTargetableIn {
-        attacker: i32::from(has_attacker),
+pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
+    crate::combat::leaves::EeCombatTargetableIn {
         category: class.category() as i32,
         unit_type: class.unit_type() as u32,
-        family: class.family() as u32,
         can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
         ..Default::default()
-    };
-    if let Some(unit) = attacker {
-        let ac = unit.class().expect("an attacker has a class");
-        input.ammo_type = ac.unit_class().fields.mAmmoType;
-        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
-        input.computer = i32::from(unit.player().is_some_and(|p| p.has_computer_player()));
     }
-    input
 }
 
-/// Resolve both classes under this borrow. Evaluate anti-air attacks only
-/// after releasing the world, since damage lookup needs its own read.
 pub(crate) fn targetable_input(
     world: &crate::World,
     attacker: u64,
     class: crate::world::ClassView<'_>,
 ) -> crate::combat::leaves::EeCombatTargetableIn {
-    let view = crate::world::UnitView::from_world_handle(world, attacker);
-    targetable_fields(class, attacker != 0, view)
+    use crate::combat::leaves;
+    let mut input = target_class(class);
+    input.attacker = i32::from(attacker != 0);
+    if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
+        let ac = unit.class_in(world).expect("an attacker has a class");
+        input.ammo_type = ac.unit_class().fields.mAmmoType;
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
+        if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
+            input.anti_air_damage = world.unit_classes().damage_factor(class.family() as i32, input.ammo_type);
+        }
+    }
+    input
 }
 
 /// The ghost belongs to the live registry entry. The target class follows

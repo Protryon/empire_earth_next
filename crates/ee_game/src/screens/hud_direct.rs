@@ -72,6 +72,7 @@ pub struct EeScreensFormCallObjects {
 /// All commands within this form action share the enclosing access scope.
 /// Re-resolve IDs after callbacks since they can replace the underlying records.
 pub(crate) struct FormCallHead<'a> {
+    pub(super) owner: Option<&'static crate::sim_world::WorldCell>,
     pub(super) session: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CallText,
@@ -80,7 +81,7 @@ pub(crate) struct FormCallHead<'a> {
 
 impl<'a> FormCallHead<'a> {
     pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
-        Self { session: None, o: Default::default(), text: Default::default(), scope }
+        Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
     /// The first operation on a live form retains its placement session across
     /// reentry. Stale forms cannot start a new placement in another session.
@@ -88,7 +89,8 @@ impl<'a> FormCallHead<'a> {
         &mut self,
         read: impl FnOnce(&mut super::main_form_fields::EeScreensMainFormFields) -> R,
     ) -> Option<R> {
-        super::main_form_fields::with_registered_fields(self.o.mForm as usize, |fields, session| {
+        super::main_form_fields::with_registered_fields(self.o.mForm as usize, |fields, owner, session| {
+            self.owner.get_or_insert(owner);
             self.session.get_or_insert_with(|| session.clone());
             read(fields)
         })

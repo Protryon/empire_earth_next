@@ -196,8 +196,7 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
     if kind < 0 {
         return true;
     }
-    let family = h.family(a.target);
-    h.can_be_attacked(a.target) && crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind) > 0.0
+    h.can_damage(a.target, kind)
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.

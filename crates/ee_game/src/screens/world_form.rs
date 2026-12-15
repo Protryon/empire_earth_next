@@ -82,10 +82,11 @@ pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
 
 pub(super) fn register_hud(
     spec: FormSpec,
+    owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut c_void {
     assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
-    let mut hud = Box::new(super::main_form_fields::RustMainGameForm::new(session));
+    let mut hud = Box::new(super::main_form_fields::RustMainGameForm::new(owner, session));
     let form = core::ptr::from_mut(&mut *hud).cast::<c_void>();
     super::main_form_fields::register_objects(form as usize);
     register_address(form as usize, spec, Some(hud), None);

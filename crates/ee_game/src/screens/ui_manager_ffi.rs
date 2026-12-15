@@ -30,9 +30,10 @@ impl ui_manager::EditorHost for ManagerCall {
 
 /// Publish the record before constructor callbacks can look it up.
 pub(super) fn new_manager(
+    owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut EeScreensUiManagerFields {
-    let rec = ui_objects::new_manager(session);
+    let rec = ui_objects::new_manager(owner, session);
     ui_manager::construct(&mut ManagerCall::new(rec as usize));
     rec
 }

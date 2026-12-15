@@ -49,11 +49,6 @@ pub(crate) fn notice_foreign(player: u64, unit: u64) {
     }
 }
 
-/// `EEDamageFactor(row, column)`
-pub(super) fn damage_factor(row: i32, column: i32) -> f32 {
-    crate::combat::damage_table::ee_combat_damage_factor(row, column)
-}
-
 /// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
 pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
     crate::units::goal_calls::attack(arg, attacker, target, false) as usize
