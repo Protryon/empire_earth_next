@@ -336,9 +336,9 @@ mod tests {
         let cell = std::cell::RefCell::new(&mut world);
         let lists = Lists::InWorld(&cell);
         lists.set_list(StepList::Activate, &[9, 4, u32::MAX, 0, 4]);
-        assert_eq!(lists.handles(StepList::Activate), [0, 42, 0, 0, 42]);
+        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 42, 0, 0, 42]);
         cell.borrow_mut().unit_ids.clearing = true;
-        assert_eq!(lists.handles(StepList::Activate), [0, 41, 0, 0, 41]);
+        assert_eq!(crate::app::active_ffi::active_handles_in(&cell.borrow(), StepList::Activate), [0, 41, 0, 0, 41]);
     }
 
     #[test]

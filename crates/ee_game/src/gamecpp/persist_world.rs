@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use ee_base::fs::CppFile;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active::StepList;
-use ee_sim::app::active_ffi::{active_set_list, ee_app_active_set};
+use ee_sim::app::active_ffi;
 use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
@@ -62,7 +62,7 @@ pub(super) struct SaveWorld {
 /// The host's context: the file and its version (null at the first tick's restore).
 #[derive(Default)]
 struct PwCtx<'a> {
-    owner: Option<&'a crate::sim_world::WorldCell>,
+    owner: Option<&'static crate::sim_world::WorldCell>,
     fixups: Option<&'a LoadQueue>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: P,
@@ -86,7 +86,7 @@ impl<'a> PwCtx<'a> {
         Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
     }
 
-    fn owner(&self) -> &crate::sim_world::WorldCell {
+    fn owner(&self) -> &'static crate::sim_world::WorldCell {
         self.owner.expect("a live world block needs its source or destination")
     }
 
@@ -504,7 +504,11 @@ impl WorldHost for PwCtx<'_> {
     }
     fn after_load(&mut self, pending: Pending) {
         // Only the owned record survives until the first tick. The file has closed.
-        self.fixups().after_load(LoadPhase::Restore, Box::new(move || restore(&mut PwCtx::default(), &pending)));
+        let owner = self.owner();
+        self.fixups().after_load(
+            LoadPhase::Restore,
+            Box::new(move || restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending)),
+        );
     }
     fn debug(&mut self, text: &str) {
         ee_base::error::debug_out(text.as_bytes());
@@ -557,11 +561,16 @@ impl WorldHost for PwCtx<'_> {
         }
     }
     fn step_list(&self, list: StepList) -> Vec<u64> {
-        ee_sim::app::active::Lists::world().handles(list)
+        self.owner().inspect(std::panic::Location::caller(), |world| active_ffi::active_handles_in(world, list))
     }
     fn set_step_list(&mut self, list: StepList, units: &[u64]) {
-        let ids: Vec<_> = units.iter().map(|&u| super::unit_id(u as P) as u32).collect();
-        active_set_list(list, &ids);
+        self.owner().update(std::panic::Location::caller(), |world| {
+            let ids: Vec<_> = units
+                .iter()
+                .map(|&u| if u == 0 { 0 } else { world.units().get_by_handle(u).expect("saved step unit").rts.mUnitID })
+                .collect();
+            active_ffi::active_set_list_in(world, list, &ids);
+        });
     }
     // The stepped list holds a second reference. Pending changes hold just one.
     fn drop_step(&mut self, list: StepList, unit: u64) {
@@ -569,7 +578,8 @@ impl WorldHost for PwCtx<'_> {
         super::unit_dereference(cx);
         if list == StepList::Update {
             super::unit_dereference(cx);
-            ee_app_active_set(unit_id(cx), false);
+            let id = unit_id(cx);
+            self.owner().update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, false));
         }
     }
     fn add_step(&mut self, list: StepList, unit: u64) {
@@ -577,7 +587,8 @@ impl WorldHost for PwCtx<'_> {
         super::unit_reference(cx);
         if list == StepList::Update {
             super::unit_reference(cx);
-            ee_app_active_set(unit_id(cx), true);
+            let id = unit_id(cx);
+            self.owner().update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, true));
         }
     }
     fn timers(&self) -> SavedTimers {
