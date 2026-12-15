@@ -227,17 +227,23 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     let attacker = class_arg(l, s, 1);
     let target = class_arg(l, s, 2);
-    let pair = input.game().and_then(|_| {
-        s.read(|world, _| {
-            let a = class_at(world, attacker)?;
-            let b = class_at(world, target)?;
-            let ammo = a.unit_class().fields.mAmmoType;
-            let family = b.family() as i32;
-            (ammo >= 0 && family >= 0 && !b.unit_class().fields.mIsFlare).then_some((family, ammo))
+    let hurts = input
+        .game()
+        .and_then(|_| {
+            s.read(|world, _| {
+                let a = class_at(world, attacker)?;
+                let b = class_at(world, target)?;
+                let ammo = a.unit_class().fields.mAmmoType;
+                let family = b.family() as i32;
+                Some(
+                    ammo >= 0
+                        && family >= 0
+                        && !b.unit_class().fields.mIsFlare
+                        && world.unit_classes().damage_factor(family, ammo) != 0.,
+                )
+            })
         })
-    });
-    let hurts =
-        pair.is_some_and(|(family, ammo)| crate::combat::damage_table::ee_combat_damage_factor(family, ammo) != 0.0);
+        .unwrap_or(false);
     l.push_boolean(hurts);
     1
 }
