@@ -114,7 +114,7 @@ impl Mock {
 }
 
 impl ConstructionHost for Mock {
-    fn restore_wall(&mut self, _unit: u64, _new: u64, _class: u64) {
+    fn finish_conversion(&mut self, _unit: u64, _new: u64, _class: u64) {
         panic!("unexpected wall restore")
     }
 
@@ -366,7 +366,6 @@ impl UbHost for Mock {
         self.spawned.get(&request.class).copied().unwrap_or_default()
     }
     fn swap_queues(&mut self, _old: u64, _new: u64) {}
-    fn clear_build_queue(&mut self, _unit: u64) {}
     fn reset_production(&mut self, _unit: u64) {}
     fn remove(&mut self, unit: u64, reason: Removal) {
         self.log.push(Event::Remove(unit, reason))
@@ -830,4 +829,21 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
     assert!(h.effects.is_empty());
     damage_effect(&mut h, UNIT, NEW_UNIT, UNIT, 0.49);
     assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectHandle::from_raw(82))]);
+}
+
+#[test]
+fn conversion_clears_only_the_new_queue_even_without_a_source_wall() {
+    use crate::units::step::UnitStep;
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut create = || {
+        let mut u = Box::new(Unit::new(true));
+        u.complex.mBuildQueue.push(Default::default());
+        world.units_mut().insert(u, true).1
+    };
+    let old = create();
+    let new = create();
+    assert_eq!(UnitStep::new(&mut world, new, false).conversion_state(old, 0), None);
+    assert_eq!(world.units().get_by_handle(old).unwrap().complex.mBuildQueue.len(), 1);
+    assert!(world.units().get_by_handle(new).unwrap().complex.mBuildQueue.is_empty());
 }
