@@ -138,9 +138,6 @@ impl PlayerHost for World {
             0
         }
     }
-    fn generate(&mut self) -> f32 {
-        self.draws.remove(0)
-    }
     fn node(&mut self, tech: i32) -> u64 {
         self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
     }
@@ -646,8 +643,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         fn next_unit(&mut self, previous: u64) -> u64 {
             self.0.next_unit(previous)
         }
-        fn generate(&mut self) -> f32 {
-            self.0.generate()
+        fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
+            (self.0.unit_info(unit).unit_type == producer).then(|| self.0.draws.remove(0))
         }
         fn local(&self) -> bool {
             true
@@ -685,6 +682,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     assert_eq!(r.saved.mFreeUnitInterval, 3);
     assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
+    assert!(h.0.draws.is_empty(), "one draw per matching producer");
 }
 
 #[test]

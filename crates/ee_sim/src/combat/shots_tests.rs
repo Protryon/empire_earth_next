@@ -127,12 +127,11 @@ impl Shot {
         self.state.health = 0;
         self.events.push(ClearHealth);
     }
-    pub(super) fn flammable(&self) -> bool {
-        self.in_set
-    }
-    pub(super) fn random(&mut self) -> f32 {
-        self.events.push(Random);
-        self.draw
+    pub(super) fn ignition_roll(&mut self) -> Option<IgnitionRoll> {
+        self.in_set.then(|| {
+            self.events.push(Random);
+            IgnitionRoll::from_draw(self.draw)
+        })
     }
     pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
         self.events.push(Chance);
