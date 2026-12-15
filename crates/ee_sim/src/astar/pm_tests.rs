@@ -358,7 +358,7 @@ fn loaded_searches_go_first() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    install(test_services());
+    install(test_services().closest_tile);
     let fixups = read_world(|world| world.shared.fixups.clone());
     request::queue_resolve(None);
     fixups.after_load(
@@ -396,7 +396,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
 
 #[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
-    install(test_services());
+    install(test_services().closest_tile);
     let result = std::panic::catch_unwind(|| {
         with_manager(|m, _| {
             m.lcc = 7;
@@ -415,7 +415,7 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
 
 #[test]
 fn cancelling_the_running_search_leaves_the_next_unit_queued() {
-    install(test_services());
+    install(test_services().closest_tile);
     for graph in [false, true] {
         with_manager(|m, _| {
             let mut host = Fake::new(3, 32);
@@ -441,7 +441,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
 
 #[test]
 fn cancellation_during_release_does_not_free_a_machine_twice() {
-    install(test_services());
+    install(test_services().closest_tile);
     with_manager(|m, _| {
         let mut host = Fake::new(3, 32);
         for id in [7, 8] {
@@ -459,12 +459,25 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
 }
 
 fn test_services() -> PathServices {
-    PathServices { closest_tile: |_, _| panic!("unexpected tile lookup") }
+    PathServices { recording: Default::default(), closest_tile: |_, _| panic!("unexpected tile lookup") }
+}
+
+#[test]
+fn bounded_searches_use_the_manager_session_recording() {
+    install(test_services().closest_tile);
+    let recording = read_world(|world| world.shared.recording.clone());
+    let unrelated = crate::World::new();
+    with_path_host(|services| {
+        assert!(std::sync::Arc::ptr_eq(&recording, &services.recording));
+        assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &services.recording));
+    })
+    .unwrap();
 }
 
 #[test]
 fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
     let services = PathServices {
+        recording: Default::default(),
         closest_tile: |map, point| {
             assert_eq!(map, 0x7000);
             let second = read_world(|world| world.reported_missing_path_unit);

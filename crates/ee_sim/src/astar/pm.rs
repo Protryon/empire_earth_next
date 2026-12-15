@@ -1695,9 +1695,12 @@ impl PathManager {
 // ---- the game's manager
 
 /// Only alternate terrain maps need a game callback.
-#[derive(Clone, Copy, Debug)]
+pub type ClosestTile = fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32);
+
+#[derive(Clone, Debug)]
 pub struct PathServices {
-    pub closest_tile: fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
+    pub closest_tile: ClosestTile,
+    pub(super) recording: Arc<crate::app::capture::Recording>,
 }
 
 impl PathHost for PathServices {
@@ -1763,10 +1766,10 @@ pub(crate) struct Installed {
 }
 
 /// Keep the first host registered for this world.
-pub fn install(services: PathServices) {
+pub fn install(closest_tile: ClosestTile) {
     write_world(|world| {
         world.path_manager.get_or_insert_with(|| Installed {
-            services,
+            services: PathServices { closest_tile, recording: world.shared.recording.clone() },
             slot: Arc::new_cyclic(|owner| {
                 Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))
             }),
@@ -1817,9 +1820,8 @@ pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathH
 }
 
 /// Bounded queries only need the host. Leave the manager available to callbacks.
-#[cfg(not(test))]
-pub(crate) fn with_path_host<R>(body: impl FnOnce(&mut dyn PathHost) -> R) -> Option<R> {
-    let mut services = read_world(|world| world.path_manager.as_ref().map(|owner| owner.services))?;
+pub(crate) fn with_path_host<R>(body: impl FnOnce(&mut PathServices) -> R) -> Option<R> {
+    let mut services = read_world(|world| world.path_manager.as_ref().map(|owner| owner.services.clone()))?;
     Some(body(&mut services))
 }
 
