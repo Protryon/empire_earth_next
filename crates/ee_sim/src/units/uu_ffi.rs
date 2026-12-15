@@ -314,9 +314,13 @@ pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: &[Tile], out: &mut [i32]) {
 
 /// `EEGetTileUnitStanding` (11).
 pub fn ee_units_uu_tile_unit_standing(unit: u64, player: u64, unit_type: i32, ignore_owner: u8) -> i32 {
-    let n = Note::begin(11);
-    n.u(unit).pl(player).i(unit_type.into()).i(ignore_owner.into());
-    let r = uu::tile_unit_standing(&mut Game, unit, player, unit_type, ignore_owner != 0);
+    let ((record, overlap), recording) = super::uu_cases::read_records(|reader| {
+        (uu::inspect_unit(reader.0, unit, Some(uu::Overlap::Class(unit_type))), reader.0.shared.recording.clone())
+    });
+    let unit = uu::UuView(record);
+    let n = Note::for_recording(11, Some(&recording));
+    n.i(recorded_id(&unit)).pl(player).i(unit_type.into()).i(ignore_owner.into());
+    let r = uu::standing_of(&mut Game, unit, overlap, player, ignore_owner != 0);
     // (the C++ returned it as a char)
     n.i(i64::from(r as i8));
     r
@@ -352,13 +356,31 @@ pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) ->
 
 /// `EECanStandOn` (8).
 pub fn ee_units_uu_can_stand_on(x: i32, y: i32, unit: u64) -> u8 {
-    u8::from(stand_check([x, y], unit, || uu::can_stand_on(&mut Game, [x, y], unit)))
+    let ((record, tile), recording) = super::uu_cases::read_records(|reader| {
+        (uu::standing_input(reader, [x, y], unit, None), reader.0.shared.recording.clone())
+    });
+    u8::from(stand_check(&recording, [x, y], unit, record, tile))
 }
 
-pub(super) fn stand_check([x, y]: Tile, unit: u64, check: impl FnOnce() -> bool) -> bool {
-    let n = Note::begin(8);
-    n.i(x.into()).i(y.into()).u(unit);
-    let r = check();
+fn recorded_id(record: &uu::UuView) -> i64 {
+    if record.obj() == 0 {
+        -2
+    } else {
+        i64::from(record.id())
+    }
+}
+
+/// Only the actor and tile are sampled up front. Terrain checks may re-enter the game.
+pub(super) fn stand_check(
+    recording: &crate::app::capture::Recording,
+    [x, y]: Tile,
+    unit: u64,
+    record: uu::UuView,
+    tile: u64,
+) -> bool {
+    let n = Note::for_recording(8, Some(recording));
+    n.i(x.into()).i(y.into()).i(recorded_id(&record));
+    let r = uu::stand_on_tile(&mut Game, [x, y], unit, record, tile);
     n.b(r);
     r
 }

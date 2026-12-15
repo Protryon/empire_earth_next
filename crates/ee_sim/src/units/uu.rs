@@ -1448,7 +1448,16 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     ignore_owner: bool,
 ) -> i32 {
     let (record, overlap) = h.inspect_unit(obj, Some(Overlap::Class(unit_type)));
-    let unit = UuView(record);
+    standing_of(h, UuView(record), overlap, player, ignore_owner)
+}
+
+pub(super) fn standing_of<H: UuHost + ?Sized>(
+    h: &mut H,
+    unit: UuView,
+    overlap: bool,
+    player: u64,
+    ignore_owner: bool,
+) -> i32 {
     let owner = unit.0.player;
     let cls = unit.class();
     let t = cls.unit_type();
@@ -1544,15 +1553,22 @@ pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
     obj: u64,
     reservation: Option<(u64, [f32; 3])>,
 ) -> bool {
-    let (unit, t) = h.read_placement(|reader| {
-        if let Some((group, point)) = reservation {
-            reader.reservation(group, point);
-        }
-        let unit = reader.record(obj);
-        let map = reader.map_handle();
-        (unit, reader.tile_handle(map, at))
-    });
+    let (unit, t) = h.read_placement(|reader| standing_input(reader, at, obj, reservation));
     stand_on_tile(h, at, obj, unit, t)
+}
+
+pub(super) fn standing_input(
+    reader: &mut dyn PlacementReader,
+    at: Tile,
+    obj: u64,
+    reservation: Option<(u64, [f32; 3])>,
+) -> (UuView, u64) {
+    if let Some((group, point)) = reservation {
+        reader.reservation(group, point);
+    }
+    let unit = reader.record(obj);
+    let map = reader.map_handle();
+    (unit, reader.tile_handle(map, at))
 }
 
 pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
