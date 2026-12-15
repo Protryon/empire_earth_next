@@ -233,22 +233,24 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
     players
 }
 
-/// The five-minute sweep samples decisions, box selection and group fill
+/// The five-minute sweep samples decisions, box selection, group fill and dry commands
 /// together. Retain the recorder for that world, but release the simulation
 /// borrow before emitting any records.
 pub fn capture_unit_sweeps(rates: &[f32; 7]) {
-    let Some((owner, players, selection)) = crate::world::game_hooks::with_world_mut(|w| {
+    let Some((owner, players, selection, commands)) = crate::world::game_hooks::with_world_mut(|w| {
         if !w.recording.active() {
             return None;
         }
-        let (players, selection) = if let Some(view) = WorldView::from_world(w) {
+        let (players, selection, commands) = if let Some(view) = WorldView::from_world(w) {
             let players = player_decisions(w, view);
             let selection = crate::units::pick_sweep::SelectionInputs::read(w, view);
-            (players, selection.records(w))
+            let selection = selection.records(w);
+            let commands = WorldView::from_world(w).map(|view| crate::units::group_sweep::GroupSweep::read(w, view));
+            (players, selection, commands)
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), None)
         };
-        Some((w.recording.clone(), players, selection))
+        Some((w.recording.clone(), players, selection, commands))
     }) else {
         return;
     };
@@ -262,6 +264,12 @@ pub fn capture_unit_sweeps(rates: &[f32; 7]) {
     }
     for (tag, bytes) in selection {
         owner.commit(tag, &bytes);
+    }
+    if let Some(commands) = commands.filter(|_| owner.active()) {
+        #[cfg(not(test))]
+        commands.run(&owner);
+        #[cfg(test)]
+        commands.visit(|_, _, _, _| {});
     }
 }
 
