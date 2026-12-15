@@ -166,11 +166,11 @@ const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = 0x33c;
 const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
 const UNIT_TYPE_CP_ICBM: u32 = 0x2ee;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-const CATEGORY_BUILDING: i64 = 2;
+pub(super) const CATEGORY_BUILDING: i64 = 2;
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 const CATEGORY_GATE: i64 = 0x19;
 const CATEGORY_FORTRESS: i64 = 0x1d;
-const CATEGORY_BOMB: i64 = 0xb;
+pub(super) const CATEGORY_BOMB: i64 = 0xb;
 const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
@@ -653,6 +653,65 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
     out
 }
 
+/// The source's class supplies the unit type. The launcher, which may be
+/// another class, supplies the projectile and the building and special flags.
+pub struct Shot {
+    pub projectile: u64,
+    pub unit_type: u32,
+    pub special: bool,
+    pub has_special: bool,
+    pub building: bool,
+    pub bomb: bool,
+    pub tag: u32,
+    pub location: GeTransformation,
+    pub scale: f32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SpecialShot {
+    Ordinary,
+    Special,
+    Flaming { class: u64, player: i32 },
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn shot(self, class: u64) -> Shot {
+        let unit = self.key.and_then(|id| self.world.units().get(id));
+        let launcher = self.world.unit_classes().by_handle(class);
+        let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
+        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        Shot {
+            projectile: projectile.map_or(0, |c| c.as_handle()),
+            unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),
+            special: unit.is_some_and(|u| u.complex.mIsSpecialAttack),
+            has_special: launcher.is_some_and(|c| c.fields.mHasSpecialAttack),
+            building: launcher.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BUILDING),
+            bomb: projectile.is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_BOMB),
+            tag: unit.map_or(0, |u| u.complex.mWeaponTagPoint),
+            location: unit.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
+            scale: stats.map_or(0., |s| s.fields.mScale),
+        }
+    }
+
+    /// Re-check after tag projection and combat capture, before spawning.
+    pub(super) fn special_shot(self, flaming: bool) -> SpecialShot {
+        let Some(id) = self.key else { return SpecialShot::Ordinary };
+        if !self.world.units().get(id).is_some_and(|u| u.complex.mIsSpecialAttack) {
+            return SpecialShot::Ordinary;
+        }
+        if !flaming {
+            return SpecialShot::Special;
+        }
+        let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
+        let ty = self.world.civ_tables.power(power).map_or(0, |p| p.mUnitType);
+        let class = self.world.unit_classes().handle_at(ty as usize).unwrap_or(0);
+        let player = crate::world::view::UnitView::from_world_id(self.world, id)
+            .and_then(|u| u.player_in(self.world))
+            .map_or(0, |p| p.id() as i32);
+        SpecialShot::Flaming { class, player }
+    }
+}
+
 /// `LaunchShot(unit, target, location, cargo)`: a projectile (or the carried cargo) launched from the unit's weapon
 /// tag point toward the target or ground point (the launch, its tile and the special attack's choices ee_combat's).
 pub fn launch_shot<H: UcCreateRust + ?Sized>(
@@ -666,22 +725,20 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut input = EeCombatLaunchIn::default();
     let mut created = 0u64;
     let points = h.weapon_points(unit);
-    let mut shot_class = h.projectile_class(class);
-    let unit_type = h.unit_type_id(unit);
+    let shot = h.shot(class, unit);
+    let mut shot_class = shot.projectile;
     input.kind = LAUNCH_KIND_SHOT;
-    input.special = i32::from(h.special_attack(unit));
-    input.has_special = i32::from(h.class_profile(class).special_attack);
-    input.capital = i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
-    input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
+    input.special = i32::from(shot.special);
+    input.has_special = i32::from(shot.has_special);
+    input.capital =
+        i32::from(shot.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || shot.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
+    input.legionnaire = i32::from(shot.unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
     input.point_count = points.unwrap_or_default() as i32;
-    input.weapon_index = h.weapon_tag(unit) as i32;
-    input.building = i32::from(h.class_profile(class).category == CATEGORY_BUILDING);
-    let projectile = h.projectile_class(class);
-    input.turn = i32::from(projectile == 0 || h.class_profile(projectile).category != CATEGORY_BOMB);
-    let mut here = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut here.m);
-    input.location = flatten(&here);
-    input.scale = h.unit_stats_scale(unit);
+    input.weapon_index = shot.tag as i32;
+    input.building = i32::from(shot.building);
+    input.turn = i32::from(!shot.bomb);
+    input.location = flatten(&shot.location);
+    input.scale = shot.scale;
     input.target = location;
     let index = launch_index(&input);
     let out = chained_launch(h, unit, &mut input, index, TAG_CBLS);
@@ -691,11 +748,11 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     if h.tile_at([x as i32, y as i32]) == 0 {
         [x, y] = h.closest_launch_tile(position(&t)).map(i64::from);
     }
-    if h.special_attack(unit) {
-        if out.flaming != 0 {
-            shot_class = h.flaming_class();
-            let id = h.unit_player_id(unit) as i32;
-            created = h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], id);
+    let special = h.special_shot(unit, out.flaming != 0);
+    if special != SpecialShot::Ordinary {
+        if let SpecialShot::Flaming { class, player } = special {
+            shot_class = class;
+            created = h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], player);
         }
         if !h.can_attack_target(unit, target) {
             h.start_unit_action(unit, ACTION_IDLE);

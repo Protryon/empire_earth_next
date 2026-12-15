@@ -610,8 +610,11 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         crate::units::rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default()
     }
-    fn special_attack(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.complex.mIsSpecialAttack).unwrap_or_default()
+    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
+        #[cfg(not(test))]
+        return super::step::UnitStep::live(unit, |step| step.shot(class));
+        #[cfg(test)]
+        panic!("unexpected shot {class} {unit}")
     }
     fn weapon_tag(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
@@ -736,17 +739,11 @@ pub trait UcHost {
             panic!("unexpected closest_launch_tile {point:?}")
         }
     }
-    fn flaming_class(&mut self) -> u64 {
+    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
         #[cfg(not(test))]
-        {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let ty = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
-            crate::units::uc_host_fwd::class_at(ty as i32 as usize)
-        }
+        return super::step::UnitStep::live(unit, |step| step.special_shot(flaming));
         #[cfg(test)]
-        {
-            panic!("unexpected flaming_class ")
-        }
+        panic!("unexpected special shot check {unit} {flaming}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
