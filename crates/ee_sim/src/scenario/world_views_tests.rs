@@ -305,6 +305,7 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
         unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+        unit.physical_model.location.m[2][3] = 14.25;
         unit.push_owned_goal_queue(Box::default());
         unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
             goals: vec![0, 99],
@@ -317,8 +318,10 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
     assert_eq!(capture_player(0, 0).maximum, 0);
     assert_eq!(capture_placed_after(None), soldier);
     assert_eq!(capture_placed_after(Some(soldier)), f.tree_addr as u64);
-    let queues = read_unit(soldier, capture_queues).unwrap();
-    assert_eq!(queues, [vec![], vec![0, 99]]);
+    let complex = capture_unit(soldier).complex.unwrap();
+    assert_eq!(complex.location[2][3], 14.25);
+    let queues = complex.queues;
+    assert_eq!(queues, [vec![], vec![-1, 0]]);
     assert_eq!(queues[1].get(2), None);
     assert_eq!(queues.get(2), None);
 }
@@ -327,10 +330,11 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let _f = fixture();
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
-    let kind = capture_goal_kind(goal);
+    let kind = read_world(|world| capture_goal_kind(world, goal));
     crate::units::goal_obj::dealloc(goal);
     assert_eq!(kind, 0x2a);
-    assert_eq!(capture_goal_kind(0), -1);
+    assert_eq!(read_world(|world| capture_goal_kind(world, 0)), -1);
+    assert_eq!(read_world(|world| capture_goal_kind(world, goal)), 0);
 }
 
 #[test]

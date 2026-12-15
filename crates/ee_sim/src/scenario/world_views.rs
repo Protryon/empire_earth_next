@@ -638,10 +638,10 @@ pub(super) fn capture_placed_after(previous: Option<u64>) -> u64 {
 }
 
 pub(super) struct CaptureComplex {
-    pub handle: u64,
+    pub location: [[f32; 4]; 4],
     pub command: u32,
-    pub goal: u64,
-    pub queues: Vec<Vec<u64>>,
+    pub goal_kind: i32,
+    pub queues: Vec<Vec<i32>>,
     pub flags: u32,
     pub behavior: u64,
     pub container: i32,
@@ -660,6 +660,7 @@ pub(super) struct CaptureComplex {
 
 #[derive(Default)]
 pub(super) struct CaptureUnit {
+    pub name: Vec<u8>,
     pub player: i32,
     pub hp: i32,
     pub x: i32,
@@ -670,13 +671,8 @@ pub(super) struct CaptureUnit {
     pub complex: Option<CaptureComplex>,
 }
 
-fn capture_queues(u: &crate::world::unit::Unit) -> Vec<Vec<u64>> {
-    (0..u.goal_queues().len())
-        .map(|index| u.owned_goal_queue(index).map_or_else(Vec::new, |q| q.goals.clone()))
-        .collect()
-}
-
-/// Copy the queues while the unit is borrowed. Goal lookups and checksums can reenter the world.
+/// The checksum runs first. Resolve the upgrade, goal queues and transform
+/// from the same unit generation before invoking any further host code.
 pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
     read_world(|w| {
         let Some(u) = UnitView::from_world_handle(w, unit) else {
@@ -691,10 +687,16 @@ pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
                 .enumerate()
                 .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
             Some(CaptureComplex {
-                handle: c.handle(),
+                location: data.physical_model.location.m,
                 command: c.command_type() as u32,
-                goal: c.goal_handle() as u64,
-                queues: capture_queues(data),
+                goal_kind: capture_goal_kind(w, c.goal_handle()),
+                queues: (0..data.goal_queues().len())
+                    .map(|index| {
+                        data.owned_goal_queue(index).map_or_else(Vec::new, |queue| {
+                            queue.goals.iter().map(|&goal| capture_goal_kind(w, goal)).collect()
+                        })
+                    })
+                    .collect(),
                 flags,
                 behavior: c.behavior_handle() as u64,
                 container: c
@@ -715,7 +717,9 @@ pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
             })
         });
         let (x, y) = u.tile_xy();
+        let stats = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
         CaptureUnit {
+            name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),
             player: u.player_in(w).map_or(-1, |p| p.id() as i32),
             hp: u.hit_points() as i32,
             x: x as i32,
@@ -728,11 +732,11 @@ pub(super) fn capture_unit(unit: u64) -> CaptureUnit {
     })
 }
 
-pub(super) fn capture_goal_kind(goal: u64) -> i32 {
+fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
     if goal == 0 {
         -1
     } else {
-        crate::units::goal_obj::goal_kind_at(goal as usize) as i32
+        crate::units::goal_obj::goal_kind_at_in(world, goal as usize) as i32
     }
 }
 
