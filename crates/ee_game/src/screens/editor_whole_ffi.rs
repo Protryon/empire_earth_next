@@ -48,12 +48,16 @@ impl SepHost for Host<'_> {
         }
         if op == super::editor_place::EE_SCREENS_SEP_GHOST_FOR {
             let Some(preview) = &self.0 else { return 0 };
-            let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(i[0] as u32);
-            if let Some((player, kind)) = crate::gamecpp::records::owner_and_type(unit) {
+            let source = preview.world.inspect(std::panic::Location::caller(), |w| {
+                let unit = ee_sim::units::ffi::resolve_unit_in(w, i[0] as u32)?;
+                let player = unit.rts.mPlayer.map_or(0, |id| w.player_handle(id));
+                Some((player, w.class(unit.unit.mUnitClass?)?.fields.mUnitType))
+            });
+            if let Some((player, kind)) = source {
                 ee_sim::units::ghost_make::create(
                     &mut crate::gamecpp::ghost_preview::footprint(preview.world, &preview.preview),
                     i64::from(kind),
-                    player as u64,
+                    player,
                     f[0],
                     true,
                 );
