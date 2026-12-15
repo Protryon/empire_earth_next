@@ -18,6 +18,7 @@ use super::Selection;
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    pub(crate) areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     /// None for placement operations that have no player.
     pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
@@ -449,7 +450,8 @@ impl PlaceHost for Game<'_> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
     fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool {
-        crate::world::game_hooks::area_records()
+        self.ctx
+            .areas
             .find(
                 crate::tech::area_records::Search::Effect(kind),
                 ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
@@ -459,13 +461,13 @@ impl PlaceHost for Game<'_> {
             .is_some()
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
-        let records = crate::world::game_hooks::area_records();
-        let effect = pw::morale_effect(unit, &records)?;
+        let records = &self.ctx.areas;
+        let effect = pw::morale_effect(unit, records)?;
         Some(records.radius(effect.raw()))
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
-        let records = crate::world::game_hooks::area_records();
-        let effect = pw::morale_effect(unit, &records)?;
+        let records = &self.ctx.areas;
+        let effect = pw::morale_effect(unit, records)?;
         records.mark_dirty(effect.raw());
         records.recount(effect);
         Some((records.level(effect.raw()), records.max_level(effect.raw()), records.radius(effect.raw())))
@@ -474,7 +476,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
     }
     fn template_radius(&mut self, template: u32) -> f32 {
-        crate::world::game_hooks::area_records().template_radius(template)
+        self.ctx.areas.template_radius(template)
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

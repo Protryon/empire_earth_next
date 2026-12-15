@@ -904,12 +904,11 @@ mod tests {
     #[test]
     fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
         use crate::units::uc_body::UnitEdit;
-        use crate::world::game_hooks::{area_records, with_world_mut};
-        let records = area_records();
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit, records) = crate::world::game_hooks::with_world_mut(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert(u, false)
+            let (id, unit) = w.units_mut().insert(u, false);
+            (id, unit, w.shared.areas.clone())
         });
         let make = |kind| {
             let effect = records.effects.insert(AreaEffectHead {
