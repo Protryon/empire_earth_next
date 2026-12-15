@@ -1894,7 +1894,6 @@ impl EeUnitsPmTick {
         let mut out = EeUnitsPmTick::default();
         if let Some(view) = crate::world::WorldView::from_world(world) {
             if let Some(p) = view.physics() {
-                let p = p.get();
                 out.tick_seconds = p.mTickSeconds;
                 out.ticks_per_second = p.mTicksPerGameSecond;
                 out.tick_time = p.mTickTime;

@@ -56,12 +56,12 @@ pub struct EePhysicsMembers {
     mLists: Box<Lists>,
 }
 
-/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+/// The RTS fields remain the prefix. The worker shares its saved record with its own session.
 #[repr(C)]
 #[derive(Default)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
-    pub saved: EeUnitsPhysicsSaved,
+    pub clock: std::sync::Arc<ee_sim::units::physics_save::SessionClock>,
     pub members: EePhysicsMembers,
     /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
     pub random: ee_base::random::EeURandom,
@@ -88,6 +88,7 @@ impl EePhysicsObject {
     /// The worker has finished and the global has been cleared. Release the save
     /// lock before the engine's thread and events, then drop the owned queues.
     pub(crate) fn destroy(mut self: Box<Self>) {
+        self.clock.retire();
         self.members.mSaveGameLock = None;
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
@@ -95,8 +96,12 @@ impl EePhysicsObject {
 }
 
 /// Construct the thread and events first, then initialize save state and start the loop.
-pub(crate) fn new_physics(graphics: usize, timer: usize) -> *mut EePhysicsObject {
-    let p = Box::into_raw(Box::<EePhysicsObject>::default());
+pub(crate) fn new_physics(
+    clock: std::sync::Arc<ee_sim::units::physics_save::SessionClock>,
+    graphics: usize,
+    timer: usize,
+) -> *mut EePhysicsObject {
+    let p = Box::into_raw(Box::new(EePhysicsObject { clock, ..Default::default() }));
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
@@ -478,21 +483,16 @@ pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
     object(physics as P).random.seed = seed;
 }
 
-/// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
-pub(crate) fn rec(p: P) -> *mut EeUnitsPhysicsSaved {
-    &mut object(p).saved
-}
-
 macro_rules! get {
     ($p:expr, $f:ident) => {
-        object($p).saved.$f
+        object($p).clock.saved().$f
     };
 }
 
 macro_rules! set {
     ($p:expr, $f:ident, $v:expr) => {{
         let value = $v;
-        object($p).saved.$f = value
+        object($p).clock.update(|s| s.$f = value)
     }};
 }
 
@@ -695,9 +695,9 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
-    let mut saved = object(p).saved;
+    let mut saved = object(p).clock.saved();
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
-    object(p).saved = saved;
+    object(p).clock.update(|s| *s = saved);
     HUD_CLOCK.store(saved.mGameClock);
     if result == 0 {
         ee_physics_loaded_seed(random_seed(p));
@@ -708,7 +708,7 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
     let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
-    let saved = object(p).saved;
+    let saved = object(p).clock.saved();
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
@@ -733,7 +733,7 @@ fn init(p: P) {
     set!(r, mTickRandom, 0);
     set!(r, mTimeOfDayStep, 0.0);
     set!(r, mTickTime, 0.0);
-    set_clock(&mut object(r).saved, 0.0, &HUD_CLOCK);
+    object(r).clock.update(|s| set_clock(s, 0.0, &HUD_CLOCK));
     set!(r, mTickStartTime, time() as i32);
     set!(r, mPreviousTickStartTime, time() as i32);
     set!(r, mAreaEffectsClock, 0.0);
@@ -1198,7 +1198,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
         return;
     }
     let clock = get!(r, mTickTime) + get!(r, mGameClock);
-    set_clock(&mut object(r).saved, clock, &HUD_CLOCK);
+    object(r).clock.update(|s| set_clock(s, clock, &HUD_CLOCK));
     set!(r, mGameTime, get!(r, mGameClock) as i32);
     set!(r, mTickRandom, lrintf(random(p)) as i32);
     set!(r, mPreviousTickStartTime, get!(r, mTickStartTime));

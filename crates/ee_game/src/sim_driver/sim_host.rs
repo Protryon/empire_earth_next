@@ -241,8 +241,7 @@ pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
 
 /// gPhysics' saved block (EE-SIM's reads while the physics lives).
 pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-    let physics = crate::gamecpp::globals::get!(gPhysics) as usize;
-    *crate::gamecpp::records::at_head_mut(crate::physics::rec(physics) as usize, 0)
+    crate::gamecpp::records::g_physics_saved()
 }
 
 /// The complex unit's class category (`mUnitClass->mCategory`).
