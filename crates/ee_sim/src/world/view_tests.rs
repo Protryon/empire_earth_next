@@ -713,6 +713,28 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
 }
 
 #[test]
+fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
+    let mut a = FakeWorld::default();
+    a.rts.mNumPlayers = 3;
+    let mut b = FakeWorld::default();
+    b.rts.mNumPlayers = 8;
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    first.published_rts = Some(WorldView::fixture(&a).fixture_records());
+    second.published_rts = Some(WorldView::fixture(&b).fixture_records());
+    let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
+    let player = crate::ai::CpHandle::from(handle);
+    let read = || player.read_world(|t| t.view().unwrap().num_players());
+    assert_eq!(read(), 3);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    first.install_player_from_handle(slot, handle);
+    assert_eq!(read(), 3);
+    second.set_player(slot, first.take_player(slot).unwrap());
+    assert_eq!(read(), 8);
+    assert!(crate::ai::CpHandle::default().read_world(|t| t.view().is_none()));
+}
+
+#[test]
 fn simultaneous_world_views_keep_their_own_records_and_options() {
     let mut first = FakeWorld::default();
     first.rts.mNumPlayers = 4;

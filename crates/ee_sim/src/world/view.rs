@@ -105,6 +105,11 @@ impl RecordRead {
 }
 
 impl WorldPublication {
+    pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
+        let records = player.and_then(|p| p.player().ai_world.clone());
+        Self { records, _thread: PhantomData }
+    }
+
     pub(crate) fn from_world(world: &crate::World) -> Self {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
     }
