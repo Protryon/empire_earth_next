@@ -64,9 +64,8 @@ pub trait UcaRust: UcHost {
     fn set_goal(&mut self, unit: u64, goal: u64);
     fn goal_action(&mut self, goal: u64) -> i32;
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32) -> Option<u64>;
+    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)>;
     fn kill(&mut self, unit: u64);
-    fn container(&mut self, unit: u64) -> u64;
     fn return_to_airport(&mut self, class: u64, unit: u64);
     fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
     fn refuel(&mut self, unit: u64, class: u64);
@@ -193,16 +192,18 @@ pub(crate) fn choose_secondary_target<H: UcaRust + ?Sized>(h: &mut H, (class, un
 pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64)) {
     let control = h.traffic(unit);
     if h.home(unit) == 0 {
-        if let Some(first) = h.airport_slot(control, 0) {
-            if h.container(unit) == 0 {
+        if let Some((first, container)) = h.airport_slot(control, 0, unit) {
+            if container == 0 {
                 h.set_home(unit, first);
             } else {
                 let mut index = 0;
-                while let Some(base) = h.airport_slot(control, index) {
-                    if h.container(unit) == base {
+                let mut current = Some((first, container));
+                while let Some((base, container)) = current {
+                    if container == base {
                         h.set_home(unit, base);
                     }
                     index += 1;
+                    current = h.airport_slot(control, index, unit);
                 }
             }
             h.return_to_airport(class, unit);
@@ -502,7 +503,7 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     let atc = h.traffic(unit);
     let position = h.location(unit);
     if h.home(unit) == 0 {
-        if let Some(base) = h.airport_slot(atc, 0) {
+        if let Some((base, _)) = h.airport_slot(atc, 0, unit) {
             h.set_home(unit, base);
         } else {
             h.kill(unit);
