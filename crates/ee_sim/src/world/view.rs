@@ -1134,15 +1134,6 @@ impl<'t> PlayerView<'t> {
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {
         std::iter::successors(self.first_unit_in(world), UnitView::next)
     }
-    /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
-    pub fn first_unit(&self) -> Option<UnitView<'t>> {
-        // a live player's list head is a live unit or 0
-        UnitView::from_published_unit(UnitKey::Handle(self.player().objects.mFirstUnit.raw() as u64))
-    }
-    /// Its units in list order (`mFirstUnit`, then each unit's `mNext`).
-    pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
-        std::iter::successors(self.first_unit(), |u| u.next())
-    }
     /// `mSharedLOS` (the saved record's)
     pub fn shared_los(&self) -> bool {
         self.player().saved.mSharedLOS
@@ -1544,9 +1535,5 @@ impl<'t> TileView<'t> {
     /// The units on the tile resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
         self.tile.units().iter().copied().map(move |unit| UnitView::from_world_handle(world, unit))
-    }
-    /// The units on the tile, in H5 prepend order (a 0 entry yields `None`).
-    pub fn units(&self) -> impl Iterator<Item = Option<UnitView<'t>>> + 't {
-        self.tile.units().iter().copied().map(move |unit| UnitView::from_published_unit(UnitKey::Handle(unit)))
     }
 }

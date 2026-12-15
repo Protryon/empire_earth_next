@@ -668,11 +668,6 @@ fn read_player<R: Default>(player: u64, f: impl FnOnce(crate::world::PlayerView<
     crate::units::rec::with_player(player, f).unwrap_or_default()
 }
 
-/// Runs `f` on a live `TileView` (returns default when `tile == 0`).
-fn read_tile<R: Default>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> R {
-    crate::units::rec::with_tile(tile, f).unwrap_or_default()
-}
-
 fn read_class<R: Default>(class: u64, f: impl FnOnce(crate::world::view::ClassView<'_>) -> R) -> R {
     crate::units::rec::with_class(class, f).unwrap_or_default()
 }
@@ -1889,10 +1884,16 @@ impl GatherHost for OpHost<'_> {
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (x, y) = read_unit(unit, |_, u| u.tile_xy());
-        let tile = crate::units::uu_direct::map_tile(x as i32, y as i32);
-        let on_tile = read_tile(tile, |v| v.units().any(|u| u.is_some_and(|u| u.handle() == resource)));
-        let farm = read_unit(resource, |world, r| r.class_in(world).map_or(0, |c| c.unit_type())) == UNIT_TYPE_FARM;
+        let (on_tile, farm) = read_unit(unit, |world, u| {
+            let (x, y) = u.tile_xy();
+            let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
+            let farm = resource.class().map_or(0, |c| c.unit_type()) == UNIT_TYPE_FARM;
+            let on_tile = crate::units::rec::MapSource::Published
+                .select(world)
+                .and_then(|map| map.tile(x, y))
+                .is_some_and(|tile| tile.units().contains(&resource.handle()));
+            (on_tile, farm)
+        });
         let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(unit, resource) };
         let naval = read_unit(unit, |world, u| u.class_in(world).map_or(0, |c| c.category())) == CATEGORY_NAVAL_CITIZEN;
         if result && !naval {
@@ -2228,11 +2229,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::ring_corners(0, x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-        let tile = crate::units::uu_direct::map_tile(x, y);
-        if tile == 0 {
-            return None;
-        }
-        read_tile(tile, |v| Some(v.units().map(|u| u.map_or(0, |u| u.handle())).collect()))
+        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles()
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))

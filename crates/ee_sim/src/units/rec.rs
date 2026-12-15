@@ -182,10 +182,6 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
-pub(crate) fn with_published_map<R>(f: impl FnOnce(crate::world::MapView<'_>) -> R) -> Option<R> {
-    with_read(|token| published_map(token).map(f))
-}
-
 pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
     WorldView::global(token)?.map()
 }
@@ -235,6 +231,30 @@ pub(crate) fn node_view<'t>(t: &'t WorldRead, node: u64) -> Option<crate::world:
 /// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
     with_read(|t| tile_view(t, tile).map(f))
+}
+
+/// A tile supplied by the caller can belong to an editor map. Coordinates,
+/// in contrast, always refer to the published RTS map.
+pub(super) enum TileSource {
+    Handle(u64),
+    Published(i64, i64),
+}
+
+impl TileSource {
+    /// Preserve one position per entry, including null and stale handles.
+    pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
+        crate::world::game_hooks::with_world(|world| {
+            let collect =
+                |tile: crate::world::TileView<'_>| tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            match self {
+                Self::Handle(tile) => with_tile(tile, collect),
+                Self::Published(x, y) => {
+                    let tile = MapSource::Published.select(world)?.tile(x, y)?;
+                    Some(collect(crate::world::TileView::from_tile(tile)))
+                }
+            }
+        })
+    }
 }
 
 /// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
@@ -288,7 +308,7 @@ impl MapSource {
         Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
     }
 
-    fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+    pub(super) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
             Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
