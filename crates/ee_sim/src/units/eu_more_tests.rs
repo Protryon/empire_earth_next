@@ -101,12 +101,13 @@ impl Forest for Fixture {
     fn citizen(&self, by: u64) -> bool {
         by == 7
     }
-    fn draw(&mut self, min: i32, max: i32) -> i32 {
+    fn draw(&mut self, _: &Regrowth, min: i32, max: i32) -> i32 {
         self.log.push(Draw(min, max));
         min
     }
-    fn regrow(&mut self, forest: u64, _: u64, r: i32, c: i32) {
-        assert_eq!(forest, 40);
+    fn regrow(&mut self, site: &Regrowth, r: i32, c: i32) {
+        assert_eq!(site.forest, 40);
+        assert_eq!(site.tile, (0, 0));
         self.log.push(Regrow(r, c))
     }
     fn time(&self) -> i32 {
