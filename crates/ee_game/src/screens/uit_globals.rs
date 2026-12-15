@@ -31,9 +31,6 @@ pub(crate) fn uim_has_manager() -> bool {
 pub(crate) fn sh_has_user_interface() -> bool {
     have!(gUserInterface)
 }
-pub(crate) fn mm_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
 pub(crate) fn ug_sight_on() {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();
     ee_sim::units::uu_cases::set_sight_updates(true);
