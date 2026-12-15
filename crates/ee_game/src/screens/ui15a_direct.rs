@@ -1662,11 +1662,6 @@ pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
     ee_base::ustring::find(name.text_bytes(), &scenario_extension(), 0) as u64
 }
 
-/// `gDataPreLoading->PostLoadGame(a, b)`.
-pub(crate) fn ug_post_load(a: bool, b: bool) {
-    crate::sim_world::shared().preload.load_game(a, b);
-}
-
 /// `gPlatSimRun`.
 pub(crate) fn ug_sim_run() -> bool {
     ee_base::plat_core::sim::gPlatSimRun.get() != 0
@@ -1679,11 +1674,6 @@ pub(crate) fn ug_load_scendefault() -> i64 {
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
-
-/// `gDataPreLoading->PostLoadGame(false, false)`.
-pub(crate) fn uim_post_load_game() {
-    ug_post_load(false, false);
-}
 
 use crate::gamecpp::render_to::ScreenCapture;
 
