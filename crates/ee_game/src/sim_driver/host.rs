@@ -140,7 +140,7 @@ impl Game for CppGame {
         super::sim_host::loaded_physics()
     }
     fn checksum_fields(&self) -> String {
-        super::dump::checksum_text()
+        super::dump::checksum().map(|c| c.text).unwrap_or_default()
     }
     fn first_non_finite(&self) -> Option<String> {
         super::finite::first_non_finite()
