@@ -92,6 +92,9 @@ pub struct Config {
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
     pub check_memory: bool,
+    /// Only gameplay scripts install world bindings. Save checks and
+    /// standalone replay interpreters never inherit another state's world.
+    pub(crate) world: Option<crate::world::view::WorldPublication>,
     pub(crate) open: Option<OpenFn>,
     pub open_context: *mut c_void,
 }
@@ -199,6 +202,12 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 /// into the host). Callers must drop the clone before any Lua operation that can raise.
 pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
+}
+
+/// Copy the publication and release the interpreter borrow before the binding
+/// reads Lua arguments, raises an error or invokes a command.
+pub(super) fn world(l: LuaCtx<'_>) -> Option<crate::world::view::WorldPublication> {
+    with_host(l, |h| h.config.world)
 }
 
 /// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
@@ -1472,6 +1481,7 @@ impl LuaHost {
 pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
     let mut host = LuaHost::allocate(Config {
         session: Default::default(),
+        world: None,
         seed: 0,
         memory_limit: usize::MAX,
         budget: 0,
@@ -1538,6 +1548,7 @@ mod tests {
     fn config(seed: u64) -> Config {
         Config {
             session: Default::default(),
+            world: None,
             seed,
             budget: 100_000,
             memory_limit: 2_000_000,
@@ -1547,6 +1558,18 @@ mod tests {
             open: Some(open_test),
             open_context: ptr::null_mut(),
         }
+    }
+
+    #[test]
+    fn world_binding_is_local_to_its_interpreter_and_releases_the_config_borrow() {
+        let mut gameplay = config(10);
+        gameplay.world = Some(crate::world::WorldRead::begin().publication());
+        let script = LuaHost::new(gameplay);
+        let replay = LuaHost::new(config(11));
+        let token = world(script.ctx()).expect("configured world").read();
+        assert!(world(replay.ctx()).is_none());
+        assert!(world(script.ctx()).is_some());
+        assert!(token.view().is_none());
     }
 
     #[test]
@@ -1734,6 +1757,7 @@ mod tests {
                     let flags = num(5);
                     let config = Config {
                         session: Default::default(),
+                        world: None,
                         seed: num(1) as u64,
                         budget: num(2),
                         memory_limit: num(3) as usize,
