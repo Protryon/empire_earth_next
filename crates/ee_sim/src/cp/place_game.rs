@@ -275,31 +275,31 @@ impl PlaceHost for Game<'_> {
             .unwrap_or(false)
     }
     fn class_count(&mut self) -> u32 {
-        pw::classes(|table| table.len() as u32)
+        pw::Terrain::read(|grid| grid.classes.len() as u32)
     }
     fn class_exists(&mut self, class: i32) -> bool {
-        pw::class(class, |_| true)
+        pw::Terrain::read(|grid| grid.class(class).is_some())
     }
     fn class_tile_size(&mut self, class: i32) -> i32 {
-        pw::class(class, |c| c.fields.mTileSize)
+        pw::Terrain::read(|grid| grid.class(class).map_or(0, |c| c.fields.mTileSize))
     }
-    fn class_terrain(&mut self, class: i32, terrain: i32) -> bool {
-        pw::class(class, |c| c.fields.mTerrainTypes[terrain as usize])
+    fn can_stand(&mut self, class: i32, tile: Tile) -> bool {
+        pw::Terrain::read(|grid| grid.walkable(class)(tile))
+    }
+    fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
+        pw::Terrain::read(|grid| pl::border_passes(tiles, site, grid.walkable(builder)))
     }
     fn class_technology(&mut self, class: i32) -> i32 {
-        pw::class(class, |c| c.fields.mTechnology)
+        pw::Terrain::read(|grid| grid.class(class).map_or(0, |c| c.fields.mTechnology))
     }
     fn map_flags(&mut self) -> Option<u32> {
-        pw::with_map(|_, m| m.fields.mMapCharacteristics)
+        pw::Terrain::read(|grid| grid.map.map(|m| m.fields.mMapCharacteristics))
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        pw::with_map(|_, m| pw::tile_in(m, t).map(|tile| tile.terrain_type())).flatten().filter(|&v| v >= 0)
-    }
-    fn map_tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        self.tile_terrain(t)
+        pw::Terrain::read(|grid| grid.terrain(t))
     }
     fn tile_free(&mut self, t: Tile) -> Option<bool> {
-        pw::with_map(|_, m| pw::tile_in(m, t).map(|tile| tile.units().is_empty())).flatten()
+        pw::Terrain::read(|grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty()))
     }
     fn is_edge(&mut self, t: Tile) -> bool {
         crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, t[0], t[1])
@@ -404,9 +404,7 @@ impl PlaceHost for Game<'_> {
         if filter == RectFilter::Any {
             crate::units::uu_ffi::collect_units(bounds, |_| true, units);
         } else {
-            pw::with_map(|world, _| {
-                pw::houses_in_rect(world, bounds, self.ctx.player, filter == RectFilter::LiveHouse, units)
-            });
+            pw::Terrain::read(|grid| grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units));
         }
     }
     fn random(&mut self, max: i32) -> i32 {
