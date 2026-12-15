@@ -11,6 +11,7 @@ use crate::gamecpp::pobj;
 use std::ffi::CString;
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::app::capture::Recording;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -219,9 +220,9 @@ fn camera_to(x: f32, y: f32) {
 }
 
 /// The host: each C++ fact one case.
-struct Host;
+struct Host<'a>(Option<&'a Recording>);
 
-impl CheatHost for Host {
+impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
         let s = super::OwnedPtr::new(super::str_new(), super::str_free);
         super::wstr::resource(s.0, id as i32 as i64);
@@ -239,7 +240,9 @@ impl CheatHost for Host {
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        crate::app::world_capture::ee_app_capture_cheat_list(&line);
+        if let Some(recording) = self.0 {
+            crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
+        }
     }
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point
@@ -266,22 +269,22 @@ impl CheatHost for Host {
 
 /// `EECheatCodes()`: the table from the string resources.
 pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
-    Box::into_raw(Box::new(EeAppCheats::new(&mut Host)))
+    Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None))))
 }
 
 /// `ApplyCheatCode(code, player, parameter)`.
 ///
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub fn ee_gamecpp_cheats_apply(cheats: &EeAppCheats, code: i32, player: i32, parameter: i32) {
-    cheats.apply(&mut Host, code, player, parameter);
+pub fn ee_gamecpp_cheats_apply(cheats: &EeAppCheats, code: i32, player: i32, parameter: i32, recording: &Recording) {
+    cheats.apply(&mut Host(Some(recording)), code, player, parameter);
 }
 
 /// Parse the screen text up to the first terminator, preserving the original
 /// parameter when the line does not provide a number.
 pub(crate) fn parse(text: &[u8], code: &mut i32, parameter: &mut i32) {
     let text = text.split(|&byte| byte == 0).next().unwrap_or_default();
-    super::records::ref_of(game_cheats()).parse(&mut Host, text, code, parameter);
+    super::records::ref_of(game_cheats()).parse(&mut Host(None), text, code, parameter);
 }
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
@@ -292,9 +295,9 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
     *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
 }
 
-struct SweepHost;
+struct SweepHost<'a>(&'a Recording);
 
-impl CheatSweepHost for SweepHost {
+impl CheatSweepHost for SweepHost<'_> {
     fn parse(&mut self, line: &str) -> (i32, i32) {
         let (mut code, mut parameter) = (0i32, 0i32);
         parse(line.as_bytes(), &mut code, &mut parameter);
@@ -302,7 +305,13 @@ impl CheatSweepHost for SweepHost {
     }
 
     fn apply(&mut self, cheat: CheatCall) {
-        ee_gamecpp_cheats_apply(super::records::ref_of(game_cheats()), cheat.code, cheat.player, cheat.parameter);
+        ee_gamecpp_cheats_apply(
+            super::records::ref_of(game_cheats()),
+            cheat.code,
+            cheat.player,
+            cheat.parameter,
+            self.0,
+        );
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {
@@ -332,11 +341,11 @@ impl CheatSweepHost for SweepHost {
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
-pub fn ee_gamecpp_capture_cheat_sweep(world: Option<ee_sim::world::WorldView<'_>>) {
-    if !ee_sim::app::capture::ee_app_capture_active() || !crate::gamecpp::globals::have!(gCheatCodes) {
+pub fn ee_gamecpp_capture_cheat_sweep(world: Option<ee_sim::world::WorldView<'_>>, recording: &Recording) {
+    if !recording.active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    capture_cheat_sweep(&mut SweepHost, world);
+    capture_cheat_sweep(&mut SweepHost(recording), world, recording);
 }
 
 #[cfg(test)]
@@ -352,11 +361,11 @@ mod tests {
 
     #[test]
     fn host_string_reads_rust_resource_table() {
-        assert!(!Host.string(1).is_empty());
+        assert!(!Host(None).string(1).is_empty());
     }
 
     #[test]
     fn no_communications_is_no_multiplayer_session() {
-        assert!(!Host.multiplayer());
+        assert!(!Host(None).multiplayer());
     }
 }

@@ -139,7 +139,7 @@ fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>
 }
 
 /// CHEF: after line `text`, every player's state and the camera.
-fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str) {
+fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str, recording: &capture::Recording) {
     let mut r = Payload::default();
     r.0.extend_from_slice(text.as_bytes());
     r.u32(0);
@@ -152,12 +152,12 @@ fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str)
     }
     let camera = h.camera();
     r.f32(camera[0]).f32(camera[1]).f32(camera[2]);
-    capture::commit(tag(b"CHEF"), &r.0);
+    recording.commit(tag(b"CHEF"), &r.0);
 }
 
 /// The sweep (the caller checks there are cheat codes).
-pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>) {
-    if !capture::ee_app_capture_active() {
+pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, recording: &capture::Recording) {
+    if !recording.active() {
         return;
     }
     let enabled = h.set_enabled(true);
@@ -167,7 +167,7 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<
         let mut r = Payload::default();
         r.0.extend_from_slice(l.text.as_bytes());
         r.u32(0).i32(code).i32(parameter);
-        capture::commit(tag(b"CHET"), &r.0);
+        recording.commit(tag(b"CHET"), &r.0);
         if !l.apply || code == 0 {
             continue;
         }
@@ -175,12 +175,12 @@ pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<
         if l.other >= 0 {
             h.apply(CheatCall { code, player: l.other, parameter });
         }
-        effect(h, world, l.text);
+        effect(h, world, l.text, recording);
     }
     // a code applied with cheats off does nothing
     h.set_enabled(false);
     h.apply(CheatCall { code: 5, player: local, parameter: 0 });
-    effect(h, world, "(cheats off) atm");
+    effect(h, world, "(cheats off) atm", recording);
     h.set_enabled(enabled);
 }
 
@@ -211,6 +211,6 @@ mod tests {
         assert_eq!(CHEAT_LINES.iter().filter(|l| l.other >= 0).count(), 9);
         assert!(CHEAT_LINES.iter().all(|l| !l.text.contains('\0')));
         // without a capture (tests never set EE_SIM_CAPTURE) the sweep does nothing
-        capture_cheat_sweep(&mut NoopHost, None);
+        capture_cheat_sweep(&mut NoopHost, None, &capture::Recording::default());
     }
 }
