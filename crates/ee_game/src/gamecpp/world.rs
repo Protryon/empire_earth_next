@@ -353,7 +353,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
     wf(w).mCollisionDetectionFlags = 15;
-    wf(w).mExecutingLocalSelection = false;
     super::stats_history::with(|s| s.reset());
 }
 
