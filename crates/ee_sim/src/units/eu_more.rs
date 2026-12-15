@@ -134,7 +134,6 @@ fn publish(
     h: &mut impl UnitRecords,
     mut record: Box<crate::world::Unit>,
     complex: bool,
-    pooled: bool,
     run_constructors: bool,
 ) -> (crate::ids::UnitId, u64) {
     if run_constructors {
@@ -143,6 +142,7 @@ fn publish(
         prepare_complex(&mut record);
     }
     h.records(|w| {
+        let pooled = complex && w.units().pools_complex_units();
         let (id, unit) = w.units_mut().insert(record, pooled);
         if run_constructors {
             reset_rts(w.units_mut().get_mut(id).expect("new unit"));
@@ -359,14 +359,14 @@ pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64
 }
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.
 /// Publish the allocation before the EE constructors, which look it up again.
-pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
+pub(super) fn allocate_unit(complex: bool) -> u64 {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
     unit.rts.mUnitID = u32::MAX;
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
     // Bare simulation tests allocate the same arena storage without live resets.
-    let (_, handle) = publish(&mut Game, unit, complex, pooled, !cfg!(test));
+    let (_, handle) = publish(&mut Game, unit, complex, !cfg!(test));
     #[cfg(not(test))]
     if complex {
         finish_complex(&mut Game, handle);
@@ -477,7 +477,7 @@ pub mod game {
         }
     }
     pub fn new_unit() -> u64 {
-        allocate_unit(false, false)
+        allocate_unit(false)
     }
     pub fn create_unit(class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
         let unit = new_unit();

@@ -223,7 +223,7 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
-    let (id, u) = publish(&mut h, unit, false, false, true);
+    let (id, u) = publish(&mut h, unit, false, true);
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert_eq!(h.unit(u).rts.mTileY, -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
@@ -241,7 +241,8 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     unit.complex.mDisabledReason = 4;
     unit.complex.mFlightTime = 12;
     unit.unit.mHitPoints = 15;
-    let (id, u) = publish(&mut h, unit, true, false, true);
+    h.world.units_mut().configure_diagnostics(true, false);
+    let (id, u) = publish(&mut h, unit, true, true);
     finish_complex(&mut h, u);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
@@ -331,4 +332,19 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     reset(&mut h, unit);
     assert_eq!(h.unit(unit).unit.mHitPoints, 0);
     assert_eq!(h.unit(unit).rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
+}
+
+#[test]
+fn pool_policy_belongs_to_the_publishing_world() {
+    let mut heap = Fixture::new();
+    let mut pool = Fixture::new();
+    heap.world.units_mut().configure_diagnostics(true, true);
+    for _ in 0..2 {
+        let (_, handle) = publish(&mut pool, Box::new(Unit::new(true)), true, false);
+        publish(&mut heap, Box::new(Unit::new(true)), true, false);
+        assert_eq!(pool.world.units().pooled_handles(), [handle]);
+        assert!(heap.world.units().pooled_handles().is_empty());
+        drop(pool.world.units_mut().drain_all());
+        drop(heap.world.units_mut().drain_all());
+    }
 }
