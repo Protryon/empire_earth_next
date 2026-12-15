@@ -228,6 +228,9 @@ impl Records for View<'_> {
         let complex = self.complex(unit);
         self.stats(complex).map_or(0., |s| s.fields.mMaxHitPoints as f32)
     }
+    fn position(&mut self, unit: u64) -> [f32; 3] {
+        unit_in(self.0, unit).map(|u| unit_position_in(self.0, u)).unwrap_or_default()
+    }
     fn hit_points(&mut self, unit: u64) -> i32 {
         unit_in(self.0, unit).map_or(0, |u| u.unit.mHitPoints as i32)
     }
@@ -411,9 +414,6 @@ mod game {
                 crate::geom::graphic::Tags::Count,
             );
             part.main.is_some().then_some(part.top)
-        }
-        fn position(&mut self, unit: u64) -> [f32; 3] {
-            host_fwd::unit_position(unit)
         }
         fn box_top(&mut self, unit: u64) -> [f32; 3] {
             let cxu = rec::complex_handle(unit);

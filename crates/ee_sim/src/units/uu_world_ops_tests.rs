@@ -141,6 +141,10 @@ impl Records for Mock {
         self.log.push(('f', ComplexMaxHitPoints, unit, 0));
         self.floats.get(&ComplexMaxHitPoints).copied().unwrap_or_default()
     }
+    fn position(&mut self, unit: u64) -> [f32; 3] {
+        self.record_point(Position, unit);
+        [7., 8., 9.]
+    }
     fn hit_points(&mut self, unit: u64) -> i32 {
         self.record_point(HitPoints, unit)
     }
@@ -246,10 +250,6 @@ impl UuOps for Mock {
     }
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
         (self.record_point(TopPoint, unit) != 0).then_some([1., 2., 3.])
-    }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        self.record_point(Position, unit);
-        [7., 8., 9.]
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         self.record_point(BoxTop, unit);
@@ -384,6 +384,13 @@ fn drop_point_of_the_dead_and_the_living() {
     let mut m = Mock::default();
     m.spots.insert(HitPoints, 3);
     assert_eq!(drop_point(&mut m, 5), [7.0, 8.0, 9.0]);
+    assert_eq!(m.reads, 1);
+    assert_eq!(m.which(), [HitPoints, Position]);
+    let mut m = Mock::default();
+    m.spots.insert(HasComplex, 1);
+    assert_eq!(drop_point(&mut m, 5), [7.0, 8.0, 9.0]);
+    assert_eq!(m.reads, 2);
+    assert_eq!(m.which(), [HitPoints, HasComplex, TopPoint, Position]);
     let mut m = Mock::default();
     m.spots.insert(HasComplex, 1);
     m.spots.insert(TopPoint, 1);

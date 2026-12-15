@@ -1486,8 +1486,8 @@ pub mod game {
             let goal = host_fwd::calamity_goal(unit);
             let mut target = [0.; 3];
             goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut target, true);
-            let range = tech_cases::calamity_range(unit, goal_calls::calamity_type(goal))?;
-            Some(Cast { target, origin: host_fwd::unit_position(unit), range })
+            let (origin, range) = tech_cases::calamity_origin_range(unit, goal_calls::calamity_type(goal))?;
+            Some(Cast { target, origin, range })
         }
 
         fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)> {

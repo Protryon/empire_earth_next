@@ -463,12 +463,20 @@ pub(super) fn production_classes(player: u64, technology: i32) -> Vec<u32> {
 /// A missing technology leaves the caller's destination unchanged. A missing
 /// calamity record instead means the caster needs to be at the target.
 #[cfg(not(test))]
-pub(super) fn calamity_range(unit: u64, technology: i32) -> Option<u32> {
-    let node = node_of(unit_player(unit)?, technology.into())?;
-    let index = to::with_node_data(node, |d| d.fields.mCalamity).unwrap_or(0);
+pub(super) fn calamity_origin_range(unit: u64, technology: i32) -> Option<([f32; 3], u32)> {
+    let (origin, index) = crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let source = crate::units::rec::unit_in(world, handle)?;
+        let owner = world.player_handle(source.rts.mPlayer?);
+        if owner == 0 {
+            return None;
+        }
+        let node = crate::tech::nodes::PlayerTechnology(technology).read(world, owner)?;
+        let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
+        Some((super::uu_cases::unit_position_in(world, source), index))
+    })??;
     let class =
         crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32));
-    Some(class.map_or(0, |c| c.range as u32))
+    Some((origin, class.map_or(0, |c| c.range as u32)))
 }
 
 pub(super) fn space_wall_available(player: u64) -> bool {
