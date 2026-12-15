@@ -563,7 +563,7 @@ impl EventHost for LiveEvents<'_> {
         if let Some((tile, publication)) = _sight {
             use crate::units::tile_sight_host::{player_change, Game};
             let token = publication.read();
-            let mut game = Game { world: token.view(), token: &token };
+            let mut game = Game { world: token.view() };
             player_change(&mut game, self.player, tile, [e.x, e.y], true, show);
             if let Some(display) = _display {
                 crate::app::minimap::live::count_cell(&display, token.view(), e.x, e.y, show);

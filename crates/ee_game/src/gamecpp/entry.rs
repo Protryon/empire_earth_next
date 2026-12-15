@@ -606,7 +606,7 @@ pub fn run(command_line: &str) -> i32 {
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session.ai);
+            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session);
             if !sim {
                 splash.stop();
             }

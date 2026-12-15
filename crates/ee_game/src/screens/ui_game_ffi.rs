@@ -22,18 +22,22 @@ impl ui_game::UiQueue for GameHost<&super::ui_objects::EeScreensUserInterfaceFie
         super::ui_calls_ffi::ee_screens_ui_update_interface(&self.owner.session);
     }
 
-    fn receive(&mut self) -> Option<[i64; 3]> {
+    fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {
+        super::ui_thread_ffi::ee_screens_ui_message(self.ui, &self.owner.session.ui, message);
+    }
+
+    fn receive(&mut self) -> Option<ee_base::ts::EeTsPosted> {
         let (result, message) = self.owner.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
         if result != ee_base::ts::EE_TS_OK {
             return None;
         }
-        message.map(|m| [i64::from(m.message), m.parameter1 as i64, m.parameter2 as i64])
+        message
     }
 }
 
 impl<T> UiHost for GameHost<T> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-        if let Some(r) = crate::screens::ui_objects_ffi::ui_game(self.ui, op, a, b, c) {
+    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+        if let Some(r) = crate::screens::ui_objects_ffi::ui_game(self.ui, op, a) {
             return r;
         }
         if let Some(r) = crate::screens::hud_views::ui_game(op, a, b) {

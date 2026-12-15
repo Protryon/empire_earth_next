@@ -33,6 +33,7 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, pa, position, ptr, set_position, P};
+use ee_sim::tech::area_records::AreaRecords;
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(helper: P, unit: P) {
@@ -441,7 +442,7 @@ fn create_storm(kl: P, c: P) -> bool {
 
 /// The map tiles within the class's radius of the target (EECCAreaEffect 0xaf411: minus those an area effect makes
 /// immune when immunity blocks it; EECCLeprosy 0xb1a97: all).
-fn affected_tiles(host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
+fn affected_tiles(areas: &AreaRecords, host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
     let at = target_location(c);
     let v = host_tiles(host);
     ee_sim::units::uu_ffi::tiles_in_radius(floor(at.x), floor(at.y), klass(kl).mRadiusTiles as u32, true, v);
@@ -453,11 +454,14 @@ fn affected_tiles(host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
         }
         if !immunity
             || !klass(kl).mIsBlockedByImmunity
-            || crate::gamecpp::gameops_direct::ae_has(
-                0,
-                &[3, t[0] as i64, t[1] as i64, cal(c).mPlayerNumber as i64],
-                &[],
-            ) == 0
+            || areas
+                .find(
+                    ee_sim::tech::area_records::Search::Effect(3),
+                    ee_base::math::types::Ge2DPoint { x: t[0] as f32, y: t[1] as f32 },
+                    cal(c).mPlayerNumber as u32,
+                    None,
+                )
+                .is_none()
         {
             out.push(t);
         }
@@ -469,10 +473,10 @@ fn affected_tiles(host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
 /// own units too) and EECCLeprosy::ApplyEffect 0xb1dd3: the units in range whose type is in the unit set handed to
 /// the contagion helper; the area effects take enemies of the caster (of nature without one), the leprosy every unit
 /// but an immune one (which shows its immunity when immunity blocks the leprosy).
-fn apply_effect(host: P, kl: P, c: P) {
+fn apply_effect(areas: &AreaRecords, host: P, kl: P, c: P) {
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
     let at = target_location(c);
-    affected_tiles(host, kl, c, !leprosy);
+    affected_tiles(areas, host, kl, c, !leprosy);
     let units = ee_sim::units::uu_ffi::units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32);
     *host_scratch(host) = units.clone();
     let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
@@ -512,8 +516,8 @@ fn apply_effect(host: P, kl: P, c: P) {
 
 /// EECCLeprosy::ShowEffects 0xb1cca: the leprosy effect from the caster (or the target without one; 0xb1a52) to a
 /// random point on every affected tile.
-fn leprosy_effects(host: P, kl: P, c: P) {
-    let tiles = affected_tiles(host, kl, c, false);
+fn leprosy_effects(areas: &AreaRecords, host: P, kl: P, c: P) {
+    let tiles = affected_tiles(areas, host, kl, c, false);
     let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
     for t in tiles {
         let x = t[0] as f32 + (random() - 0.5) + 0.5;
@@ -939,12 +943,12 @@ fn cloak_unit(c: P, cx: P) {
 
 /// EECCCloaking::CloakGroup 0xafb38: the player's capitols chained within twice the cloak radius of the caster, each
 /// other one cloaked too (a capitol near several members is listed more than once).
-fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
+fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
     let v = host_scratch(host);
     let player = player_id(unit_player(cx));
     ee_sim::units::uu_ffi::player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
     let candidates = v.clone();
-    let range = crate::gamecpp::gameops_direct::ae_radius_f(area_effect, &[], &[]) as f32 * 2.0;
+    let range = crate::gamecpp::gameops_direct::ae_radius_f(areas, area_effect) * 2.0;
     let mut group: Vec<P> = vec![cx];
     loop {
         let mut added = false;
@@ -978,6 +982,7 @@ fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
 /// The run's objects.
 struct Run<'a> {
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
+    areas: &'a AreaRecords,
     host: P,
     kl: P,
     c: P,
@@ -1025,7 +1030,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             }
         }
     } else if is(kind::CAL_K_LEPROSY, 1) {
-        leprosy_effects(r.host, kl, c);
+        leprosy_effects(r.areas, r.host, kl, c);
     } else if is(kind::CAL_K_VOLCANO, 1) {
         // the placed effect at the volcano, then the highest ground around it
         let at = Ge3DPoint::new(call.x, call.y, call.z);
@@ -1134,26 +1139,26 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         // the cloak's area effect on the caster, the target its position, the sound, the cloak flag; a capitol's
         // group
         let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
-        let area_effect = crate::gamecpp::gameops_direct::ae_create(0, &[0x2e, pa(cx)], &[]) as usize;
-        crate::gamecpp::gameops_direct::cx_area_effects_add(cx, &[pa(area_effect)], &[]);
-        crate::gamecpp::gameops_direct::ref_dereference(area_effect, &[], &[]);
+        let area_effect = r.areas.create(0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx)).expect("live area effect");
+        crate::gamecpp::gameops_direct::cx_area_effects_add(r.areas, cx, area_effect);
+        r.areas.release(area_effect);
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
         cf(cx).mCloaked = 1;
-        ch(r.host).pending = area_effect;
+        ch(r.host).pending = area_effect.raw();
         out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
     } else if is(kind::CAL_K_CLOAKING, 2) {
         let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
-        cloak_group(r.host, c, cx, ch(r.host).pending);
+        cloak_group(r.areas, r.host, c, cx, ch(r.host).pending);
     } else if is(kind::CAL_K_CLOAKING, 3) {
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_CLOAKING, 4) {
         crate::gamecpp::gameops_direct::cx_area_effects_remove(
+            r.areas,
             crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize,
-            &[8],
-            &[],
+            8,
         );
     } else if is(kind::CAL_K_CLOAKING, 5) {
         cf(crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize).mCloaked = 0;
@@ -1476,7 +1481,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::ApplyEffect => {
             capture(cap::CAL_W_APPLY_EFFECT, 0, 0, 0.0, 0.0);
-            apply_effect(host, kl, c);
+            apply_effect(r.areas, host, kl, c);
         }
         C::PlacedEffect => {
             let at = Ge3DPoint::new(call.x, call.y, call.z);
@@ -1536,13 +1541,14 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 /// The host of the classes' Rust runs (`EeCalamityHostFfi::call`, set by EECalamityUpdate.cpp's runs): the calamity
 /// as the Rust update has it for the world step, and back after it.
 pub fn calamity_call(
-    table: &ee_sim::world::graphic_effects::GraphicEffects,
+    session: &ee_sim::world::game_hooks::SharedWorld,
     host: &mut super::calamity_io::CalHost,
     state: &mut EeCalamityState,
     call: &EeCalamityCall,
 ) -> EeCalamityReply {
     let host_p = core::ptr::from_mut(host) as P;
-    let r = Run { table, host: host_p, kl: host.class, c: host.calamity };
+    let r =
+        Run { table: &session.graphic_effects, areas: &session.areas, host: host_p, kl: host.class, c: host.calamity };
     state_to(state, r.c);
     let mut out = EeCalamityReply::default();
     let answered = answer(&r, call, &mut out);

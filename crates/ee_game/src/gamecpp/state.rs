@@ -596,9 +596,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
+    let environment = session.environment.clone();
     tail(st).mEffectManager = super::persistent::new_effect_manager(session).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
-    tail(st).mEnvironmentManager = super::app_direct_ops::st_new_environment_manager() as *mut _;
+    tail(st).mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
     let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);

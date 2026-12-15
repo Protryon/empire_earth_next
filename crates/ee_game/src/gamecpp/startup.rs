@@ -202,7 +202,7 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
 }
 
 /// `URegisterShutdown`: a routine run at the game's shutdown, last registered first.
-fn register_shutdown(routine: fn(bool)) -> i64 {
+fn register_shutdown(routine: impl FnOnce(bool) + Send + 'static) -> i64 {
     i64::from(ee_base::util::system::register_shutdown_fn(routine))
 }
 
@@ -217,10 +217,6 @@ fn shutdown_threads(_shutdown: bool) {
 fn delete_sound_manager(_shutdown: bool) {
     ee_gamecpp_startup_delete_sound_manager();
 }
-fn delete_game_objects(_shutdown: bool) {
-    ee_gamecpp_startup_delete_game_objects();
-}
-
 fn verify(ok: bool, line: i64) {
     crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
 }
@@ -375,7 +371,10 @@ pub fn ee_gamecpp_startup_network_settings() {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
-pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle, session: &ee_sim::ai::Session) -> bool {
+pub fn ee_gamecpp_startup_part1(
+    net_handle: ee_net::runtime::NetHandle,
+    session: &ee_sim::world::game_hooks::GameSession,
+) -> bool {
     let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
@@ -410,11 +409,11 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle, session:
         ee_gamecpp_startup_thread_fp();
         super::entry::ee_gamecpp_entry_initialize_network(net_handle);
         ee_gamecpp_startup_thread_fp();
-        ee_gamecpp_startup_database();
+        ee_gamecpp_startup_database(&session.shared);
         ee_gamecpp_startup_thread_fp();
         let generators = ee_gamecpp_startup_game_objects(session);
         ee_gamecpp_startup_thread_fp();
-        super::app_direct_ops::new_user_interface(generators);
+        super::app_direct_ops::new_user_interface(generators, &session.shared);
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
@@ -1126,7 +1125,7 @@ fn mouse_release_current() {
 /// A db table found (its text form: EEDbFindFile, the name `k` of db_text.rs's `DB_TABLE_FILES`) and loaded
 /// by its case; a failure stops the game (ESVerify at the original's lines: `line` the find, + 1 the file, + 3 the
 /// load).
-fn load_table(k: usize, load: fn(*mut c_void) -> i32, line: i64) {
+fn load_table(k: usize, load: impl FnOnce(*mut c_void) -> i32, line: i64) {
     let mut file: P = 0;
     let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file);
     verify(r == KESE_OK, line);
@@ -1250,10 +1249,6 @@ fn load_weapon_to_hit(f: *mut c_void) -> i32 {
         false,
     ) as i32
 }
-fn load_calamity(f: *mut c_void) -> i32 {
-    let mgr = super::calamity_objects::calamity_manager_get_or_init();
-    super::calamity_objects::calamity_load_classes(mgr, f as P)
-}
 fn load_unit_set(f: *mut c_void) -> i32 {
     use ee_sim::app::unit_sets;
     let mut records = Vec::new();
@@ -1268,12 +1263,12 @@ fn load_unit_set(f: *mut c_void) -> i32 {
     unit_sets::replace_records(&records);
     res as i32
 }
-fn load_area_effect(f: *mut c_void) -> i32 {
+fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: *mut c_void) -> i32 {
     #[cfg(not(test))]
-    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(f);
+    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(areas, f);
     #[cfg(test)]
     {
-        let _ = f;
+        let _ = (areas, f);
         0
     }
 }
@@ -1343,24 +1338,19 @@ const TABLES_2: [TableLoad; 4] = [
     (load_ai_targeting, 1022),
     (super::db_media::ee_gamecpp_db_terrain_load, 1030),
 ];
-const TABLES_3: [TableLoad; 12] = [
+const TABLES_3: [TableLoad; 5] = [
     (load_terrain_type, 1042),
     (super::db_media::ee_gamecpp_db_cliff_load, 1050),
     (load_civ_powers, 1058),
     (load_civilizations, 1066),
     (load_weapon_to_hit, 1082),
-    (load_calamity, 1090),
-    (load_unit_set, 1098),
-    (load_area_effect, 1106),
-    (load_upgrade, 1114),
-    (load_cp_behavior, 1122),
-    (load_game_variant, 1130),
-    (load_premade_civs, 1138),
 ];
+const TABLES_4: [TableLoad; 4] =
+    [(load_upgrade, 1114), (load_cp_behavior, 1122), (load_game_variant, 1130), (load_premade_civs, 1138)];
 
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
-pub fn ee_gamecpp_startup_database() {
+fn ee_gamecpp_startup_database(shared: &ee_sim::world::game_hooks::SharedWorld) {
     super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
@@ -1390,6 +1380,12 @@ pub fn ee_gamecpp_startup_database() {
     for (load, line) in TABLES_3 {
         load_table(k, load, line);
         k += 1;
+    }
+    load_table(k, |f| super::calamity_objects::calamity_load_classes(&shared.environment, f as P), 1090);
+    load_table(k + 1, load_unit_set, 1098);
+    load_table(k + 2, |f| load_area_effect(&shared.areas, f), 1106);
+    for (index, (load, line)) in TABLES_4.into_iter().enumerate() {
+        load_table(k + 3 + index, load, line);
     }
     let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
@@ -1434,7 +1430,8 @@ pub fn ee_gamecpp_startup_database() {
     create_plane_models();
     ee_gamecpp_startup_game_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
-    let r = register_shutdown(ee_gamecpp_startup_delete_database);
+    let environment = shared.environment.clone();
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_database(&environment));
     verify(r == KESE_OK, 0x4cb);
 }
 
@@ -1449,7 +1446,9 @@ pub fn ee_gamecpp_startup_game_pools() {
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
-pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) -> ee_sim::rmap::object::GeneratorCatalog {
+pub fn ee_gamecpp_startup_game_objects(
+    session: &ee_sim::world::game_hooks::GameSession,
+) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
     super::options::set_defaults(super::records::lobby_options_ptr() as *mut c_void, &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
@@ -1465,8 +1464,8 @@ pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) -> ee_sim:
     crate::gamecpp::sim_calls::create_unit_classes();
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
-    super::db_text::capture_ai_names(session);
-    super::new_ui_manager();
+    super::db_text::capture_ai_names(&session.ai);
+    super::new_ui_manager(session.shared.clone());
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation
@@ -1478,14 +1477,15 @@ pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) -> ee_sim:
     let timer = ee_base::time::timer_new(0, 0, true);
     GAME_TIMER.store(timer, Ordering::Relaxed);
     verify(timer != 0, 1876);
-    let r = register_shutdown(delete_game_objects);
+    let areas = session.shared.areas.clone();
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(&areas));
     verify(r == KESE_OK, 0x51f);
     generators
 }
 
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
-pub fn ee_gamecpp_startup_delete_game_objects() {
+fn ee_gamecpp_startup_delete_game_objects(areas: &ee_sim::tech::area_records::AreaRecords) {
     ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
     super::app_direct::continents_shutdown();
     super::delete_cheat_codes();
@@ -1495,13 +1495,13 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
     super::mouse_delete();
     super::world::clear_g_world();
     crate::rts::minimap::remove();
-    crate::gamecpp::sim_calls::ae_clear(false);
+    crate::gamecpp::sim_calls::ae_clear(areas, false);
     crate::gamecpp::sim_calls::game_state_clear();
 }
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
-pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
+fn ee_gamecpp_startup_delete_database(env: &ee_sim::world::environment::Environment) {
     super::app_direct::path_manager_call(3);
     crate::rts::tile::release_unit_list_pool();
     ee_sim::units::uc_rest::game::release_unit_database();
@@ -1512,8 +1512,8 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
     ee_sim::combat::damage_table::replace_damage_tables(None);
-    let calamities = crate::gamecpp::calamity_objects::calamity_manager();
-    if calamities != 0 {
+    let calamities = &env.calamities;
+    if calamities.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(calamities);
     }
     ee_data::tables::ee_data_objects_clear();
@@ -1744,6 +1744,6 @@ mod tests {
 
     #[test]
     fn the_tables_are_twenty_six() {
-        assert_eq!(TABLES_1.len() + TABLES_2.len() + TABLES_3.len(), 26);
+        assert_eq!(TABLES_1.len() + TABLES_2.len() + TABLES_3.len() + 3 + TABLES_4.len(), 26);
     }
 }

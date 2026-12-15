@@ -150,20 +150,16 @@ const NEXT: Option<&'static str> = Some("next");
 
 use super::trace_line::scope;
 
-fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::ai::ai_world_read(f)
-}
-
 fn with_next_mut<R>(me: CpHandle, f: impl FnOnce(&mut NextState) -> R) -> R {
     LiveNext::ensure(me).apply(f)
 }
 
 fn with_state_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
-    world_read(|t| with_next_mut(me, |s| G::new(t, me).map(|g| f(&g, s))))
+    me.read_world(|t| with_next_mut(me, |s| G::new(t, me).map(|g| f(&g, s))))
 }
 
 fn player_id(me: CpHandle) -> u32 {
-    world_read(|t| crate::ai::player_view(t, me).map_or(0, |p| p.id()))
+    crate::world::RecordRead::scope(|t| crate::units::rec::player_view(t, me.0).map_or(0, |p| p.id()))
 }
 
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
@@ -1582,7 +1578,7 @@ fn has_state(me: CpHandle) -> bool {
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
 pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
-    world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || !has_state(me) || id >= 64 {
@@ -1641,7 +1637,7 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
 
 /// `EECPNextTraceDeath`: a citizen or fishing boat lost.
 pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
-    world_read(|t| {
+    me.read_world(|t| {
         let Some(g) = G::new(t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || !has_state(me) || id >= 64 {
@@ -2139,8 +2135,8 @@ fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
 /// `EECPNextUpdate`'s body after the classic tick's bookkeeping (EEComputerPlayer's, in EECPNext.cpp): the epoch,
 /// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
 pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32, scripts: ScriptInputs<'_>) {
-    let Some((saved, id, view)) = world_read(|t| {
-        let g = G::new(t, me)?;
+    let (saved, id, view) = {
+        let Some(g) = G::new(scripts.world, me) else { return };
         let id = g.id();
         with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
         let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
@@ -2156,9 +2152,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
             // one strategy step on a fresh view
             build_view(&g, s)
         });
-        Some((saved, id, view))
-    }) else {
-        return;
+        (saved, id, view)
     };
     if trace_on(session) {
         for e in &view.events {
@@ -2391,7 +2385,7 @@ pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
 pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
-    world_read(|token| {
+    me.read_world(|token| {
         let Some(unit) = UnitView::of(token, unit).filter(|u| u.valid() && u.tile_pos().is_some()) else {
             return (BLOCKED_UNEXPLORED, 0);
         };

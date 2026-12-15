@@ -8,7 +8,7 @@
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechTreeOp};
+use crate::tech::nodes::{ActiveTree, BoundTree, EeTechNodeDataFields};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
@@ -113,8 +113,8 @@ impl ResearchOwner {
         Some(Self { unit, tree })
     }
 
-    fn research(self, technology: i64) {
-        research(to::tree_raw(self.tree), technology, Some(self.unit));
+    fn bind(&self, world: &crate::World) -> Option<BoundTree> {
+        BoundTree::resolve(world.tech(), self.tree?)
     }
 }
 
@@ -152,8 +152,12 @@ pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
 }
 
 pub(crate) fn research_unit(unit: u64, tech: i64) {
-    if let Some(owner) = super::player_units::UnitQuery::Unit(unit).read(ResearchOwner::read).flatten() {
-        owner.research(tech);
+    let pending = super::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let owner = ResearchOwner::read(world, handle)?;
+        Some((owner.bind(world)?, owner.unit))
+    });
+    if let Some((tree, researcher)) = pending.flatten() {
+        tree.walk().research(tech as i32, Some(researcher));
     }
 }
 
@@ -194,11 +198,6 @@ impl PlayerQuery for TechnologyClass {
             class: class_slot(world, index),
         }
     }
-}
-
-/// `tree->Research(id, unit)`.
-fn research(t: usize, id: i64, unit: Option<UnitId>) {
-    to::walk_tree(t, EeTechTreeOp::Research, id as i32, 0, unit);
 }
 
 pub trait ResearchHost {
@@ -341,11 +340,15 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
 pub(super) fn complete_research(unit: u64) -> Option<u64> {
-    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
-    if r.product.is_none() {
-        r.owner.research(i64::from(r.technology));
+    let (task, tree) = super::player_units::UnitQuery::Unit(unit).read(|world, handle| {
+        let task = Research::read(world, handle)?;
+        let tree = if task.product.is_none() { task.owner.bind(world) } else { None };
+        Some((task, tree))
+    })??;
+    if let Some(tree) = tree {
+        tree.walk().research(task.technology, Some(task.owner.unit));
     }
-    r.product
+    task.product
 }
 
 #[cfg(not(test))]
@@ -454,7 +457,11 @@ pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
         GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
         GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
         GoalOp::ResearchClass => {
-            research(tree(a as usize), class_technology(unit_class(b)?)?, None);
+            let tree = ActiveTree.query(a);
+            let tech = class_technology(unit_class(b)?)?;
+            if let Some(tree) = tree {
+                tree.walk().research(tech as i32, None);
+            }
             0
         }
         GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),

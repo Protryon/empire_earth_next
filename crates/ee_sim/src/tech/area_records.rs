@@ -921,7 +921,7 @@ mod tests {
                 },
             });
             let handle = AreaEffectHandle::from_raw(effect).unwrap();
-            with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
+            crate::world::game_hooks::with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
             handle
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
@@ -937,7 +937,7 @@ mod tests {
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});
         }
-        with_world_mut(|w| {
+        crate::world::game_hooks::with_world_mut(|w| {
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
             w.units_mut().remove(id);

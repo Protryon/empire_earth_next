@@ -12,12 +12,14 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use ee_base::math::um;
 use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{dereference, is_done, path_tiles};
+use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
 use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
@@ -567,7 +569,7 @@ pub fn ee_gamecpp_capture_storm_sweep() {
         return;
     }
     ee_gamecpp_env_set_enabled(m as *mut c_void, true);
-    let env = environment();
+    let env = owner(m).expect("live weather manager");
     for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
         let s = new_storm(&env, kind, m);
         capture_storm(s, 0, 0);
@@ -584,31 +586,47 @@ pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     crate::gamecpp::records::env_mut(m)
 }
 
-/// `EEEnvironmentManager()`'s members (game core lane round 11, lane B): no state, disabled, no storms, a calm wind,
-/// a weather step every 5 s, at most three storms at a time.
-pub fn ee_gamecpp_env_init(manager: *mut c_void) {
-    let m = manager as P;
-    ef(m).mState = 0;
-    ef(m).mWind = 1.25e-06f32;
-    ef(m).mWindTarget = 1.25e-06f32;
-    ef(m).mWindRate = 1.3333333e-06f32;
-    ef(m).mNextStep = 0;
-    ef(m).mIsEnabled = false;
-    ef(m).mInterval = 5000;
-    ef(m).mMaxStorms = 3;
-    ef(m).mF40 = 0.25;
-    ef(m).mF44 = 0.75;
+pub(super) fn new_manager(environment: Arc<Environment>) -> P {
+    let fields = EeEnvironmentFields {
+        environment,
+        mState: 0,
+        mNextStep: 0,
+        mIsEnabled: false,
+        mL50: 0,
+        mC18: Default::default(),
+        mC24: Default::default(),
+        mWind: 1.25e-06,
+        mWindTarget: 1.25e-06,
+        mWindRate: 1.3333333e-06,
+        mInterval: 5000,
+        mMaxStorms: 3,
+        mF40: 0.25,
+        mF44: 0.75,
+    };
+    Box::into_raw(Box::new(fields)) as P
 }
 
-fn environment() -> std::sync::Arc<Environment> {
-    ee_sim::world::game_hooks::environment().expect("world registered before weather updates")
+/// Retain the live manager's owner before any callback can mutate its fields.
+pub(crate) fn owner(m: P) -> Option<Arc<Environment>> {
+    if m == 0 {
+        return None;
+    }
+    let manager = super::records::ref_of::<EeEnvironmentFields>(core::ptr::with_exposed_provenance(m));
+    Some(Arc::clone(&manager.environment))
 }
 
-/// Only the installed manager affects units. A save can be loading its
-/// storms before the old world has been detached.
+/// A staged manager contributes no snow until installed.
 pub(super) fn install_manager(manager: P) {
-    if let Some(env) = ee_sim::world::game_hooks::environment() {
+    if let Some(env) = owner(manager) {
         env.install_manager(manager);
+    }
+}
+
+pub(crate) fn delete_manager(m: P) {
+    if m != 0 {
+        ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(m));
+        let manager = super::take_boxed::<EeEnvironmentFields>(m);
+        manager.environment.uninstall_manager(m);
     }
 }
 
@@ -630,7 +648,7 @@ pub fn ee_gamecpp_env_step(manager: *mut c_void, time: u32) {
 /// `UpdateStorms`: each storm stepped, the ones over released and deleted; then a roll for a new storm below the
 /// limit that never makes one (the roll, its extra draw and the rain effect's lookup are all it does).
 fn update_storms(m: P, time: u32) {
-    let env = environment();
+    let env = owner(m).expect("live weather manager");
     let storms = env.storm_handles(m);
     let mut remaining = storms.len();
     for (i, s) in storms.into_iter().enumerate().rev() {
@@ -707,7 +725,7 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
     if r != 0 {
         return r as i32;
     }
-    let env = environment();
+    let env = owner(m).expect("live weather manager");
     env.clear_storms(m);
     for _ in 0..count {
         let s = new_storm(&env, STORM_UNKNOWN, m);
@@ -761,7 +779,7 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
 /// `RepairPointers`: the loaded storms reconnected, the ones that fail deleted; 0.
 pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
     let m = manager as P;
-    let env = environment();
+    let env = owner(m).expect("live weather manager");
     for (i, s) in env.storm_handles(m).into_iter().enumerate().rev() {
         if storm_restore(s) != 0 {
             delete_storm(s);
@@ -774,7 +792,7 @@ pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> i32 {
 /// `Save`: as `Load`; the first write error.
 pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> i32 {
     let (m, f) = (manager as P, Pf(file as P));
-    let storms = environment().storm_handles(m);
+    let storms = owner(m).expect("live weather manager").storm_handles(m);
     let count = storms.len() as u32;
     let mut r = f.write_ulong(count);
     if r != 0 {
@@ -838,7 +856,7 @@ pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
 /// this; a later storm makes a new one).
 pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
     let m = manager as P;
-    let env = environment();
+    let env = owner(m).expect("live weather manager");
     for s in env.storm_handles(m).into_iter().rev() {
         storm_release(s);
         delete_storm(s);
@@ -849,6 +867,35 @@ pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weather_stays_with_its_owner_during_replacement() {
+        assert_eq!(core::mem::offset_of!(EeEnvironmentFields, mState), 0);
+        assert!(owner(0).is_none());
+        delete_manager(0);
+        install_manager(0);
+        let a = Arc::new(Environment::default());
+        let b = Arc::new(Environment::default());
+        let first = new_manager(a.clone());
+        let replacement = new_manager(a.clone());
+        let independent = new_manager(b.clone());
+        assert!(Arc::ptr_eq(&owner(first).unwrap(), &a));
+        assert!(Arc::ptr_eq(&owner(independent).unwrap(), &b));
+        assert_eq!(ef(first).mInterval, 5000);
+        assert!(!ef(first).mIsEnabled);
+        install_manager(first);
+        install_manager(replacement);
+        delete_manager(first);
+        let snow = EeAppStormFields { mType: STORM_SNOW, ..Default::default() };
+        a.add_storm(replacement, 9, &snow, StormArea::default());
+        assert!(a.in_snow([0, 0]));
+        assert!(!b.in_snow([0, 0]));
+        a.clear_storms(replacement);
+        delete_manager(replacement);
+        delete_manager(independent);
+        assert_eq!(Arc::strong_count(&a), 1);
+        assert_eq!(Arc::strong_count(&b), 1);
+    }
 
     #[test]
     fn the_rectangles_grow_clamped_in_the_cpp_order() {

@@ -780,14 +780,14 @@ fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
-pub fn pch_load(helper: P, major: u32, minor: u32, file: Pf) -> i32 {
+pub fn pch_load(db: &ee_sim::tech::calamity_record::Calamities, helper: P, major: u32, minor: u32, file: Pf) -> i32 {
     let list = pch(helper).calamities_new();
     let mut count: i32 = 0;
     file.read_long(&mut count);
     for _ in 0..count {
         let calamity = crate::gamecpp::calamity_objects::calamity_new(0, 0, false);
         // SAFETY: a new calamity and the open file (EECalamity::Load)
-        super::calamity_io_call(calamity, file.0, true);
+        super::calamity_io_call(db, calamity, file.0, true);
         list.push(calamity);
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
@@ -853,20 +853,15 @@ pub fn pch_repair(helper: P) -> i32 {
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
 pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
-    let active = crate::gamecpp::calamity_objects::calamity_manager();
-    verify(active != 0, 334, c"a[0] != 0");
-    if active == 0 {
-        return 0;
-    }
-    let list = crate::gamecpp::calamity_objects::mgr(active).active_handles();
+    let world_helper = super::records::g_fields().mCalamityHelper as P;
+    let owner = calamity_owner(world_helper).filter(|env| env.calamities.loaded());
+    verify(owner.is_some(), 334, c"a[0] != 0");
+    let Some(owner) = owner else { return 0 };
+    let active = &owner.calamities;
+    let list = active.active_handles();
     file.write_long(list.len() as i32);
-    for calamity in list {
-        let found = crate::gamecpp::calamity_objects::calamity_index(
-            active,
-            super::records::cal_links(calamity).mClass as P,
-            true,
-        )
-        .is_some();
+    for &calamity in &list {
+        let found = active.class_index(super::records::cal_links(calamity).mClass as u64).is_some();
         verify(
             found,
             349,
@@ -881,15 +876,15 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
         };
         cal(calamity).mTargetUnitID = id;
         // SAFETY: a live calamity and the open file (EECalamity::Save)
-        super::calamity_io_call(calamity, file.0, false);
+        super::calamity_io_call(active, calamity, file.0, false);
     }
     // the world's contagions (gWorld.GetContagionManager(): its calamity chunk's)
-    let world_helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
     // the world's chunk's contagion manager and the open file (EEContagionManager::Save)
     pch(world_helper).contagion_manager().save(
         &mut crate::gamecpp::calamity_io::GameContagion,
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        &list,
     )
 }
 
@@ -901,8 +896,18 @@ pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
 #[repr(C)]
 pub(super) struct PchRecord {
     tag: i32,
+    pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
     calamities: Option<Vec<P>>,
     contagion: Option<Box<ContagionManager>>,
+}
+
+/// Only an installed chunk owns a live session. A staging chunk uses the
+/// destination database passed to pch_load while the old world is still running.
+pub(crate) fn calamity_owner(helper: P) -> Option<std::sync::Arc<ee_sim::world::environment::Environment>> {
+    if helper == 0 {
+        return None;
+    }
+    super::records::ref_of(helper as *const PchRecord).owner.clone()
 }
 
 type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
@@ -935,8 +940,12 @@ impl PchRecord {
 
 /// A new calamity chunk (`new EEPCalamityHelper`): no calamities, a new contagion manager.
 pub(super) fn new_calamities() -> P {
-    let mut c =
-        Box::new(PchRecord { tag: super::persist_save::PS_TAG_CALAMITIES as i32, calamities: None, contagion: None });
+    let mut c = Box::new(PchRecord {
+        tag: super::persist_save::PS_TAG_CALAMITIES as i32,
+        owner: None,
+        calamities: None,
+        contagion: None,
+    });
     c.reset(false, true);
     Box::into_raw(c) as P
 }

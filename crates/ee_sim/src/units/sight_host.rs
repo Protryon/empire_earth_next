@@ -13,34 +13,33 @@ fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) ->
     crate::units::uu_host::player_read(player, |p| f(&p))
 }
 
-impl SightHost for Game<'_> {
-    fn unit(&mut self, u: u64) -> EeUnitsSightUnit {
-        let t = self.token;
-        let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
-        let class = view.class().expect("ee_units::sight: the unit's class");
-        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-        let player = view.player();
-        let hit_points: i32 = view.hit_points() as i32;
-        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
-        EeUnitsSightUnit {
-            line_of_sight: stats + view.sight(),
-            player: player.map_or(0, |p| p.handle()),
-            save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-            hit_points,
-            is_built: u8::from(view.is_built()),
-            land_building: u8::from({
-                let cat = class.category();
-                crate::units::cls_dispatch::is_land_building(cat as usize)
-            }),
-            tile_size: class.tile_size() as i32,
-            wonder_bonus,
-            node_kind: player
-                .and_then(|p| p.tech_tree())
-                .and_then(|tree| tree.node(class.technology() as i64))
-                .and_then(|node| node.data().map(|d| d.mKind as i32))
-                .unwrap_or(-1),
-        }
+fn unit_sight(t: &crate::world::RecordRead, u: u64) -> EeUnitsSightUnit {
+    let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
+    let class = view.class().expect("ee_units::sight: the unit's class");
+    let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+    let player = view.player();
+    let hit_points: i32 = view.hit_points() as i32;
+    let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+    EeUnitsSightUnit {
+        line_of_sight: stats + view.sight(),
+        player: player.map_or(0, |p| p.handle()),
+        save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
+        hit_points,
+        is_built: u8::from(view.is_built()),
+        land_building: u8::from({
+            let cat = class.category();
+            crate::units::cls_dispatch::is_land_building(cat as usize)
+        }),
+        tile_size: class.tile_size() as i32,
+        wonder_bonus,
+        node_kind: player
+            .and_then(|p| p.tech_tree())
+            .and_then(|tree| tree.node(class.technology() as i64))
+            .and_then(|node| node.data().map(|d| d.mKind as i32))
+            .unwrap_or(-1),
     }
+}
+impl SightHost for Game<'_> {
     fn updates_enabled(&mut self) -> bool {
         crate::units::uu_cases::sight_updates_enabled()
     }
@@ -103,5 +102,6 @@ impl SightHost for Game<'_> {
 
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
 pub fn ee_units_sight(unit: u64, x: u32, y: u32, on: u8) {
-    ts::with_game(|game| sight(game, unit, x, y, on != 0));
+    let source = crate::world::RecordRead::scope(|t| unit_sight(t, unit));
+    ts::with_player(source.player, |game| sight(source, game, unit, x, y, on != 0));
 }

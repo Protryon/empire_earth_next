@@ -3,7 +3,7 @@
 
 use crate::ids::{StatsHandle, TechNodeId};
 use crate::scenario::event::*;
-use crate::tech::tree_objects as to;
+use crate::tech::{nodes::ActiveTree, tree_objects as to};
 use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
@@ -165,22 +165,14 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         C::play_scenario_sound(sound.get());
     }
     fn obsolete(&mut self, player: u64, technology: i32) {
-        to::walk_tree(
-            to::player_tree(player as usize),
-            crate::tech::nodes::EeTechTreeOp::MakeObsolete,
-            technology,
-            0,
-            None,
-        );
+        if let Some(tree) = ActiveTree.query(player) {
+            tree.walk().make_obsolete(technology);
+        }
     }
     fn prerequisite(&mut self, player: u64, technology: i32, id: i32) {
-        to::walk_tree(
-            to::player_tree(player as usize),
-            crate::tech::nodes::EeTechTreeOp::SetPrerequisite,
-            technology,
-            id,
-            None,
-        );
+        if let Some(tree) = ActiveTree.query(player) {
+            tree.walk().require(technology, id);
+        }
     }
     fn change_max_hp(
         &mut self,

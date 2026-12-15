@@ -673,7 +673,17 @@ fn with_command(
         }),
         "ghost" => Box::new(|out: &mut Vec<String>| {
             // ghost PLAYER TYPE X Y YAW
-            hf(O::GhostCreate, 0, &[l(2) as i64, l(1) as i64], &[l(3) as f32 + 0.5, l(4) as f32 + 0.5, f(5)]);
+            let slot = l(1);
+            if (0..17).contains(&slot) {
+                let player = gc::records::g_player(slot as usize);
+                ee_sim::units::ghost_make::create(
+                    &mut gc::ghost_preview::footprint(Some(owner())),
+                    i64::from(l(2) as i32),
+                    player as u64,
+                    f(5),
+                    false,
+                );
+            }
             put_ghosts(owner(), l(3), l(4));
             out.push(ghost_text(owner()));
         }),

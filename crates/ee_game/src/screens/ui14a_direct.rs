@@ -748,11 +748,18 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 {
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64).map_or(0, |class| class.mCost as i64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
+        .map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
     let calamity = rec.o.mCalamity;
-    crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64)
+    super::ui_objects::ui()
+        .and_then(|ui| {
+            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
+        })
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
@@ -1163,19 +1170,20 @@ fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
 }
 // ---- the gate's ghost, the goal queues, the target's tile
 
-/// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
-fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
-    // cbindgen:ignore
-    use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
-    // SAFETY: the placement's live class; the world's live player
-    ee_units_ghost_create_gate(0.0, gate.unit_class as *mut c_void, r::g_player(gate.player as usize) as *mut c_void)
+fn gate_ghost(rec: &FormCallHead, gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
+    ee_sim::units::ghost_make::create_gate(
+        &mut crate::gamecpp::ghost_preview::footprint(rec.session.as_deref()),
+        0.0,
+        gate.unit_class as u64,
+        r::g_player(gate.player as usize) as u64,
+    )
 }
 pub(crate) fn mf_gate_create_ghost(rec: &FormCallHead) {
-    gate_ghost(&rec.o.mGate.as_ref().expect("active gate placement").snapshot())
+    gate_ghost(rec, &rec.o.mGate.as_ref().expect("active gate placement").snapshot())
 }
 pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead) {
     if let Some(gate) = super::main_form_fields::gate(form(rec) as usize).map(|p| p.snapshot()) {
-        gate_ghost(&gate);
+        gate_ghost(rec, &gate);
     }
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
