@@ -198,7 +198,7 @@ impl RecordRead {
     }
 
     /// Token-backed unit views must validate each link in the live arena.
-    fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
+    pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         crate::world::game_hooks::try_with_world(read)?
     }
 }

@@ -331,10 +331,7 @@ impl UnitQuery {
     }
 
     pub(crate) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
-        if !crate::world::game_hooks::is_installed() {
-            return None;
-        }
-        crate::world::game_hooks::with_world(|world| self.resolve(world).map(|handle| project(world, handle)))
+        crate::world::game_hooks::try_with_world(|world| self.resolve(world).map(|handle| project(world, handle)))?
     }
 
     /// Resolve the owner, current viewer and live group under the same read.
