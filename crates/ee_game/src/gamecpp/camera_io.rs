@@ -126,7 +126,7 @@ fn scenario_camera(
         Cmd::ClearA => camera::clear_unit_a(&mut host),
         Cmd::ClearB => host.apply(camera::clear_unit_b),
         Cmd::TurnReset => host.edit(|f| f.mTurnYaw = 0.),
-        Cmd::SetMode(mode) => host.apply(|c, h| camera::set_mode(c, h, mode)),
+        Cmd::SetMode(mode) => host.set_mode(mode),
         Cmd::SetChanged => host.edit(camera::set_changed),
         Cmd::Update => super::camera_host::update(session, 0.),
         Cmd::SetZoom(level) => host.apply(|c, h| camera::set_zoom(c, h, level)),
@@ -289,16 +289,49 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
 pub(crate) struct CameraIoHost<'a>(pub(crate) &'a CameraTargets);
 
 impl CameraIoHost<'_> {
+    #[cfg(not(test))]
     pub(crate) fn revolve(&mut self, yaw: f32, pitch: f32) {
         self.apply(|c, h| camera::revolve(c, h, yaw, pitch));
     }
 
+    #[cfg(not(test))]
     pub(crate) fn rotate(&mut self, yaw: f32, pitch: f32) {
         self.apply(|c, h| camera::rotate(c, h, yaw, pitch));
     }
 
+    #[cfg(not(test))]
     pub(crate) fn scroll(&mut self, dx: f32, dy: f32) {
         self.apply(|c, h| camera::scroll(c, h, dx, dy));
+    }
+
+    /// The camera-object action targets the same unit in both slots, with
+    /// no follow transition and no explicit location.
+    #[cfg(not(test))]
+    pub(crate) fn focus_unit(&mut self, unit: P) {
+        let id = if unit == 0 {
+            EE_APP_CAMERA_NO_UNIT
+        } else {
+            crate::rts::units::unit_handle_id(super::records::rts(unit))
+        };
+        let off = Ge3DPoint::new(-10000., 0., 0.);
+        let target = EeAppCameraMove {
+            unit_a: id,
+            location_a: off,
+            flag_a: false,
+            duration: 0.,
+            unit_b: id,
+            location_b: off,
+            flag_b: false,
+            zoom: 0.,
+            turn_yaw: 0.,
+            turn_pitch: 0.,
+        };
+        self.apply(|c, h| camera::move_to(c, h, &target));
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn set_mode(&mut self, mode: i32) {
+        self.apply(|c, h| camera::set_mode(c, h, mode));
     }
 
     pub(crate) fn set_zoom(&mut self, zoom: f32) {

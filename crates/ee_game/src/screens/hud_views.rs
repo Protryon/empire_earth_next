@@ -54,9 +54,9 @@ use crate::sim_world::WorldScope;
 pub(super) struct ScreenWorld<'t> {
     pub(super) token: &'t WorldRead,
     pub(super) live: Option<ee_sim::world::WorldView<'t>>,
-    /// Only queued actions run with a camera supplied by the UI thread.
+    /// Only queued actions run with the UI thread’s session.
     #[cfg(not(test))]
-    pub(super) queued_camera: Option<&'t ee_sim::world::camera_targets::CameraTargets>,
+    pub(super) queued_session: Option<&'t ee_sim::world::game_hooks::SharedWorld>,
 }
 
 impl<'t> ScreenWorld<'t> {
@@ -65,7 +65,7 @@ impl<'t> ScreenWorld<'t> {
             token: scope.token(),
             live: scope.view(),
             #[cfg(not(test))]
-            queued_camera: None,
+            queued_session: None,
         }
     }
 
