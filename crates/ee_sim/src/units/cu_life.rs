@@ -386,10 +386,7 @@ pub fn init<H: CuHost + ?Sized>(
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.h.read_record(s.unit, FloatField::ClassScale(class));
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(scale));
-    let properties = s.h.initial_properties(unit, class);
-    s.h.update_life(unit, LifeUpdate::Initialize(properties));
+    s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
         let template = s.h.upgrade_area_template(s.unit, player, i as usize);
         if template <= 0 {
@@ -702,14 +699,34 @@ pub(crate) fn pulse_live_colors<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// Class fields sampled after setting the model scale. No callbacks occur
-/// between these assignments and the first area-effect lookup.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-pub struct InitialProperties {
-    pub cargo_room: i32,
-    pub collision_radius: f32,
-    pub category: u32,
-    pub deletable: bool,
+/// Class properties and model scale are installed in one edit after placement.
+#[derive(Default)]
+pub(super) struct InitialProperties {
+    scale: f32,
+    cargo_room: i32,
+    collision_radius: f32,
+    category: u32,
+    deletable: bool,
+}
+
+impl InitialProperties {
+    pub(super) fn read(class: &crate::world::UnitClass) -> Self {
+        Self {
+            scale: class.fields.mScale,
+            cargo_room: class.fields.mTransportCapacity,
+            collision_radius: class.fields.mInnerCollisionSphere,
+            category: class.fields.mCategory,
+            deletable: class.fields.mIsDeletable,
+        }
+    }
+    pub(super) fn install(self, unit: &mut crate::world::Unit) {
+        unit.physical_model.scale = self.scale;
+        let cx = &mut unit.complex;
+        cx.mCargoRoom = self.cargo_room;
+        cx.mCollisionRadius = self.collision_radius;
+        cx.mIsCitizen = matches!(i64::from(self.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
+        cx.mIsDeletable = self.deletable;
+    }
 }
 
 /// Media records copied under one graphic lock, detached before any unit edits.
@@ -730,7 +747,6 @@ pub enum LifeUpdate {
     ResetLinks,
     ResetAppearance { queues: usize },
     ResetAfterRelease,
-    Initialize(InitialProperties),
     FreeParts,
     LoadParts(GraphicComponents),
     Turrets { count: usize, old_count: usize },
@@ -786,12 +802,6 @@ impl LifeUpdate {
             Self::ResetLinks => reset_links(cx),
             Self::ResetAppearance { .. } => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
-            Self::Initialize(props) => {
-                cx.mCargoRoom = props.cargo_room;
-                cx.mCollisionRadius = props.collision_radius;
-                cx.mIsCitizen = matches!(i64::from(props.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
-                cx.mIsDeletable = props.deletable;
-            }
             Self::LoadParts(mut parts) => {
                 cx.mTurretAngles = vec![0.; parts.turrets];
                 cx.mNumOrbitals = parts.orbitals.len() as u32;

@@ -461,27 +461,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
 
     #[cfg(not(test))]
-    fn initial_properties(&mut self, unit: u64, class: u64) -> crate::units::cu_life::InitialProperties {
-        let read = |class: &crate::world::UnitClass| crate::units::cu_life::InitialProperties {
-            cargo_room: class.fields.mTransportCapacity,
-            collision_radius: class.fields.mInnerCollisionSphere,
-            category: class.fields.mCategory,
-            deletable: class.fields.mIsDeletable,
-        };
-        if class == 0 {
-            crate::units::rec::with_unit_class(unit, |_, cls| read(cls))
-        } else {
-            crate::units::rec::with_class_ref(class, read)
-        }
-        .unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn initial_properties(&mut self, _unit: u64, _class: u64) -> crate::units::cu_life::InitialProperties {
-        Default::default()
-    }
-
-    #[cfg(not(test))]
     fn graphic_components(&mut self, graphic: u64) -> crate::units::cu_life::GraphicComponents {
         crate::world::game_hooks::shared().graphics.components(graphic)
     }

@@ -61,16 +61,6 @@ impl CuHost for Mock {
         EeUnitsComplexResetIn { reload_time: if has_stats { 1500 } else { 0 }, garrison_count: 4, ..Default::default() }
     }
 
-    fn initial_properties(&mut self, unit: u64, class: u64) -> InitialProperties {
-        assert_eq!((unit, class), (1, 50));
-        InitialProperties {
-            cargo_room: 6,
-            collision_radius: 2.25,
-            category: CATEGORY_LAND_CITIZEN as u32,
-            deletable: false,
-        }
-    }
-
     fn update_life(&mut self, unit: u64, change: LifeUpdate) {
         assert_eq!(unit, 1);
         self.edits.push((self.log.len(), change.clone()));
@@ -281,10 +271,9 @@ fn init_offsets_a_large_units_placement() {
     let set = h.placement.unwrap();
     assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
     assert_eq!((placement[0][3], placement[1][3]), (10.5, -7.25));
-    assert!(h.record.mIsCitizen);
-    assert!(!h.record.mIsDeletable);
-    assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
-    assert_eq!(h.edits.last().unwrap().0, h.at(Trace::UpgradeAreaTemplate));
+    assert!(h.asked(Trace::InitializeClass, 50, 0));
+    assert!(h.at(Trace::TPmSetLocation) < h.at(Trace::InitializeClass));
+    assert!(h.at(Trace::InitializeClass) < h.at(Trace::UpgradeAreaTemplate));
     assert!(h.asked(Trace::AddGeneratedEffect, 70, 0));
     assert!(h.asked(Trace::EffectDereference, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
