@@ -369,37 +369,23 @@ impl UnitCapture<'_> {
     }
 }
 
-/// `EECombatCapture(tag, input, output)`: one record of two plain values, when the capture is on.
-pub fn ee_combat_capture(tag: u32, input: &[u8], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    capture::commit(tag, &payload(input, &[], output));
-}
-
-/// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain` floats between the two.
-pub fn chain_capture(tag: u32, input: &[u8], chain: &[f32], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let mut c = Vec::with_capacity(chain.len() * 4);
-    for &f in chain {
-        c.extend_from_slice(&f.to_le_bytes());
-    }
-    capture::commit(tag, &payload(input, &c, output));
-}
-
 /// `EECombatEffectWeaponPoint`'s end: the weapon point of `input` over `chain` into `out` (three floats), and its
 /// CBEW record (the site, the input, the chain, the point).
-pub fn effect_weapon_point(site: i32, input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
+pub fn effect_weapon_point(
+    owner: &capture::Recording,
+    site: i32,
+    input: &EeCombatWeaponIn,
+    chain: &[[f32; 16]],
+    out: &mut [f32; 3],
+) {
     let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
     let chain_slice = &chain[..n];
     crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
-    if !capture::ee_app_capture_active() {
+    if !owner.active() {
         return;
     }
     let (i, c, o) = (bytes_of(input), slice_bytes(chain_slice), slice_bytes(out));
-    capture::commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
+    owner.commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
 }
 
 /// EEToHitTable::GetAttackFactor, with its CBAF record.
@@ -605,14 +591,5 @@ mod tests {
         let cp = crate::cp::fields::EeCpFields::default();
         let expected = std::mem::offset_of!(crate::cp::fields::EeCpFields, mAttackStarted) + 1;
         assert_eq!(bytes_of(&cp).len(), expected);
-    }
-
-    #[test]
-    fn without_a_capture_file_nothing_is_written() {
-        // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
-        let v = [1.0f32, 2.0];
-        ee_combat_capture(1, &[0u8; 8], &[0u8; 4]);
-        chain_capture(1, &[0u8; 8], &v, &[0u8; 4]);
-        assert!(!capture::ee_app_capture_active());
     }
 }
