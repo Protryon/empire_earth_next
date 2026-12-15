@@ -345,12 +345,15 @@ fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
     crate::world::game_hooks::with_world(|arena| {
         let run = |slots: PlayerSlots, first| {
             let mut scan = Scan::default();
-            assert!(slots.scan_in(arena, &world, first, &mut scan));
+            assert!(slots.scan_in(arena, Some(&world), first, &mut scan));
             scan.0
         };
         assert_eq!(run(PlayerSlots::Published, 0), [(0, vec![0x0100_0001, 0x0100_0002])]);
         assert!(run(PlayerSlots::Published, 1).is_empty());
         assert_eq!(run(PlayerSlots::Installed, 1), [(1, vec![0x0100_0001, 0x0100_0002])]);
+        let mut all = Scan::default();
+        assert!(PlayerSlots::AllInstalled.scan_in(arena, None, 1, &mut all));
+        assert_eq!(all.0, [(1, vec![0x0100_0001, 0x0100_0002])]);
     });
 }
 

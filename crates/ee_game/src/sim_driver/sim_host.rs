@@ -711,7 +711,7 @@ pub fn sight_capture_sweep() {
 }
 
 pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead) {
-    ee_sim::formations::units::capture_sweep();
+    ee_sim::formations::units::capture_sweep(token);
     if let Some(view) = token.view() {
         combat_capture_sweep(token, view);
     }
