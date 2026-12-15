@@ -420,27 +420,13 @@ fn flush(changes: Vec<RefChange>) {
     }
 }
 
-/// Resolve the player and its area tables in the same world borrow. No
-/// player-owned list or town reference escapes the callback.
-fn with_player_data<R>(p: u64, f: impl FnOnce(&crate::world::Player, &crate::World) -> R) -> Option<R> {
-    if p == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| Some(f(w.player_by_handle(p)?, w)))
-}
-
 /// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
 pub fn with_player_lists<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerLists) -> R) -> Option<R> {
-    with_player_data(p, |pl, _| pl.lists.as_deref().map(f)).flatten()
+    super::player::with_player(p, |pl| pl.lists.as_deref().map(f)).flatten()
 }
 
 /// GetHerdsOfType appends matches starting at the end of the player's list.
-pub fn herds_of_type(player: u64, unit_type: i32) -> Vec<usize> {
-    let Some(animal) = ee_data::db_tables::find_animal_id(unit_type) else { return Vec::new() };
-    with_player_data(player, |pl, world| matching_herds(world, pl, animal as u32)).unwrap_or_default()
-}
-
-pub(super) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
+pub(crate) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
     let Some(lists) = player.lists.as_deref() else { return Vec::new() };
     let areas = world.areas();
     lists[PlayerList::Herds]
@@ -476,17 +462,26 @@ impl TownSlots<'_> {
     }
 }
 
-fn with_town_slots<R>(player: u64, f: impl FnOnce(TownSlots<'_>) -> R) -> Option<R> {
-    with_player_data(player, |pl, world| {
+use super::player_units::Roster;
+
+fn with_town_slots<R>(owner: Roster, f: impl FnOnce(TownSlots<'_>) -> R) -> Option<R> {
+    // Scenario queries start from a published slot, but the save/dump paths
+    // can already have a specific staged player. Validate both against this
+    // world before following list entries through the town and patrol tables.
+    crate::world::game_hooks::with_world(|world| {
+        let player = match owner {
+            Roster::Player(player) => player,
+            Roster::Slot(index) => crate::world::WorldView::from_world(world)?.player(index)?.handle(),
+        };
+        let pl = world.player_by_handle(player)?;
         let handles = &pl.lists.as_deref()?[PlayerList::Towns];
         Some(f(TownSlots { handles, world }))
     })
-    .flatten()
 }
 
 /// Read a town's area only while the player, list entry and town are all live.
 pub fn with_player_town<R>(
-    p: u64,
+    p: Roster,
     index: usize,
     f: impl FnOnce(&crate::astar::area::EeAStarAreaRecord) -> R,
 ) -> Option<R> {
@@ -495,18 +490,21 @@ pub fn with_player_town<R>(
 
 /// Capture the player's live towns and hulls in list order while both tables are borrowed.
 pub fn player_town_snapshots(p: u64) -> Vec<(crate::cp::town::EeTownFields, Vec<crate::astar::hull::EeHullPoint>)> {
-    with_town_slots(p, |towns| towns.live().map(|town| (town.town, town.area.area.hull_points().to_vec())).collect())
-        .unwrap_or_default()
+    with_town_slots(Roster::Player(p), |towns| {
+        towns.live().map(|town| (town.town, town.area.area.hull_points().to_vec())).collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Resolve the entire patrol search before releasing the player's world borrow.
 pub(super) fn first_town_patrol(player: u64) -> Option<crate::ids::PatrolGroupId> {
-    with_town_slots(player, |towns| towns.first_patrol()).flatten()
+    with_town_slots(Roster::Player(player), |towns| towns.first_patrol()).flatten()
 }
 
 /// Take a copy of the group handle before any operation that can re-enter the world.
 pub fn active_group(p: u64) -> super::player_objects::SelectedGroupHandle {
-    with_player_data(p, |pl, _| pl.objects.mActiveGroup).unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
+    super::player::with_player(p, |pl| pl.objects.mActiveGroup)
+        .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most
