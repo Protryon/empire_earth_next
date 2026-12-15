@@ -13,7 +13,6 @@ struct MockGroup {
     moves_together: bool,
     special: bool,
     values: [f32; 17],
-    destinations: Vec<(u32, [f32; 3])>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -152,15 +151,6 @@ impl AgHost for Mock {
     }
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
-    }
-    fn destinations(&mut self, g: u64) -> Vec<(u32, [f32; 3])> {
-        self.groups[&g].destinations.clone()
-    }
-    fn world_unit_sphere(&mut self, id: u32) -> Option<f32> {
-        (id != 0).then_some(id as f32)
-    }
-    fn regions_size(&mut self) -> i32 {
-        8
     }
     fn cap_factor(&mut self) -> f32 {
         self.cap
@@ -648,16 +638,18 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
 
 #[test]
 fn reserved_destinations() {
-    let mut m = Mock::new();
-    let g = m.group_of(&[], 0, ACTION_IDLE);
-    m.groups.get_mut(&g).unwrap().destinations = vec![(0, [1.0, 1.0, 0.0]), (2, [10.0, 10.0, 0.0])];
-    assert!(is_reserved(&mut m, g, [1.0, 1.0, 0.0]));
-    // unit 2's sphere is 2: within 1 (squared 1) of (10, 10)
-    assert!(is_reserved(&mut m, g, [10.5, 10.5, 0.0]));
-    assert!(!is_reserved(&mut m, g, [11.0, 11.0, 0.0]));
-    // cells of 8 tiles
-    assert!(is_cell_taken(&mut m, g, [15.9, 8.0, 0.0]));
-    assert!(!is_cell_taken(&mut m, g, [16.0, 8.0, 0.0]));
+    let mut g = crate::world::Group::default();
+    g.destinations.insert(0, [1.0, 1.0, 0.0]);
+    g.destinations.insert(2, [10.0, 10.0, 0.0]);
+    let radius = |id| (id == 2).then_some(2.0);
+    // Exact hits succeed even for a missing unit and without a region grid.
+    assert!(reserved_by(&g, [1.0, 1.0, 0.0], |_| unreachable!()));
+    assert!(cell_taken_by(&g, [1.0, 1.0, 0.0], 0));
+    assert!(!reserved_by(&g, [1.1, 1.0, 0.0], radius));
+    assert!(reserved_by(&g, [10.5, 10.5, 0.0], radius));
+    assert!(!reserved_by(&g, [11.0, 10.0, 0.0], radius));
+    assert!(cell_taken_by(&g, [15.9, 8.0, 0.0], 8));
+    assert!(!cell_taken_by(&g, [16.0, 8.0, 0.0], 8));
 }
 
 #[test]

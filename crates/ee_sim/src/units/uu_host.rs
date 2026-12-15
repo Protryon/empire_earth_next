@@ -208,8 +208,10 @@ impl UuHost for Game {
         tiles.iter().map(|&(x, y)| [x, y]).collect()
     }
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
-        // SAFETY: a live group; three floats
-        crate::units::ag::is_reserved(&mut crate::units::ag_host::AgGame, group, point)
+        crate::world::game_hooks::with_world(|world| {
+            let group = world.groups().get_raw(group).expect("live group handle");
+            crate::units::ag::is_reserved(world, group, point)
+        })
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         crate::terrain::ground::project(0, point)

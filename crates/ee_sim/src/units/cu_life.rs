@@ -278,7 +278,6 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.replace_cargo_with_this(s.unit, (container, other));
     }
     s.h.refresh_goals(s.unit);
-    s.h.refresh_active_goal(s.unit);
     s.h.unit_copy_from(s.unit, rts);
 }
 
@@ -435,7 +434,6 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
             s.h.write_record(s.unit, Change::Field(Field::ClearActiveGoal));
         }
         s.h.refresh_goals(s.unit);
-        s.h.refresh_active_goal(s.unit);
         if s.h.queue_goal_count(s.unit, index) == 0 {
             continue;
         }
@@ -446,7 +444,6 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         }
     }
     s.h.refresh_goals(s.unit);
-    s.h.refresh_active_goal(s.unit);
 }
 
 /// `StepAside(player, class, x, y, force)`: an idle or gathering unit sent to a random free tile around a

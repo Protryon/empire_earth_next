@@ -138,7 +138,6 @@ pub trait UnitProperties {
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
-    fn refresh_active_goal(&mut self, unit: u64);
 }
 
 pub trait UnitServices {

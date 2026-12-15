@@ -27,9 +27,6 @@ mod ag_host {
     pub fn ee_units_ag_spread_around_tile(_g: u64, _x: i32, _y: i32, _u: u8) {}
     pub fn ee_units_ag_keep_attackers(_g: u64) {}
     pub fn ee_units_ag_keep_mobile(_g: u64) {}
-    pub fn reservations(_g: u64, _p: [f32; 3]) -> (bool, bool) {
-        (false, false)
-    }
 }
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::unit_geom::position;
@@ -119,10 +116,10 @@ impl Sweep<'_> {
             self.h.enqueue_and_plan(g);
         }
     }
-    fn record(&mut self, g: u64, units: &[u64], answers: u32) {
+    fn record(&mut self, g: u64, units: &[u64], probes: &[[f32; 3]]) {
         let case = self.case;
         self.case += 1;
-        record_call(self.h, case, self.player, g, units, answers);
+        record_call(self.h, case, self.player, g, units, probes);
     }
 }
 
@@ -203,7 +200,7 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
                 let goal = moving(s.h, if f & 2 != 0 { near } else { far }, f & 1 != 0, 0.25 * f as f32);
                 s.run(g, goal, ACTION_PREPARE_TO_MOVE, f >= 4, false);
-                s.record(g, &all, 0);
+                s.record(g, &all, &[]);
             }
             // attacks: a unit (special), a unit queued, the ground
             for k in 0..3 {
@@ -211,7 +208,7 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
                 let goal = if k < 2 { s.h.attack_unit(mobile[0], target) } else { s.h.attack_ground(far) };
                 let action = if k < 2 { ACTION_ATTACK_ENEMY_UNIT } else { ACTION_ATTACK_LOCATION };
                 s.run(g, goal, action, k == 1, k == 0);
-                s.record(g, &all, 0);
+                s.record(g, &all, &[]);
             }
             // gather, then drop off, plain and queued
             if resource != 0 {
@@ -220,85 +217,70 @@ pub fn sweep(h: &mut dyn ActiveGroups) {
                     let goal = s.h.gather(resource, storage);
                     let action = if k < 2 { ACTION_GATHER_RESOURCE } else { ACTION_DROPOFF_RESOURCE };
                     s.run(g, goal, action, k & 1 != 0, false);
-                    s.record(g, &mobile, 0);
+                    s.record(g, &mobile, &[]);
                 }
             }
             // heal, explore, unload, disband
             let g = s.group(&all, 2);
             let goal = s.h.heal(*mobile.last().expect("a unit"));
             s.run(g, goal, ACTION_HEAL_UNIT, false, false);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&all, 3);
             let goal = s.h.explore();
             s.run(g, goal, ACTION_FIND_UNEXPLORED_AREA, false, false);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&all, 4);
             let goal = s.h.unload(mobile[0], (tx, ty));
             s.run(g, goal, ACTION_UNLOAD_TRANSPORT, false, false);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&mobile, 0);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, ACTION_DISBAND, false, false);
-            s.record(g, &mobile, 0);
+            s.record(g, &mobile, &[]);
             // patrol along the player's first town patrol with a last point (the host finds it)
-            let patrol = find_patrol(player.handle());
-            if patrol != 0 {
+            if let Some(patrol) = crate::units::player_lists::first_town_patrol(player.handle()) {
                 let g = s.group(&all, 5);
-                let goal = s.h.patrol(patrol);
+                let goal = s.h.patrol(patrol.to_raw());
                 s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false);
-                s.record(g, &all, 0);
+                s.record(g, &all, &[]);
             }
             // the spreads (a fresh group of all the units each)
             let g = s.group(&all, 1);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
             ag_host::ee_units_ag_spread_around_unit(g, target, tx as i32, ty as i32);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             if resource != 0 {
                 let g = s.group(&all, 1);
                 let goal = moving(s.h, far, false, 0.0);
                 s.run(g, goal, -1, true, false);
                 ag_host::ee_units_ag_spread_around_resource(g, resource);
-                s.record(g, &all, 0);
+                s.record(g, &all, &[]);
             }
             let (sx, sy) = view(storage).tile_xy();
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
             ag_host::ee_units_ag_spread_around_tile(g, sx as i32, sy as i32, 0);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&all, 2);
             let goal = moving(s.h, far, false, 0.0);
             s.run(g, goal, -1, false, false);
             ag_host::ee_units_ag_spread_around_tile(g, tx as i32, ty as i32, 1);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&all, 0);
             ag_host::ee_units_ag_keep_attackers(g);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             let g = s.group(&all, 0);
             ag_host::ee_units_ag_keep_mobile(g);
-            s.record(g, &all, 0);
+            s.record(g, &all, &[]);
             // the reserved destinations: every unit's position told, then points at, near and away from them
             let g = s.group(&all, 0);
             for &u in &all {
                 s.h.tell(g, u);
             }
-            let mut answers = 0u32;
-            for &u in all.iter().take(5) {
-                let at = position(&view(u));
-                for o in [0.0f32, 0.2, 7.0] {
-                    let probe = [at[0] + o, at[1] + o, at[2]];
-                    #[cfg(not(test))]
-                    let (reserved, taken) = (
-                        crate::units::ag::is_reserved(&mut ag_host::AgGame, g, probe),
-                        crate::units::ag::is_cell_taken(&mut ag_host::AgGame, g, probe),
-                    );
-                    #[cfg(test)]
-                    let (reserved, taken) = ag_host::reservations(g, probe);
-                    answers = answers << 2 | u32::from(reserved) | u32::from(taken) << 1;
-                }
-            }
-            s.record(g, &all, answers);
+            let probes: Vec<_> = all.iter().take(5).map(|&u| position(&view(u))).collect();
+            s.record(g, &all, &probes);
         }
     });
 }
@@ -312,32 +294,6 @@ fn view<'t>(t: &'t WorldRead, u: u64) -> Option<UnitView<'t>> {
 /// A store on group `g`'s record (`EeUnitsActiveGroupFields`).
 fn group_fields(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields)) {
     crate::units::group_obj::with_fields_mut(g, f);
-}
-
-/// Player `player`'s first town patrol group with a last point (0: none).
-fn find_patrol(player: u64) -> u64 {
-    let towns = crate::units::player_lists::player_list(player, crate::units::player_lists::PlayerList::Towns);
-    for town in towns {
-        if town == 0 {
-            continue;
-        }
-        let patrol = crate::astar::objects::with_town_fields(town, |t| t.mPatrolGroup)
-            .flatten()
-            .map_or(0, crate::ids::PatrolGroupId::to_raw);
-        if patrol != 0 && last_point(patrol) != 0 {
-            return patrol;
-        }
-    }
-    0
-}
-
-#[cfg(not(test))]
-fn last_point(patrol: u64) -> u64 {
-    crate::units::patrol_group::game_last(patrol)
-}
-#[cfg(test)]
-fn last_point(_patrol: u64) -> u64 {
-    0
 }
 
 /// The record's goal: its kind (-1: none), id and location.
@@ -364,40 +320,43 @@ fn goal_kind_id(goal: u64) -> (u8, u32) {
     (goal as u8, goal as u32)
 }
 
-/// The group's units (`GetNumUnits`, `GetUnit`) and its record (`mFields`): its 17 speeds from `mSpeed` on, whether
-/// it moves together.
-#[cfg(not(test))]
-fn group_state(g: u64) -> (Vec<u64>, [f32; 17], bool) {
-    let units = crate::units::group_obj::units(g as usize as crate::units::group_obj::G);
-    let f = crate::units::group_obj::active_group_fields(g);
-    (units, f.values(), f.mMovesTogether)
-}
-#[cfg(test)]
-fn group_state(_g: u64) -> (Vec<u64>, [f32; 17], bool) {
-    (Vec::new(), [0.0; 17], false)
+/// Preserve probe order and the two answer bits per probe in the capture.
+fn probe_answers(world: &crate::World, group: &crate::world::Group, probes: &[[f32; 3]]) -> u32 {
+    let mut answers = 0u32;
+    for at in probes {
+        for o in [0.0f32, 0.2, 7.0] {
+            let probe = [at[0] + o, at[1] + o, at[2]];
+            let reserved = crate::units::ag::is_reserved(world, group, probe);
+            let taken = crate::units::ag::is_cell_taken(world, group, probe);
+            answers = answers << 2 | u32::from(reserved) | u32::from(taken) << 1;
+        }
+    }
+    answers
 }
 
 /// The AGPL record: the group as left, every unit's goal, queues, command, formation place and group, one draw.
 // `c_ulong`/`c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #[allow(clippy::unnecessary_cast)]
-fn record_call(h: &mut dyn GroupCapture, case: i64, player: u64, g: u64, units: &[u64], answers: u32) {
+fn record_call(h: &mut dyn GroupCapture, case: i64, player: u64, g: u64, units: &[u64], probes: &[[f32; 3]]) {
     let mut r = capture_record::Record::new(TAG);
     r.i32(case as i32);
-    let pid = crate::world::game_hooks::with_world(|w| {
-        w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id())
-    });
-    crate::units::goal_obj::with_world_read(|t| {
+    crate::world::game_hooks::with_world(|w| {
+        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id());
         r.u32(pid);
-        r.u32(answers);
-        let (members, speeds, together) = group_state(g);
+        let group = w.groups().get_raw(g);
+        r.u32(group.map_or(0, |group| probe_answers(w, group, probes)));
+        let members = group.map_or(&[][..], |gr| gr.units.as_slice());
         r.u32(members.len() as u32);
-        for &m in &members {
-            r.u32(view(t, m).map_or(0, |v| v.id()));
+        for &m in members {
+            r.u32(UnitView::from_world_handle(w, m).map_or(0, |v| v.id()));
         }
-        for v in speeds {
+        let fields = group.map(|gr| gr.fields).unwrap_or_default();
+        for v in fields.values() {
             r.f32(v);
         }
-        r.u32(u32::from(together));
+        r.u32(u32::from(fields.mMovesTogether));
+    });
+    crate::units::goal_obj::with_world_read(|t| {
         r.u32(h.pending_count(player));
         for &u in units {
             let Some(v) = view(t, u) else { continue };

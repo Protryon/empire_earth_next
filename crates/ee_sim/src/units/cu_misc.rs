@@ -318,7 +318,6 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
             h.atc_clear_airport_queue(unit, i64::from(index));
         }
         h.refresh_goals(unit);
-        h.refresh_active_goal(unit);
     }
 }
 
