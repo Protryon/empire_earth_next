@@ -224,7 +224,11 @@ mod live {
                 |unit| read_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false),
                 |unit| {
                     if crate::world::game_hooks::is_installed() {
-                        crate::units::player_units::kill_unit(rec::unit_player_handle(unit), unit, false);
+                        crate::units::player_units::kill_unit(
+                            crate::units::player_units::Roster::OwnerOf(unit),
+                            unit,
+                            false,
+                        );
                     }
                 },
             );

@@ -1280,8 +1280,8 @@ pub trait UcHost {
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(crate::world::Player::is_human))
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
@@ -1357,8 +1357,8 @@ pub trait UcHost {
     }
 
     fn instant_build(&self, unit: u64) -> bool {
-        let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::rec::with_player(player, |p| p.player().fields.mInstantBuild).unwrap_or(false)
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target(|target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
     }
 
     fn play_animation(&mut self, unit: u64, animation: u32) {

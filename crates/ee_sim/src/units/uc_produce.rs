@@ -361,10 +361,14 @@ pub(crate) mod game {
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {
             use crate::units::audio::{self, Playback};
-            let current = crate::units::cu_view::current_player().unwrap_or(0);
-            if rec::unit_player_handle(producer) == current {
-                use crate::units::cu_records::RecordQuery;
-                let cue = audio::UnitCue::Creation.live(created);
+            use crate::units::cu_records::RecordQuery;
+            use crate::units::player_units::Roster;
+            let cue = crate::units::unit_queries::UnitQueries { unit: producer, class: 0 }.inspect_target(|target| {
+                let owner = target.view().and_then(|u| u.player_in(target.world)).map_or(0, |p| p.handle());
+                (owner == Roster::Current.resolve(target.world))
+                    .then(|| audio::UnitCue::Creation.resolve(target.world, created))
+            });
+            if let Some(cue) = cue {
                 if cue.handle != 0 {
                     cue.play(Playback::DefaultVolume);
                 }
