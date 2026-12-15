@@ -330,6 +330,7 @@ pub fn trigger_before(trigger: u64) -> EeScenarioCapTriggerBefore {
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 
+#[cfg(not(test))]
 pub(crate) fn trigger_before_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     trigger: u64,

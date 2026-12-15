@@ -591,16 +591,21 @@ impl GoalCall {
     }
 
     pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
-        let Some(op) = self.service else { return 0 };
-        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-        self.run_in(None, targets, &mut EeUnitsGoalIo::default(), &host)
+        self.invoke_for_owner(None, targets)
     }
 
-    #[cfg(test)]
-    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
+    pub(super) fn invoke_for_owner(
+        self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        targets: (u64, u64),
+    ) -> i64 {
         let Some(op) = self.service else { return 0 };
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
-        self.run_in(Some(owner), targets, &mut EeUnitsGoalIo::default(), &host)
+        self.run_in(owner, targets, &mut EeUnitsGoalIo::default(), &host)
+    }
+
+    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
+        self.invoke_for_owner(Some(owner), targets)
     }
 
     fn run(self, targets: (u64, u64), io: &mut EeUnitsGoalIo, host: &EeUnitsGoalHost) -> i64 {

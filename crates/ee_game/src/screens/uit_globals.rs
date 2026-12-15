@@ -41,9 +41,14 @@ pub(crate) fn ug_sight_on() {
 pub(crate) fn ghost_count(rec: &super::hud_direct::FormCallHead) -> u32 {
     rec.owner.map_or(0, |owner| owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) as u32)
 }
-pub(crate) fn pt_node_build_time(node: usize) -> i64 {
+pub(crate) fn pt_node_build_time(owner: Option<&crate::sim_world::WorldCell>, node: usize) -> i64 {
     let node = crate::tech_tree::objects::live(node);
-    ee_sim::tech::store::with(|_, world| ee_sim::tech::tree_objects::build_time(world, node)) as i64
+    match owner {
+        Some(owner) => owner
+            .inspect(std::panic::Location::caller(), |world| ee_sim::tech::tree_objects::build_time(world, node))
+            as i64,
+        None => crate::tech_tree::objects::node_build_time(node),
+    }
 }
 pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
     use crate::tech_tree::objects::{live, nd};

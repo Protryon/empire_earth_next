@@ -739,7 +739,7 @@ pub(super) fn capture_five_minutes(
     if let Some(view) = token.view() {
         combat_capture_sweep(token, view, shared);
     }
-    tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
+    tech_capture::capture_sweep(owner, token); // the tech trees' sweep (ee/EETechCapture.h)
     if let Some(env) = token
         .view()
         .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize))

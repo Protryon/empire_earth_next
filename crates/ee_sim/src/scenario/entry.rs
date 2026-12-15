@@ -918,13 +918,13 @@ pub mod game {
         id: crate::ids::ScenarioElementId,
         parent: i32,
     ) {
-        let mut set_field = |world: &mut crate::World| {
+        let set_field = |world: &mut crate::World| {
             let obj = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()).expect("live object");
             obj.mFields.mParent = parent as u32;
             current_manager_in(world)
         };
         let manager = match owner {
-            Some(owner) => owner.update(&mut set_field),
+            Some(owner) => owner.update(set_field),
             None => v::write_world(set_field),
         };
         if let Some(manager) = manager {

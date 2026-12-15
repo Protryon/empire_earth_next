@@ -95,12 +95,18 @@ impl ActionReads<'_> {
     pub(super) fn herd_attack_back(&mut self) {
         self.note(ActionNote::HerdAttackBack, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act(self.host.unit, true);
+        match self.owner {
+            Some(owner) => crate::cp::herd_game::unit_herd_act_in(owner, self.host.unit, true),
+            None => crate::cp::herd_game::unit_herd_act(self.host.unit, true),
+        }
     }
     pub(super) fn herd_unit_hit(&mut self) {
         self.note(ActionNote::HerdUnitHit, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act(self.host.unit, false);
+        match self.owner {
+            Some(owner) => crate::cp::herd_game::unit_herd_act_in(owner, self.host.unit, false),
+            None => crate::cp::herd_game::unit_herd_act(self.host.unit, false),
+        }
     }
     pub(super) fn cancel_paths(&mut self) {
         self.note(ActionNote::CancelPaths, 0, 0);

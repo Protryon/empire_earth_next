@@ -492,6 +492,7 @@ mod tests {
                 cls.fields.mUnitType = 0x2f6;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
+                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 u.unit.mUnitClass = Some(cid);
                 w.units_mut().insert(u, true).1
             });

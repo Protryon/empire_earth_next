@@ -8,7 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::tech::nodes::EeTechNodeFields;
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
 use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
@@ -429,13 +428,6 @@ pub(super) struct ClassUnit<'w> {
     pub world: &'w crate::World,
     pub class: &'w UnitClass,
     pub unit: Option<&'w Unit>,
-}
-
-/// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
-/// the callers pass a live node).
-pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    let n = crate::tech::tree_objects::from_handle(node as i64).expect("a live tech node");
-    crate::tech::tree_objects::with_node_mut(n, f)
 }
 
 /// Runs `f` on the data of the tech node a host call names by its handle, returning `None` without node or data.

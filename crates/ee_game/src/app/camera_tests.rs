@@ -314,9 +314,10 @@ fn set_zoom_moves_the_offset_and_set_mode_keeps_the_zoom() {
 
 #[test]
 fn dereference_callbacks_release_each_reference_once_even_when_changing_target() {
+    type DerefHook = Box<dyn FnOnce(&mut CallbackWorld)>;
     struct CallbackWorld {
         inner: World,
-        on_deref: Option<Box<dyn FnOnce(&mut CallbackWorld)>>,
+        on_deref: Option<DerefHook>,
     }
     impl CameraHost for CallbackWorld {
         fn unit(&mut self, slot: u32) -> u32 {

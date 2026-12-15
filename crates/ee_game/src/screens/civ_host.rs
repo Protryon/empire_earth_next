@@ -20,7 +20,7 @@ pub(crate) struct Host {
 }
 
 impl Host {
-    #[allow(dead_code)]
+    #[cfg(not(test))]
     pub(crate) fn for_owner(owner: &'static crate::sim_world::WorldCell) -> Self {
         Self { owner: Some(owner), files: std::cell::OnceCell::new() }
     }

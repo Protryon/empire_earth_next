@@ -320,7 +320,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
-            call.invoke((unit, 0));
+            call.invoke_for_owner(self.owner, (unit, 0));
         }
     }
     pub(super) fn face_yaw(&mut self) -> bool {
@@ -333,7 +333,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw);
-            call.invoke((unit, 0)) != 0
+            call.invoke_for_owner(self.owner, (unit, 0)) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self) {

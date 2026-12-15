@@ -290,8 +290,8 @@ pub mod game {
         action: Action,
     ) {
         match action {
-            Action::Missile => shots::missile_action(scope, class, unit),
-            Action::Projectile => shots::projectile_action(scope, class, unit),
+            Action::Missile => shots::missile_action_for_owner(owner, scope, class, unit),
+            Action::Projectile => shots::projectile_action_for_owner(owner, scope, class, unit),
             Action::Sequence(kind) => upd_entry::UpdateTarget::action_changed(owner, unit, class, kind),
         }
     }
@@ -316,9 +316,15 @@ pub mod game {
             }
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
-            Update::Torpedo => return shots::torpedo_update(CaptureScope::default(), class, unit),
-            Update::Missile => return shots::missile_update(CaptureScope::default(), class, unit),
-            Update::Projectile => return shots::projectile_update(CaptureScope::default(), class, unit),
+            Update::Torpedo => {
+                return shots::torpedo_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
+            }
+            Update::Missile => {
+                return shots::missile_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
+            }
+            Update::Projectile => {
+                return shots::projectile_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
+            }
             Update::Citizen => return crate::units::ucp_people::game::citizen(class, unit),
             Update::None => return,
         };

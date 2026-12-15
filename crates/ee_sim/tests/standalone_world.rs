@@ -144,3 +144,41 @@ fn map_attempts_resolve_includes_from_their_own_inputs() {
     }
     assert!(!game_hooks::is_installed());
 }
+
+#[test]
+fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks() {
+    use ee_sim::tech::pricing::PreparedCost;
+    use ee_sim::units::ffi::{resolve_unit_in, set_clearing_in, UnitLookup};
+
+    let first = WorldAccess::new(World::new());
+    let second = WorldAccess::new(World::new());
+
+    let setup = |owner: &WorldAccess, food_cost: i32| {
+        owner.update(|world| {
+            let tree = world.tech_mut().new_tree();
+            let node = world.tech_mut().new_node(false);
+            let data = world.tech_mut().new_data();
+            world.tech_mut().fields_mut(node).mTree = Some(tree);
+            world.tech_mut().fields_mut(node).mData = Some(data);
+            world.tech_mut().node_data_mut(node).unwrap().fields.mCosts[2] = food_cost;
+            node
+        })
+    };
+
+    let node_a = setup(&first, 120);
+    let node_b = setup(&second, 350);
+    assert_eq!(node_a, node_b);
+
+    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(2, 1.0));
+    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(2, 1.0));
+    assert_eq!(cost_a, 120);
+    assert_eq!(cost_b, 350);
+
+    first.update(|w| {
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert!(resolve_unit_in(w, 7).is_none());
+        let _ = set_clearing_in(w, true);
+        let _ = set_clearing_in(w, false);
+    });
+    assert!(!game_hooks::is_installed());
+}

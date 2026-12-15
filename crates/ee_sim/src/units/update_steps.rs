@@ -269,7 +269,7 @@ impl UpdateSteps for LiveUpdate<'_> {
             }
             step.current_goal_call(crate::units::rust_goal::GoalAction::Work)
         });
-        call.invoke((unit, 0));
+        call.invoke_in(self.owner, (unit, 0));
     }
 
     fn rotting(&mut self) -> i32 {

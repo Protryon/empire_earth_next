@@ -15,11 +15,14 @@ impl ui_game::GameLoader for GameHost<'_> {
 
 impl ui_game::CivilizationBuilder for GameHost<'_> {
     fn edit_civilization(&mut self) {
-        super::civ_whole::edit_civilization(&mut super::civ_host::Host::default(), &self.0.session.camera);
+        super::civ_whole::edit_civilization(
+            &mut super::civ_host::Host::for_owner(self.0.owner),
+            &self.0.session.camera,
+        );
     }
     fn create_civilization(&mut self, civ: usize, reload: bool) {
         super::civ_whole::create_civilization(
-            &mut super::civ_host::Host::default(),
+            &mut super::civ_host::Host::for_owner(self.0.owner),
             &self.0.session.camera,
             civ,
             reload,

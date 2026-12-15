@@ -39,6 +39,7 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
+#[cfg(not(test))]
 pub(crate) fn heal_target_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> u64 {
     crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::Heal(x)) => x.target,

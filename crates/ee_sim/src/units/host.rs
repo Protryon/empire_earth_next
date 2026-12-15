@@ -661,7 +661,7 @@ pub mod game {
             })?;
             // SetTransport can release the old transport and re-enter the world.
             if let Some((call, complex)) = assignment {
-                call.invoke((complex, 0));
+                call.invoke_in(self.owner, (complex, 0));
             }
             Some(unit)
         }

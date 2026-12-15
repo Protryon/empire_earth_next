@@ -2,7 +2,8 @@
 use crate::screens::portrait::{self, PortraitHost};
 
 #[derive(Default)]
-struct HudPortrait {
+struct HudPortrait<'a> {
+    owner: Option<&'a crate::sim_world::WorldCell>,
     unit: usize,
     state: i64,
     top: bool,
@@ -10,7 +11,7 @@ struct HudPortrait {
     help: String,
 }
 
-impl PortraitHost for HudPortrait {
+impl PortraitHost for HudPortrait<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
         use crate::screens::{
             hud_sends, hud_views, portrait::*, str_direct, tech_direct, ui14a_direct, ui15a_direct, uit_direct,
@@ -59,7 +60,7 @@ impl PortraitHost for HudPortrait {
             }
             EE_SCREENS_PT_OP_NODE => return tech_direct::pt_node(a) as i64,
             EE_SCREENS_PT_OP_RESEARCHED => return ui14a_direct::pt_researched(a as usize),
-            EE_SCREENS_PT_OP_BUILD_TIME => return uit_globals::pt_node_build_time(a as usize),
+            EE_SCREENS_PT_OP_BUILD_TIME => return uit_globals::pt_node_build_time(self.owner, a as usize),
             EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL => return ui15a_direct::pt_improvement_level(a as usize, b),
             EE_SCREENS_PT_OP_IMPROVEMENT_TIME => {
                 return if a == 1 {
@@ -113,7 +114,7 @@ pub(crate) fn cancel_hud(owner: &crate::sim_world::WorldCell, id: u32, top: bool
     if unit == 0 {
         return;
     }
-    let mut host = HudPortrait { unit, top, ..Default::default() };
+    let mut host = HudPortrait { owner: Some(owner), unit, top, ..Default::default() };
     portrait::update(&mut host);
     portrait::mouse_down(&mut host);
 }

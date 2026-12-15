@@ -205,16 +205,25 @@ pub mod game {
         }
 
         fn create(&mut self, player: u64, id: i32) -> u64 {
-            crate::cp::town_game::new_town(player, id)
+            match self.source {
+                Some(source) => crate::cp::town_game::new_town_in(source, player, id),
+                None => crate::cp::town_game::new_town(player, id),
+            }
         }
         fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool {
             crate::astar::cm_io::read_area_bytes(town, bytes)
         }
         fn delete(&mut self, town: u64) {
-            crate::cp::town_game::delete_town(town);
+            match self.source {
+                Some(source) => crate::cp::town_game::delete_town_in(source, town),
+                None => crate::cp::town_game::delete_town(town),
+            }
         }
         fn register_area(&mut self, town: u64) {
-            crate::astar::cm_passes::register_player_area(town);
+            match self.source {
+                Some(source) => crate::astar::cm_passes::register_player_area_in(source, town),
+                None => crate::astar::cm_passes::register_player_area(town),
+            }
         }
         fn file(&mut self) -> impl FilePrims + SaveIo {
             crate::units::player_save::SaveCtx(self.file)

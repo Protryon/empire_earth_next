@@ -813,10 +813,15 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead) {
 }
 pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
     let tree = tt::live_tree(tree);
-    ee_sim::tech::store::with(|s, _| {
-        let node = s.tree_get(tree, technology as i32).expect("the tree's tech node");
-        i64::from(s.node_depends_on(tree, node, on as i32))
-    })
+    let depends = match super::editor_form_ffi::editor_owner(0) {
+        Some(owner) => owner.inspect(std::panic::Location::caller(), |world| {
+            let s = world.tech();
+            let node = s.tree_get(tree, technology as i32).expect("the tree's tech node");
+            s.node_depends_on(tree, node, on as i32)
+        }),
+        None => tt::tree_depends(tree, (technology as i32, on as i32)),
+    };
+    i64::from(depends)
 }
 pub(crate) fn sh_tree_set_obsoleted(tree: usize, technology: i64, obsoleted: bool) {
     crate::tech_tree::host::Game.tree(tree).set_editor_obsoleted(tree_node(tree, technology), obsoleted, true);

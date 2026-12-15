@@ -432,6 +432,7 @@ impl CameraIoHost<'_> {
         self.set_zoom(1.);
     }
 
+    #[cfg(test)]
     fn sync_target(&self, f: &mut EeAppCameraFields) {
         sync_target_fields(self.targets, f);
     }

@@ -331,8 +331,8 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_KEEP_ZOOM) => {
-            let mut camera = screen.action_camera();
-            camera.set_zoom(camera.0.zoom());
+            let zoom = screen.action_session().camera.zoom();
+            screen.action_camera().set_zoom(zoom);
             0
         }
         (EE_SCREENS_GA_OP_CAMERA, EE_SCREENS_GA_CAM_CHANGED) => {

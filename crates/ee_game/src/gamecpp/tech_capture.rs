@@ -41,15 +41,6 @@ pub fn capture_sweep(owner: &dyn ee_sim::world::game_hooks::GameWorld, token: &e
     }
 }
 
-/// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
-pub fn ee_gamecpp_tech_capture_sweep() {
-    crate::sim_world::WorldScope::with_current(|scope| {
-        if let Some(owner) = scope.owner {
-            capture_sweep(owner, scope.token());
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

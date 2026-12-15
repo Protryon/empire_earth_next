@@ -110,14 +110,6 @@ impl UnitLookup {
     pub fn resolve_in(self, world: &crate::World, id: u32) -> usize {
         world.unit_ids.resolve(id, self)
     }
-
-    /// Zero is the missing handle, including the unassigned ID.
-    pub fn resolve(self, id: u32) -> usize {
-        if id == crate::units::host::EE_UNIT_ID_NONE {
-            return 0;
-        }
-        crate::world::game_hooks::with_world(|world| self.resolve_in(world, id))
-    }
 }
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.

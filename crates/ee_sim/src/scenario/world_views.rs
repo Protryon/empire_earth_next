@@ -528,6 +528,7 @@ impl<'w> ScenarioContext<'w> {
         self.owner.expect("live scenario effect requires its session owner")
     }
 
+    #[cfg(not(test))]
     pub(super) fn inspect_or_global<R>(self, f: impl FnOnce(&crate::World) -> R) -> R {
         match self.owner {
             Some(owner) => owner.inspect(f),

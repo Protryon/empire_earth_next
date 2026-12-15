@@ -21,6 +21,7 @@ use crate::world::{
 
 pub(super) struct Shot<'a> {
     pub owner: Option<&'a dyn GameWorld>,
+    #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
     pub unit: u64,
     pub class: u64,

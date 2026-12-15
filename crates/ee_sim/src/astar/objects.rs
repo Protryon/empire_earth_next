@@ -736,6 +736,7 @@ fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+#[cfg(not(test))]
 pub(crate) fn with_area_in<R>(
     world: &mut crate::World,
     handle: u64,

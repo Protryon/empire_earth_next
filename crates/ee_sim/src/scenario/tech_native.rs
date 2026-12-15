@@ -2,6 +2,7 @@
 use crate::tech::nodes::ScenarioPrerequisite;
 use crate::units::{player::PlayerQuery, player_units::Roster};
 
+#[cfg(not(test))]
 pub(super) fn technology_available_in(
     scene: super::world_views::ScenarioContext<'_>,
     player: i32,

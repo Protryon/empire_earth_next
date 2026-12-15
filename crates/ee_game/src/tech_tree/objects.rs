@@ -225,3 +225,17 @@ pub(crate) fn allowed(node: TechNodeId) -> bool {
 pub(crate) fn set_allowed(node: TechNodeId, value: bool) {
     write_tech(|w| w.tech_mut().fields_mut(node).mIsAllowed = value);
 }
+
+#[cfg(not(test))]
+pub(crate) fn node_build_time(node: TechNodeId) -> i64 {
+    read_tech(|world| to::build_time(world, node)) as i64
+}
+
+#[cfg(not(test))]
+pub(crate) fn tree_depends(tree: TechTreeId, pair: (i32, i32)) -> bool {
+    read_tech(|world| {
+        let s = world.tech();
+        let node = s.tree_get(tree, pair.0).expect("the tree's tech node");
+        s.node_depends_on(tree, node, pair.1)
+    })
+}

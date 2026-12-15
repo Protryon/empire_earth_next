@@ -225,7 +225,7 @@ impl PlayerArchive for PlayerFile<'_> {
     fn reset_tech(&mut self, goal_counter: Option<u32>) {
         let old = self.owner.update(|w| ArchiveTree::BeforeDelete { player: self.player, goal_counter }.resolve(w));
         if let Some(id) = old {
-            tree::delete_tree(id);
+            tree::delete_tree_in(self.owner, id);
         }
         self.owner.update(|w| {
             if let Some(pl) = w.player_by_handle_mut(self.player) {
@@ -236,16 +236,17 @@ impl PlayerArchive for PlayerFile<'_> {
     type TreeGame = std::sync::Arc<dyn crate::tech::nodes::TechGame>;
     fn load_tech(&mut self, game: Self::TreeGame) -> i32 {
         let id = self.owner.update(|w| crate::units::player_body::game::CreateTechTree(self.player, game).apply_in(w));
-        tree::copy_database(id);
+        tree::copy_database_in(self.owner, id);
         let loaded = self.owner.update(|w| ArchiveTree::AfterCopy { player: self.player }.resolve(w));
-        crate::tech::nodes::load_player_tree(
+        crate::tech::nodes::load_player_tree_in(
+            self.owner,
             loaded.expect("loaded player tree"),
             SaveCtx(self.file.file),
             (self.file.major, self.file.minor),
         )
     }
     fn save_tech(&mut self, id: Self::Technology) -> i32 {
-        crate::tech::nodes::save_player_tree(id, SaveCtx(self.file.file))
+        crate::tech::nodes::save_player_tree_in(self.owner, id, SaveCtx(self.file.file))
     }
     fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
         debug_assert!(matches!(*rec, Rec::Player(_,p) if p == self.player));
