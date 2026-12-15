@@ -723,6 +723,7 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     let mut record = FakeWorld::default();
     record.rts.mNumPlayers = 7;
     record.fields.mCurrentPlayer = 4;
+    record.options.mVariant = 3;
     record.options.mIsScenarioGame = true;
     let mut owner = crate::World::new();
     let standalone = crate::World::new();
@@ -734,6 +735,8 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     assert!(view.game_options().get().mIsScenarioGame);
     assert!(!view.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::from_world(&standalone).is_none());
+    assert_eq!(super::view::game_variant_id(&owner), 3);
+    assert_eq!(super::view::game_variant_id(&standalone), 0);
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
     assert!(read_token().view().is_none());

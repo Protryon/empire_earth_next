@@ -993,7 +993,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;
         let effect = records
-            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize))
+            .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize), template.variant)
             .expect("live area effect");
         records.effects.retain(effect.raw());
         UnitStep::live(unit, |step| {

@@ -405,13 +405,10 @@ impl AreaRecords {
     /// The media load precedes installing the owner. Reference the live unit
     /// before resolving its player, matching CreateAreaEffect.
     #[cfg(not(test))]
-    pub fn create(&self, index: u32, owner: Option<AreaOwnerHandle>) -> Option<AreaEffectHandle> {
+    pub fn create(&self, index: u32, owner: Option<AreaOwnerHandle>, variant: usize) -> Option<AreaEffectHandle> {
         let effect = self.construct(
             index,
-            || {
-                let variant = crate::world::view::world_options(false).mVariant;
-                ee_data::tables::game_variant(variant as usize).expect("active world game variant").mMoraleBonus
-            },
+            || ee_data::tables::game_variant(variant).expect("active world game variant").mMoraleBonus,
             |asset| asset.apply(self),
         )?;
         if let Some(u) = owner {
