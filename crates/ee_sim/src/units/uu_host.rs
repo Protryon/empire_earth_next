@@ -12,7 +12,7 @@ use crate::units::rec::{unit_view, with_unit, with_unit_mut};
 use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
+use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
@@ -26,10 +26,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 
 /// `f` of the world map's unit regions (None before there are any).
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
-    read(|t| {
-        let map = WorldView::global(t)?.map()?;
-        map.unit_regions_ref().map(f)
-    })
+    read(|token| crate::units::rec::published_map(token)?.unit_regions_ref().map(f))
 }
 
 /// `f` of a read token (the utilities' callers hold the world).
@@ -91,7 +88,7 @@ impl UuHost for Game {
         tile_read(tile, |t| t.height())
     }
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = tile_read(tile, |t| t.units().map(|u| u.map_or(0, |u| u.handle())).collect());
+        *out = crate::units::rec::TileSource::Handle(tile).unit_handles().unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         crate::units::host_fwd::is_edge_tile(x, y)
@@ -558,7 +555,7 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
 /// A spectator still needs a valid tile. Do not borrow the world while projecting.
 pub(crate) fn sound_camera(source: Option<[f32; 3]>) -> Option<[f32; 3]> {
     read(|t| {
-        let w = WorldView::global(t)?;
+        let w = t.view()?;
         if let Some(at) = source {
             let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
             let player = w.current_player()?;

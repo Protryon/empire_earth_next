@@ -215,6 +215,9 @@ impl UnitClass {
 /// Owned table of all unit classes in [`World`](crate::world::World), indexed by [`ClassId`].
 #[derive(Default, Debug)]
 pub struct UnitClassTable {
+    /// Database family multipliers survive class slot allocation and teardown.
+    /// The family loader and database shutdown replace them explicitly.
+    pub(crate) damage: crate::combat::damage_table::DamageTables,
     /// The same registry that retained each non-null slot during construction.
     /// Teardown may hold the world borrow and must not consult a different session.
     effects: Arc<GraphicEffects>,
@@ -239,6 +242,11 @@ impl UnitClassTable {
         let mut table = Self::new();
         table.effects = effects;
         table
+    }
+
+    /// The multiplier for an attack against a unit family, or zero outside the database.
+    pub fn damage_factor(&self, family: i32, ammo: i32) -> f32 {
+        self.damage.factor(family, ammo)
     }
 
     /// Creates an empty unit-class table.

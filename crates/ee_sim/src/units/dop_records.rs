@@ -252,6 +252,84 @@ pub(super) trait RecordUpdate: Sized {
     }
 }
 
+/// A live image inherits its owner's footprint and tile. Save records
+/// supply their own kind before the links are read from disk.
+pub(super) enum NewImage {
+    Live,
+    Saved(bool),
+}
+pub(super) struct CreatedImage {
+    pub id: u64,
+    pub tile: u64,
+    pub complex: u64,
+}
+impl RecordUpdate for NewImage {
+    type Output = CreatedImage;
+    fn apply(self, world: &mut World, unit: u64) -> CreatedImage {
+        let (large, tile, complex) = match self {
+            Self::Saved(large) => (large, 0, 0),
+            Self::Live => {
+                let raw = rec::unit_in(world, unit);
+                let tile = rec::tile_handle_in(world, raw.and_then(|u| u.rts.mTile));
+                let complex = world.units().handle_of_opt(raw.and_then(|u| u.unit.mComplexUnit));
+                let large = raw.is_some_and(|u| {
+                    u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_UNIT
+                        && (complex != 0
+                            || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mTileSize > 1))
+                });
+                (large, tile, complex)
+            }
+        };
+        let mut obj = super::obj_fields::DoppelgangerObj::default();
+        obj.base.mIsComplex = large;
+        if large {
+            obj.complex.reset();
+        }
+        CreatedImage { id: world.register_doppelganger(obj).to_raw(), tile, complex }
+    }
+}
+
+impl RecordUpdate for super::dm_dop::Links {
+    type Output = super::dm_dop::LinkedImage;
+    fn apply(self, w: &mut World, target: u64) -> Self::Output {
+        use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+        let tile = self.tile.map(|t| if t == 0 { None } else { w.map()?.array_index_of_handle(t) });
+        let Some(d) = doppelganger_id(target).and_then(|id| w.doppelganger_mut(id)) else {
+            return Self::Output::default();
+        };
+        if let Some(unit) = self.unit {
+            d.base.mUnit = UnitPtrHandle::from_raw(unit as usize);
+        }
+        if let Some(player) = self.player {
+            d.base.mPlayer = HumanPlayerHandle::from_raw(player as usize);
+        }
+        if let Some(tile) = tile {
+            d.base.mTile = tile;
+        }
+        super::dm_dop::LinkedImage { unit: d.base.mUnit.raw() as u64, complex: d.base.mIsComplex.then_some(d.complex) }
+    }
+}
+
+/// On destruction the second clear normally finds no model. Unlink
+/// and retire the generation together unless a callback installed media.
+pub(super) enum RetireImage {
+    Unlink,
+    AfterUnload,
+}
+impl RecordUpdate for RetireImage {
+    type Output = Option<GraphicObjectHandle>;
+    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+        if let Self::Unlink = self {
+            let image = super::dm_dop::Links::CLEAR.apply(world, target);
+            if let Some(model) = image.complex.map(|c| c.mModel).filter(|m| !m.is_null()) {
+                return Some(model);
+            }
+        }
+        world.remove_doppelganger(doppelganger_id(target)?);
+        None
+    }
+}
+
 impl RecordUpdate for RecordEdit {
     type Output = Option<FoundationMedia>;
     fn apply(self, world: &mut World, target: u64) -> Self::Output {
@@ -327,6 +405,33 @@ mod tests {
 
     use crate::world::unit_fields::EeUnitsIgnoredTarget;
 
+    #[test]
+    fn retirement_waits_for_a_reentrant_model_and_cannot_release_a_reused_slot() {
+        let mut w = World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mIsValid = true;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (uid, handle) = w.units_mut().insert(unit, false);
+        w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+        let live = NewImage::Live.apply(&mut w, handle);
+        assert_eq!((live.tile, live.complex), (0, handle));
+        assert!(w.doppelganger(doppelganger_id(live.id).unwrap()).unwrap().base.mIsComplex);
+        let empty = NewImage::Saved(false).apply(&mut w, 0);
+        assert_eq!(RetireImage::Unlink.apply(&mut w, empty.id), None);
+        assert!(w.doppelganger(doppelganger_id(empty.id).unwrap()).is_none());
+        let saved = NewImage::Saved(true).apply(&mut w, 0);
+        let id = doppelganger_id(saved.id).unwrap();
+        let obj = w.doppelganger_mut(id).unwrap();
+        assert_eq!(obj.complex.mTileX, -10000);
+        let model = GraphicObjectHandle::from_raw(53);
+        obj.complex.mModel = model;
+        obj.base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+        assert_eq!(RetireImage::Unlink.apply(&mut w, saved.id), Some(model));
+        assert_eq!(w.remove_doppelganger(id).unwrap().base.mUnit.raw(), 0);
+        let other = NewImage::Saved(false).apply(&mut w, 0);
+        assert!(RetireImage::AfterUnload.apply(&mut w, saved.id).is_none());
+        assert!(w.doppelganger(doppelganger_id(other.id).unwrap()).is_some());
+    }
     #[test]
     fn load_resolves_the_class_and_only_reconstructs_old_foundations() {
         let mut world = World::new();

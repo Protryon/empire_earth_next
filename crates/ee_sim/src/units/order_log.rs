@@ -371,7 +371,7 @@ pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u
         return None;
     }
     crate::units::rec::with_read(|t| {
-        let w = crate::world::WorldView::global(t)?;
+        let w = t.view()?;
         let p = (0..w.num_players() as usize).find_map(|i| w.player(i).filter(|p| p.handle() == player))?;
         if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
             return None;

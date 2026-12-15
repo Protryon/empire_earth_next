@@ -61,12 +61,29 @@ pub enum HumanRoster {
     Population { player: u32, deathmatch: bool },
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum PopulationPolicy {
+    KeepCap,
+    OwnLimit,
+    Humans(Vec<u64>),
+}
+
 impl HumanRoster {
-    pub(super) fn needed(self, rival_has_wonders: impl FnOnce(u32) -> bool) -> bool {
-        match self {
-            Self::Retirement => true,
-            Self::Population { player, deathmatch } => !rival_has_wonders(player) && !deathmatch,
+    pub(super) fn resolve(
+        self,
+        fields: &EeCpFields,
+        rival_has_wonders: impl FnOnce(u32) -> bool,
+        humans: impl FnOnce() -> Vec<u64>,
+    ) -> PopulationPolicy {
+        if let Self::Population { player, deathmatch } = self {
+            if fields.mIgnoreOthers {
+                return PopulationPolicy::KeepCap;
+            }
+            if rival_has_wonders(player) || deathmatch {
+                return PopulationPolicy::OwnLimit;
+            }
         }
+        PopulationPolicy::Humans(humans())
     }
 }
 
@@ -84,8 +101,8 @@ pub trait PlayerHost: PlaceHost {
     fn retirement_epoch(&mut self) -> Option<i32> {
         Some(self.epoch())
     }
-    /// None means population scaling is disabled. An empty roster still participates.
-    fn human_players(&mut self, roster: HumanRoster) -> Option<Vec<u64>>;
+    /// The ignore flag, rival wonders and seats are read together. An empty roster still participates.
+    fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy;
     fn player_population(&mut self, player: u64) -> i32;
     /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
     fn path_area_id(&mut self, t: Tile) -> u16;
@@ -138,27 +155,26 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
     let own = h.base_population_limit();
     let mut max = 0;
     let deathmatch = h.is_deathmatch();
-    if rec(h, |f| f.mIgnoreOthers) {
-        return;
-    }
-    let id = h.player_id();
-    let cap = if let Some(humans) = h.human_players(HumanRoster::Population { player: id, deathmatch }) {
-        for player in humans {
-            max = max.max(h.player_population(player).min(own));
+    let player = h.player_id();
+    let cap = match h.human_players(HumanRoster::Population { player, deathmatch }) {
+        PopulationPolicy::KeepCap => return,
+        PopulationPolicy::OwnLimit => own,
+        PopulationPolicy::Humans(humans) => {
+            for player in humans {
+                max = max.max(h.player_population(player).min(own));
+            }
+            if !h.cheat_on(CP_CHEAT_POP_BAND) {
+                max = own;
+            }
+            let mut cap =
+                float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
+            let adjustment = rec(h, |f| f.pop_limit_adjustment());
+            cap = float_to_long(adjustment * cap as f32);
+            if cap > own {
+                cap = own;
+            }
+            cap
         }
-        if !h.cheat_on(CP_CHEAT_POP_BAND) {
-            max = own;
-        }
-        let mut cap =
-            float_to_long((own as f32 * own_weight + max as f32 * other_weight) / (own_weight + other_weight));
-        let adjustment = rec(h, |f| f.pop_limit_adjustment());
-        cap = float_to_long(adjustment * cap as f32);
-        if cap > own {
-            cap = own;
-        }
-        cap
-    } else {
-        own
     };
     rec_mut(h, |f| f.mPopulationCap = cap as _);
 }
@@ -533,7 +549,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }
-    let Some(humans) = h.human_players(HumanRoster::Retirement) else { return };
+    let PopulationPolicy::Humans(humans) = h.human_players(HumanRoster::Retirement) else { return };
     if humans.is_empty() {
         return;
     }

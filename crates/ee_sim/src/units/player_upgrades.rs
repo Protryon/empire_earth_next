@@ -260,7 +260,7 @@ impl PlayerQuery for UpgradeLink {
 
 /// Resolve a unit, class and player together. The reload's explicit player
 /// can be staged alongside a different player occupying its numbered slot.
-fn class_upgrade_in(world: &crate::World, unit: u64, player: u64) -> Option<u64> {
+pub(super) fn class_upgrade_in(world: &crate::World, unit: u64, player: u64) -> Option<u64> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = u.unit.mUnitClass?;
     let ty = world.class(class)?.fields.mUnitType as usize;

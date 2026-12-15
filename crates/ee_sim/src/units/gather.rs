@@ -124,6 +124,12 @@ pub fn gather_units(goal: u64) -> (u64, u64) {
     get(goal).handles()
 }
 
+/// Resource kind for the game log while walking the owning player's units.
+pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
+    let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
+    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
+}
+
 fn get(goal: u64) -> Gather {
     with_goals(|goals| match goals.kind_state(goal) {
         Some(GoalKind::Gather(g)) => *g,
@@ -776,7 +782,10 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn GatherHost) -> i32
 
 /// `Load`'s part after the base goal's (the ids resolved by `repair`).
 pub fn load(goal: u64, host: &mut dyn GatherHost) -> i32 {
-    let mut g = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut g: Gather, goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {

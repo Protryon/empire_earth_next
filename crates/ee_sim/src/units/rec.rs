@@ -100,8 +100,11 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 
 /// Update the complex fields of this exact record. This does not follow
 /// the mComplexUnit link to a different part of a multi-part unit.
-pub(crate) fn write_complex(unit: u64, edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-    with_unit_mut(unit, |u| edit(&mut u.complex));
+pub(crate) fn write_complex(
+    unit: u64,
+    edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
+) -> bool {
+    with_unit_mut(unit, |u| edit(&mut u.complex)).is_some()
 }
 
 /// Resolve the unit and its generational ID once. Linked records are read
@@ -163,18 +166,17 @@ pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
     with_world_unit(handle, |w, _, u| tile_handle_in(w, u.rts.mTile)).unwrap_or(0)
 }
 
-pub(crate) fn read_token() -> WorldRead {
-    // SAFETY: the hosts' callers run on the thread that holds the world
-    {
-        WorldRead::begin()
-    }
-}
-
 /// Runs `f` with a [`WorldRead`] token on the simulation thread.
 #[inline]
 pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = read_token();
+    let t = WorldRead::begin();
     f(&t)
+}
+
+/// Read only the map published as `gWorld.mMap`. Random map generation can
+/// already have an installed terrain while the live map is still absent.
+pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
+    token.view()?.map()
 }
 
 /// Safe view of a live tile handle (returns `None` when `tile == 0`).
@@ -222,6 +224,30 @@ pub(crate) fn node_view<'t>(t: &'t WorldRead, node: u64) -> Option<crate::world:
 /// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
 pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
     with_read(|t| tile_view(t, tile).map(f))
+}
+
+/// A tile supplied by the caller can belong to an editor map. Coordinates,
+/// in contrast, always refer to the published RTS map.
+pub(super) enum TileSource {
+    Handle(u64),
+    Published(i64, i64),
+}
+
+impl TileSource {
+    /// Preserve one position per entry, including null and stale handles.
+    pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
+        crate::world::game_hooks::with_world(|world| {
+            let collect =
+                |tile: crate::world::TileView<'_>| tile.units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect();
+            match self {
+                Self::Handle(tile) => with_tile(tile, collect),
+                Self::Published(x, y) => {
+                    let tile = MapSource::Published.select(world)?.tile(x, y)?;
+                    Some(collect(crate::world::TileView::from_tile(tile)))
+                }
+            }
+        })
+    }
 }
 
 /// Runs `f` on a live `PlayerView` (returns `None` when `player == 0`).
@@ -275,7 +301,7 @@ impl MapSource {
         Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
     }
 
-    fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+    pub(super) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
             Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
@@ -329,6 +355,7 @@ pub(crate) fn edit_before_live_update<R>(edit: impl FnOnce(&mut crate::World) ->
 /// without retaining a borrow of physics across any simulation call.
 #[derive(Default)]
 pub(super) struct Tick {
+    pub game_time: i32,
     pub ms: i32,
     pub seconds: f32,
     pub number: u32,
@@ -337,11 +364,17 @@ pub(super) struct Tick {
 
 pub(super) fn current_tick() -> Tick {
     with_read(|token| {
-        let Some(record) = WorldView::global(token).and_then(|w| w.physics()) else {
+        let Some(record) = token.view().and_then(|w| w.physics()) else {
             return Tick::default();
         };
         let tick = record.get();
-        Tick { ms: tick.mTickTimeMs, seconds: tick.mTickSeconds, number: tick.mNumTicksDone, random: tick.mTickRandom }
+        Tick {
+            game_time: tick.mGameTime,
+            ms: tick.mTickTimeMs,
+            seconds: tick.mTickSeconds,
+            number: tick.mNumTicksDone,
+            random: tick.mTickRandom,
+        }
     })
 }
 

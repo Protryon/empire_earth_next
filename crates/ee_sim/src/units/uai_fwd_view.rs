@@ -74,9 +74,3 @@ pub(super) fn sunk_top_z(unit: u64) -> f32 {
         crate::units::cls_condition::sunk_transform(position, GeTransformation { m }, snapshot.internal, scale);
     snapshot.bounds.transform(&transform).top_right_back.z
 }
-
-/// `herd->GetAnimal()`'s fields copied by value from the animal table.
-pub(super) fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
-    let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
-    ee_data::db_tables::animals().fields(animal).unwrap_or_default()
-}

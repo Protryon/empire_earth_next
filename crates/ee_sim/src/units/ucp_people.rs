@@ -585,7 +585,7 @@ pub mod game {
             crate::units::player_events::UnitAlert::Conversion(unit).post(target);
         }
         fn too_soon(&self, unit: u64, class: u64) -> bool {
-            let now = crate::units::cu_view::game_time() as u32;
+            let now = crate::units::goals::game_time_now();
             let start = rec::with_unit(unit, |u| u.complex.mConversionStartTime).unwrap_or_default();
             let min = rec::with_class(class, |c| c.unit_class().fields.mMinConversionTime as u32).unwrap_or_default();
             now.wrapping_sub(start) < min

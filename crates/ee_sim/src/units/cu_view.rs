@@ -100,11 +100,6 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
         .unwrap_or(0)
 }
 
-/// `gPhysics->mGameTime` (the physics' `long`)
-pub(crate) fn game_time() -> i64 {
-    crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame {
@@ -151,9 +146,7 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)
 pub(crate) fn current_player() -> Option<u64> {
-    crate::units::goal_obj::with_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
-    })
+    crate::units::goal_obj::with_world_read(|t| t.view().and_then(|w| w.current_player()).map(|p| p.handle()))
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
@@ -283,12 +276,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
     fn clear_collision_count(&mut self, unit: u64) {
         UnitEdit::ClearCollisionCount.apply(unit);
-    }
-    fn herd(&mut self, unit: u64) -> u64 {
-        with_unit(unit, |u| crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64).unwrap_or(0)
-    }
-    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields {
-        crate::units::uai_fwd_view::herd_animal_fields(herd)
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(0, point)[2]
@@ -749,7 +736,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(other).complex().0
     }
     fn game_time(&mut self, _unit: u64) -> u32 {
-        game_time() as u32
+        crate::units::goals::game_time_now()
     }
     fn unit_goal_queue_count(&mut self, _unit: u64, other: u64) -> usize {
         goals::unit_queues(other).len()

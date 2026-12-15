@@ -10,9 +10,7 @@ use crate::combat::walks::*;
 /// `EEFindNewTarget`'s calls that are not reads of the views (see `TargetHost`): the screen and the tests.
 pub trait TargetCallbacks {
     fn screen(&mut self, unit: EeCombatHandle) -> bool;
-    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    fn disabled(&mut self, unit: EeCombatHandle) -> bool;
+    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
     fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
     fn foundation(&mut self, unit: EeCombatHandle) -> bool;
@@ -65,17 +63,8 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
         crate::combat::world_views::read_world(|w| store::unit_of_in(w, unit)).map_or(0, |r| r.id)
     }
-    fn tech_kind_6(&mut self, t: u64) -> bool {
-        self.calls.tech_kind_6(t)
-    }
-    fn not_enemy(&mut self, t: u64) -> bool {
-        self.calls.not_enemy(t)
-    }
-    fn disabled(&mut self, t: u64) -> bool {
-        self.calls.disabled(t)
-    }
-    fn nature(&mut self, t: u64) -> bool {
-        with_unit(t, |w, u| u.player_in(w).expect("an owner").id() == 0)
+    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
+        self.calls.check_target(t, skip_kind)
     }
     fn attacked_by(&mut self, t: u64) -> bool {
         self.calls.attacked_by(t)

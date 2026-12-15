@@ -1632,11 +1632,12 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
     };
-    for unit in player.units() {
+    let mut live = Vec::new();
+    crate::gamecpp::records::visit_player_units(player, |_, unit| {
         if unit.complex_unit_handle() == 0 || unit.hit_points() <= 0 {
-            continue;
+            return;
         }
-        let Some(class) = unit.class() else { continue };
+        let Some(class) = unit.class() else { return };
         let fields = &class.unit_class().fields;
         let u = SampleUnit {
             category: class.category(),
@@ -1646,11 +1647,11 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
             hit_points: unit.hit_points() as i32,
             attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
         };
-        let value = if tree.is_some() {
-            game.unit_value(player.handle(), class.technology() as i32, class.unit_type() as u32)
-        } else {
-            0
-        };
+        live.push((u, class.technology() as i32, class.unit_type() as u32));
+    });
+    // Pricing calls into the technology tree, after releasing the arena.
+    for (u, technology, kind) in live {
+        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind) } else { 0 };
         count_unit(&mut p, &u, value);
     }
     p

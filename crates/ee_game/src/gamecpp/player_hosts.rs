@@ -71,8 +71,6 @@ pub use hosts::*;
 // the tests' stand-ins of the calls world.rs makes
 #[cfg(test)]
 pub fn share_bonus(_: bool) {}
-#[cfg(test)]
-pub fn player_update(_: crate::gamecpp::P, _: ee_sim::units::player_tick::PlayerTick) {}
 
 #[cfg(not(test))]
 mod game {
@@ -152,18 +150,10 @@ mod game {
 /// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
 pub(crate) mod hosts {
-    use crate::gamecpp::{records, P};
+    use crate::gamecpp::records;
     use ee_sim::units::player::{PlayState, PlayerServices};
     /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-
-    // ---- the tick
-
-    /// `EEPlayer::UpdatePlayer` (the physics tick's; `game_time` the physics' game time): the PLST capture (TEST
-    /// ONLY), then the Rust body (ee_units player_tick.rs).
-    pub fn player_update(p: P, tick: ee_sim::units::player_tick::PlayerTick) {
-        ee_sim::units::player_tick::ee_units_player_update(p as u64, tick);
-    }
 
     // ---- the share bonus
 

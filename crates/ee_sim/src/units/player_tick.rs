@@ -31,7 +31,8 @@ pub const EE_UNITS_PLAYER_HEAL_INTERVAL: f32 = 10000.0;
 pub struct HerdTick {
     pub handle: u64,
     pub due: bool,
-    pub ended: bool,
+    /// Snapshot only the terminal roster. Killing any member can reenter the simulation.
+    pub ended_members: Option<Vec<u64>>,
 }
 
 /// Snapshot only one phase at a time. Events and improvements may change
@@ -47,7 +48,7 @@ pub trait PlayerTickHost {
     fn game_time(&self) -> u32;
     fn herd(&self, index: usize, time: u32) -> Option<HerdTick>;
     fn update_herd(&mut self, handle: u64, time: u32);
-    fn kill_herd(&mut self, handle: u64);
+    fn kill_herd(&mut self, members: &[u64]);
     fn update_air_traffic(&mut self);
     fn tick_events(&mut self);
     fn apply_improvement(&mut self, key: u32, improvement: u32);
@@ -89,8 +90,8 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
             let Some(current) = h.herd(index, time) else { continue };
             entry = current;
         }
-        if entry.ended {
-            h.kill_herd(entry.handle);
+        if let Some(members) = entry.ended_members {
+            h.kill_herd(&members);
         }
     }
 }
@@ -227,6 +228,7 @@ pub struct PlayerTick {
 
 #[cfg(not(test))]
 struct LivePlayer {
+    initial_view: (bool, bool),
     player: u64,
     tick: PlayerTick,
 }
@@ -324,7 +326,8 @@ impl super::player::PlayerQuery for HerdAt {
         Some(HerdTick {
             handle,
             due: h.mNextUpdateTime as u32 <= self.time && h.mIsActive,
-            ended: h.mState as u32 == 0xb,
+            ended_members: (h.mState as u32 == 0xb)
+                .then(|| h.mLists.units.iter().map(|&id| world.unit_ids.resolve(id, false) as u64).collect()),
         })
     }
 }
@@ -371,8 +374,7 @@ impl PlayerTickHost for LivePlayer {
         });
     }
     fn begin_tick(&self) -> (bool, bool) {
-        use super::player::PlayerQuery;
-        ViewedUnits::Begin(self.tick.game_time).query(self.player)
+        self.initial_view
     }
     fn selected_view_alone(&self) -> bool {
         use super::player::PlayerQuery;
@@ -401,8 +403,8 @@ impl PlayerTickHost for LivePlayer {
     fn update_herd(&mut self, handle: u64, time: u32) {
         crate::cp::herd_game::update(handle, time);
     }
-    fn kill_herd(&mut self, handle: u64) {
-        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, handle, false);
+    fn kill_herd(&mut self, members: &[u64]) {
+        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, members, false);
     }
     fn update_air_traffic(&mut self) {
         crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);
@@ -437,10 +439,51 @@ impl PlayerTickHost for LivePlayer {
     }
 }
 
+/// Start collision scheduling and observe the first occupied player before
+/// any update callback. The tick still begins when the roster is empty.
+struct BeginTick {
+    detection_unit: u32,
+    game_time: u32,
+    first: Option<u64>,
+}
+
+impl BeginTick {
+    fn prepare(self, w: &mut crate::World) -> Option<(u64, (bool, bool))> {
+        use super::player::PlayerQuery;
+        super::tick::begin_unit_tick(w, self.detection_unit);
+        let first = self.first?;
+        Some((first, ViewedUnits::Begin(self.game_time).read(w, first)))
+    }
+}
+
 #[cfg(not(test))]
-/// `EEPlayer::UpdatePlayer` resolves each member as needed during callbacks.
-pub fn ee_units_player_update(player: u64, tick: PlayerTick) {
-    update_player(&mut LivePlayer { player, tick });
+impl super::player_native::PlayerMutation for BeginTick {
+    type Output = Option<(u64, (bool, bool))>;
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+        self.prepare(w)
+    }
+}
+
+#[cfg(not(test))]
+impl PlayerTick {
+    /// Only the player count is fixed at entry. A player callback can
+    /// change both the next slot and the references on its viewed units.
+    pub fn update_units(
+        self,
+        view: crate::world::WorldView<'_>,
+        detection_unit: u32,
+        step: &mut dyn FnMut(u32, usize),
+    ) {
+        use super::{player::PlayerQuery, player_native::PlayerMutation};
+        let mut players = (0..view.num_players() as usize).filter_map(|i| view.player(i).map(|p| p.handle()));
+        let first = BeginTick { detection_unit, game_time: self.game_time, first: players.next() }.apply();
+        let later = players.map(|player| (player, ViewedUnits::Begin(self.game_time).query(player)));
+        super::tick::run_ordered_units(
+            first.into_iter().chain(later),
+            |(player, initial_view)| update_player(&mut LivePlayer { player, tick: self, initial_view }),
+            step,
+        );
+    }
 }
 
 #[cfg(test)]

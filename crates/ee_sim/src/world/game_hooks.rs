@@ -97,7 +97,7 @@ pub struct GameHooks {
     /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
     pub world_write: WorldWriteHook,
     /// `&gWorld` (0 if none).
-    pub world_address: fn() -> u64,
+    pub world_address: u64,
     /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object.
     pub world_rts_fields: fn(u64) -> *const crate::records::EeRtsWorldFields,
     /// `EEWorld`'s record (`EeWorldFields`) of a world object.
@@ -361,7 +361,7 @@ pub fn is_installed() -> bool {
 
 /// `&gWorld` (0 if unregistered).
 pub fn world_address() -> u64 {
-    hooks().map_or(0, |h| (h.world_address)())
+    hooks().map_or(0, |h| h.world_address)
 }
 
 /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).

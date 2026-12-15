@@ -541,9 +541,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn dereference(&mut self, _unit: u64, other: u64) {
         unit_dereference(other);
     }
-    fn unit_free_node(&mut self, unit: u64) {
-        eu_more::rts_free_node(&mut Simple, unit);
-    }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
     }
@@ -564,7 +561,7 @@ impl Relocation for LiveUnit {
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = if host_fwd::physics() != 0 { cu_view::game_time() as u32 } else { 0 };
+            let time = if host_fwd::physics() != 0 { crate::units::goals::game_time_now() } else { 0 };
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },

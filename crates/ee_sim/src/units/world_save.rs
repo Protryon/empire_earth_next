@@ -79,13 +79,10 @@ pub trait WorldHost: SaveIo {
     fn set_step_list(&mut self, list: StepList, units: &[u64]);
     fn drop_step(&mut self, list: StepList, unit: u64);
     fn add_step(&mut self, list: StepList, unit: u64);
-    fn forests(&self) -> Vec<u64>;
-    fn renewal(&self, forest: u64) -> u32;
-    fn forest_tiles(&self, forest: u64) -> Vec<(i32, i32)>;
+    fn timers(&self) -> SavedTimers;
     fn forest_at(&self, x: i32, y: i32) -> u64;
     fn set_renewal(&mut self, forest: u64, time: u32);
     fn forest_size(&self, forest: u64) -> usize;
-    fn ai_schedule(&self) -> SavedSchedule;
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
     fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists;
     fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]);
@@ -118,13 +115,16 @@ pub struct EeUnitsWorldGhost {
     pub is_complex: bool,
 }
 
+/// Next renewal time and the forest's tiles in sparse-array order.
+pub type ForestRenewal = (u32, Vec<(i32, i32)>);
+
 /// A part read from the file, put back at the first tick.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
     /// the chain's ids and the three stepped lists' ids
     UnitOrder(Vec<u32>, [Vec<u32>; 3]),
     /// each forest's renewal and tiles
-    Forests(Vec<(u32, Vec<(i32, i32)>)>),
+    Forests(Vec<ForestRenewal>),
     /// each tile's index and its units' ids
     TileOrder(Vec<(u32, Vec<u32>)>),
     /// each region's index and its units' ids
@@ -436,31 +436,20 @@ fn save_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// The forests the host lists, with a renewal due.
-fn renewing_forests<H: WorldHost + ?Sized>(h: &mut H) -> Vec<(u64, u32)> {
-    let forests = h.forests();
-    let mut out = Vec::new();
-    for forest in forests {
-        if forest == 0 {
-            continue;
-        }
-        let renewal = h.renewal(forest);
-        if renewal != 0 {
-            out.push((forest, renewal));
-        }
-    }
-    out
+/// Forest renewals and the immediately following AI cursor belong to the
+/// same simulation instant. No World references cross file writes.
+pub struct SavedTimers {
+    pub forests: Vec<ForestRenewal>,
+    pub schedule: SavedSchedule,
 }
 
 /// `SaveForests`.
-fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
-    let forests = renewing_forests(h);
+fn save_forests<H: WorldHost + ?Sized>(h: &mut H, forests: Vec<ForestRenewal>) {
     let mut result = h.write_ulong(forests.len() as u32);
-    for (forest, renewal) in forests {
+    for (renewal, tiles) in forests {
         if result != OK {
             break;
         }
-        let tiles = h.forest_tiles(forest);
         result = h.write_ulong(renewal);
         if result == OK {
             result = h.write_ulong(tiles.len() as u32);
@@ -478,8 +467,7 @@ fn save_forests<H: WorldHost + ?Sized>(h: &mut H) {
 }
 
 /// `SaveAISchedule` (its writes' results ignored).
-fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) {
-    let saved = h.ai_schedule();
+fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, saved: SavedSchedule) {
     h.write_ulong(saved.next_player);
     h.write_ulong(saved.next_time);
 }
@@ -635,11 +623,12 @@ fn save_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
 /// `EEPWorldHelper::Save`'s running state (from 0.254): the parts the version has.
 pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
     save_unit_order(h);
-    save_forests(h);
+    let SavedTimers { forests, schedule } = h.timers();
+    save_forests(h, forests);
     if !h.has(SaveFeature::RunningState) {
         return;
     }
-    save_ai_schedule(h);
+    save_ai_schedule(h, schedule);
     h.save_part(WorldPart::PathRunning);
     h.save_part(WorldPart::AreaEffects);
     save_tile_order(h);
@@ -738,7 +727,7 @@ fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[
 }
 
 /// The forests' renewals to the rebuilt forest on each saved forest's tiles.
-fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[(u32, Vec<(i32, i32)>)]) {
+fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[ForestRenewal]) {
     let mut same = true;
     for (renewal, tiles) in forests {
         let mut done: Vec<u64> = Vec::new();

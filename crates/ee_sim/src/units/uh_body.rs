@@ -52,7 +52,7 @@ impl ResearchProperties {
                 .at(class as usize)
                 .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::EEUnitAIKind::kAIKindHero as u32);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.civ_tables.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
+        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
         Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit }
     }
 }

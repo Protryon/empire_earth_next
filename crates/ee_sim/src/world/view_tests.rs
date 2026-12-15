@@ -353,7 +353,11 @@ fn players_world_map_and_tiles() {
         ([0.25, 0.5, 0.75], 0x77, 1, 0, 0)
     );
     assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
-    let ids: Vec<u32> = p.units().map(|u| u.id()).collect();
+    let ids: Vec<u32> = crate::world::game_hooks::with_world(|world| {
+        let ids = p.units_in(world).map(|u| u.id()).collect();
+        assert!(p.units_in(world).nth(1).unwrap().class().is_some());
+        ids
+    });
     assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
     assert_eq!(player_view(&t, &f.player).id(), 1);
     let m = w.map().unwrap();
@@ -363,9 +367,10 @@ fn players_world_map_and_tiles() {
     assert_eq!((t0.terrain_type(), t0.height(), t0.ai_value()), (1, 0.0, -3));
     // the players' counts, two to a word, masked to a byte as GetVisibility does
     assert_eq!((t0.visibility(0), t0.visibility(1), t0.visibility(2), t0.visibility(3)), (2, 2, 0xff, 0));
-    let on_tile: Vec<Option<u32>> = t0.units().map(|u| u.map(|u| u.id())).collect();
+    let on_tile: Vec<Option<u32>> =
+        crate::world::game_hooks::with_world(|world| t0.units_in(world).map(|u| u.map(|u| u.id())).collect());
     assert_eq!(on_tile, [Some(0x0100_0001), None]);
-    assert_eq!(m.tile(1, 1).unwrap().units().count(), 0);
+    assert_eq!(crate::world::game_hooks::with_world(|world| m.tile(1, 1).unwrap().units_in(world).count()), 0);
     // SAFETY: the fixture's
     assert_eq!({ TileView::of(&t, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
     // SAFETY: as above
@@ -649,7 +654,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!b.game_options().get().mIsScenarioGame);
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
-    assert!(WorldView::global(&read_token()).is_none());
+    assert!(read_token().view().is_none());
 }
 
 #[test]

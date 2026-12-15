@@ -258,3 +258,24 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     unit.rts.mTileY = 6;
     assert!(!ResumeRoute { replaced: false }.apply(&mut world, handle));
 }
+
+#[test]
+fn snapping_rechecks_the_current_goal_after_the_location_callback() {
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(goal);
+    unit.waypoints = Some(Box::default());
+    let (id, handle) = world.units_mut().insert(unit, false);
+    assert!(matches!(Snap::prepare(&world, handle, true), Snap::Ready(Some(_))));
+    assert!(matches!(Snap::prepare(&world, handle, false), Snap::Ready(None)));
+    let mut step = UnitStep::new(&mut world, handle, false);
+    assert!(step.edit_path(PathEdit::Add { at: [4.1, 2., 0.], snap: true }));
+    assert!(matches!(Snap::prepare(&world, handle, true), Snap::Location(_call)));
+    // Resolving the location cleared the goal. The final waypoint still
+    // snaps, but there is no goal left to receive PathTaken.
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
+    let at = [4.5, 2.5, 1.];
+    assert!(UnitStep::new(&mut world, handle, false).finish_snap(at, true).is_none());
+    assert_eq!(world.units().get(id).unwrap().waypoints.as_deref().unwrap().back().unwrap().location, at);
+}

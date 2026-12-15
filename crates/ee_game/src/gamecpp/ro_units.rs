@@ -29,12 +29,6 @@ pub fn lists_view() -> EeGfxRfilFrame {
 
 // ---- the units' opacity (ee_gfx fill.rs EeGfxOpacityHost; was EERenderObject.cpp's EEOpacity*)
 
-fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opacity: &mut f32) -> bool {
-    crate::gamecpp::sim_calls::ck_translucent(complex as usize, opacity, translucent)
-}
-fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
-    crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
-}
 /// `unit->GetModel()->mModels[index]`.
 fn unit_model_part(unit: u64, index: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
     let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
@@ -52,11 +46,9 @@ fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
 /// front of the near clipping plane); whether it is drawn translucent.
-pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: &mut f32) -> bool {
+pub(super) fn unit_opacity(unit: P, stats_scale: f32, show_hidden: i32, opacity: &mut f32) -> bool {
     let host = EeGfxOpacityHost {
         context: std::ptr::null_mut(),
-        own: opacity_own,
-        land_building: opacity_land_building,
         model_center: opacity_model_center,
         model_radius: opacity_model_radius,
         mesh_z: opacity_mesh_z,
@@ -64,13 +56,13 @@ pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: &mut f32) -> bool
     let viewport = super::rast::game_viewport_ref();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
-    let facts = crate::sim_world::with_world(|w| {
-        let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
-        ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(w, u, show_hidden)
-    });
+    let facts = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, unit| {
+        Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
+    })
+    .expect("a unit");
     ee_render::gfx::fill::unit_opacity_from_facts(
         &facts,
-        show_hidden,
+        || crate::sim_world::shared().camera.free(),
         cinematic,
         orthographic,
         viewport,

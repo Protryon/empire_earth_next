@@ -14,8 +14,8 @@ impl CursorHost for EeScreensCursorRead<'_> {
 
 /// `EEUIFMainGame::UpdateCursorKind` (0x266f8b): picks the mouse cursor for the unit under it from what the local
 /// player's selection can do to it (`cursor_kind` over a single snapshot).
-pub fn ee_screens_update_cursor_kind(token: &ee_sim::world::WorldRead) {
-    if let Some(mut read) = super::hud_views::cursor_selection(token) {
+pub fn ee_screens_update_cursor_kind(scope: &crate::sim_world::WorldScope) {
+    if let Some(mut read) = super::hud_views::cursor_selection(scope) {
         super::uit_direct::cur_set_pointer(cursor_kind(&mut read));
     }
 }

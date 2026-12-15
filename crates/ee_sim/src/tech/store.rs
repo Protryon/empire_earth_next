@@ -80,6 +80,12 @@ impl TechNodeData {
 /// Every tech tree, node, epoch and node data of the game.
 #[derive(Debug, Default)]
 pub struct TechStore {
+    /// One immutable version for each open builder operation. Database reloads
+    /// detach the old catalog only when a reader still holds it.
+    pub(crate) civ: std::sync::Arc<super::civ::CivTables>,
+    /// Database records referenced by researched-event IDs. These outlive
+    /// individual trees, save loads and World::clear just like the epoch catalog.
+    pub(crate) events: crate::scenario::event::EvTable,
     pub(super) epochs: tech_ids::EpochCatalog,
     trees: Arena<TechTreeId, EeTechTreeFields>,
     global_tree: Option<TechTreeId>,
@@ -88,6 +94,10 @@ pub struct TechStore {
 }
 
 impl TechStore {
+    pub(crate) fn civ_mut(&mut self) -> &mut super::civ::CivTables {
+        std::sync::Arc::make_mut(&mut self.civ)
+    }
+
     /// A new tech tree (`EETechTree`).
     pub fn new_tree(&mut self) -> TechTreeId {
         self.trees.insert(EeTechTreeFields::default())
@@ -194,10 +204,11 @@ impl TechStore {
     }
 }
 
-/// Runs `f` on the world's tech store (no host call or other world access inside `f`).
+/// Read the technology tables and their owning world together. Use the borrowed
+/// world for dependent lookups and defer callbacks until after this read.
 #[track_caller]
-pub fn with<R>(f: impl FnOnce(&TechStore) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.tech()))
+pub fn with<R>(f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.tech(), w))
 }
 
 /// Runs `f` on the world's tech store, mutably (no host call or other world access inside `f`).
@@ -221,7 +232,7 @@ pub fn remove_tree(id: TechTreeId) -> Option<EeTechTreeFields> {
 /// The database's global tech tree (`gTechTree`), allocated on first access.
 #[track_caller]
 pub fn global_tree() -> TechTreeId {
-    if let Some(id) = with(|s| s.global_tree) {
+    if let Some(id) = with(|s, _| s.global_tree) {
         return id;
     }
     with_mut(TechStore::global_tree)
@@ -230,7 +241,7 @@ pub fn global_tree() -> TechTreeId {
 /// Reads a live tech tree's fields.
 #[track_caller]
 pub fn with_tree<R>(id: TechTreeId, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-    with(|s| f(s.tree_fields(id)))
+    with(|s, _| f(s.tree_fields(id)))
 }
 
 /// Mutates a live tech tree's fields.
@@ -242,19 +253,19 @@ pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) ->
 /// `EETechTree::Get` on a tree in the world's tech store.
 #[track_caller]
 pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
-    with(|s| s.tree_get(tree, id))
+    with(|s, _| s.tree_get(tree, id))
 }
 
 /// A copy of the node's plain members.
 #[track_caller]
 pub fn fields(id: TechNodeId) -> EeTechNodeFields {
-    with(|s| *s.fields(id))
+    with(|s, _| *s.fields(id))
 }
 
 /// A copy of the node's data's plain members (None: no data).
 #[track_caller]
 pub fn data_fields(id: TechNodeId) -> Option<EeTechNodeDataFields> {
-    with(|s| s.node_data(id).map(|d| d.fields))
+    with(|s, _| s.node_data(id).map(|d| d.fields))
 }
 
 /// Changes the node's plain members.
@@ -266,19 +277,19 @@ pub fn update<R>(id: TechNodeId, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> 
 /// Whether the node is an epoch.
 #[track_caller]
 pub fn is_epoch(id: TechNodeId) -> bool {
-    with(|s| s.node(id).is_some_and(TechNode::is_epoch))
+    with(|s, _| s.node(id).is_some_and(TechNode::is_epoch))
 }
 
 /// The epoch's nodes, in their map's order (none for a node).
 #[track_caller]
 pub fn epoch_nodes(epoch: TechNodeId) -> Vec<TechNodeId> {
-    with(|s| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect()))
+    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.values().copied().collect()))
 }
 
 /// The epoch's node ids, in their map's order (none for a node).
 #[track_caller]
 pub fn epoch_node_ids(epoch: TechNodeId) -> Vec<i32> {
-    with(|s| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.keys().copied().collect()))
+    with(|s, _| s.lists(epoch).map_or_else(Vec::new, |l| l.nodes.keys().copied().collect()))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).

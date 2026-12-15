@@ -133,8 +133,11 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
         screen
             .live
             .and_then(|w| w.player(player as usize))
-            .and_then(|p| p.first_unit())
-            .map_or(0, |u| u.handle() as usize)
+            .and_then(|p| {
+                let head = p.player().objects.mFirstUnit.raw();
+                read_unit(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
+            })
+            .unwrap_or_default()
     })
 }
 
