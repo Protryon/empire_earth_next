@@ -65,17 +65,21 @@ fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::id
     Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, airport))
 }
 
-#[cfg(not(test))]
-impl ActionReads<'_> {
-    fn remember_contact(&self) {
-        with_unit_mut(self.host.unit, |u| {
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn capture_contact(mut self, tag: ActionNote) {
+        self.note_action(tag);
+        if let Some(u) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) {
             remember_contact(
                 &u.physical_model.location,
                 &mut u.complex.mInitialContactLocation,
                 &mut u.complex.mInitialContactHeading,
-            )
-        });
+            );
+        }
     }
+}
+
+#[cfg(not(test))]
+impl ActionReads<'_> {
     fn sound_parameters(&self, sound: u64) -> [f32; 3] {
         let mut params = [0.; 3];
         let [x, y, z] = &mut params;
@@ -93,15 +97,17 @@ impl ActionReads<'_> {
 }
 
 impl ActionReads<'_> {
-    pub(super) fn contact_check_range(&mut self) {
-        self.note(ActionNote::ContactCheckRange, 0, 0);
+    fn remember_contact(&mut self, tag: ActionNote) {
+        #[cfg(test)]
+        self.note(tag, 0, 0);
         #[cfg(not(test))]
-        self.remember_contact();
+        crate::units::step::UnitStep::live(self.host.unit, |step| step.capture_contact(tag));
+    }
+    pub(super) fn contact_check_range(&mut self) {
+        self.remember_contact(ActionNote::ContactCheckRange);
     }
     pub(super) fn contact_follow(&mut self) {
-        self.note(ActionNote::ContactFollow, 0, 0);
-        #[cfg(not(test))]
-        self.remember_contact();
+        self.remember_contact(ActionNote::ContactFollow);
     }
     pub(super) fn return_to_contact(&mut self, queue: bool) {
         self.note(ActionNote::ReturnToContact, i64::from(queue), 0);
