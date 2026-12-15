@@ -4,6 +4,7 @@
 use crate::ids::{StatsHandle, TechNodeId};
 use crate::scenario::event::*;
 use crate::tech::tree_objects as to;
+use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use std::num::NonZeroUsize;
 
@@ -88,7 +89,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         .flatten()
     }
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId> {
-        to::tree_get(to::player_tree(player as usize), technology)
+        crate::tech::nodes::PlayerTechnology(technology).query(player)
     }
     fn node_class(&mut self, node: TechNodeId) -> u32 {
         to::with_node_data(node, |d| d.fields.mUnitClass as u32).expect("live node data")
@@ -111,10 +112,8 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         to::with_tree_mut(to::player_tree(player as usize), |t| t.mMediaID = media);
     }
     fn latest(&mut self, target: ClassTarget, id: i32, kind: i32) -> bool {
-        let tree = to::player_tree(target.player as usize);
-        let Some(tid) = crate::ids::TechTreeId::from_raw(tree as u64) else { return false };
-        let Some(host) = crate::world::game_hooks::tech_host() else { return false };
-        crate::tech::nodes::ee_tech_is_latest_effect(host, tid, id, target.unit_type as i32, kind)
+        crate::world::game_hooks::tech_host().is_some()
+            && crate::tech::nodes::LatestEffect { id, unit_type: target.unit_type as i32, kind }.query(target.player)
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
