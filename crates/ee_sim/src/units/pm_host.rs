@@ -275,21 +275,24 @@ impl PmHost for Game {
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::uu_body::game::update_tile(obj, &t.m);
     }
-    fn set_scale(&mut self, obj: u64, s: f32) {
-        // `mPhysicalModel.SetScale(s)`
-        edit_unit(obj, |u| u.physical_model.scale = s);
+    fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
+        super::step::UnitStep::live(obj, |step| step.scale_on_carrier(z, animal));
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
         read_unit(obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
     }
-    fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        edit_unit(obj, |u| u.complex.mAngularVelocity = o);
+    fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
+        super::step::UnitStep::live(obj, |step| step.steer(rate, facing));
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         read_unit(obj, |u| u.complex.mOrientation).unwrap_or_default()
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        edit_unit(obj, |u| u.complex.mOrientation = o);
+        super::step::UnitStep::live(obj, |step| {
+            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                u.complex.mOrientation = o;
+            }
+        });
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
         pm_flight::unit_rates(obj).linear.max
@@ -720,43 +723,13 @@ fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Opt
     crate::units::rec::with_unit(obj, f)
 }
 
-fn edit_unit<T: Default>(obj: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> T) -> T {
-    crate::units::rec::with_unit_mut(obj, f).unwrap_or_default()
-}
-
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game {
     fn begin_flight(&mut self, obj: u64) -> i32 {
-        edit_unit(obj, |u| {
-            let m = &u.physical_model.location.m;
-            u.complex.mInitialContactLocation = Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
-            u.complex.mFlightTime
-        })
+        super::step::UnitStep::live(obj, |mut step| step.begin_flight())
     }
-    fn launch_arc(&mut self, obj: u64, time: i32) -> EeCombatArcIn {
-        with_unit_and_class(obj, |world, u, class| {
-            let meteor = class.is_some_and(|c| u64::from(c.fields.mUnitType) == UNIT_TYPE_METEOR);
-            let mut input = EeCombatArcIn {
-                flight_time_ms: time,
-                gravity: class.map_or(0., |c| c.fields.mAcceleration),
-                pitch: u.complex.mOrientation.pitch,
-                meteor: meteor.into(),
-                ..Default::default()
-            };
-            if meteor {
-                input.max_velocity = pm_flight::rates_in(world, u).linear.max;
-            }
-            let launch_speed = |launcher: bool| {
-                let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
-                let ty = world.class(cid)?.fields.mUnitType as usize;
-                let owner = world.player(u.rts.mPlayer?)?;
-                let upgrade = *owner.objects.upgrades.get(ty)?;
-                Some(world.upgrade(upgrade)?.fields.mLaunchSpeed)
-            };
-            pm_flight::launch_speeds(&mut input, |launcher| launch_speed(launcher).unwrap_or(0.));
-            input
-        })
-        .unwrap_or_default()
+    fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn {
+        super::step::UnitStep::live(obj, |step| step.launch_arc())
     }
     fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32) {
         read_unit(obj, |u| {
@@ -810,9 +783,6 @@ impl FlightHost for Game {
         r.commit();
     }
 }
-
-/// `kUnitTypeMeteor` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_METEOR: u64 = 0x325;
 
 /// `kHeightEpsilon` (ee/EEGlobalConstants.h)
 const HEIGHT_EPSILON: f32 = 0.01;

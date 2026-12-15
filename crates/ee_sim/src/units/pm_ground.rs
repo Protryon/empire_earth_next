@@ -552,7 +552,7 @@ fn sink(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, submarine: bool) {
         }
     }
     ypr(&mut t, yaw, pitch, roll);
-    c.h.set_angular_velocity(u.obj, rate);
+    c.h.steer(u.obj, rate, None);
     let sink = um_abs(pitch);
     let p = Ge3DPoint { x: l.x, y: l.y, z: l.z - (sink * 0.318_309_87) * class.max_velocity * step };
     set_position(&mut t, p);
@@ -964,8 +964,7 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
     let (pitch_rate, pitch) = pitch_toward_slope(c, k, u, l, target, distance);
-    c.set_angular(u, yaw_rate, pitch_rate, 0.0);
-    c.h.set_orientation(u.obj, ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 });
+    c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch);
     ypr(&mut t, yaw, pitch, 0.0);
     let speed = accelerate(c, k, u, distance, turn);
     set_velocity(c, u, speed);
