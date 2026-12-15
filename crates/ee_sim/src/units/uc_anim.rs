@@ -321,8 +321,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let tile = h.unit_tile(unit);
-    if tile == 0 || !matches!(h.tile_terrain(tile), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) {
+    if !matches!(h.unit_terrain(unit), Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)) {
         return;
     }
     let time = h.wake_timer(unit);

@@ -9,7 +9,7 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{class_flags, inspect_unit, EeUnitsUuClass, EeUnitsUuUnit, Overlap, PublishedMap, UuHost};
+use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead};
@@ -54,21 +54,13 @@ fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
     crate::units::rec::with_group(group, f).unwrap_or_default()
 }
 
-/// A class's record (`ee_units_uu_host_class` was).
-fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
-    let (land_building, flies_over) = class_flags(c);
-    EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
-}
-
-pub(super) fn class_for_slot(index: usize) -> Option<EeUnitsUuClass> {
-    let slot = super::rec::ClassRef::at(index)?;
-    super::rec::with_class_ref(slot, |c, _| class_record(&ClassView::from_class(c)))
-}
-
 /// The game's world.
 pub struct Game;
 
 impl UuHost for Game {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        crate::world::game_hooks::with_world(|mut world| read(&mut world))
+    }
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
@@ -103,12 +95,7 @@ impl UuHost for Game {
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
         crate::terrain::ground::mesh_z(x, y)
     }
-    fn inspect_unit(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
-        crate::world::game_hooks::with_world(|world| inspect_unit(world, obj, overlap))
-    }
-    fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
-        class_for_slot(unit_type as usize).unwrap_or_default()
-    }
+
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         class_read(class_obj, |c| class_record(&c))
     }
@@ -211,12 +198,7 @@ impl UuHost for Game {
         );
         tiles.iter().map(|&(x, y)| [x, y]).collect()
     }
-    fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
-        crate::world::game_hooks::with_world(|world| {
-            let group = world.groups().get_raw(group).expect("live group handle");
-            crate::units::ag::is_reserved(world, group, point)
-        })
-    }
+
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         crate::terrain::ground::project(0, point)
     }

@@ -17,6 +17,11 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
 const TERRAIN_SPACE: i32 = 12;
+
+pub(super) fn water_or_space(terrain: i32) -> bool {
+    matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | TERRAIN_SPACE)
+}
+
 /// `kMovementSeaOrSpace`
 const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -26,9 +31,18 @@ const UNIT_TYPE_MARKET_CP: i64 = 0x321;
 /// `TakeOffMap()`: the unit and its parts deselected (by every player's view), moved away and deactivated; idle
 /// unless casting the 0x77c calamity; stopped, its effects and tint released.
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
-    h.drop_path(unit);
-    h.write_record(unit, Change::Field(Field::ClearCollision));
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |mut step| {
+        super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, unit);
+        step.drop_path();
+        Change::Field(Field::ClearCollision).apply(step.world, unit);
+    });
+    #[cfg(test)]
+    {
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition);
+        h.drop_path(unit);
+        h.write_record(unit, Change::Field(Field::ClearCollision));
+    }
     let mut part = unit;
     while part != 0 {
         h.deselect(unit, part);
@@ -43,6 +57,7 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             }
             i += 1;
         }
+        #[cfg(test)]
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition);
         h.part_set_away(part);
         h.deactivate_unit(unit, part);
@@ -69,15 +84,7 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
         if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
             return;
         }
-        let tile = h.unit_tile(unit);
-        if tile == 0 {
-            return;
-        }
-        let terrain = h.tile_terrain(unit, tile);
-        if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER && terrain != TERRAIN_SPACE {
-            return;
-        }
-        let level = h.tile_level(unit, tile);
+        let Some(level) = h.water_level(unit) else { return };
         let mode = h.read_record(unit, Query::Class(ClassField::WaterKind));
         if level >= 0 && mode != 0 {
             if (level > 0 && mode == 2) || mode == 1 {

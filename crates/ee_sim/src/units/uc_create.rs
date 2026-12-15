@@ -270,8 +270,22 @@ pub fn create_at_point<H: UcHost + ?Sized>(
     map: u64,
     heading: f32,
 ) -> u64 {
-    let unit;
     let kind = h.class_profile(class);
+    place_unit(h, (class, kind), player, point, [x, y], map, heading)
+}
+
+/// The caller resolved this class together with its placement profile.
+/// Profile reads following game callbacks still use the current class.
+pub(crate) fn place_unit<H: UcHost + ?Sized>(
+    h: &mut H,
+    (class, kind): (u64, ClassProfile),
+    player: u64,
+    point: [f32; 3],
+    [x, y]: [i64; 2],
+    map: u64,
+    heading: f32,
+) -> u64 {
+    let unit;
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         if map != 0 {
@@ -909,7 +923,6 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
-    use std::os::raw::c_void;
 
     impl UcCreateRust for Game {
         fn weapon_points(&mut self, unit: u64) -> Option<usize> {
@@ -951,36 +964,6 @@ pub mod game {
 
     pub fn replant(unit: u64, player: u64) {
         replant_farm(&mut Game::default(), unit, player);
-    }
-
-    /// `CreateUnitAtTile`/`CreateUnitAtPoint` of `class`: a unit for `player` at (`x`, `y`) (its tile `tile_x`,
-    /// `tile_y`) with `heading`, grounded on `map` when it is not NULL; the unit.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass`, `player` a live `EEPlayer`, `map` NULL or the live map, on the simulation
-    /// thread.
-    #[allow(clippy::too_many_arguments)]
-    pub fn ee_units_uc_create_at(
-        class: *mut c_void,
-        player: *mut c_void,
-        x: f32,
-        y: f32,
-        tile_x: u32,
-        tile_y: u32,
-        map: *mut c_void,
-        heading: f32,
-    ) -> *mut c_void {
-        let made = create_at_point(
-            &mut Game::default(),
-            class as usize as u64,
-            player as usize as u64,
-            [x, y, 0.0],
-            tile_x as i32 as i64,
-            tile_y as i32 as i64,
-            map as usize as u64,
-            heading,
-        );
-        made as usize as *mut c_void
     }
 }
 

@@ -378,12 +378,7 @@ fn place_entry(unit: u64, creator: u64) {
     };
     if let Some(class) = region {
         game::region_membership(class, unit, true);
-        if let Some(tile) =
-            with_unit_and_class(unit, |_, u, cls| (cls?.fields.mInfluence != 0).then_some((u.rts.mTileX, u.rts.mTileY)))
-                .flatten()
-        {
-            super::host_fwd::update_influence(unit, Some(tile));
-        }
+        super::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Place);
     }
     Change::Place { anchor, x }.commit(unit);
 }

@@ -33,9 +33,10 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
-use super::records::dop;
+use super::records::{dop, read_unit, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
+use ee_sim::ids::UnitId;
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -1012,8 +1013,8 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
     }
     super::media_load(source, true);
     let frame = fill_frame(info);
-    let filled = ee_sim::world::game_hooks::with_world(|sim_world| {
-        let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
+    let filled = read_unit(UnitKey::Id(candidate.id), |sim_world, record| {
+        let view = ee_sim::world::UnitView::from_world_id(sim_world, candidate.id)?;
         if candidate.tree {
             let mut transformation = GeTransformation::default();
             let selected = fill_object_fields(
@@ -1024,7 +1025,7 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
                 &mut transformation,
                 &mut GameFill(sim_world),
             );
-            return Filled::Tree { selected, transformation };
+            return Some(Filled::Tree { selected, transformation });
         }
         let cls = view.class_in(sim_world).expect("a unit's class");
         let list_u = list_unit_at(out);
@@ -1034,16 +1035,28 @@ fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
         let head = core::ptr::from_mut(&mut list_u.head);
         let mut r = ee_render::gfx::fill::EeGfxFillUnitResult::default();
         exec_ro(RoCmd::FillUnitFields(sim_world, view, head, &frame, &mut r));
+        // A normal complex unit is its own physical model. Keep the
+        // original draw target for circles even if a callback changed links.
         let circle_draw = r.circle.then(|| {
-            let loc = sim_world.units().get_by_handle(complex as u64).expect("complex unit").physical_model.location;
-            let stats = ee_sim::ids::StatsHandle::opt_raw(view.unit_fields().mStats);
-            (loc, stats)
+            let owner = if complex == unit {
+                record
+            } else {
+                sim_world.units().get_by_handle(complex as u64).expect("complex unit")
+            };
+            (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
         });
-        let is_foundation =
-            complex != 0 && view.complex_unit_in(sim_world).is_some_and(|c| c.complex_fields().mIsFoundation);
+        let is_foundation = complex != 0
+            && record.unit.mComplexUnit.is_some_and(|id| {
+                if id == candidate.id {
+                    record.complex.mIsFoundation
+                } else {
+                    sim_world.units().get(id).is_some_and(|u| u.complex.mIsFoundation)
+                }
+            });
 
-        Filled::Unit { fighting: r.fighting, circle_draw, is_foundation }
-    });
+        Some(Filled::Unit { fighting: r.fighting, circle_draw, is_foundation })
+    })
+    .expect("a live render candidate");
     match filled {
         Filled::Tree { selected, transformation } => {
             if selected {
@@ -1346,25 +1359,40 @@ impl DrawnHost for DrawnAsk<'_> {
 }
 
 /// Follow each link only after the previous part's visibility and fill calls.
+#[derive(Clone, Copy)]
 enum Part {
     Outer(P),
-    After(P),
+    After(UnitId),
 }
 
 impl Part {
-    fn resolve(self, units: &ee_sim::world::unit::Units) -> Option<P> {
+    fn anchor(self) -> UnitKey {
         match self {
-            Self::Outer(unit) => Some(super::records::outer_part_in(units, unit)),
-            Self::After(unit) => {
-                let cx = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-                let next = units.get(cx)?.complex.mNextPart?;
-                units.handle_of(next).map(|handle| handle as P)
-            }
+            Self::Outer(unit) => UnitKey::Handle(unit),
+            Self::After(id) => UnitKey::Id(id),
         }
+    }
+
+    fn resolve<'a>(
+        self,
+        world: &'a ee_sim::World,
+        anchor: &ee_sim::world::unit::Unit,
+    ) -> Option<ee_sim::world::UnitView<'a>> {
+        let units = world.units();
+        let cx = anchor.unit.mComplexUnit;
+        let id = match self {
+            Self::Outer(_) => match cx {
+                Some(complex) => super::records::outer_carrier(units, complex),
+                None => units.id_of_handle(anchor.as_handle())?,
+            },
+            Self::After(_) => units.get(cx?)?.complex.mNextPart?,
+        };
+        ee_sim::world::UnitView::from_world_id(world, id)
     }
 }
 
 struct DrawnUnit {
+    id: UnitId,
     unit: P,
     scale: f32,
     tree: bool,
@@ -1376,9 +1404,8 @@ struct DrawnUnit {
 /// A unit whose footprint spans several tiles counts once (`drawn`).
 fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
-    let (unit, facts, complex, physical) = crate::sim_world::with_world(|w| {
-        let unit = part.resolve(w.units())?;
-        let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
+    let (id, unit, facts, complex, physical) = read_unit(part.anchor(), |w, anchor| {
+        let u = part.resolve(w, anchor)?;
         let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
         let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
         let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
@@ -1393,11 +1420,11 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
             };
             (placed, pm.built_volumes)
         });
-        Some((unit, facts, complex, physical))
+        Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
     })?;
     let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
     let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask) && !super::picker::contains(facts.id as u32);
-    Some(DrawnUnit { unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
+    Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
@@ -1487,8 +1514,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             for first in super::map::tile_units(tile) {
                 let mut part = Part::Outer(first);
                 while let Some(candidate) = drawn_unit(part, tile, &mut drawn, player, free_camera) {
-                    let unit = candidate.unit;
-                    part = Part::After(unit);
+                    part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex != 0 {
                             count += 1.0;
@@ -1672,9 +1698,10 @@ mod tests {
 
     #[test]
     fn multipart_walk_starts_at_the_carrier_and_checks_each_link_generation() {
-        use ee_sim::world::unit::{Unit, Units};
-        let mut units = Units::new();
-        let (carrier, h) = units.insert(Box::new(Unit::new(true)), false);
+        use ee_sim::world::unit::Unit;
+        let mut world = ee_sim::World::new();
+        let units = world.units_mut();
+        let (carrier, _) = units.insert(Box::new(Unit::new(true)), false);
         let (part, p) = units.insert(Box::new(Unit::new(true)), false);
         let cx = units.get_mut(carrier).unwrap();
         cx.unit.mComplexUnit = Some(carrier);
@@ -1682,13 +1709,18 @@ mod tests {
         let tail = units.get_mut(part).unwrap();
         tail.unit.mComplexUnit = Some(part);
         tail.complex.mPreviousPart = Some(carrier);
-        assert_eq!(Part::Outer(p as P).resolve(&units), Some(h as P));
-        assert_eq!(Part::After(h as P).resolve(&units), Some(p as P));
-        assert_eq!(Part::After(p as P).resolve(&units), None);
-        units.remove(part).unwrap();
-        let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
+        let resolve = |world: &ee_sim::World, step: Part| step.resolve(world, step.anchor().resolve(world)?)?.unit_id();
+        assert_eq!(resolve(&world, Part::Outer(p as P)), Some(carrier));
+        assert_eq!(resolve(&world, Part::After(carrier)), Some(part));
+        assert_eq!(resolve(&world, Part::After(part)), None);
+        world.units_mut().remove(part).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_ne!(replacement, part);
-        assert_eq!(Part::After(h as P).resolve(&units), None);
+        assert_eq!(resolve(&world, Part::After(carrier)), None);
+        assert_eq!(resolve(&world, Part::After(part)), None);
+        let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        assert_eq!(resolve(&world, Part::Outer(handle as P)), Some(simple));
+        assert_eq!(resolve(&world, Part::After(simple)), None);
     }
 
     #[test]

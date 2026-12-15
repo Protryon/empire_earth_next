@@ -15,7 +15,6 @@ use crate::units::eu_more::{self, game::Game as Simple, UnitRecords};
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units_mut};
-use crate::units::uc_body::UnitEdit;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -79,14 +78,6 @@ pub(crate) fn is_complex(unit: u64) -> bool {
 /// `mUnitClass`
 pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
-}
-
-/// `mUnitClass->FindAction(key)`
-fn find_action(unit: u64, key: i32) -> u64 {
-    crate::units::host_fwd::with_unit_and_class(unit, |world, _, class| {
-        class.map_or(0, |class| crate::units::script::class_action(world, class, key))
-    })
-    .unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -209,12 +200,6 @@ fn scenario_game() -> i64 {
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
-        crate::units::uc_body::apply_unit_edit(unit, edit);
-    }
-    fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle> {
-        crate::ids::ActionHandle::from_u64(find_action(unit, action))
-    }
     fn set_land_planet(&mut self, unit: u64) {
         crate::units::uu_cloak::game::set_land_planet(unit);
     }
@@ -339,7 +324,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         r
     }
     fn part_set_away(&mut self, part: u64) {
-        let z = location(part)[2];
+        let z = super::step::UnitStep::live(part, |step| {
+            super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
+            step.key.and_then(|id| step.world.units().get(id)).map_or(0., |u| u.complex.mLastMapPosition.z)
+        });
         crate::units::u12a_small::game::cu_set_location(part, -10000.0, -10000.0, z, true);
     }
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
@@ -386,28 +374,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn is_swimming(&mut self, unit: u64) -> bool {
         crate::units::pm_host::is_swimming(unit)
     }
-    fn fanaticism_period(&mut self) -> i32 {
-        let e = crate::world::game_hooks::shared()
-            .graphic_effects
-            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
-            .unwrap_or_default();
-        e.mIntParam1
-    }
-    fn fanaticism_param(&mut self, index: i64) -> f32 {
-        let e = crate::world::game_hooks::shared()
-            .graphic_effects
-            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
-            .unwrap_or_default();
-        match index {
-            1 => e.mParam1,
-            2 => e.mParam2,
-            3 => e.mParam3,
-            4 => e.mParam4,
-            5 => e.mParam5,
-            _ => e.mParam6,
-        }
-    }
-
     fn reference_other(&mut self, _unit: u64, other: u64) {
         unit_reference(other);
     }
@@ -608,9 +574,7 @@ impl Relocation for LiveUnit {
         };
         if !same_region {
             game::region_membership(class(unit), unit, false);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, None);
-            }
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(class(unit), unit, false);
         same_region
@@ -624,9 +588,10 @@ impl Relocation for LiveUnit {
         game::tile_membership(class(unit), unit, true);
         if !same_region {
             game::region_membership(class(unit), unit, true);
-            if rec::with_unit_class(unit, |_, c| c.fields.mInfluence != 0).unwrap_or(false) {
-                crate::units::host_fwd::update_influence(unit, Some((to.0 as i32, to.1 as i32)));
-            }
+            crate::units::host_fwd::update_influence(
+                unit,
+                crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
+            );
         }
         if !origin.on_tile
             && origin.complex

@@ -124,7 +124,7 @@ pub(crate) fn technology(goal: u64) -> i32 {
 
 fn get(goal: u64) -> Build {
     use crate::units::rust_goal::BodySnapshot;
-    match BodySnapshot::read(goal) {
+    match crate::units::goal_obj::GoalOrder::read(goal).body {
         BodySnapshot::Build(state) => state,
         _ => Build::empty(),
     }

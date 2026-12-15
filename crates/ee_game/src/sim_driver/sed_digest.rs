@@ -139,7 +139,7 @@ pub fn selection_line() -> String {
 /// area, the save's body. Under the world's write lock (a step).
 pub fn digest(label: &str, out: &mut Vec<String>) {
     out.push(format!("digest {label}"));
-    if !super::digest::world_digest(out) {
+    if !crate::sim_world::WorldScope::with_current(|scope| super::digest::world_digest(scope.token(), out)) {
         return;
     }
     out.push(selection_line());

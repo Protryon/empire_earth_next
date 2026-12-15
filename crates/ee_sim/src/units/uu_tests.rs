@@ -194,6 +194,9 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl UuHost for Mock {
+    fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        read(self)
+    }
     fn published_map(&mut self) -> PublishedMap {
         PublishedMap { handle: MAP, size: 0 }
     }
@@ -905,4 +908,35 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), Some(f));
     world.units_mut().remove(key);
     assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), None);
+}
+
+#[test]
+fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published_maps() {
+    use crate::world::{Map, Unit};
+    let mut w = crate::World::new();
+    let mut live = Box::new(Unit::new(false));
+    live.rts.mUnitID = 92;
+    let (_, first) = w.units_mut().insert(live, false);
+    let mut duplicate = Box::new(Unit::new(false));
+    duplicate.rts.mUnitID = 92;
+    let (_, second) = w.units_mut().insert(duplicate, false);
+    let mut map = Box::new(Map::new(1.0));
+    map.rts.mSize = 8;
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(4, 5, Some(slot));
+    let tile = map.tile_mut(4, 5).unwrap();
+    for unit in [first, 0, u64::MAX, second] {
+        tile.add_unit_raw(unit);
+    }
+    let map = w.install_map(map);
+    assert_eq!((&w).map_handle(), 0);
+    assert_eq!((&w).occupants(map, [4, 5]), [second, 0, 0, first]);
+    assert!((&w).occupants(map, [-1, 5]).is_empty());
+    let mut units = vec![second, first];
+    sort_unique_by_id_descending(&mut &w, &mut units);
+    assert_eq!(units, [second]);
+    w.install_map(Box::new(Map::new(2.0)));
+    assert!((&w).occupants(map, [4, 5]).is_empty());
 }

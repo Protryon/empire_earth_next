@@ -523,8 +523,13 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, f: &GoalBase) -> i32 {
 
 /// Copy only the fixed-size goal bodies needed after a World borrow.
 /// Manifest lists and exploration sets stay with the arena.
+#[derive(Default)]
 pub(super) enum BodySnapshot {
+    #[default]
     Other,
+    Heal([u32; 3]),
+    Explore(crate::units::explore::Search),
+    Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Gather(crate::units::gather::Gather),
@@ -533,7 +538,8 @@ pub(super) enum BodySnapshot {
 }
 
 impl BodySnapshot {
-    fn from_state(state: &crate::world::GoalKind) -> Self {
+    #[inline]
+    pub(super) fn from_state(state: &crate::world::GoalKind) -> Self {
         use crate::world::GoalKind;
         match state {
             GoalKind::Build(b) => Self::Build(*b),
@@ -541,13 +547,11 @@ impl BodySnapshot {
             GoalKind::Gather(g) => Self::Gather(*g),
             GoalKind::Patrol(p) => Self::Patrol(*p),
             GoalKind::Location(l) => Self::Location(*l),
+            GoalKind::Heal(h) => Self::Heal(h.location),
+            GoalKind::Explore(e) => Self::Explore(e.into()),
+            GoalKind::Unload(u) => Self::Unload(*u),
             _ => Self::Other,
         }
-    }
-
-    /// Operations crossing a callback must obtain the current generation again.
-    pub(super) fn read(goal: u64) -> Self {
-        goal_obj::with_goals(|goals| goals.kind_state(goal).map_or(Self::Other, Self::from_state))
     }
 }
 
@@ -568,6 +572,7 @@ pub(super) enum GoalUpdate {
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
     Manifest(crate::units::load::Edit),
+    Unload(crate::units::unload::Unload),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -587,6 +592,7 @@ impl GoalUpdate {
             Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Gather(edit) => edit.apply_in(goals, goal),
             Self::Manifest(edit) => return edit.apply_in(goals, goal),
+            Self::Unload(state) => goals.set_kind_state(goal, GoalKind::Unload(state)),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -2163,6 +2169,9 @@ pub(super) fn run_record(
             return i64::from(result);
         }
         match (dispatch.1, start) {
+            (GOAL_UNLOAD_TRANSPORT, BodySnapshot::Unload(u)) => {
+                return u.run(GoalAction::Load, goal, targets, io, &mut h)
+            }
             (GOAL_BUILD_REPAIR, BodySnapshot::Build(b)) => {
                 return i64::from(crate::units::build::load_state(b, goal, version, &mut h))
             }

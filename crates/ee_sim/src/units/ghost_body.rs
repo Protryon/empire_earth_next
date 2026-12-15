@@ -59,7 +59,10 @@ pub trait GhostHost {
     fn add(&mut self, g: u64) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
-    fn class(&self, index: i64) -> Class;
+    fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N];
+    fn class(&self, index: i64) -> Class {
+        self.classes([index])[0]
+    }
     fn gate_class(&self, handle: u64) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
     fn farm_type(&self, player: u64) -> i64;

@@ -41,8 +41,10 @@ pub trait UnitProperties {
     fn first_queue_len(&mut self, unit: u64) -> usize;
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
+    #[cfg(test)]
     fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize;
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64;
+    #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
     fn stats_area_template(&mut self, unit: u64, index: i64) -> i32;
@@ -116,6 +118,7 @@ pub trait UnitProperties {
     fn has_player(&mut self, unit: u64) -> bool;
     fn location_x(&mut self, unit: u64) -> f32;
     fn location_y(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -126,17 +129,19 @@ pub trait UnitProperties {
     fn unit_disabled_unprotected(&mut self, unit: u64, carrier: u64) -> bool;
     fn is_transport(&mut self, unit: u64) -> bool;
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn tile_terrain(&mut self, unit: u64, tile: u64) -> i32;
-    fn tile_level(&mut self, unit: u64, tile: u64) -> i8;
+    fn water_level(&mut self, unit: u64) -> Option<i8>;
     fn complex_unit(&mut self, unit: u64, other: u64) -> u64;
     fn game_time(&mut self, unit: u64) -> u32;
+    #[cfg(test)]
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
 }
 
 pub trait UnitServices {
+    #[cfg(test)]
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit);
+    #[cfg(test)]
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
     fn set_land_planet(&mut self, unit: u64);
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
@@ -173,7 +178,9 @@ pub trait UnitServices {
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     fn has_swim_animation(&mut self, unit: u64) -> bool;
     fn is_swimming(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn fanaticism_period(&mut self) -> i32;
+    #[cfg(test)]
     fn fanaticism_param(&mut self, index: i64) -> f32;
 
     fn reference_other(&mut self, unit: u64, other: u64);
@@ -223,7 +230,7 @@ pub trait UnitServices {
 }
 
 pub trait UnitActions {
-    fn set_placed_model(&mut self, unit: u64, model: u64);
+    fn set_scaled_model(&mut self, unit: u64, model: u64);
     fn dereference_sound(&mut self, unit: u64);
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
@@ -267,8 +274,8 @@ pub trait UnitActions {
     fn unload_buttons(&mut self, unit: u64);
     fn load_buttons(&mut self, unit: u64);
     fn part_load_buttons(&mut self, part: u64);
-    fn set_animation_model(&mut self, unit: u64);
-    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64));
+    fn set_animation_model(&mut self, unit: u64, frame: u32);
+    fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool);
     fn model_sound1(&mut self, graphic: u64, part: i64) -> u64;
     fn model_sound2(&mut self, graphic: u64, part: i64) -> u64;
     fn set_foundation_model(&mut self, unit: u64);
@@ -276,7 +283,6 @@ pub trait UnitActions {
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     fn add_generated_effect(&mut self, unit: u64, effect: u64);
-    fn set_tile_scale(&mut self, unit: u64);
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
     fn start_fanaticism(&mut self, unit: u64);
     fn initialize_collision(&mut self, unit: u64, class: u64);
@@ -1083,8 +1089,45 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
         }
     }
     h.update_camouflage(unit, action);
-    let command = h.resolve_action(unit, action as i32);
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command));
+    #[cfg(test)]
+    {
+        let command = h.resolve_action(unit, action as i32);
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command));
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::live(unit, |step| step.install_command(action as i32));
+}
+
+impl super::step::UnitStep<'_> {
+    fn install_command(self, action: i32) {
+        let Some(id) = self.key else { return };
+        let command = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)).and_then(|class| {
+            crate::ids::ActionHandle::from_u64(super::script::class_action(self.world, class, action))
+        });
+        if let Some(u) = self.world.units_mut().get_mut(id) {
+            u.complex.mCommand = command;
+        }
+    }
+
+    fn switch_part(self, part: i64, paused: bool) -> Option<bool> {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return Some(false) };
+        let cx = &mut unit.complex;
+        if matches!(part, 2 | 0xd) && i64::from(cx.mAnimation) == part {
+            return None;
+        }
+        cx.mAnimation = part as u32;
+        if cx.mIsFoundation {
+            cx.mAnimationTime = 0;
+            cx.mIsAnimationPaused = paused;
+        }
+        Some(cx.mIsFoundation)
+    }
+
+    fn advance_animation(self, frame: i32) -> bool {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return false };
+        unit.complex.mNextFrame = frame;
+        unit.complex.mSound.is_some()
+    }
 }
 
 /// `SetAnimation(part, frame, paused)`: the animation and frame switched (not twice the same death or idle), the
@@ -1092,27 +1135,40 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
     let model = h.model(unit);
     let frame = if frame == -1 { i64::from(h.model_start_frame(model, part)) } else { frame };
-    let animation = h.read_record(unit, Query::Animation);
-    if animation == 0xd && part == animation {
+    #[cfg(test)]
+    let foundation = {
+        let animation = h.read_record(unit, Query::Animation);
+        if matches!(part, 2 | 0xd) && part == animation {
+            return;
+        }
+        h.write_record(unit, Change::Field(Field::Animation(part as u32)));
+        let foundation = h.read_record(unit, Query::Foundation) != 0;
+        if foundation {
+            h.write_record(unit, Change::Field(Field::ClearAnimationTime));
+            h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
+        }
+        foundation
+    };
+    #[cfg(not(test))]
+    let Some(foundation) = super::step::UnitStep::live(unit, |step| step.switch_part(part, paused)) else {
         return;
+    };
+    if !foundation {
+        h.set_part_model(unit, (model, part), frame as u32, paused);
     }
-    if animation == 2 && part == 2 {
-        return;
-    }
-    h.write_record(unit, Change::Field(Field::Animation(part as u32)));
-    if h.read_record(unit, Query::Foundation) == 0 {
-        h.set_part_model(unit, (model, part));
-        h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
-    }
-    h.write_record(unit, Change::Field(Field::ClearAnimationTime));
-    h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
     let next = if frame == i64::from(h.model_last_frame(model, part)) {
         i64::from(h.model_start_frame(model, part))
     } else {
         frame.wrapping_add(1)
     };
-    h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
-    if h.read_record(unit, Query::Sound) != 0 {
+    #[cfg(test)]
+    let has_sound = {
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32));
+        h.read_record(unit, Query::Sound) != 0
+    };
+    #[cfg(not(test))]
+    let has_sound = super::step::UnitStep::live(unit, |step| step.advance_animation(next as i32));
+    if has_sound {
         h.stop_sound(unit, true);
         h.release_sound(unit);
     }
