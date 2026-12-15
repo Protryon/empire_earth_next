@@ -481,7 +481,26 @@ pub struct GroupDump {
     pub running: Vec<Vec<u32>>,
 }
 
-impl PlayerGroups<'_> {
+impl<'w> PlayerGroups<'w> {
+    pub fn in_world(world: &'w World, handle: u64) -> Option<Self> {
+        Some(Self { world, player: world.player_by_handle(handle)? })
+    }
+
+    /// The physics tick already selected the player slots. Resolve those
+    /// exact handles in one arena generation, including the aircraft queues.
+    pub fn sync_checksum(world: &'w World, players: impl IntoIterator<Item = u64>, flags: u32) -> u32 {
+        players.into_iter().fold(0u32, |mut sum, handle| {
+            let groups = Self::in_world(world, handle).expect("live player in synchronization checksum");
+            if flags & 0x200 != 0 {
+                sum = sum.wrapping_add(groups.checksum());
+            }
+            if flags & 0x40 != 0 {
+                sum = sum.wrapping_add(groups.air_traffic_checksum());
+            }
+            sum
+        })
+    }
+
     fn members(&self, group: u64) -> impl Iterator<Item = u32> + '_ {
         let members = self.world.groups().get_raw(group).map_or(&[][..], |group| group.units.as_slice());
         members.iter().map(|&handle| self.world.units().get_by_handle(handle).expect("live group member").rts.mUnitID)
@@ -562,12 +581,20 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     player.objects.mAirTraffic[2] = Some(world.atcs_mut().insert(atc));
     // Two IDs of -2, a non-complex plane with no ID contribution, and kinds 1 and 3.
     assert_eq!(PlayerGroups { world: &world, player: &player }.air_traffic_checksum(), 16);
+    let slot = crate::ids::PlayerId::new(3).unwrap();
+    let installed = Box::new(player);
+    let handle = installed.as_handle();
+    world.set_player(slot, installed);
+    assert!(PlayerGroups::in_world(&world, 0).is_none());
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 9);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups { world: &world, player: &player }.dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
-    assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 0);
-    player.objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups { world: &world, player: &player }.dump().selected, None);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
+    world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// `GetFirstUnit()`: 0 when empty.
@@ -2328,11 +2355,6 @@ pub enum GroupList {
 }
 
 const SAVED_LISTS: [GroupList; 2] = [GroupList::Running, GroupList::Pending];
-
-/// Resolve all the player's groups before returning to the diagnostic stream.
-pub fn with_player_groups<R>(p: u64, f: impl FnOnce(PlayerGroups<'_>) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|world| Some(f(PlayerGroups { world, player: world.player_by_handle(p)? })))
-}
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {
