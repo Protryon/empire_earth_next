@@ -550,7 +550,7 @@ pub(super) fn capture_clock(
     let mut state = CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
-        running: w.physics().is_some_and(|r| r.get().mTimeOfDayRuns),
+        running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
         cinematic: w.in_cinematic(),
         ..Default::default()
     };

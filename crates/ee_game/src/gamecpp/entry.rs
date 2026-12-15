@@ -606,13 +606,13 @@ pub fn run(command_line: &str) -> i32 {
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session);
+            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session.ai);
             if !sim {
                 splash.stop();
             }
             if initialized {
                 super::startup::ee_gamecpp_startup_menu_screen();
-                super::startup::ee_gamecpp_startup_part2();
+                super::startup::ee_gamecpp_startup_part2(session.shared);
                 crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread

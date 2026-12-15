@@ -102,7 +102,7 @@ pub struct WorldCell {
     #[cfg(not(test))]
     world: WorldStore,
     #[cfg(not(test))]
-    shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    pub(super) shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
     #[cfg(not(test))]

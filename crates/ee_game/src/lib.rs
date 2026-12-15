@@ -102,9 +102,11 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
+pub fn ee_rust_init(log: fn(line: &str)) -> ee_sim::world::game_hooks::GameSession {
     ee_base::panic::install(log);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
+    #[cfg(not(test))]
+    let owner = sim_world::cell();
     #[cfg(not(test))]
     let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
@@ -119,24 +121,19 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 queue,
             )
         },
-        world: sim_world::cell(),
+        world: owner,
         records: {
             use gamecpp::global_objects::WorldM;
             let object = gamecpp::records::g_world();
-            ee_sim::world::view::WorldRecords {
-                object,
-                rts: object + core::mem::offset_of!(WorldM, rts),
-                fields: object + core::mem::offset_of!(WorldM, fields),
-                game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
-                lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
-            }
-        },
-        physics_saved: || {
-            let p = gamecpp::globals::get!(gPhysics) as usize;
-            if p == 0 {
-                core::ptr::null()
-            } else {
-                core::ptr::with_exposed_provenance(p + core::mem::offset_of!(physics::EePhysicsObject, saved))
+            ee_sim::world::view::PublishedWorld {
+                clock: owner.shared.clock.clone(),
+                records: ee_sim::world::view::WorldRecords {
+                    object,
+                    rts: object + core::mem::offset_of!(WorldM, rts),
+                    fields: object + core::mem::offset_of!(WorldM, fields),
+                    game_options: object + core::mem::offset_of!(WorldM, mGameOptions),
+                    lobby_options: object + core::mem::offset_of!(WorldM, mLobbyOptions),
+                },
             }
         },
         physics_generate: physics::random_generate,
@@ -159,7 +156,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]
-    ee_sim::ai::llm::register_transport(&session, std::sync::Arc::new(dispatch_llm_request));
+    ee_sim::ai::llm::register_transport(&session.ai, std::sync::Arc::new(dispatch_llm_request));
     #[cfg(test)]
     let session = Default::default();
     session

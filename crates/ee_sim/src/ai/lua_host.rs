@@ -207,7 +207,7 @@ pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
 /// Copy the publication and release the interpreter borrow before the binding
 /// reads Lua arguments, raises an error or invokes a command.
 pub(super) fn world(l: LuaCtx<'_>) -> Option<crate::world::view::WorldPublication> {
-    with_host(l, |h| h.config.world)
+    with_host(l, |h| h.config.world.clone())
 }
 
 /// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
