@@ -285,6 +285,15 @@ impl<'a> Lists<'a> {
         self.with_lists(|lists, _, _| std::mem::take(&mut lists.unborn))
     }
 
+    /// Process born units first, then activate and deactivate in queue order.
+    /// Every final release may re-enter simulation and change the next holder.
+    #[cfg(not(test))]
+    pub fn update_active_units(&self) {
+        use crate::units::cu_fwd_view::unit_dereference;
+        self.queue_born(unit_dereference);
+        self.update(&mut |id, delta| self.adjust_holders(id, delta, |unit| unit_dereference(unit as u64)));
+    }
+
     /// Transfer a waiting holder to the deactivation queue only if its unit
     /// has received an ID and is not already queued. A final release can
     /// reenter, so drain once and look up each subsequent ID afresh.

@@ -260,7 +260,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         plan_group::<G>(state, Action::kActionPrepareToMove as i32);
     }
     fn update_active_units(&mut self) {
-        G::update_active_units();
+        crate::app::active::Lists::Session(self.scene.owner()).update_active_units();
     }
 }
 
