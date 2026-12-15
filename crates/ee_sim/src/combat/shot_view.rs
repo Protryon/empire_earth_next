@@ -237,8 +237,11 @@ impl Shot {
         crate::units::goals::ee_units_unit_set_goal(self.unit, goal, false, 0);
     }
     pub(super) fn base_action(&self) {
-        crate::units::upd_entry::UpdateTarget::of(self.unit)
-            .action_changed(self.class, crate::units::actions::ActionSequence::Base);
+        crate::units::upd_entry::UpdateTarget::action_changed(
+            self.unit,
+            self.class,
+            crate::units::actions::ActionSequence::Base,
+        );
     }
     pub(super) fn release_population(&self) {
         write_world(|w| {
