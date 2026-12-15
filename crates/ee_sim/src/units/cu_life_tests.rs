@@ -51,27 +51,14 @@ impl CuHost for Mock {
     fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
         assert_eq!(handles, [1, 7]);
         self.copies.push((self.log.len(), step));
-        step.apply(&mut self.record, &self.source);
-    }
-
-    fn upgrade_limits(&mut self, handle: u64) -> UpgradeLimits {
-        self.upgrades.get(&handle).copied().unwrap_or_default()
+        let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
+        step.apply(&mut self.record, &self.source, limits);
     }
 
     fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> EeUnitsComplexResetIn {
         assert_eq!(unit, 1);
         self.reset_reads.push((self.log.len(), has_stats));
         EeUnitsComplexResetIn { reload_time: if has_stats { 1500 } else { 0 }, garrison_count: 4, ..Default::default() }
-    }
-
-    fn initial_properties(&mut self, unit: u64, class: u64) -> InitialProperties {
-        assert_eq!((unit, class), (1, 50));
-        InitialProperties {
-            cargo_room: 6,
-            collision_radius: 2.25,
-            category: CATEGORY_LAND_CITIZEN as u32,
-            deletable: false,
-        }
     }
 
     fn update_life(&mut self, unit: u64, change: LifeUpdate) {
@@ -127,7 +114,13 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     assert!(h.asked(Trace::QueuePushGoal, 41, 0));
     assert!(h.asked(Trace::GoalSetQueueOwner, 41, 0));
     assert!(h.asked(Trace::ReplaceCargoWithThis, 90, other as i64));
-    assert_eq!(h.copies[3], (h.at(Trace::UpdateCamouflageCommand), CopyStep::Scaled(Default::default())));
+    assert_eq!(
+        h.copies[3],
+        (
+            h.at(Trace::UpdateCamouflageCommand),
+            CopyStep::Scaled { src_upgrade: 0, dst_upgrade: 0, copy_cloakable: false }
+        )
+    );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::TakeOverLoad));
@@ -278,10 +271,9 @@ fn init_offsets_a_large_units_placement() {
     let set = h.placement.unwrap();
     assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
     assert_eq!((placement[0][3], placement[1][3]), (10.5, -7.25));
-    assert!(h.record.mIsCitizen);
-    assert!(!h.record.mIsDeletable);
-    assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
-    assert_eq!(h.edits.last().unwrap().0, h.at(Trace::UpgradeAreaTemplate));
+    assert!(h.asked(Trace::InitializeClass, 50, 0));
+    assert!(h.at(Trace::TPmSetLocation) < h.at(Trace::InitializeClass));
+    assert!(h.at(Trace::InitializeClass) < h.at(Trace::UpgradeAreaTemplate));
     assert!(h.asked(Trace::AddGeneratedEffect, 70, 0));
     assert!(h.asked(Trace::EffectDereference, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
@@ -552,4 +544,22 @@ fn reset_keeps_the_holder_and_fire_effect_until_release() {
     reset_after_release(&mut cx);
     assert_eq!(cx.mHolder, None);
     assert_eq!(cx.mFireEffect.mValue, 0);
+}
+
+#[test]
+fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 100;
+    let from = world.register_upgrade(stats);
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 300;
+    let to = world.register_upgrade(stats);
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.complex.mLastHitPoints = 25;
+    let (src_id, src) = world.units_mut().insert(u, false);
+    let (dst_id, dst) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }.apply_in(&mut world, [dst, src]);
+    assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
+    assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
 }
