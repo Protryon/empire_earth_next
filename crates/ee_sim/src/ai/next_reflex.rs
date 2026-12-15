@@ -116,48 +116,53 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     let (x, y) = xy(citizen);
     let mut raiders = Vec::new();
     let (mut raider_hp, mut raider_attack) = (0.0f32, 0.0f32);
-    Scan::new(g.t, attacker).next_matching(|world, u| {
-        if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
-            raiders.push(u);
-            raider_hp += hp(&u) as f32;
-            raider_attack += attack_f(&u);
+    let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
+    let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
+    // Both sides of the force comparison use the same roster and class
+    // arena. Orders and personality lookups follow after the read.
+    let mut attacking = Scan::new(g.t, attacker);
+    let mut defending = Scan::new(g.t, &g.me);
+    (&mut attacking, &mut defending).read(|world, (enemies, own)| {
+        for u in enemies {
+            if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
+                raiders.push(u);
+                raider_hp += hp(&u) as f32;
+                raider_attack += attack_f(&u);
+            }
         }
-        None::<()>
+        if raiders.is_empty() {
+            return;
+        }
+        for u in own {
+            let Some(c) = u.complex_unit_in(world) else { continue };
+            let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+            if hp(&u) <= 0
+                || disabled(&c)
+                || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
+                || world.units().handle_of_opt(c.container_id()) != 0
+            {
+                continue;
+            }
+            if category == CAT_LAND_CITIZEN
+                && rm_near(&u, x, y, MILITIA_RANGE)
+                && c.complex_fields().mCitizenBuildQueue.is_empty()
+            {
+                citizens.push(c);
+                hp_sum += hp(&u) as f32;
+                attack_sum += attack_f(&u);
+            } else if rm_soldier(world, &u)
+                && rm_near(&u, x, y, DEFEND_RANGE)
+                && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
+            {
+                soldiers.push(c);
+                hp_sum += hp(&u) as f32;
+                attack_sum += attack_f(&u);
+            }
+        }
     });
     if raiders.is_empty() {
         return;
     }
-    let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
-    let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
-    // Resolve the held set, class and containment links together. The
-    // cursor reads the next link before the caller processes a candidate.
-    Scan::new(g.t, &g.me).next_matching(|world, u| {
-        let c = u.complex_unit_in(world)?;
-        let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
-        if hp(&u) <= 0
-            || disabled(&c)
-            || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
-            || world.units().handle_of_opt(c.container_id()) != 0
-        {
-            return None;
-        }
-        if category == CAT_LAND_CITIZEN
-            && rm_near(&u, x, y, MILITIA_RANGE)
-            && c.complex_fields().mCitizenBuildQueue.is_empty()
-        {
-            citizens.push(c);
-            hp_sum += hp(&u) as f32;
-            attack_sum += attack_f(&u);
-        } else if rm_soldier(world, &u)
-            && rm_near(&u, x, y, DEFEND_RANGE)
-            && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
-        {
-            soldiers.push(c);
-            hp_sum += hp(&u) as f32;
-            attack_sum += attack_f(&u);
-        }
-        None::<()>
-    });
     // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
     // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
     let mut tower: Option<UnitView<'_>> = None;
