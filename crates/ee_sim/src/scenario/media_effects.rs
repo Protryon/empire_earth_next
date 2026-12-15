@@ -143,11 +143,14 @@ fn queue_dialogue(
     sound: impl FnOnce() -> Vec<u8>,
     manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
 ) {
-    let id = store::new_message();
-    store::with_message_mut(id, |msg| {
+    let id = super::world_views::write_world(|world| {
+        let store = world.scenario_mut();
+        let id = store.new_message();
+        let msg = store.message_mut(id).expect("new dialog message");
         msg.mText.assign_bytes(text);
         msg.mFields.mDuration = effect.mDuration.wrapping_mul(1000);
         msg.mFields.mIsCinematic = cinematic;
+        id
     });
     if let Some((unit_type, unit_id)) = speaker(effect.mObject) {
         store::with_message_mut(id, |msg| {
@@ -158,10 +161,14 @@ fn queue_dialogue(
     }
     let path = sound();
     store::with_message_mut(id, |msg| msg.mSound.assign_bytes(&path));
-    if let Some(manager) = manager() {
-        store::with_mut(|s| s.queue_message(manager, id));
-    }
-    store::remove_message(id);
+    let manager = manager();
+    super::world_views::write_world(|world| {
+        let store = world.scenario_mut();
+        if let Some(manager) = manager {
+            store.queue_message(manager, id);
+        }
+        store.remove_message(id);
+    });
 }
 
 #[cfg(not(test))]

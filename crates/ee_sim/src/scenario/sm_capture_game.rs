@@ -57,7 +57,7 @@ impl<'w, T> Game<'w, T> {
 }
 impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
-        crate::scenario::store::with_mut(|s| f(s.capture_mut()))
+        crate::scenario::world_views::write_world(|world| f(world.scenario_mut().capture_mut()))
     }
 
     fn save_file(

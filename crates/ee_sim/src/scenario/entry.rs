@@ -471,7 +471,7 @@ pub mod game {
     }
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
         fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
-            store::with_mut(|store| store.delete_list(self.manager, kind));
+            crate::scenario::world_views::write_world(|world| world.scenario_mut().delete_list(self.manager, kind));
         }
         fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
             store::with_manager(self.manager, |m| {
@@ -592,7 +592,9 @@ pub mod game {
             lists::ScenarioElementKind::Areas => ee_scenario_en_area_copy(to, from),
             lists::ScenarioElementKind::Objects => ee_scenario_en_object_copy(to, from),
             lists::ScenarioElementKind::Triggers => {
-                crate::scenario::store::with_mut(|s| s.copy_trigger(elem_id(to), elem_id(from)));
+                crate::scenario::world_views::write_world(|world| {
+                    world.scenario_mut().copy_trigger(elem_id(to), elem_id(from))
+                });
             }
             lists::ScenarioElementKind::Effects | lists::ScenarioElementKind::Pending => {
                 crate::scenario::store::with_two_elements(elem_id(to), elem_id(from), |dst, src| {
@@ -996,7 +998,7 @@ pub mod game {
 
     /// Queue a detached effect copy. Editor replay also uses this with no running game.
     pub fn add_pending_copy(mid: crate::ids::ScenarioManagerId, effect: Option<crate::ids::ScenarioElementId>) {
-        crate::scenario::store::with_mut(|store| store.add_pending_copy(mid, effect));
+        crate::scenario::world_views::write_world(|world| world.scenario_mut().add_pending_copy(mid, effect));
     }
 
     pub fn reset_manager(mid: crate::ids::ScenarioManagerId) {
