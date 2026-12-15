@@ -269,3 +269,23 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         w.clear_unit_classes();
     });
 }
+
+#[test]
+fn next_upgrade_skips_stale_slots_and_rechecks_the_table_after_changes() {
+    let mut world = crate::World::new();
+    let class = ClassId::new(3);
+    world.unit_classes_mut().insert(class, UnitClass::new());
+    let first = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+    let second = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
+    let mut p = player(first);
+    p.objects.upgrades.push(second);
+    p.objects.upgrades.push(first);
+    let owner = world.register_unplaced_player(p);
+    assert_eq!(NextUpgrade(0).read(&world, owner), Some((2, first, None)));
+    assert_eq!(NextUpgrade(3).read(&world, owner), Some((3, second, Some(class))));
+    assert!(NextUpgrade(4).read(&world, owner).is_none());
+    world.remove_upgrade(first);
+    assert_eq!(NextUpgrade(0).read(&world, owner), Some((3, second, Some(class))));
+    world.clear_unit_classes();
+    assert!(NextUpgrade(0).read(&world, owner).is_none());
+}

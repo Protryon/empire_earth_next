@@ -81,11 +81,6 @@ pub(crate) fn dump_textures_and_models(file: P) {
     file.write_stream(&ee_render::model_cache::cache().dump_text());
 }
 
-/// `upgrade->GetUnitClass()->mUnitType`.
-pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
-    rec::stats_links(upgrade).mUnitClass.map_or(0, |id| i64::from(id.raw()))
-}
-
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
 #[cfg(not(test))]
 pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player: P) {

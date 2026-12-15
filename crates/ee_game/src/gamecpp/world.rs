@@ -1099,17 +1099,12 @@ fn world_create_players(w: P, st: P) {
             super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut k: i64 = 0;
-        while k < crate::tech_tree::objects::class_count() {
-            let upgrade = ee_sim::units::player_upgrades::at(pl as u64, k as usize) as P;
-            if upgrade == 0 {
-                k += 1;
-                continue;
-            }
-            let unit_type = super::app_direct::upgrade_unit_type(upgrade);
+        let mut start = 0;
+        while let Some((index, upgrade, class)) = ee_sim::units::player_upgrades::next_upgrade(pl as u64, start) {
+            let unit_type = class.map_or(0, |id| i64::from(id.raw()));
             let factor = super::app_direct::variant_factor(unit_type);
-            super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
-            k += 1;
+            super::app_direct::upgrade_hit_points(upgrade as P, unit_type, factor, pl);
+            start = index + 1;
         }
         if !media_loaded(w) && i != 0 {
             load_foundations(pl);
