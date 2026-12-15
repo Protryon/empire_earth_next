@@ -13,13 +13,17 @@ use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((table, costs)) = owner
-        .read(|world, player| {
-            let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
-            let tech = world.tech();
-            let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
-            let costs = tech.node_data(node)?.fields.mCosts;
-            (tech.is_available(node) && !tech.is_obsolete(node)).then_some((class.links().mImprovements.raw(), costs))
+    let Some((table, costs)) = g
+        .world_owner()
+        .inspect(|world| {
+            owner.read_in(world, |world, player| {
+                let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
+                let tech = world.tech();
+                let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+                let costs = tech.node_data(node)?.fields.mCosts;
+                (tech.is_available(node) && !tech.is_obsolete(node))
+                    .then_some((class.links().mImprovements.raw(), costs))
+            })
         })
         .flatten()
     else {
@@ -37,13 +41,16 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
-    out.cost = crate::cp::Owner::Player(g.me_ptr.0)
-        .read(|world, player| {
-            let scale = world.upgrade(upgrade).map_or(0.0, |u| u.fields.mCostScale);
-            let cp = player.computer();
-            std::array::from_fn(|i| {
-                let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
-                cp.map_or(0, |p| p.fields.scale_cost(value as i32))
+    out.cost = g
+        .world_owner()
+        .inspect(|world| {
+            crate::cp::Owner::Player(g.me_ptr.0).read_in(world, |world, player| {
+                let scale = world.upgrade(upgrade).map_or(0.0, |u| u.fields.mCostScale);
+                let cp = player.computer();
+                std::array::from_fn(|i| {
+                    let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
+                    cp.map_or(0, |p| p.fields.scale_cost(value as i32))
+                })
             })
         })
         .unwrap_or_default();

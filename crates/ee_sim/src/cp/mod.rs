@@ -89,8 +89,12 @@ pub(crate) trait Selection: Sized {
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>>;
 
-    fn read<R>(self, read: impl for<'w> FnOnce(&'w crate::World, Self::Matched<'w>) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| self.select_in(world).map(|matched| read(world, matched)))
+    fn read_in<'w, R>(
+        self,
+        world: &'w crate::World,
+        read: impl FnOnce(&'w crate::World, Self::Matched<'w>) -> R,
+    ) -> Option<R> {
+        self.select_in(world).map(|matched| read(world, matched))
     }
 }
 
@@ -175,24 +179,15 @@ impl UnitKey {
     }
 }
 
-/// Read a unit and its links in `world` together.
+/// Read a unit and its links in `world` together. Only owned facts may cross
+/// the surrounding world borrow; run script, placement and goal callbacks after it ends.
 #[cfg_attr(test, allow(dead_code))]
 fn read_unit_in<R>(
     world: &crate::World,
     key: impl Into<UnitKey>,
     read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
 ) -> Option<R> {
-    let id = key.into().select_in(world)?;
-    Some(read(world, crate::world::UnitView::from_world_id(world, id)?))
-}
-
-/// Read a unit and its links together. Only owned facts may cross this
-/// boundary. Run script, placement and goal callbacks after the read ends.
-fn read_unit<R>(
-    key: impl Into<UnitKey>,
-    read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
-) -> Option<R> {
-    key.into().read(|w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
+    key.into().read_in(world, |w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
 }
 
 /// Shared-read helper for a live player handle inside `cp`.
@@ -318,5 +313,64 @@ mod access_tests {
         assert!(Owner::Installed(player_b).select_in(&world_a).is_none());
         assert!(UnitKey::Handle(unit_handle_a).select_in(&world_b).is_none());
         assert!(UnitKey::Handle(unit_handle_b).select_in(&world_a).is_none());
+    }
+
+    #[test]
+    fn selection_read_in_isolates_two_worlds_with_identical_slots_and_unit_ids() {
+        let setup_world = |cap: i32, tile_xy: (i32, i32), hp: i32| {
+            let mut world = crate::World::new();
+            let slot = crate::ids::PlayerId::from_index(1).unwrap();
+            let mut player = Box::new(Player::new());
+            let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
+            cp.fields.mPopulationCap = cap;
+            player.computer = Some(cp);
+            let player_handle = world.register_unplaced_player(player);
+            world.install_player_from_handle(slot, player_handle);
+
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mTileX = tile_xy.0;
+            unit.rts.mTileY = tile_xy.1;
+            unit.unit.mHitPoints = hp;
+            let (unit_id, unit_handle) = world.units_mut().insert(unit, false);
+            (world, player_handle, unit_id, unit_handle)
+        };
+
+        let (world_a, player_a, unit_id_a, unit_handle_a) = setup_world(80, (11, 22), 150);
+        let (world_b, player_b, unit_id_b, unit_handle_b) = setup_world(240, (99, 88), 420);
+        assert_eq!(unit_id_a, unit_id_b, "independent worlds share identical initial UnitId values");
+
+        let facts_in = |world: &crate::World, uid: crate::ids::UnitId| {
+            (Owner::Slot(1), UnitKey::Id(uid)).read_in(world, |w, (player, matched_uid)| {
+                let cap = player.computer().unwrap().fields.mPopulationCap;
+                let view = crate::world::UnitView::from_world_id(w, matched_uid).unwrap();
+                (
+                    player.as_handle(),
+                    cap,
+                    view.rts_fields().mTileX,
+                    view.rts_fields().mTileY,
+                    view.unit_fields().mHitPoints,
+                )
+            })
+        };
+
+        assert_eq!(facts_in(&world_a, unit_id_a), Some((player_a, 80, 11, 22, 150)));
+        assert_eq!(facts_in(&world_b, unit_id_b), Some((player_b, 240, 99, 88, 420)));
+
+        // Handle-based Selection::read_in resolves only in the owning World.
+        assert_eq!(
+            (Owner::Installed(player_a), UnitKey::Handle(unit_handle_a))
+                .read_in(&world_a, |w, (p, id)| { (p.as_handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
+            Some((player_a, 150)),
+        );
+        assert_eq!(
+            (Owner::Installed(player_b), UnitKey::Handle(unit_handle_b))
+                .read_in(&world_b, |w, (p, id)| { (p.as_handle(), w.units().get(id).unwrap().unit.mHitPoints) }),
+            Some((player_b, 420)),
+        );
+        assert!((Owner::Player(player_a), UnitKey::Id(unit_id_b)).read_in(&world_b, |_, _| ()).is_none());
+        assert!((Owner::Slot(1), UnitKey::Handle(unit_handle_a)).read_in(&world_b, |_, _| ()).is_none());
+        assert!((Owner::Slot(1), UnitKey::Handle(unit_handle_b)).read_in(&world_a, |_, _| ()).is_none());
     }
 }

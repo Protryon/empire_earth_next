@@ -276,7 +276,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         count += 1;
         l.raw_seti(-3, count);
         let mut cursor = crate::ai::next_scan::Scan::new(g.t, &p);
-        while let Some((c, class)) = cursor.next_matching(|world, u| {
+        while let Some((c, class)) = cursor.next_matching(s.owner, |world, u| {
             let c = u.complex_unit_in(world)?;
             let class = c.class_in(world)?;
             if c.hit_points() <= 0 || !host_ops::land_building(&class) {
@@ -1429,13 +1429,13 @@ pub struct EeAiUnitsTiles {
 
 use super::host_ops::area_at;
 
-fn area_info(a: u64) -> EeAiUnitsArea {
+fn area_info(owner: &dyn crate::world::game_hooks::GameWorld, a: u64) -> EeAiUnitsArea {
     let mut r = EeAiUnitsArea::default();
     if let Some((id, category)) = crate::astar::objects::with_continent(a, |c| (c.id, c.category)) {
         r.id = id as i32;
         r.category = category as i32;
     }
-    r.tiles = crate::astar::objects::with_area(a, |_, tiles| tiles.set.size()).unwrap_or(0);
+    r.tiles = owner.update(|w| crate::astar::objects::with_area_in(w, a, |_, tiles| tiles.set.size())).unwrap_or(0);
     r
 }
 
@@ -1551,7 +1551,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// for none
 pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_CALL);
+    let s = StateRef::charged(l, me_ptr, COST_CALL);
     let mut area = 0u64;
     if is_int(l, 1) && is_int(l, 2) {
         let (x, y) = (int_at(l, 1), int_at(l, 2));
@@ -1567,7 +1567,7 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if area == 0 {
         return 0;
     }
-    let a = area_info(area);
+    let a = area_info(s.owner, area);
     l.create_table(0, 3);
     set_int(l, c"id", a.id);
     set_int(l, c"category", a.category);
@@ -1592,7 +1592,7 @@ fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: i32) -> i32 {
     }
     let mut p =
         EeAiUnitsAreaPick { kind, land, x, y, r, pick: l.to_integer(4), seed: l.to_integer(5), ..Default::default() };
-    host_ops::area_pick(&mut p);
+    host_ops::area_pick(s.owner, &mut p);
     charge(l, s, p.total as i64 * COST_SCAN * 4);
     if p.found == 0 || !p.ok {
         return 0;
@@ -1622,7 +1622,7 @@ pub(super) fn lua_choke_point(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.area_point(id, seed)` -> x, y: a random tile of the area; nil for none or an empty one
 pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL);
+    let s = StateRef::charged(l, me_ptr, COST_CALL);
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
@@ -1636,7 +1636,7 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     }
     let mut a = EeAiUnitsArea::default();
     let seed = l.to_integer(2);
-    if host_ops::area_point(area, seed, &mut a) == 0 {
+    if host_ops::area_point(s.owner, area, seed, &mut a) == 0 {
         return 0;
     }
     l.push_integer(a.x as i64);
@@ -1779,7 +1779,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
                 true
             } else {
                 let a = area_at(tx, ty);
-                let kind = if a != 0 { area_info(a).category } else { 2 };
+                let kind = if a != 0 { area_info(s.owner, a).category } else { 2 };
                 matches!(kind, 2..=4) // water, cliff, space
             };
             if block {

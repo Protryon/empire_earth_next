@@ -74,7 +74,7 @@ impl<'a> Cp<'a> {
         sel: S,
         read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
     ) -> Option<R> {
-        self.owner.inspect(|world| sel.select_in(world).map(|matched| read(world, matched)))
+        self.owner.inspect(|world| sel.read_in(world, read))
     }
     fn read_unit<R>(&self, key: impl Into<UnitKey>, read: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> Option<R> {
         self.owner.inspect(|world| read_unit_in(world, key, read))
@@ -648,7 +648,7 @@ pub fn ee_cp_pl_can_produce(
     if !(0..15).contains(&tech) {
         r = pk::own_can_produce(player, tech, class, count, check_cost, wonder_mode, reason);
         if r {
-            r = pw::tech_kind(player, tech).is_some_and(|kind| kind != 5);
+            r = pw::tech_kind(cp.owner, player, tech).is_some_and(|kind| kind != 5);
         }
     }
     s.i(r as i64);
@@ -983,7 +983,7 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                     continue;
                 }
                 pw::clear_goals(complex);
-                pw::start_action(complex, ops::ACTION_IDLE);
+                pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
                 changed = true;
             }
             if changed {
@@ -1107,7 +1107,7 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     let class = uid.and_then(|id| class_of_in(owner, id, |c| c.handle())).unwrap_or(0);
     if crate::units::uc_is::is_transport(class) && !cp.holds_id(uid) {
         transport_idle(&cp, unit, uid);
-        if count == 1 && pw::repairable(unit) && cargo() == 0 {
+        if count == 1 && pw::repairable(owner, unit) && cargo() == 0 {
             send_to_nearest_base(&cp, unit, uid);
         }
         if cp.read_unit(unit, |w, u| u.goal_in(w).map(|g| g.0)).flatten() == Some(ops::GOAL_LOAD_TRANSPORT)
@@ -1634,7 +1634,7 @@ fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32
         });
         let Some((unit, x, complex, terrain, unit_type, domains, projectile)) = facts else { continue };
         if ops::stranded(x, complex, terrain, unit_type, domains, projectile, || {
-            pw::can_move_on(unit, ops::TERRAIN_CLIFF as i32)
+            pw::can_move_on(cp.owner, unit, ops::TERRAIN_CLIFF as i32)
         }) {
             use crate::units::player_lists::{player_op, ListOp, PlayerList};
             player_op(cp.me(), PlayerList::Stranded, ListOp::Add(unit));

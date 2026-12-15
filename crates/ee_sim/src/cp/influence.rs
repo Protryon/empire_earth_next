@@ -226,13 +226,19 @@ impl InfluenceChange {
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }
 
-    /// Resolve the table, owner, class and position in the same generation.
-    pub(crate) fn prepare(self, handle: u64) -> Option<(usize, UnitInfluence)> {
-        crate::cp::read_unit(handle, |world, unit| {
+    /// Resolve the table, owner, class and position in `world` in the same generation.
+    pub(crate) fn prepare_in(self, world: &crate::World, handle: u64) -> Option<(usize, UnitInfluence)> {
+        crate::cp::read_unit_in(world, handle, |world, unit| {
             let movement = self.read(world, unit)?;
             let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;
             Some((std::ptr::from_ref(table) as usize, movement))
         })?
+    }
+
+    /// Resolve the table, owner, class and position in the same generation.
+    pub(crate) fn prepare(self, handle: u64) -> Option<(usize, UnitInfluence)> {
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
+        owner.inspect(|world| self.prepare_in(world, handle))
     }
 }
 

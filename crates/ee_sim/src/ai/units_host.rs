@@ -262,20 +262,28 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
 }
 
 /// An area's random point (`GetTileSet().GetRandomPoint(URandom(seed))`); false for an empty area.
-fn random_point(area: u64, seed: i64) -> Option<(i32, i32)> {
+fn random_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64, seed: i64) -> Option<(i32, i32)> {
     let mut random = ee_base::random::URandom::new(seed as u32);
-    crate::astar::objects::with_area(area, |_, tiles| {
-        if tiles.set.size() == 0 {
-            return None;
-        }
-        let p = tiles.set.random_point(&mut || random.generate());
-        Some((p.x, p.y))
-    })
-    .flatten()
+    owner
+        .update(|w| {
+            crate::astar::objects::with_area_in(w, area, |_, tiles| {
+                if tiles.set.size() == 0 {
+                    return None;
+                }
+                let p = tiles.set.random_point(&mut || random.generate());
+                Some((p.x, p.y))
+            })
+        })
+        .flatten()
 }
 
-pub(super) fn area_point(area: u64, seed: i64, out: &mut EeAiUnitsArea) -> i64 {
-    match random_point(area, seed) {
+pub(super) fn area_point(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    area: u64,
+    seed: i64,
+    out: &mut EeAiUnitsArea,
+) -> i64 {
+    match random_point(owner, area, seed) {
         Some((x, y)) => {
             out.x = x;
             out.y = y;
@@ -295,7 +303,7 @@ fn distance2(a: crate::astar::hull::EeHullPoint, x: i32, y: i32) -> i32 {
 }
 
 /// `EECPUnitsPickOf`: the pick of the found areas, its random point.
-fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
+fn pick_of(owner: &dyn crate::world::game_hooks::GameWorld, found: &[u64], p: &mut EeAiUnitsAreaPick) {
     p.found = found.len() as i32;
     if found.is_empty() {
         return;
@@ -304,7 +312,7 @@ fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
     if pick < 0 {
         pick += found.len() as i32;
     }
-    if let Some((x, y)) = random_point(found[pick as usize], p.seed) {
+    if let Some((x, y)) = random_point(owner, found[pick as usize], p.seed) {
         p.ok = true;
         p.px = x;
         p.py = y;
@@ -312,7 +320,7 @@ fn pick_of(found: &[u64], p: &mut EeAiUnitsAreaPick) {
 }
 
 /// ai.forest_point, ai.hill_point, ai.choke_point (`kind` 0, 1, 2) on the land `land`.
-pub(super) fn area_pick(p: &mut EeAiUnitsAreaPick) {
+pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut EeAiUnitsAreaPick) {
     let Some(r) = record() else { return };
     let land = p.land;
     let (x, y, radius) = (p.x, p.y, p.r);
@@ -331,7 +339,7 @@ pub(super) fn area_pick(p: &mut EeAiUnitsAreaPick) {
             if area == 0 {
                 continue;
             }
-            let hit = crate::astar::world_view::read_world(|w| {
+            let hit = owner.inspect(|w| {
                 let Some(a) = crate::astar::objects::area_ref_in(w.areas(), w.towns(), area) else {
                     return false;
                 };
@@ -345,7 +353,7 @@ pub(super) fn area_pick(p: &mut EeAiUnitsAreaPick) {
             }
         }
         p.total = ids.len() as i32;
-        pick_of(&found, p);
+        pick_of(owner, &found, p);
         return;
     }
     // the choke points of the land; of the `r` nearest (by their closest point) when r is above 0
@@ -355,21 +363,23 @@ pub(super) fn area_pick(p: &mut EeAiUnitsAreaPick) {
     p.total = chokes.len() as i32;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)
-        let mut keyed: Vec<(i32, u64)> = chokes
-            .iter()
-            .rev()
-            .map(|&ch| {
-                let c = crate::astar::objects::with_area(ch, |_, tiles| {
-                    tiles.set.closest_point(crate::astar::continent_grid::EePoint { x, y })
+        let mut keyed: Vec<(i32, u64)> = owner.update(|w| {
+            chokes
+                .iter()
+                .rev()
+                .map(|&ch| {
+                    let c = crate::astar::objects::with_area_in(w, ch, |_, tiles| {
+                        tiles.set.closest_point(crate::astar::continent_grid::EePoint { x, y })
+                    })
+                    .unwrap_or_default();
+                    (distance2(hull_point(c.x, c.y), x, y), ch)
                 })
-                .unwrap_or_default();
-                (distance2(hull_point(c.x, c.y), x, y), ch)
-            })
-            .collect();
+                .collect()
+        });
         keyed.sort_by_key(|e| e.0);
         chokes = keyed.into_iter().take(radius as usize).map(|e| e.1).collect();
     }
-    pick_of(&chokes, p);
+    pick_of(owner, &chokes, p);
 }
 
 /// The largest water body's shore tiles next to the land mass at the tile; -1 when it does not touch it.

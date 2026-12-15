@@ -79,9 +79,11 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
     let handle = f.soldier_addr as u64;
     let old_id = f.soldier_id;
     let unit_influence = |unit: u64| {
-        crate::cp::read_unit(unit, |w, u| {
-            let change = InfluenceChange::Remove.read(w, u)?;
-            Some((change.player, change.value))
+        crate::world::game_hooks::with_world(|world| {
+            crate::cp::read_unit_in(world, unit, |w, u| {
+                let change = InfluenceChange::Remove.read(w, u)?;
+                Some((change.player, change.value))
+            })
         })
         .flatten()
     };
@@ -96,8 +98,11 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
     f.soldier_id = new_id;
     assert_eq!(handle, reused);
     assert_ne!(old_id, new_id);
-    assert!(crate::cp::read_unit(old_id, |_, _| ()).is_none());
-    assert_eq!(crate::cp::read_unit(handle, |_, u| u.unit_id()).flatten(), Some(new_id));
+    assert!(crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, old_id, |_, _| ())).is_none());
+    assert_eq!(
+        crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, handle, |_, u| u.unit_id())).flatten(),
+        Some(new_id),
+    );
     assert_eq!(unit_influence(handle), None, "no longer owned");
 }
 
@@ -113,8 +118,12 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
             world.class_mut(class).unwrap().fields.mInfluence = value;
         })
     };
-    let read =
-        |change: InfluenceChange| crate::cp::read_unit(f.soldier_id, |world, unit| change.read(world, unit)).flatten();
+    let read = |change: InfluenceChange| {
+        crate::world::game_hooks::with_world(|world| {
+            crate::cp::read_unit_in(world, f.soldier_id, |world, unit| change.read(world, unit))
+        })
+        .flatten()
+    };
     let mut table = EeCpInfluence::new(18, 9, 2);
     set(17);
     let handle = f.soldier_addr as u64;
