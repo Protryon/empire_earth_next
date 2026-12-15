@@ -1,7 +1,7 @@
 //! Compare live player lists, the unit chain, diplomacy and update order
 //! with the store. Emit USCK and stop on divergence.
 
-use crate::app::capture_record::{flush, Record};
+use crate::app::capture_record::Record;
 use crate::units::players::PlayerRecord;
 use crate::units::store::{EeUnitRecord, EeUnitStoreCheck};
 use crate::units::us_fill::Roster;
@@ -70,6 +70,7 @@ trait Output {
     fn tick(&mut self) -> u32;
     fn stop(&mut self);
     /// the USCK record
+    fn begin(&self, tag: u32) -> Record;
     fn record(&mut self, r: &Record);
 }
 
@@ -166,7 +167,7 @@ impl Report {
                 unrecorded, at as u32, tick
             );
         }
-        let mut record = Record::new(USCK);
+        let mut record = h.begin(USCK);
         record.u32(at as u32);
         record.u32(check.compared);
         record.u32(check.mismatches);
@@ -176,7 +177,6 @@ impl Report {
                 "EE-UNIT-STORE: {} of {} units differ from the store ({} records) at {}: first id 0x{:08x} field {}",
                 check.mismatches, check.compared, check.records, at as u32, check.first_id, check.first_field
             );
-            flush();
             h.stop();
         }
         listed
@@ -229,13 +229,20 @@ impl UsHost for crate::World {
 pub mod game {
     use super::*;
 
-    struct Capture(u32);
+    struct Capture {
+        tick: u32,
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+    }
 
     impl Output for Capture {
         fn tick(&mut self) -> u32 {
-            self.0
+            self.tick
+        }
+        fn begin(&self, tag: u32) -> Record {
+            Record::for_recording(tag, self.recording.clone())
         }
         fn stop(&mut self) {
+            self.recording.flush();
             std::process::exit(3)
         }
         fn record(&mut self, r: &Record) {
@@ -250,7 +257,7 @@ pub mod game {
             let report = inspect(world);
             let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
             let observed = report.unrecorded.and_then(|_| world.shared.clock.snapshot()).map_or(0, |p| p.mNumTicksDone);
-            (report, view, Capture(observed))
+            (report, view, Capture { tick: observed, recording: world.shared.recording.clone() })
         });
         report.publish(&mut capture, at);
         if let Some(record) = view {
