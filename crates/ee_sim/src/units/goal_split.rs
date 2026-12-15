@@ -522,7 +522,53 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
 /// The game's: `GoalOp` (the wrapped table) and the world views.
 pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
 
+pub(super) struct ScopedFfiSplit<'a> {
+    pub host: &'a EeUnitsGoalHost,
+    pub owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+}
+
 impl GoalSplitHost for FfiSplit<'_> {
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64 {
+        ScopedFfiSplit { host: self.0, owner: None }.continent(unit)
+    }
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        ScopedFfiSplit { host: self.0, owner: None }.calamity_class(unit, io)
+    }
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
+        ScopedFfiSplit { host: self.0, owner: None }.beam_effect(unit, resource)
+    }
+    #[cfg(not(test))]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
+        ScopedFfiSplit { host: self.0, owner: None }.goal_sound(unit, sound)
+    }
+    #[cfg(not(test))]
+    fn sound_parameters(&mut self, source: UnitSound) -> [f32; 3] {
+        ScopedFfiSplit { host: self.0, owner: None }.sound_parameters(source)
+    }
+    fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        ScopedFfiSplit { host: self.0, owner: None }.raw(op, a, b, io)
+    }
+    fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
+        ScopedFfiSplit { host: self.0, owner: None }.read(unit, what)
+    }
+    fn position(&mut self, unit: u64) -> [f32; 3] {
+        ScopedFfiSplit { host: self.0, owner: None }.position(unit)
+    }
+    fn deposit_load(&mut self, unit: u64, container: u64) {
+        ScopedFfiSplit { host: self.0, owner: None }.deposit_load(unit, container);
+    }
+    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
+        ScopedFfiSplit { host: self.0, owner: None }.deposit(unit, container)
+    }
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
+        ScopedFfiSplit { host: self.0, owner: None }.gather_time(unit, resource)
+    }
+}
+
+impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
         use super::cu_records::RecordQuery;
@@ -610,7 +656,7 @@ impl GoalSplitHost for FfiSplit<'_> {
             return v;
         }
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view(op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
         }
         let request = match op {
@@ -620,20 +666,27 @@ impl GoalSplitHost for FfiSplit<'_> {
             GoalOp::WonderChat => GoalService::WonderChat { unit: a, building: b },
             _ => return 0,
         };
-        (self.0.op)(request)
+        (self.host.op)(request)
     }
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        crate::world::RecordRead::scope(|token| {
-            let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
-            match what {
-                UnitRead::ActiveGroup => u.active_group_handle() as i64,
-                UnitRead::HitPoints => u.hit_points(),
-                UnitRead::CommandType => i64::from(u.command_type()),
-                UnitRead::TileX => u.tile_xy().0,
-                UnitRead::TileY => u.tile_xy().1,
-                UnitRead::Id => i64::from(u.id()),
-            }
-        })
+        let project = |u: &crate::world::UnitView<'_>| match what {
+            UnitRead::ActiveGroup => u.active_group_handle() as i64,
+            UnitRead::HitPoints => u.hit_points(),
+            UnitRead::CommandType => i64::from(u.command_type()),
+            UnitRead::TileX => u.tile_xy().0,
+            UnitRead::TileY => u.tile_xy().1,
+            UnitRead::Id => i64::from(u.id()),
+        };
+        match self.owner {
+            Some(owner) => owner.inspect(|w| {
+                let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
+                project(&u)
+            }),
+            None => crate::world::RecordRead::scope(|token| {
+                let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
+                project(&u)
+            }),
+        }
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(unit)

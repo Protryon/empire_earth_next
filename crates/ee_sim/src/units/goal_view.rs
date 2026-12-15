@@ -14,10 +14,6 @@ use crate::units::{
 };
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
-pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
-    goal_view_in(None, op, a, b, io)
-}
-
 pub(crate) fn goal_view_in(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     op: GoalOp,

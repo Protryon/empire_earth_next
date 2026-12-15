@@ -71,21 +71,42 @@ pub trait GoalWorld {
 /// The game's goals.
 pub struct Goals;
 
+/// Goal queue operations routed through an explicit [`GameWorld`] owner when present.
+pub struct ScopedGoals<'a>(pub Option<&'a dyn crate::world::game_hooks::GameWorld>);
+
 impl GoalWorld for Goals {
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        goal_obj::clone_goal(goal)
+        ScopedGoals(None).clone_goal(goal)
     }
     fn set_owner(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, GoalAction::SetOwner, (unit, 0));
+        ScopedGoals(None).set_owner(goal, unit);
     }
-    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
-        add_goal(unit, index, 0, goal);
+    fn insert_front(&mut self, unit: u64, entry: QueueEntry) {
+        ScopedGoals(None).insert_front(unit, entry);
     }
     fn expire(&mut self, unit: u64, clear: QueueClear) {
-        clear.run(unit);
+        ScopedGoals(None).expire(unit, clear);
     }
     fn delete(&mut self, goal: u64) {
-        goal_obj::delete_goal(goal);
+        ScopedGoals(None).delete(goal);
+    }
+}
+
+impl GoalWorld for ScopedGoals<'_> {
+    fn clone_goal(&mut self, goal: u64) -> u64 {
+        goal_obj::clone_goal_for_owner(self.0, goal)
+    }
+    fn set_owner(&mut self, goal: u64, unit: u64) {
+        goal_obj::invoke_for_owner(self.0, goal, GoalAction::SetOwner, (unit, 0));
+    }
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
+        InsertGoal { index, insertion: Insertion::At(0), goal }.run_for_owner(self.0, unit);
+    }
+    fn expire(&mut self, unit: u64, clear: QueueClear) {
+        clear.run_for_owner(self.0, unit);
+    }
+    fn delete(&mut self, goal: u64) {
+        goal_obj::delete_goal_for_owner(self.0, goal);
     }
 }
 
@@ -287,10 +308,14 @@ impl RecordUpdate for InsertGoal {
 }
 
 impl InsertGoal {
-    fn run(self, unit: u64) -> bool {
-        let Some((owner, call)) = self.commit(unit) else { return false };
+    fn run_for_owner(self, world_owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> bool {
+        let out = match world_owner {
+            Some(owner) => owner.update(|world| self.apply(world, unit)),
+            None => self.commit(unit),
+        };
+        let Some((owner, call)) = out else { return false };
         if let Some(call) = call {
-            call.invoke((owner, 0));
+            call.invoke_for_owner(world_owner, (owner, 0));
         }
         true
     }
@@ -298,12 +323,22 @@ impl InsertGoal {
 
 #[cfg(not(test))]
 pub(super) fn append_copy(unit: u64, QueueEntry { index, goal }: QueueEntry) {
-    InsertGoal { index, insertion: Insertion::Copied, goal }.run(unit);
+    InsertGoal { index, insertion: Insertion::Copied, goal }.run_for_owner(None, unit);
 }
 
 /// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
+#[cfg(not(test))]
 pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
-    InsertGoal { index, insertion: Insertion::At(at), goal }.run(unit);
+    InsertGoal { index, insertion: Insertion::At(at), goal }.run_for_owner(None, unit);
+}
+
+pub fn add_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+    at: usize,
+) {
+    InsertGoal { index, insertion: Insertion::At(at), goal }.run_for_owner(Some(owner), unit);
 }
 
 fn game_time(world: &crate::World) -> u32 {
@@ -341,9 +376,9 @@ impl QueueClear {
         Self { index, len: queue.goals.len(), first: queue.goals.first().copied().unwrap_or(0) }
     }
 
-    fn run(self, unit: u64) {
+    fn run_for_owner(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
         let mut clear = ClearPass { index: self.index, initial: Some(self), next: 0 };
-        clear.run(unit);
+        clear.run_for_owner(owner, unit);
     }
 }
 
@@ -384,9 +419,12 @@ impl RecordUpdate for &mut ClearPass {
 }
 
 impl ClearPass {
-    fn run(&mut self, unit: u64) {
-        while let Some(delete) = RecordUpdate::commit(&mut *self, unit) {
-            delete.finish();
+    fn run_for_owner(&mut self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
+        while let Some(delete) = match owner {
+            Some(owner) => owner.update(|world| RecordUpdate::apply(&mut *self, world, unit)),
+            None => RecordUpdate::commit(&mut *self, unit),
+        } {
+            delete.finish_for_owner(owner);
         }
     }
 }
@@ -394,7 +432,11 @@ impl ClearPass {
 /// Clears goal queue `index` on `unit` (`Clear()`).
 #[cfg(not(test))]
 pub(crate) fn clear_queue(unit: u64, index: usize) {
-    ClearPass { index, initial: None, next: 0 }.run(unit);
+    ClearPass { index, initial: None, next: 0 }.run_for_owner(None, unit);
+}
+
+pub fn clear_queue_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
+    ClearPass { index, initial: None, next: 0 }.run_for_owner(Some(owner), unit);
 }
 
 /// Pops the front or back goal of goal queue `index` on `unit` (`PopFront()`/`PopBack()`).
@@ -463,6 +505,10 @@ pub trait GoalQueueHost {
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32;
     /// the unit's `RefreshGoals()` and `RefreshActiveGoal()`
     fn refresh(&mut self);
+    /// the goal's `mKind` (0 for none/stale)
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        goal_obj::goal_kind_at(goal as usize)
+    }
 }
 
 /// `EEGoalQueueContainer::Save` (0x6059ea): the goal count, each goal's kind (a byte) and its own record, then the
@@ -476,7 +522,7 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
         if result != 0 {
             return result;
         }
-        let kind = if *goal != 0 { goal_obj::goal_kind_at(*goal as usize) } else { 0 };
+        let kind = if *goal != 0 { host.goal_kind(*goal) } else { 0 };
         result = host.write_u8(kind);
         if result == 0 {
             result = host.save_goal(*goal);
@@ -614,22 +660,23 @@ pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, goal: &mut u64)
 }
 
 /// The game's goal records over a C++ `FSFile*` and the save's version.
-struct FileRecords {
-    file: *mut std::ffi::c_void,
-    major: u32,
-    minor: u32,
+struct FileRecords<'a> {
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
 }
 
-impl FileRecords {
+impl FileRecords<'_> {
     fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
-        goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, context) as i32
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.0, ..Default::default() };
+        let (major, minor) = self.version;
+        goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
     }
 }
 
-impl GoalRecords for FileRecords {
+impl GoalRecords for FileRecords<'_> {
     fn create(&mut self, kind: u8) -> u64 {
-        crate::units::goal_calls::ee_units_goal_create(kind)
+        crate::units::goal_calls::goal_create_for_owner(self.owner, kind)
     }
     fn load(&mut self, goal: u64) -> i32 {
         self.body(GoalAction::Load, goal)
@@ -638,19 +685,20 @@ impl GoalRecords for FileRecords {
         self.body(GoalAction::Save, goal)
     }
     fn delete(&mut self, goal: u64) {
-        goal_obj::delete_goal(goal);
+        goal_obj::delete_goal_for_owner(self.owner, goal);
     }
 }
 
 /// The codec's host over a C++ `FSFile*` (its virtual `Read`/`Write` overloads through ee_base's file calls; a
 /// `bool` is its byte) and the goals' records; the update's refresh is the unit's.
-struct FileQueueHost<R: GoalRecords> {
+struct FileQueueHost<'a, R: GoalRecords> {
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     file: ee_base::fs::CppFile,
     records: R,
     unit: u64,
 }
 
-impl<R: GoalRecords> GoalQueueHost for FileQueueHost<R> {
+impl<R: GoalRecords> GoalQueueHost for FileQueueHost<'_, R> {
     fn write_u32(&mut self, value: u32) -> i32 {
         ee_base::fs::FsWrite::write_u32(&mut self.file, value)
     }
@@ -679,32 +727,72 @@ impl<R: GoalRecords> GoalQueueHost for FileQueueHost<R> {
         load_goal_record(&mut self.records, kind, goal)
     }
     fn refresh(&mut self) {
-        refresh_both(self.unit);
+        match self.owner {
+            Some(owner) => {
+                owner.update(|world| refresh_both_in(world, self.unit));
+            }
+            None => refresh_both(self.unit),
+        }
+    }
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        match self.owner {
+            Some(owner) => owner.inspect(|world| goal_obj::goal_kind_at_in(world, goal as usize)),
+            None => goal_obj::goal_kind_at(goal as usize),
+        }
     }
 }
 
-fn file_host(file: *mut std::ffi::c_void, major: u32, minor: u32, unit: u64) -> FileQueueHost<FileRecords> {
-    FileQueueHost { file: ee_base::fs::CppFile(file), records: FileRecords { file, major, minor }, unit }
+fn file_host<'a>(
+    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+    unit: u64,
+) -> FileQueueHost<'a, FileRecords<'a>> {
+    FileQueueHost { owner, file: ee_base::fs::CppFile(file.0), records: FileRecords { owner, file, version }, unit }
 }
 
 // ---- the container's entry points (file I/O and tick)
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
 pub fn ee_units_gq_save_file(q: &EeUnitsGoalQueue, file: *mut std::ffi::c_void, major: u32, minor: u32) -> i32 {
-    save(q, &mut file_host(file, major, minor, q.unit)) as i32
+    save(q, &mut file_host(None, ee_base::fs::CppFile(file), (major, minor), q.unit)) as i32
+}
+
+pub fn save_queue_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    q: &EeUnitsGoalQueue,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+) -> i32 {
+    save(q, &mut file_host(Some(owner), file, version, q.unit)) as i32
 }
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
 pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_void, major: u32, minor: u32) -> i32 {
     let unit = q.unit;
-    load(q, &mut file_host(file, major, minor, unit), &mut Goals) as i32
+    load(q, &mut file_host(None, ee_base::fs::CppFile(file), (major, minor), unit), &mut Goals) as i32
+}
+
+pub fn load_queue_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    q: &mut EeUnitsGoalQueue,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+) -> i32 {
+    let unit = q.unit;
+    load(q, &mut file_host(Some(owner), file, version, unit), &mut ScopedGoals(Some(owner))) as i32
 }
 
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
 #[cfg(not(test))]
 pub(super) fn tick(owner: &dyn crate::world::game_hooks::GameWorld, queries: &UnitQueries) {
-    update_unit(Some(owner), queries, &mut file_host(std::ptr::null_mut(), 0, 0, queries.unit), &mut Goals);
+    update_unit(
+        Some(owner),
+        queries,
+        &mut file_host(Some(owner), ee_base::fs::CppFile(std::ptr::null_mut()), (0, 0), queries.unit),
+        &mut ScopedGoals(Some(owner)),
+    );
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -894,7 +982,15 @@ pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
 /// Completes ownership callbacks before the caller refreshes the live links.
 #[cfg(not(test))]
 pub(crate) fn append_and_set_owner(unit: u64, QueueEntry { index, goal }: QueueEntry) -> bool {
-    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run(unit)
+    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run_for_owner(None, unit)
+}
+
+pub fn append_and_set_owner_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+) -> bool {
+    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run_for_owner(Some(owner), unit)
 }
 
 /// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):

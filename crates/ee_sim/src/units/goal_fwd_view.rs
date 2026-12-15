@@ -76,7 +76,10 @@ pub(crate) fn goal_fwd(
                     _ => (CastTarget::Global, io.i[3]),
                 };
                 let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                let pending = crate::scenario::world_views::read_world(|world| order.prepare(world));
+                let pending = match owner {
+                    Some(owner) => owner.inspect(|world| order.prepare(world)),
+                    None => crate::scenario::world_views::read_world(|world| order.prepare(world)),
+                };
                 i64::from(pending.is_some_and(|cast| cast.execute()))
             }
             GoalOp::ResetSavedGroup => {
@@ -161,12 +164,22 @@ pub(crate) fn goal_fwd(
             }
             // units round 21 (fork B): GoalOp's one-call statements and record reads
             GoalOp::FindComplex | GoalOp::FindPlain => {
-                let query = if matches!(op, GoalOp::FindComplex) {
-                    UnitQuery::WorldComplex(a as u32)
-                } else {
-                    UnitQuery::WorldId(a as u32)
-                };
-                query.read(|_, unit| unit as i64).unwrap_or_default()
+                let complex = matches!(op, GoalOp::FindComplex);
+                match owner {
+                    Some(owner) => owner.inspect(|w| {
+                        let lookup = if complex {
+                            crate::units::ffi::UnitLookup::Live
+                        } else {
+                            crate::units::ffi::UnitLookup::Held
+                        };
+                        w.unit_ids.resolve(a as u32, lookup) as i64
+                    }),
+                    None => {
+                        let query =
+                            if complex { UnitQuery::WorldComplex(a as u32) } else { UnitQuery::WorldId(a as u32) };
+                        query.read(|_, unit| unit as i64).unwrap_or_default()
+                    }
+                }
             }
             GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
             GoalOp::FindNearbyTarget => {
@@ -216,9 +229,16 @@ pub(crate) fn goal_fwd(
             }
             // `mWaypoints.back().mLocation` into `f[0..3]`
             GoalOp::LastWaypoint => {
-                let loc = read_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.back().map(|wp| wp.location)))
-                    .flatten()
-                    .expect("the unit's path has a last waypoint");
+                let loc = match owner {
+                    Some(owner) => owner.inspect(|w| {
+                        rec::unit_in(w, a)
+                            .and_then(|u| u.waypoints.as_deref().and_then(|wps| wps.back().map(|wp| wp.location)))
+                    }),
+                    None => {
+                        read_unit(a, |u| u.waypoints.as_deref().and_then(|w| w.back().map(|wp| wp.location))).flatten()
+                    }
+                }
+                .expect("the unit's path has a last waypoint");
                 io.f[..3].copy_from_slice(&loc);
                 0
             }

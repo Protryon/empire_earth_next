@@ -14,7 +14,7 @@ use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
-use crate::units::goal_obj::{detach, GoalOrder};
+use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
@@ -50,15 +50,25 @@ impl Explore {
     }
 }
 
-fn get(goal: u64) -> Explore {
-    match GoalOrder::read(goal).body {
+fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Explore {
+    match GoalOrder::read_for(owner, goal).body {
         crate::units::rust_goal::BodySnapshot::Explore(search) => search,
         _ => Explore::default(),
     }
 }
 
+#[cfg(test)]
+fn get(goal: u64) -> Explore {
+    state_for(None, goal)
+}
+
+fn put_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64, state: Explore) {
+    GoalUpdate::Explore { state, reset_attempts: false }.apply_for(owner, goal);
+}
+
+#[cfg(test)]
 fn put(goal: u64, state: Explore) {
-    GoalUpdate::Explore { state, reset_attempts: false }.apply(goal);
+    put_for(None, goal, state);
 }
 
 pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
@@ -73,12 +83,12 @@ pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePo
 pub trait ExploreHost: GoalHost {
     /// Read the current search state before probing rings or continents.
     fn search_state(&mut self, goal: u64) -> Explore {
-        get(goal)
+        state_for(self.world_owner(), goal)
     }
 
     /// Publish the new search state and reset path attempts before the next action.
     fn finish_search(&mut self, goal: u64, state: Explore) {
-        put(goal, state);
+        put_for(self.world_owner(), goal, state);
         self.reset_path_attempts(goal);
     }
 
@@ -122,17 +132,20 @@ pub trait ExploreHost: GoalHost {
 }
 
 /// `EEUGExplore(inArg)`: no tile searched yet.
+#[cfg(test)]
 pub fn create(goal: u64) {
-    put(goal, Explore::default());
+    put_for(None, goal, Explore::default());
 }
 
+#[cfg(test)]
 pub fn destroy(goal: u64) {
-    detach(goal);
+    detach_for(None, goal);
 }
 
 /// The tile being explored.
+#[cfg(test)]
 pub fn tile(goal: u64) -> (i32, i32) {
-    get(goal).tile()
+    state_for(None, goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -329,16 +342,18 @@ impl ExploreRead {
     }
 }
 
+#[cfg(test)]
 pub fn evaluate(goal: u64, event: i64) -> bool {
-    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && get(goal).radius != 0, event)
+    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && state_for(None, goal).radius != 0, event)
 }
 
+#[cfg(test)]
 pub fn checksum(goal: u64) -> i64 {
-    get(goal).checksum()
+    state_for(None, goal).checksum()
 }
 
 pub fn dump(goal: u64, host: &mut dyn ExploreHost) {
-    get(goal).dump(host)
+    host.search_state(goal).dump(host)
 }
 
 /// `U2DPoint<long>::Save`
@@ -368,7 +383,7 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = get(goal);
+    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = host.search_state(goal);
     let mut points = Vec::new();
     bad.points(PointList::All(1), &mut points);
     drop(bad);
@@ -397,7 +412,8 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
 /// `Load`'s part after the base goal's: the bad tiles, the tile, the flags, the radius; the first failing status
 /// (a point is inserted even when its read failed, as the original did).
 pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    load_state(get(goal), goal, host)
+    let initial = host.search_state(goal);
+    load_state(initial, goal, host)
 }
 
 pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) -> i32 {
@@ -407,7 +423,7 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
     let (mut px, mut py) = (0i32, 0i32);
     for _ in 0..count {
         if result != 0 {
-            put(goal, e);
+            put_for(host.world_owner(), goal, e);
             return result;
         }
         result = load_point(&mut px, &mut py, host);
@@ -425,7 +441,7 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
             }
         }
     }
-    put(goal, e);
+    put_for(host.world_owner(), goal, e);
     result
 }
 
@@ -433,35 +449,40 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
     use crate::units::rust_goal::*;
     match op {
-        GoalAction::NewExplore => create(goal),
-        GoalAction::Destroy => destroy(goal),
+        GoalAction::NewExplore => put_for(host.world_owner(), goal, Explore::default()),
+        GoalAction::Destroy => {
+            detach_for(host.world_owner(), goal);
+        }
         GoalAction::Clone => {
             let copy = host.new_goal(GOAL_EXPLORE, b != 0);
-            create(copy);
+            put_for(host.world_owner(), copy, Explore::default());
             return copy as i64;
         }
-        GoalAction::Checksum => return checksum(goal),
+        GoalAction::Checksum => return host.search_state(goal).checksum(),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugText => host.append("Exploring"),
         GoalAction::Location | GoalAction::Destination => {
-            return ExploreRead::Location { tile: tile(goal), tell_group: op == GoalAction::Destination }.run(
-                (a, b),
-                io,
-                host,
-            );
+            let tile = host.search_state(goal).tile();
+            return ExploreRead::Location { tile, tell_group: op == GoalAction::Destination }.run((a, b), io, host);
         }
         GoalAction::StartAction => return ACTION_FIND_UNEXPLORED_AREA,
         GoalAction::Start => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
         GoalAction::Step => step(goal, a, host),
         GoalAction::Save => return i64::from(save(goal, host)),
         GoalAction::Load => return i64::from(load(goal, host)),
-        GoalAction::Evaluate => return i64::from(evaluate(goal, b as i64)),
+        GoalAction::Evaluate => {
+            let event = b as i64;
+            return i64::from(condition(
+                event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && host.search_state(goal).radius != 0,
+                event,
+            ));
+        }
         GoalAction::ExploreTile => {
-            let (x, y) = tile(goal);
+            let (x, y) = host.search_state(goal).tile();
             return ExploreRead::Tile(x, y).run((a, b), io, host);
         }
         GoalAction::ExploreSetTile => {
-            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply(goal);
+            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply_for(host.world_owner(), goal);
         }
         _ => {}
     }

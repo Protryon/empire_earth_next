@@ -8,7 +8,7 @@
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
 
-use crate::units::goal_obj::detach;
+use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::GoalUpdate;
@@ -55,16 +55,24 @@ impl Cast {
 pub(super) const EMPTY: Cast =
     Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
-fn get(goal: u64) -> Cast {
+fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Cast {
     use crate::units::rust_goal::BodySnapshot;
-    match crate::units::goal_obj::GoalOrder::read(goal).body {
+    match GoalOrder::read_for(owner, goal).body {
         BodySnapshot::Calamity(state) => state,
         _ => EMPTY,
     }
 }
 
-fn put(goal: u64, state: Cast) {
-    GoalUpdate::Calamity(state).apply(goal);
+fn state(host: &dyn CalamityHost, goal: u64) -> Cast {
+    state_for(host.world_owner(), goal)
+}
+
+fn put_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64, state: Cast) {
+    GoalUpdate::Calamity(state).apply_for(owner, goal);
+}
+
+fn put(host: &dyn CalamityHost, goal: u64, state: Cast) {
+    put_for(host.world_owner(), goal, state);
 }
 
 /// One immutable class read per goal decision. The node's calamity index and the
@@ -130,17 +138,18 @@ pub fn create(goal: u64, source: u64, target: u64, x: i32, y: i32, technology: i
     if target != 0 {
         host.reference(target, false);
     }
-    put(goal, Cast { source: Held::of(source), target: Held::of(target), x, y, technology });
+    put(host, goal, Cast { source: Held::of(source), target: Held::of(target), x, y, technology });
 }
 
 /// `EEUGCastCalamity(inArg)`
+#[cfg(test)]
 pub fn create_empty(goal: u64) {
-    put(goal, EMPTY);
+    put_for(None, goal, EMPTY);
 }
 
 /// The destructor: the source and the target released.
 pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
-    if let Some(GoalKind::Calamity(state)) = detach(goal) {
+    if let Some(GoalKind::Calamity(state)) = detach_for(host.world_owner(), goal) {
         release(state, host);
     }
 }
@@ -155,19 +164,20 @@ pub(super) fn release(c: Cast, host: &mut dyn CalamityHost) {
 }
 
 /// The technology, the tile and the target unit (0: none).
+#[cfg(test)]
 pub fn fields(goal: u64) -> (i32, i32, i32, u64) {
-    let c = get(goal);
+    let c = state_for(None, goal);
     (c.technology, c.x, c.y, c.target.object())
 }
 
 /// `SetOwner`: a new source, the reference moved.
 pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost) {
-    let mut c = get(goal);
+    let mut c = state(host, goal);
     if let Held::Object(s) = c.source {
         host.dereference(s, false);
     }
     c.source = Held::of(source);
-    put(goal, c);
+    put(host, goal, c);
     if source != 0 {
         host.reference(source, false);
     }
@@ -175,20 +185,20 @@ pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost) {
 
 /// `ReplaceUnit`: a target whose complex unit is `old` becomes `new` (the reference moved).
 pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost) {
-    let mut c = get(goal);
+    let mut c = state(host, goal);
     let Held::Object(t) = c.target else { return };
     if host.complex_unit(t) != old {
         return;
     }
     host.dereference(t, false);
     c.target = Held::of(new);
-    put(goal, c);
+    put(host, goal, c);
     host.reference(new, false);
 }
 
 /// `GetGoalLocation`: the target unit's position, else the tile's location.
 pub fn goal_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
-    goal_location_of(get(goal), host)
+    goal_location_of(state(host, goal), host)
 }
 fn goal_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
     match c.target {
@@ -200,7 +210,7 @@ fn goal_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
 /// Where the calamity goes: the target unit, the source itself for two technologies, else the tile; at the source's
 /// height when it flies.
 pub fn target_location(goal: u64, host: &mut dyn CalamityHost) -> [f32; 3] {
-    target_location_of(get(goal), host)
+    target_location_of(state(host, goal), host)
 }
 fn target_location_of(c: Cast, host: &mut dyn CalamityHost) -> [f32; 3] {
     let mut p = if let Held::Object(t) = c.target {
@@ -245,7 +255,7 @@ fn cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
 
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
 pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
-    let c = get(goal);
+    let c = state(host, goal);
     match host.unit_command(unit) {
         ACTION_CALAMITY_PRE_CAST => prepare(&c, unit, host),
         ACTION_CAST_CALAMITY => {
@@ -269,7 +279,7 @@ fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
-    let c = get(goal);
+    let c = state(host, goal);
     match event {
         TRIGGER_CALAMITY_TARGET_STILL_VALID => can_cast(&c, unit, host),
         TRIGGER_FACING_ENEMY_UNIT => match c.target {
@@ -337,7 +347,7 @@ fn id_or(held: Held, none: u32, host: &mut dyn CalamityHost) -> u32 {
 
 /// The checksum's part: the source's and target's ids, the tile and the technology.
 pub fn checksum(goal: u64, host: &mut dyn CalamityHost) -> i64 {
-    let c = get(goal);
+    let c = state(host, goal);
     let sum = id_or(c.source, 0, host)
         .wrapping_add(id_or(c.target, 0, host))
         .wrapping_add((c.x as u32).wrapping_add(c.y as u32).wrapping_add(c.technology as u32));
@@ -346,7 +356,7 @@ pub fn checksum(goal: u64, host: &mut dyn CalamityHost) -> i64 {
 
 /// The out-of-synch dump.
 pub fn dump(goal: u64, host: &mut dyn CalamityHost) {
-    let c = get(goal);
+    let c = state(host, goal);
     let source = id_or(c.source, u32::MAX, host);
     let target = id_or(c.target, u32::MAX, host);
     host.append(&format!("OUT OF SYNCH DUMP:  EEUGCastCalamity Source Unit ID #{}\n", hex8(source)));
@@ -358,7 +368,7 @@ pub fn dump(goal: u64, host: &mut dyn CalamityHost) {
 
 /// `GetDebugLine`: "cc: source,target,x,y,technology".
 pub fn debug_line(goal: u64, host: &mut dyn CalamityHost) {
-    let c = get(goal);
+    let c = state(host, goal);
     let source = id_or(c.source, u32::MAX, host) as i32;
     let target = id_or(c.target, u32::MAX, host) as i32;
     host.append(&format!("cc: {source},{target},{},{},{}", c.x, c.y, c.technology));
@@ -366,7 +376,7 @@ pub fn debug_line(goal: u64, host: &mut dyn CalamityHost) {
 
 /// `GetDebugText`: the target's class name, the tile and the technology.
 pub fn debug_text(goal: u64, host: &mut dyn CalamityHost) {
-    let c = get(goal);
+    let c = state(host, goal);
     host.append("Casting Calamity");
     if let Held::Object(t) = c.target {
         host.append("Cast On Unit: ");
@@ -379,7 +389,7 @@ pub fn debug_text(goal: u64, host: &mut dyn CalamityHost) {
 /// `Save`'s part after the base goal's: the source's and target's ids (-1: none), the tile, the technology; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    let c = get(goal);
+    let c = state(host, goal);
     let source = id_or(c.source, u32::MAX, host);
     let mut result = host.write_u32(source);
     if result != 0 {
@@ -404,7 +414,7 @@ pub fn save(goal: u64, host: &mut dyn CalamityHost) -> i32 {
 /// `Load`'s part after the base goal's: the two ids (resolved by `repair`), the tile, the technology; the first
 /// failing status (the fields read so far kept).
 pub fn load(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    load_state(get(goal), goal, host)
+    load_state(state(host, goal), goal, host)
 }
 
 pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost) -> i32 {
@@ -424,14 +434,14 @@ pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost) ->
             }
         }
     }
-    put(goal, c);
+    put(host, goal, c);
     result
 }
 
 /// `RepairPointers`: the source (a complex unit) and the target (any unit) from their ids, referenced; 3 and both
 /// cleared when the source is gone.
 pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    let mut c = get(goal);
+    let mut c = state(host, goal);
     let mut result = 3;
     let source = c.source.saved_id();
     if source != u32::MAX {
@@ -457,7 +467,7 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
         c.source = Held::None;
         c.target = Held::None;
     }
-    put(goal, c);
+    put(host, goal, c);
     result
 }
 
@@ -514,11 +524,11 @@ impl CastRead {
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn CalamityHost) -> i64 {
     use crate::units::rust_goal::*;
     if let Some(read) = CastRead::for_action(op) {
-        return read.run(get(goal), (a, b), io, host);
+        return read.run(state(host, goal), (a, b), io, host);
     }
     match op {
         GoalAction::NewCalamity => create(goal, a, b, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host),
-        GoalAction::CalamityNewEmpty => create_empty(goal),
+        GoalAction::CalamityNewEmpty => put(host, goal, EMPTY),
         GoalAction::Destroy => destroy(goal, host),
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
