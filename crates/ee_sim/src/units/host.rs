@@ -1053,13 +1053,17 @@ pub mod game {
             with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
         }
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            read_world_view(|t| {
-                let c = crate::world::view::ClassView::by_index(t, usize::try_from(unit_type).ok()?)?;
-                Some((c.unit_class().fields.mCategory, c.land_building()))
-            })
+            let slot = crate::units::rec::ClassRef::at(usize::try_from(unit_type).ok()?)?;
+            let class = crate::units::uc_create::ClassProfile::read(slot)?;
+            Some((class.category as u32, class.land_building))
         }
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::host_fwd::placement_upgrade(player_id, unit_type, Some(center)).origin
+            crate::units::host_fwd::placement_upgrade(
+                player_id,
+                crate::units::uh_body::Creation::Unit(unit_type),
+                Some(center),
+            )
+            .origin
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)

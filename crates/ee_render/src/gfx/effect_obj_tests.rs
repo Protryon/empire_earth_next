@@ -323,11 +323,49 @@ fn the_marching_line_joins_the_regions_along_it_but_its_ends_and_its_own() {
 }
 
 #[test]
+fn health_is_resolved_only_for_phases_that_consume_it() {
+    use crate::gfx::{effect_follow::EE_GFX_EFFECT_KIND_SHIELD, effect_parts::EE_GFX_EFFECT_KIND_FIRE};
+    let (_l, _g, _o) = setup();
+    let e = ee_gfx_effect_new();
+    let (id, handle) = ee_sim::world::game_hooks::with_world_mut(|w| {
+        let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
+        unit.unit.mHitPoints = 37;
+        unit.rts.mObjectKind.mValue = 2;
+        w.units_mut().insert(unit, true)
+    });
+    head(e).unit = handle;
+    head(e).unit_id = Some(id);
+    for (k, setup_hp, queue_hp) in [
+        (EE_GFX_EFFECT_KIND_SHIELD, 37, 0),
+        (EE_GFX_EFFECT_KIND_FIRE, 0, 37),
+        (kind::FARM, 0, 37),
+        (kind::TRACER_BEAM, 0, 0),
+    ] {
+        rec(e).kind = k;
+        assert_eq!(facts(e, EeGfxEffect3DOp::SetUp).unit_hit_points, setup_hp);
+        assert_eq!(facts(e, EeGfxEffect3DOp::Queue).unit_hit_points, queue_hp);
+        assert_eq!(facts(e, EeGfxEffect3DOp::Step).unit_hit_points, 37);
+    }
+    head(e).unit = 0;
+    head(e).unit_id = None;
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().remove(id);
+    });
+    // SAFETY: the fixture owns the only reference.
+    unsafe { ee_gfx_effect_release(e) };
+}
+
+#[test]
 fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     let (_l, _g, _o) = setup();
     let e = ee_gfx_effect_new();
     ee_gfx_effect_begin(e, 0x24);
+    rec(e).local_only = true;
+    rec(e).player = 1;
+    assert_eq!(ee_gfx_effect_base_queue(e, false), 10, "a different viewer");
+    rec(e).player = 0;
     assert_eq!(ee_gfx_effect_base_queue(e, false), 0);
+    rec(e).local_only = false;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     rec(e).transformation = t;

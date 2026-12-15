@@ -77,11 +77,8 @@ pub enum EeRmapCpp {
     RuleMapSizeTiles,
     RuleMapSizeScript,
     // ---- a unit class (p: an EEUnitClass*)
-    /// the name's bytes into the sink a0
-    ClassName,
-    ClassIsLandCitizen,
     /// `CreateUnitAtPoint(a0 player, f0, f1, a1 map, f2)`
-    ClassCreateAtPoint,
+    ClassCreateAtPoint = 26,
     /// `CreateUnitAtTile(a0 player, a1, a2, a3 map, f0)`
     ClassCreateAtTile,
     // ---- the terrain tables (p: unused, or the table)
@@ -225,6 +222,8 @@ pub struct RandomMap {
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
     pub unit_names: Vec<(Vec<u8>, i32, u32)>,
+    /// Slot bound for the installed class database, including unnamed classes.
+    pub class_count: u32,
     pub teams: Vec<Team>,
     pub objects: Vec<Object>,
     pub water_points: Vec<Point>,
@@ -416,6 +415,10 @@ pub struct World {
     pub map: usize,
     /// `EEGameOptions::mEpochStart`
     pub start_epoch: i32,
+    /// Publish the attempt's resource mode before setting up player positions.
+    pub set_carbon: fn(bool),
+    /// Report progress only to the loading screen for this map.
+    pub progress: fn(f32),
 }
 
 impl World {
@@ -427,6 +430,7 @@ impl World {
 /// The game passes' host over the world, the water points kept in Rust.
 struct PassHost<'a> {
     world: World,
+    class_count: u32,
     water_points: &'a mut Vec<Point>,
 }
 
@@ -484,26 +488,19 @@ impl GameHost for PassHost<'_> {
         crate::units::rec::with_tile_mut(tile as u64, |t| t.set_height(height));
     }
     fn unit_class_count(&mut self) -> u32 {
-        views::class_count()
+        self.class_count
     }
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
-        let count = views::class_count();
-        let c = if class < count { views::class(class as i64) } else { 0 };
-        (c != 0).then(|| EeRmapGameClass {
-            tile_size: views::class_of(c).tile_size,
-            is_land_citizen: h(O::ClassIsLandCitizen, c, &[]) as u8,
-            is_wall: views::class_of(c).is_wall as u8,
-        })
+        views::class(class).map(|c| c.placement)
     }
     fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool {
-        let c = views::class(class as i64);
-        views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
+        views::class(class).and_then(|c| c.terrain_types.get(terrain_type as usize).copied()).unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
         h(O::PlayerMaxStartingCitizens, self.world.player(player), &[]) as i32
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let c = views::class(class as i64);
+        let c = views::class(class).map_or(0, |c| c.handle);
         let player = self.world.player(owner) as i64;
         let unit = hf(O::ClassCreateAtPoint, c, &[player, self.world.map as i64], &[x, y, heading]) as usize;
         if unit == 0 {
@@ -528,12 +525,12 @@ impl GameHost for PassHost<'_> {
         -1
     }
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        let c = views::class(class as i64);
+        let c = views::class(class).map_or(0, |c| c.handle);
         let player = self.world.player(owner) as i64;
         hf(O::ClassCreateAtTile, c, &[player, x as i64, y as i64, self.world.map as i64], &[heading]);
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
-        let c = views::class(class as i64);
+        let c = views::class(class).map_or(0, |c| c.handle);
         let player = self.world.player(player);
         place_wall(self.world, c, start, end, player);
     }
@@ -597,7 +594,7 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
             let u = views::unit(other);
             let complex = u.complex;
             if u.player == player
-                && views::class_of(u.class).ai_kind == AI_KIND_FORTIFICATION
+                && u.ai_kind == AI_KIND_FORTIFICATION
                 && complex != 0
                 && h(O::CxAnimation, complex, &[]) as i32 != ANIMATION_WALL_BUILDING
             {
@@ -708,15 +705,8 @@ impl RandomMap {
             Some((_, script)) => self.sc.map_size = script as i32,
             None => panic!("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)"),
         }
-        for i in 0..views::class_count() as i64 {
-            let class = views::class(i);
-            if class == 0 || !views::class_of(class).enabled {
-                continue;
-            }
-            let Some(name) = script_name(&text(O::ClassName, class, &[])) else { continue };
-            let size = views::class_of(class).tile_size;
-            self.unit_names.push((name, i as i32, if size <= 1 { 1 } else { size as u32 }));
-        }
+        self.class_count =
+            crate::world::unit_class::with_class_table(|table| views::class_names(table, &mut self.unit_names));
         self.features.clear();
         self.terrain_names.clear();
         for i in 0..h(O::TerrainCount, 0, &[]) {
@@ -1017,7 +1007,7 @@ impl RandomMap {
             forest_tree_types: &forest_tree_types,
             available_animals: &animals,
         };
-        let mut host = PassHost { world, water_points: &mut self.water_points };
+        let mut host = PassHost { world, class_count: self.class_count, water_points: &mut self.water_points };
         let (result, seeds) = {
             let mut game = Game::new(
                 &state,
@@ -1056,12 +1046,8 @@ impl RandomMap {
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as u32;
         }
         let using_carbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS;
-        crate::units::rec::with_world_fields_mut(|wf| wf.mUsingCarbon = using_carbon);
-        let progress = |value: f32| {
-            if let Some(f) = LOAD_PROGRESS.get() {
-                f(value);
-            }
-        };
+        (world.set_carbon)(using_carbon);
+        let progress = world.progress;
         self.run_step(Step::PlayerPositions);
         progress(0.1);
         self.run_step(Step::NeutralPositions);
@@ -1148,15 +1134,6 @@ impl RandomMap {
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location
     }
-}
-
-/// The loading screen's progress (`gUserInterface->SetLoadProgress`): ee_game registers it at start (`ee_rust_init`;
-/// ee_sim cannot call ee_game). Unregistered (the tests, the rmap gate): no progress.
-static LOAD_PROGRESS: std::sync::OnceLock<fn(f32)> = std::sync::OnceLock::new();
-
-/// Registers the loading screen's progress (once).
-pub fn register_load_progress(f: fn(f32)) {
-    let _ = LOAD_PROGRESS.set(f);
 }
 
 fn debug_out(line: &str) {

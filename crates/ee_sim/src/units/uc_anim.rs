@@ -24,6 +24,32 @@ const TERRAIN_SHALLOW_WATER: i32 = 10;
 #[cfg(not(test))]
 pub(super) const TAGS_HORSE_BREATH: i32 = 0x16;
 
+/// Sample after the graphics tag callback, releasing the unit and its tile
+/// before asking the environment for the current storm coverage.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BreathWeather {
+    Cold,
+    CheckStorm([i32; 2]),
+    MissingUnit,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn breath_weather(self, time: f32) -> BreathWeather {
+        if !(time < 0.45 && time > 0.075) {
+            return BreathWeather::Cold;
+        }
+        let Some(unit) = self.key.and_then(|key| self.world.units().get(key)) else {
+            return BreathWeather::MissingUnit;
+        };
+        let tile = unit.rts.mTile.and_then(|pos| self.world.map()?.tile_at_pos(pos));
+        if tile.is_some_and(|t| t.terrain_type() == TERRAIN_SNOW) {
+            BreathWeather::Cold
+        } else {
+            BreathWeather::CheckStorm([unit.rts.mTileX, unit.rts.mTileY])
+        }
+    }
+}
+
 /// A placed unit's tile and complex handle are captured before editing the active map.
 pub trait UcRegions {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
@@ -155,16 +181,12 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse && h.has_breath_tag(unit, i.state) {
-            let mut allowed = true;
-            let tile = h.unit_tile(unit);
-            let time_of_day = h.time_of_day();
-            if time_of_day < 0.45 && time_of_day > 0.075 && (tile == 0 || h.tile_terrain(tile) != TERRAIN_SNOW) {
-                allowed = h.in_snow(unit);
-            }
-            if allowed && h.seen_by_current(unit) {
-                h.horse_breath(unit);
-            }
+        if h.class_profile(class).horse
+            && h.has_breath_tag(unit, i.state)
+            && h.cold_enough_for_breath(unit)
+            && h.seen_by_current(unit)
+        {
+            h.horse_breath(unit);
         }
     }
     let sound = match o.sound {
@@ -333,12 +355,39 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Resolve the healer, upgrade and cargo eligibility together. The actual
+    /// cargo slots must be read after the timer capture, one passenger at a time.
+    pub(super) fn regeneration(
+        self,
+        garrison: bool,
+        tick_ms: Option<i32>,
+    ) -> Option<crate::combat::EeCombatRegenerateIn> {
+        let unit = self.key.and_then(|key| self.world.units().get(key));
+        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        if garrison
+            && (stats.is_none_or(|s| s.fields.mHealingPoints == 0) || unit.is_none_or(|u| u.complex.mCargo.is_empty()))
+        {
+            return None;
+        }
+        let (Some(u), Some(stats), Some(tick_ms)) = (unit, stats, tick_ms) else {
+            // Even a missing record produces the base regeneration capture.
+            return Some(Default::default());
+        };
+        Some(crate::combat::EeCombatRegenerateIn {
+            timer: u.complex.mRegenerationTimer,
+            tick_ms,
+            hit_points: u.unit.mHitPoints,
+            regeneration: stats.fields.mRegeneration,
+            max_hit_points: stats.fields.mMaxHitPoints,
+            interval: 0,
+        })
+    }
+}
+
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
 pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    if h.healing_points(unit) == 0 || h.passenger_count(unit) == 0 || h.cinematic() {
-        return;
-    }
-    let state = h.regeneration_input(unit);
+    let Some(state) = h.regeneration_input(unit, true) else { return };
     let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
         timer: state.timer,
         tick_ms: state.tick_ms,
@@ -365,10 +414,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
 pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    if h.cinematic() {
-        return;
-    }
-    let change = ee_combat_regenerate_captured(&h.regeneration_input(unit));
+    let Some(state) = h.regeneration_input(unit, false) else { return };
+    let change = ee_combat_regenerate_captured(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
         h.refresh_active_group(unit);

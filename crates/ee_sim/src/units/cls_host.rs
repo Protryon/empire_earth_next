@@ -665,7 +665,7 @@ impl CondHost for ClsGame {
         crate::units::uc_host_fwd::conversion_cost(unit)
     }
     fn can_be_attacked(&mut self, class: u64) -> bool {
-        crate::units::host_fwd::with_class(class, |c| !c.fields.mIsFlare).unwrap_or(false)
+        crate::units::host_fwd::with_class(class, |c, _| !c.fields.mIsFlare).unwrap_or(false)
     }
     fn damage_factor(&mut self, family: u32, ammo: i32) -> f32 {
         crate::units::uai_fwd_view::damage_factor(family as i32, ammo)

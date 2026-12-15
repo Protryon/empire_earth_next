@@ -15,7 +15,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::math::types::{Ge3DLine, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::{UnitView, WorldView};
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
@@ -125,6 +125,15 @@ fn placed(world: &ee_sim::World, u: &UnitView<'_>) -> bool {
     u.hit_points() > 0 && u.stats().is_some() && c.has_tile_node() && c.tile_xy().0 != -10000
 }
 
+/// The simulation is stopped for the entire sweep. Model lookups and effect
+/// callbacks run after collecting the candidates, outside the world borrow.
+#[derive(Clone, Copy)]
+struct Endpoint {
+    handle: u64,
+    position: Option<Ge3DPoint>,
+    location: GeTransformation,
+}
+
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
 pub fn ee_gfx_effects_sweep() {
@@ -139,54 +148,54 @@ pub fn ee_gfx_effects_sweep() {
     let graphic = obj::world().unit_graphic;
     let (units, candidates) = ee_sim::world::game_hooks::with_world(|sim_world| {
         let world = WorldView::from_world(sim_world).expect("the world");
-        let mut units = [0u64; 2];
-        let players = world.num_players();
-        let mut p = 1;
-        while (p as u64) < players && units[1] == 0 {
-            let newest = world.player_in(sim_world, p).map_or(0, |pl| {
-                pl.units_in(sim_world).filter(|u| placed(sim_world, u)).last().map_or(0, |u| u.handle())
-            });
-            if newest != 0 {
-                units[if units[0] == 0 { 0 } else { 1 }] = newest;
-            }
-            p += 1;
-        }
+        let mut units = [None; 2];
         let mut candidates = Vec::new();
-        for p in 1..players as usize {
+        for p in 1..world.num_players() as usize {
             let Some(pl) = world.player_in(sim_world, p) else { continue };
+            let mut newest = None;
             for u in pl.units_in(sim_world) {
                 if !placed(sim_world, &u) {
                     continue;
                 }
                 let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
-                candidates.push((u.handle(), effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
+                let source = Endpoint {
+                    handle: u.handle(),
+                    position: effect_reads::try_unit_position_in(sim_world, &u),
+                    location: effect_reads::physical(&c).location,
+                };
+                newest = Some(source);
+                candidates.push((source, effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
+            }
+            if let Some(slot) = units.iter_mut().find(|slot| slot.is_none()) {
+                *slot = newest;
             }
         }
         (units, candidates)
     });
-    let mut armed = 0u64;
-    for (handle, anim, weapon) in candidates {
-        let model = graphic(std::ptr::null_mut(), handle);
+    let mut armed = None;
+    for (source, anim, weapon) in candidates {
+        let model = graphic(std::ptr::null_mut(), source.handle);
         if model == 0 {
             continue;
         }
         if let Some(list) = Gobj(model as usize).weapon_tags(anim) {
             if (weapon as usize) < list.len() {
-                armed = handle;
+                armed = Some(source);
             }
         }
     }
-    if units[0] != 0 {
-        let first = units[0];
-        let b = if units[1] != 0 { units[1] } else { first };
+    if let Some(first) = units[0] {
+        let b = units[1].unwrap_or(first);
         let detail = (w.effect_detail)(-1);
         (w.effect_detail)(0xff);
         for case in SWEEP {
             let &Case(kind, entry, borrowed, needs_arms) = case;
-            if needs_arms && armed == 0 {
-                continue;
-            }
-            let a = if needs_arms { armed } else { first };
+            let a = if needs_arms {
+                let Some(armed) = armed else { continue };
+                armed
+            } else {
+                first
+            };
             let source = if borrowed != 0 { borrowed } else { kind };
             let mut rows = 0;
             let count = (obj::world().graphic_effect_count)();
@@ -209,18 +218,13 @@ pub fn ee_gfx_effects_sweep() {
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
-fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: u32, a: u64, b: u64) {
+fn sweep_case(m: *mut EeGfxEffectManager, kind: i32, entry: Entry, g: u64, row: u32, a: Endpoint, b: Endpoint) {
     let w = mgr::mworld();
-    let (at, to, location) = ee_sim::world::game_hooks::with_world(|sim_world| {
-        let ua = UnitView::from_world_handle(sim_world, a).expect("unit A");
-        let ub = UnitView::from_world_handle(sim_world, b).expect("unit B");
-        let c = ua.complex_unit_in(sim_world).expect("A's complex unit");
-        (
-            effect_reads::unit_position_in(sim_world, &ua),
-            effect_reads::unit_position_in(sim_world, &ub),
-            effect_reads::physical(&c).location,
-        )
-    });
+    // As in the live constructors, only a selected endpoint needs a tile.
+    let at = a.position.expect("the unit's tile");
+    let to = b.position.expect("the unit's tile");
+    let location = a.location;
+    let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
     let own_kind = GraphicEffect(g as usize).fields().mKind;
     GraphicEffect(g as usize).set_kind(kind as _);

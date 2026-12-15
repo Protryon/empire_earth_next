@@ -64,11 +64,9 @@ pub fn ee_astar_cm_load_regions(file: *mut c_void) -> i32 {
 
 /// Hand a pending save block to the startup sequence once. The caller keeps
 /// the owned bytes while players and the map are prepared, without a world borrow.
-pub fn take_regions() -> Option<Vec<u8>> {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let block = std::mem::take(&mut w.cm_loaded_regions);
-        (!block.is_empty()).then_some(block)
-    })
+pub fn take_regions(world: &mut crate::World) -> Option<Vec<u8>> {
+    let block = std::mem::take(&mut world.cm_loaded_regions);
+    (!block.is_empty()).then_some(block)
 }
 
 #[cfg(test)]
@@ -110,10 +108,12 @@ mod tests {
 
     #[test]
     fn pending_regions_are_consumed_once() {
-        assert!(take_regions().is_none());
-        crate::world::game_hooks::with_world_mut(|w| w.cm_loaded_regions = vec![1, 2, 3]);
-        assert_eq!(take_regions(), Some(vec![1, 2, 3]));
-        assert!(take_regions().is_none());
+        let mut loaded = crate::World::new();
+        let mut other = crate::World::new();
+        loaded.cm_loaded_regions = vec![1, 2, 3];
+        assert!(take_regions(&mut other).is_none());
+        assert_eq!(take_regions(&mut loaded), Some(vec![1, 2, 3]));
+        assert!(take_regions(&mut loaded).is_none());
     }
 
     #[test]

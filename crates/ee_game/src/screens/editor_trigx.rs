@@ -66,27 +66,6 @@ pub const EE_SCREENS_SEETX_GRAPHIC_ID: u32 = 38;
 pub const EE_SCREENS_SEETX_GRAPHIC_NAME: u32 = 39;
 /// `gCPBehaviors[i0]`'s field `EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_*`.
 pub const EE_SCREENS_SEETX_BEHAVIOR: u32 = 40;
-/// The kept technologies (`sSeetTechs`): cleared, `gTechTree.GetNodeIDs` into them, `EEEpochCount()`, i0 pushed,
-/// their count, technology i0, node i0's `mShowInEditor == true`, its `mMakesUnit == false`, entry i0 erased,
-/// sorted by name (`SeetTechNameLess`).
-pub const EE_SCREENS_SEETX_TECHS_CLEAR: u32 = 52;
-pub const EE_SCREENS_SEETX_TECHS_NODE_IDS: u32 = 53;
-pub const EE_SCREENS_SEETX_EPOCH_COUNT: u32 = 54;
-pub const EE_SCREENS_SEETX_TECHS_PUSH: u32 = 55;
-pub const EE_SCREENS_SEETX_TECHS_COUNT: u32 = 56;
-pub const EE_SCREENS_SEETX_TECHS_AT: u32 = 57;
-pub const EE_SCREENS_SEETX_TECH_SHOWN: u32 = 58;
-pub const EE_SCREENS_SEETX_TECH_NO_UNIT: u32 = 59;
-pub const EE_SCREENS_SEETX_TECHS_ERASE: u32 = 60;
-pub const EE_SCREENS_SEETX_TECHS_SORT: u32 = 61;
-/// `gTechTree.Get(i0)` (found); a node p0's `mData->mUnitClass`, `mNameID`, `mID`; `gUnitClassTable[i0] != NULL`,
-/// its `mNameStringID`.
-pub const EE_SCREENS_SEETX_TECH_NODE: u32 = 62;
-pub const EE_SCREENS_SEETX_NODE_UNIT_CLASS: u32 = 63;
-pub const EE_SCREENS_SEETX_NODE_NAME_ID: u32 = 64;
-pub const EE_SCREENS_SEETX_NODE_ID: u32 = 65;
-pub const EE_SCREENS_SEETX_CLASS_EXISTS: u32 = 66;
-pub const EE_SCREENS_SEETX_CLASS_NAME_ID: u32 = 67;
 /// The editor form's `TriggerCall(i0)`.
 pub const EE_SCREENS_SEETX_TRIGGER_CALL: u32 = 68;
 /// The scenario's effect i0 (found, its packed store id); the condition's. (71 and 73, an entry's record, went: the
@@ -332,29 +311,6 @@ fn entry_list(x: &mut Trgx, list: ScenarioElementKind, op: i32, entry: i32) {
     };
 }
 
-// -------------------------------------------------------------------------------------------- the tech names
-
-/// `SeetTechName`: a technology's name in the editor (its unit class's name when it makes one).
-pub fn tech_name(x: &mut Trgx, id: i32) -> Vec<u8> {
-    let node = find(x, EE_SCREENS_SEETX_TECH_NODE, 0, 0, [id as i32, 0, 0, 0]);
-    if node == 0 {
-        return Vec::new();
-    }
-    let class = st(x, EE_SCREENS_SEETX_NODE_UNIT_CLASS, [node, 0, 0], [0; 4]);
-    let name = if class >= 0 && st(x, EE_SCREENS_SEETX_CLASS_EXISTS, [0; 3], [class, 0, 0, 0]) != 0 {
-        st(x, EE_SCREENS_SEETX_CLASS_NAME_ID, [0; 3], [class, 0, 0, 0])
-    } else {
-        st(x, EE_SCREENS_SEETX_NODE_NAME_ID, [node, 0, 0], [0; 4])
-    };
-    string_new(x, name)
-}
-
-/// `SeetTechNameLess`: the names' multibyte order (`UWCompare < 0`).
-pub fn tech_less(x: &mut Trgx, a: i32, b: i32) -> bool {
-    let (a, b) = (tech_name(x, a), tech_name(x, b));
-    mbs_less(&a, &b)
-}
-
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 pub fn mbs_less(a: &[u8], b: &[u8]) -> bool {
     ee_base::plat_core::utf8::compare(c_str(a), c_str(b)) < 0
@@ -420,43 +376,6 @@ pub fn seet(
                 EE_SCREENS_SEET_B_FLOAT_SCALE
             };
             st(x, EE_SCREENS_SEETX_BEHAVIOR + field as u32, [0; 3], [i[2], 0, 0, 0])
-        }
-        EE_SCREENS_SEET_OP_TECHS => {
-            // the tree's nodes and the epochs, those shown in the editor (i2: and making no unit, the condition
-            // types'), sorted by name (the originals' first Show)
-            st(x, EE_SCREENS_SEETX_TECHS_CLEAR, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEETX_TECHS_NODE_IDS, [0; 3], [0; 4]);
-            let mut epoch = 0;
-            while epoch < st(x, EE_SCREENS_SEETX_EPOCH_COUNT, [0; 3], [0; 4]) as u32 {
-                st(x, EE_SCREENS_SEETX_TECHS_PUSH, [0; 3], [epoch as i32, 0, 0, 0]);
-                epoch += 1;
-            }
-            let mut index = 0;
-            while index < st(x, EE_SCREENS_SEETX_TECHS_COUNT, [0; 3], [0; 4]) {
-                let id = st(x, EE_SCREENS_SEETX_TECHS_AT, [0; 3], [index, 0, 0, 0]);
-                if st(x, EE_SCREENS_SEETX_TECH_SHOWN, [0; 3], [id, 0, 0, 0]) != 0
-                    && (i[2] == 0 || st(x, EE_SCREENS_SEETX_TECH_NO_UNIT, [0; 3], [id, 0, 0, 0]) != 0)
-                {
-                    index += 1;
-                } else {
-                    st(x, EE_SCREENS_SEETX_TECHS_ERASE, [0; 3], [index, 0, 0, 0]);
-                }
-            }
-            st(x, EE_SCREENS_SEETX_TECHS_SORT, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEETX_TECHS_COUNT, [0; 3], [0; 4])
-        }
-        EE_SCREENS_SEET_OP_TECH_LINE => {
-            let node = find(x, EE_SCREENS_SEETX_TECH_NODE, 0, 0, [i[2], 0, 0, 0]);
-            let mut t = tech_name(x, i[2] as i32);
-            if node != 0 && c_str(&t) == b"FONTS" {
-                let id = st(x, EE_SCREENS_SEETX_NODE_ID, [node, 0, 0], [0; 4]) as i32;
-                t = format!("BAD Node {id} - (name not available in release)").into_bytes();
-            }
-            call.write(&t)
-        }
-        EE_SCREENS_SEET_OP_TECH_NAME => {
-            let t = tech_name(x, i[2] as i32);
-            call.write(&t)
         }
         EE_SCREENS_SEET_OP_TSCREEN => {
             let what = match i[2] {

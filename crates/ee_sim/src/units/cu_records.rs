@@ -630,7 +630,11 @@ pub enum Field {
 
 /// Match the first passenger in cargo order. A vacant or stale link has
 /// the same zero ID and null handle as the individual cargo reads.
-fn passenger(units: &crate::world::unit::Units, carrier: &crate::world::Unit, saved: i64) -> Option<(usize, u64)> {
+pub(super) fn passenger(
+    units: &crate::world::unit::Units,
+    carrier: &crate::world::Unit,
+    saved: i64,
+) -> Option<(usize, u64)> {
     carrier.complex.mCargo.iter().enumerate().find_map(|(i, &link)| {
         let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID));
         (candidate == saved).then(|| (i, units.handle_of_opt(link)))

@@ -123,12 +123,8 @@ pub const EE_SCREENS_SEAX_RANDOM_MAP: u32 = 3075;
 pub const EE_SCREENS_SEAX_POINT_X: u32 = 3076;
 pub const EE_SCREENS_SEAX_POINT_Y: u32 = 3077;
 pub const EE_SCREENS_SEAX_POINT_Z: u32 = 3078;
-/// The player p's pending units: their count; -> the unit i0; the unit p's media loaded; the pending unit i0 added
-/// to the world; -> the unit p is a built land building; the player p loads the unit q's class buttons.
-pub const EE_SCREENS_SEAX_PLAYER_PENDING_COUNT: u32 = 3079;
-pub const EE_SCREENS_SEAX_PENDING: u32 = 3081;
+/// Load unit media, test for a built land building, and load its class buttons.
 pub const EE_SCREENS_SEAX_UNIT_LOAD_MEDIA: u32 = 3082;
-pub const EE_SCREENS_SEAX_ADD_UNIT_ENTRY: u32 = 3083;
 pub const EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING: u32 = 3084;
 pub const EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS: u32 = 3085;
 /// The wall plan's list cleared; `EEPlanWall` from (f0, f1) to (f2, f3) of the player i0's class of the technology i1.
@@ -189,10 +185,6 @@ pub const EE_SCREENS_SEAX_CREATE_AT_WORLD: u32 = 3135;
 /// tile updated.
 pub const EE_SCREENS_SEAX_UNIT_CLOAKABLE: u32 = 3136;
 pub const EE_SCREENS_SEAX_UNIT_CLOAKED: u32 = 3137;
-pub const EE_SCREENS_SEAX_CLOSEST_TILE: u32 = 3138;
-pub const EE_SCREENS_SEAX_UNIT_SET_TILE_X: u32 = 3139;
-pub const EE_SCREENS_SEAX_UNIT_SET_TILE_Y: u32 = 3140;
-pub const EE_SCREENS_SEAX_UNIT_UPDATE_TILE: u32 = 3141;
 /// The player p releases the media of the unit type i0.
 pub const EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: u32 = 3142;
 /// -> the class p is a land building.
@@ -262,13 +254,8 @@ pub(crate) fn unit_member(op: u32, unit: &ee_sim::world::unit::Unit) -> Option<i
     })
 }
 
-pub(crate) fn set_unit_member(op: u32, unit: &mut ee_sim::world::unit::Unit, value: i32) {
-    match op {
-        EE_SCREENS_SEAX_SET_FACING => unit.complex.mFacing = value as u32,
-        EE_SCREENS_SEAX_UNIT_SET_TILE_X => unit.rts.mTileX = value,
-        EE_SCREENS_SEAX_UNIT_SET_TILE_Y => unit.rts.mTileY = value,
-        _ => unreachable!("unexpected unit member {op}"),
-    }
+pub(crate) fn set_facing(unit: &mut ee_sim::world::unit::Unit, value: i32) {
+    unit.complex.mFacing = value as u32;
 }
 
 /// Configure the save once, before the editor or the action queue can reference it.
@@ -313,6 +300,9 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
+    fn pending_unit(&mut self, player: usize, index: usize) -> Option<usize>;
+    fn queue_pending(&mut self, player: usize, index: usize);
+    fn place_camera(&mut self, unit: usize, t: &GeTransformation);
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// Assign the complete file name to one live elevation file spec.
@@ -522,10 +512,9 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
                 return Some(0);
             }
             let mut j: usize = 0;
-            while j < c(h, EE_SCREENS_SEAX_PLAYER_PENDING_COUNT, player, 0, &[]) as usize {
-                let unit = c(h, EE_SCREENS_SEAX_PENDING, player, 0, &[j as i32]) as usize;
+            while let Some(unit) = h.pending_unit(player, j) {
                 c(h, EE_SCREENS_SEAX_UNIT_LOAD_MEDIA, unit, 0, &[]);
-                c(h, EE_SCREENS_SEAX_ADD_UNIT_ENTRY, player, 0, &[j as i32]);
+                h.queue_pending(player, j);
                 if c(h, EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING, unit, 0, &[]) != 0 {
                     c(h, EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS, player, unit, &[]);
                 }
@@ -846,10 +835,7 @@ fn create<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, i: &mut [i3
         unit = c(h, EE_SCREENS_SEAX_CREATE_AT_WORLD, class, 0, &[i[0]]) as usize;
         c(h, EE_SCREENS_SEAX_UNIT_CLOAKABLE, unit, 0, &[]);
         c(h, EE_SCREENS_SEAX_UNIT_CLOAKED, unit, 0, &[]);
-        ct(h, EE_SCREENS_SEAX_CLOSEST_TILE, 0, t, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_SET_TILE_X, unit, 0, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_SET_TILE_Y, unit, 0, &[]);
-        c(h, EE_SCREENS_SEAX_UNIT_UPDATE_TILE, unit, 0, &[]);
+        h.place_camera(unit, t);
     }
     c(h, EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA, player, 0, &[unit_type]);
     if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {

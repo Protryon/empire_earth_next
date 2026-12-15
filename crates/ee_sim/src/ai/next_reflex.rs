@@ -99,26 +99,8 @@ fn order_move(c: &UnitView<'_>, x: i32, y: i32) {
     next_host::order_move(c.complex_unit_handle(), [x, y]);
 }
 
-/// `EECPReflexesNewGame` (EECPNewGame, at each new world): the militia and naval flight cool-downs cleared, so a
-/// cool-down from the last game in the process never blocks a reflex in the next
-pub(super) fn new_game(w: &mut crate::World) {
-    w.ai_militia_last = [0; 64];
-    w.ai_naval_last = [0; 64];
-}
-
-/// `sLast[id] != 0 && now >= sLast[id] && now - sLast[id] < ms`: too soon; else the time is taken
 fn too_soon(g: &G<'_>, militia: bool, ms: u32) -> bool {
-    let id = g.id();
-    let k = if id < 64 { id as usize } else { 63 };
-    let now = g.world.game_time() as u32;
-    crate::ai::ai_world_mut(|w| {
-        let l = if militia { &mut w.ai_militia_last } else { &mut w.ai_naval_last };
-        if l[k] != 0 && now >= l[k] && now - l[k] < ms {
-            return true;
-        }
-        l[k] = now;
-        false
-    })
+    g.session.reflexes.too_soon(g.id(), militia, g.world.game_time() as u32, ms)
 }
 
 fn format_f2(v: f32) -> String {
@@ -493,23 +475,5 @@ pub(super) fn flee_raids(g: &G<'_>) {
     }
     if !run.is_empty() {
         trace(me, None, "flee", &format!("n={} zones={n}", run.len()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_game_clears_the_cool_downs() {
-        crate::ai::ai_world_mut(|w| {
-            w.ai_militia_last[3] = 5000;
-            w.ai_naval_last[63] = 7000;
-        });
-        new_game();
-        crate::ai::ai_world(|w| {
-            assert_eq!(w.ai_militia_last, [0; 64]);
-            assert_eq!(w.ai_naval_last, [0; 64]);
-        });
     }
 }

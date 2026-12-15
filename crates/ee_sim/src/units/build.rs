@@ -89,7 +89,7 @@ impl Build {
     }
 
     /// `EEUGBuildRepair(inArg)`: no player, building or class, no technology
-    fn empty() -> Build {
+    pub(super) fn empty() -> Build {
         Build {
             location: [0.0; 3],
             center: [0.0; 3],
@@ -136,11 +136,22 @@ pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
 }
 
 fn put(goal: u64, state: Build) {
-    with_goals_mut(|g| g.set_kind_state(goal, GoalKind::Build(state)));
+    let _ = replace(goal, Some(state));
 }
 
-fn forget(goal: u64) {
-    with_goals_mut(|g| g.clear_kind_state(goal));
+fn replace(goal: u64, state: Option<Build>) -> Option<Build> {
+    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Build))) {
+        Some(GoalKind::Build(previous)) => Some(previous),
+        _ => None,
+    }
+}
+
+/// Initial facts for one build tick. Re-read changes after work callbacks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkSite {
+    pub outer: u64,
+    pub max_hit_points: i32,
+    pub can_work: bool,
 }
 
 /// The world calls of the build/repair goal (the FFI adapter; the tests' mock).
@@ -215,8 +226,8 @@ pub trait BuildHost: GoalHost {
     fn can_afford_repair(&mut self, unit: u64, outer: u64, amount: i32) -> bool;
     /// the unit's player is the player or not its enemy
     fn friendly(&mut self, player: u64, unit: u64) -> bool;
-    /// `gWorld.mInCinematic`
-    fn in_cinematic(&mut self) -> bool;
+    /// Resolve the outermost complex part, hit points and cinematic state together.
+    fn work_site(&mut self, target: u64) -> WorkSite;
     /// the building's `mIsPaidFor = true`
     fn set_paid(&mut self, outer: u64);
     /// the player's `Pay(node, 0x20, fraction)`
@@ -290,8 +301,12 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
-    forget(goal);
+    if let Some(state) = replace(goal, None) {
+        release(state, host);
+    }
+}
+
+pub(super) fn release(b: Build, host: &mut dyn BuildHost) {
     if let Held::Object(t) = b.target {
         if b.worker_counted && host.build_unit(t).builders > 0 {
             host.builders_add(t, -1);
@@ -652,12 +667,11 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
 /// `Work`: a work tick's hit points (a repair only when affordable, paid per tick); a foundation becomes a building
 /// site; the remaining production time and the next work timer.
 pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let Held::Object(t) = get(goal).target else { return };
-    let outer = outermost(host.build_unit(t).complex, host);
-    let o = host.build_unit(outer);
-    let mut max = o.max_hit_points;
-    if o.hit_points < max && !host.in_cinematic() {
-        if !get(goal).worker_counted {
+    let initial = get(goal);
+    let Held::Object(t) = initial.target else { return };
+    let WorkSite { outer, max_hit_points: mut max, can_work } = host.work_site(t);
+    if can_work {
+        if !initial.worker_counted {
             host.builders_add(outer, 1);
         }
         let amount = build_amount(goal, unit, false, host);
@@ -1010,6 +1024,7 @@ pub(crate) mod tests {
         pub(crate) surrounding: Vec<(i32, i32)>,
         pub(crate) work_reach: bool,
         pub(crate) afford: bool,
+        pub(crate) cinematic: bool,
         pub(crate) friendly: bool,
         pub(crate) clear: bool,
         pub(crate) queued: bool,
@@ -1272,8 +1287,14 @@ pub(crate) mod tests {
         fn friendly(&mut self, _p: u64, _u: u64) -> bool {
             self.friendly
         }
-        fn in_cinematic(&mut self) -> bool {
-            false
+        fn work_site(&mut self, target: u64) -> WorkSite {
+            let outer = outermost(self.build_unit(target).complex, self);
+            let o = self.build_unit(outer);
+            WorkSite {
+                outer,
+                max_hit_points: o.max_hit_points,
+                can_work: o.hit_points < o.max_hit_points && !self.cinematic,
+            }
         }
         fn set_paid(&mut self, o: u64) {
             self.unit(o).paid_for = true;
@@ -1397,6 +1418,22 @@ pub(crate) mod tests {
         destroy(copy, &mut w);
         destroy(g, &mut w);
         assert_eq!(w.refs[&B], 0);
+    }
+
+    #[test]
+    fn a_cinematic_pauses_building_but_still_schedules_the_next_tick() {
+        let mut w = world();
+        let g = goal(&mut w);
+        w.log.clear();
+        w.cinematic = true;
+        work(g, W, &mut w);
+        assert_eq!(w.unit(B).hit_points, 100);
+        assert!(!get(g).worker_counted);
+        assert_eq!(w.log, ["timer 200 1000"]);
+        w.cinematic = false;
+        work(g, W, &mut w);
+        assert_eq!(w.unit(B).hit_points, 400);
+        destroy(g, &mut w);
     }
 
     #[test]

@@ -16,7 +16,6 @@ use std::ffi::{c_void, CStr};
 use ee_base::error::checksum::EeErrorChecksum;
 use ee_base::ustring::{EeUString, EeUStringObj, EeUWideStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
@@ -175,18 +174,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
             }
         }
     }
-    let list = players(helper).clone();
-    for (i, &pi) in list.iter().enumerate() {
-        for (j, &pj) in list.iter().enumerate() {
-            // SAFETY: the player's record
-            if j != i
-                && ee_sim::world::player_fields::allied_with(pj as u64, pi as u64)
-                && crate::gamecpp::records::saved(pj).mSharedLOS
-            {
-                player_op(pj as u64, PlayerList::Allies, ListOp::Add(pi as u64));
-            }
-        }
-    }
+    ee_sim::units::player_diplomacy::restore_shared_sight(players(helper));
     r as i32
 }
 

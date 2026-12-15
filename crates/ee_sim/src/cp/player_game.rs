@@ -45,10 +45,6 @@ fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> 
     world_read(|t| crate::units::rec::node_view(t, node).map(f))
 }
 
-fn node_data_unit_class(n: NodeView<'_>) -> i64 {
-    n.data().map_or(0, |d| d.mUnitClass as i64)
-}
-
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -296,12 +292,11 @@ fn ee_cp_pl_init(player: u64) {
 /// engines' states deleted.
 pub fn ee_cp_pl_destroy(player: u64) {
     if let Some(ctx) = try_context(player) {
-        pg::lists_free(&ctx);
+        pg::release_list_entries(&ctx);
     }
     let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::units_bind::free_state(handle);
-    crate::ai::next_game::free_next_state(handle);
+    crate::ai::next_game::retire_scripts(handle, crate::ai::units_state::Retirement::Destroy);
     // Drop owned state outside the World borrow, after the release callbacks.
     let _ = crate::units::player::with_player_mut(player, |pl| pl.computer.take());
 }
@@ -770,23 +765,25 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
         pk::own_pay(player, tech, unit_type, fraction);
         return;
     }
-    let caps = || {
-        let c = cp.with_player(|p| p.saved.mResourceCaps);
-        [c[2], c[3], c[4], c[5], c[6]]
-    };
-    let before = caps();
+    let before = cp.with_player(|p| p.saved.mResourceCaps);
     pk::own_pay(player, tech, unit_type, fraction);
-    let after = caps();
-    let cost: [i32; 5] = std::array::from_fn(|r| before[r].wrapping_sub(after[r]));
-    let made = with_node_view(tech, node_data_unit_class).unwrap_or(0);
-    let facts = world_read(|t| {
-        let class = if made > 0 { ClassView::by_index(t, made as usize) } else { None };
-        class.map(|c| {
-            let f = &c.unit_class().fields;
-            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, super::player_world::building(f.mCategory), military)
+    let (cost, facts) = super::Owner::Player(player)
+        .read(|world, owner| {
+            let after = owner.saved.mResourceCaps;
+            let cost: [i32; 5] = std::array::from_fn(|r| before[r + 2].wrapping_sub(after[r + 2]));
+            let facts = crate::tech::tree_objects::from_handle(tech as i64)
+                .and_then(|id| world.tech().node_data(id))
+                .map(|data| data.fields.mUnitClass)
+                .filter(|&made| made > 0)
+                .and_then(|made| world.unit_classes().at(made as usize))
+                .map(|class| {
+                    let f = &class.fields;
+                    let military = f.mIsAttackUnit || f.mIsDefenseUnit;
+                    (f.mCategory, super::player_world::building(f.mCategory), military)
+                });
+            (cost, facts)
         })
-    });
+        .expect("ee_sim::cp: null player handle");
     let kind = ops::pay_kind(epoch, facts);
     let id = cp.ctx.player_id as u32;
     if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {

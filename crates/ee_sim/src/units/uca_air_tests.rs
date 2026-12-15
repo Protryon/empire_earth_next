@@ -288,14 +288,8 @@ impl UcaRust for Flight {
     fn bomb_offset(&mut self, _: u64) -> [f32; 3] {
         [0., 0., 0.5]
     }
-    fn gravity(&mut self, _: u64) -> f32 {
-        2.
-    }
-    fn launch_speed(&mut self, _: u64) -> f32 {
-        0.
-    }
-    fn stats_scale(&mut self, _: u64) -> f32 {
-        1.
+    fn bomb_parameters(&mut self, _: u64, _: u64) -> [f32; 3] {
+        [2., 0., 1.]
     }
     fn area_effect(&mut self, _: u64) -> f32 {
         0.
@@ -456,12 +450,9 @@ fn the_carrier_fills_with_its_best_fighter() {
             }
             (self.available == Some(priority)).then_some(77)
         }
-        fn aircraft_class(&self, index: usize) -> u64 {
+        fn aircraft_and_cargo(&self, _: u64, index: usize) -> (u64, i32) {
             assert_eq!(index, if self.available.is_some() { 77 } else { 0x1f });
-            88
-        }
-        fn cargo_count(&self, _: u64) -> i32 {
-            1
+            (88, 1)
         }
         fn capacity(&self, _: u64) -> i32 {
             3

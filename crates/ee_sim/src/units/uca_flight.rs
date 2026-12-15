@@ -239,15 +239,19 @@ impl UcaRust for crate::units::uc_body::game::Game {
         let pt = part.points.get(index).map(|&tag| resources.models.tag_chain(tag, frame).offset()).unwrap_or_default();
         [pt.x, pt.y, pt.z]
     }
-    fn gravity(&mut self, class: u64) -> f32 {
-        let projectile = rec::with_class(class, |c| c.projectile_class_handle()).unwrap_or_default();
-        rec::with_class(projectile, |c| c.unit_class().fields.mAcceleration).unwrap_or_default()
-    }
-    fn launch_speed(&mut self, unit: u64) -> f32 {
-        rec::with_unit_stats(unit, |s| s.mLaunchSpeed).unwrap_or_default()
-    }
-    fn stats_scale(&mut self, unit: u64) -> f32 {
-        rec::with_unit_stats(unit, |s| s.mScale).unwrap_or_default()
+    fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3] {
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|w, u| {
+                let projectile = w.unit_classes().by_handle(class).and_then(|c| w.class(c.links.mProjectileClass?));
+                let stats =
+                    w.units().get_by_handle(u).and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+                [
+                    projectile.map_or(0., |c| c.fields.mAcceleration),
+                    stats.map_or(0., |s| s.fields.mLaunchSpeed),
+                    stats.map_or(0., |s| s.fields.mScale),
+                ]
+            })
+            .unwrap_or_default()
     }
     fn area_effect(&mut self, unit: u64) -> f32 {
         rec::with_unit_stats(unit, |s| s.mAreaEffect).unwrap_or_default()

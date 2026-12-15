@@ -160,7 +160,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         }
         EE_SCREENS_SEUNX_KEY_DOWN => return Some((EntityHandle(p[1]).value() != 0) as i32),
         EE_SCREENS_SEUNX_CURRENT_PLAYER => {
-            return Some(crate::screens::uit_direct::current_player_id());
+            return Some(crate::screens::hud_views::local_player_id());
         }
         _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
     }

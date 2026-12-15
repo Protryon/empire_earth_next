@@ -11,7 +11,8 @@ use crate::ids::TechNodeId;
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
-use crate::units::rec::with_unit;
+use crate::units::player::PlayerQuery;
+use crate::units::rec::{self, with_unit};
 use crate::units::rust_goal::GoalOp;
 
 /// The node a host statement names by its handle (None for 0).
@@ -72,11 +73,6 @@ fn class_unit_type(c: usize) -> Option<i64> {
     crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mUnitType as i64)
 }
 
-/// A class's `mAIKind`.
-fn class_ai_kind(c: usize) -> Option<u64> {
-    crate::units::rec::with_class(c as u64, |k| k.unit_class().fields.mAIKind as u64)
-}
-
 /// A complex unit's `mCurrentResearch`.
 fn current_research(u: u64) -> Option<i64> {
     with_unit(u, |unit| unit.complex.mCurrentResearch as i64)
@@ -90,7 +86,7 @@ fn tree(player: usize) -> usize {
 
 /// `player->mTechnologies->Get(id)`.
 fn node_of(player: usize, id: i64) -> Option<TechNodeId> {
-    to::tree_get(tree(player), id as i32)
+    crate::tech::nodes::PlayerTechnology(id as i32).query(player as u64)
 }
 
 /// `node->mData` (zeroed without node or data).
@@ -98,20 +94,45 @@ fn data(n: Option<TechNodeId>) -> EeTechNodeDataFields {
     n.and_then(crate::tech::store::data_fields).unwrap_or_default()
 }
 
-pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
-    let player = unit_player(unit)?;
-    let technology = current_research(unit)?;
-    let node = node_of(player, technology)?;
-    let fields = data(Some(node));
-    if fields.mMakesUnit {
-        return None;
-    }
-    let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-    let effect = fields.mKind == 3
-        && crate::tech::civ::with_tables(|t| {
-            t.power(id).is_some_and(|p| p.mTechnology as i32 == fields.mPrerequisite1)
+/// Read the queued task, including its output slot and any civilization
+/// prerequisite, before research completion may mutate the tree.
+struct Research {
+    tree: usize,
+    technology: i32,
+    node: Option<TechNodeId>,
+    product: Option<u64>,
+    bundeswehr: bool,
+}
+
+impl Research {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let u = rec::unit_in(world, handle)?;
+        let player = rec::player_handle_in(world, u.rts.mPlayer);
+        if player == 0 {
+            return None;
+        }
+        let tree = world
+            .player_id_of_addr(player as usize)
+            .and_then(|id| world.player(id))
+            .and_then(|p| p.objects.mTechnologies);
+        let technology = u.complex.mCurrentResearch;
+        let node = tree.and_then(|t| world.tech().tree_get(t, technology));
+        let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
+        let product = fields.filter(|f| f.mMakesUnit).map(|f| class_slot(world, f.mUnitClass).unwrap_or(0));
+        let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let bundeswehr = fields.is_some_and(|f| {
+            !f.mMakesUnit
+                && f.mKind == 3
+                && world.civ_tables.power(id).is_some_and(|p| p.mTechnology as i32 == f.mPrerequisite1)
         });
-    Some((technology, effect))
+        Some(Self { tree: to::tree_raw(tree), technology, node, product, bundeswehr })
+    }
+}
+
+pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
+    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
+    r.node?;
+    r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
 
 pub(crate) fn research_unit(unit: u64, tech: i64) {
@@ -130,10 +151,21 @@ fn node_class(n: Option<TechNodeId>) -> i64 {
     data(n).mUnitClass as i64
 }
 
-/// Unit class handle at table index `i` (0 if empty or out of bounds).
-fn class_table(i: i64) -> Option<usize> {
-    let idx = usize::try_from(i).ok()?;
-    Some(crate::world::unit_class::class_handle_at(idx).unwrap_or(0) as usize)
+/// Negative indices request the gate fallback. An empty or out-of-range
+/// positive slot is instead a successful lookup of a null class.
+fn class_slot(world: &crate::World, index: i32) -> Option<u64> {
+    Some(world.unit_classes().handle_at(usize::try_from(index).ok()?).unwrap_or(0))
+}
+
+struct TechnologyClass(i32);
+
+impl PlayerQuery for TechnologyClass {
+    type Output = (Option<TechNodeId>, Option<u64>);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
+        let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
+        (node, class_slot(world, index))
+    }
 }
 
 /// `tree->Research(id, unit)`.
@@ -277,22 +309,19 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
 pub(super) fn complete_research(unit: u64) -> Option<u64> {
-    let player = unit_player(unit)?;
-    let technology = current_research(unit)?;
-    let tree = tree(player);
-    let fields = data(to::tree_get(tree, technology as i32));
-    if fields.mMakesUnit {
-        Some(class_table(fields.mUnitClass as i64).unwrap_or_default() as u64)
-    } else {
-        research(tree, technology, unit as usize);
-        None
+    let r = super::player_units::UnitQuery::Unit(unit).read(Research::read)??;
+    if r.product.is_none() {
+        research(r.tree, i64::from(r.technology), unit as usize);
     }
+    r.product
 }
 
 #[cfg(not(test))]
 pub(crate) fn gate_class(player: u64, technology: i32) -> u64 {
-    class_table(node_class(node_of(player as usize, technology.into())))
-        .map_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology), |k| k as u64)
+    TechnologyClass(technology)
+        .query(player)
+        .1
+        .unwrap_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology))
 }
 #[cfg(not(test))]
 pub(super) struct GateResearch {
@@ -333,8 +362,13 @@ pub(crate) fn carrier_fighter(player: i32, priority: usize) -> Option<usize> {
 
 /// A missing technology drops the order. A missing class only disallows the node.
 pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
-    let Some(node) = unit_player(unit).and_then(|player| node_of(player, i64::from(tech))) else { return false };
-    if check_class && class_table(node_class(Some(node))).unwrap_or(0) == 0 {
+    let Some((Some(node), class)) = super::player_units::UnitQuery::Unit(unit).read(|w, handle| {
+        let player = rec::unit_in(w, handle).and_then(|u| u.rts.mPlayer);
+        TechnologyClass(tech).read(w, rec::player_handle_in(w, player))
+    }) else {
+        return false;
+    };
+    if check_class && class.unwrap_or(0) == 0 {
         to::with_node_mut(node, |f| f.mIsAllowed = false);
     }
     true
@@ -347,7 +381,7 @@ pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
 }
 
 pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
-    class_table(node_class(node_of(player as usize, tech))).unwrap_or(0) as u64
+    TechnologyClass(tech as i32).query(player).1.unwrap_or(0)
 }
 
 #[cfg(not(test))]
@@ -358,15 +392,14 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     fn tech_node(&mut self, player: u64, technology: i64) -> u64 {
         h(node_of(player as usize, technology)) as u64
     }
-    fn node_kind(&mut self, node: u64) -> i32 {
-        data(nd(node)).mKind as i32
-    }
-    fn node_hero(&mut self, node: u64) -> bool {
-        let c = node_class(nd(node));
-        c > 0
-            && class_table(c).is_some_and(|class| {
-                class != 0 && class_ai_kind(class) == Some(crate::unit_ids::EEUnitAIKind::kAIKindHero as u64)
-            })
+    fn research_properties(
+        &mut self,
+        player: u64,
+        technology: i32,
+    ) -> Option<crate::units::uh_body::ResearchProperties> {
+        crate::world::game_hooks::with_world(|world| {
+            crate::units::uh_body::ResearchProperties::read(world, player, technology)
+        })
     }
 }
 
@@ -427,4 +460,18 @@ pub(super) fn calamity_range(unit: u64, technology: i32) -> Option<u32> {
 
 pub(super) fn space_wall_available(player: u64) -> bool {
     available(node_of(player as usize, T::kTechWallSpace as i64))
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+    #[test]
+    fn missing_slots_do_not_trigger_the_negative_gate_fallback() {
+        let mut w = crate::World::new();
+        let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
+        assert_eq!(class_slot(&w, -1), None);
+        assert_eq!(class_slot(&w, 1), Some(0));
+        assert_eq!(class_slot(&w, i32::MAX), Some(0));
+        assert_eq!(class_slot(&w, 2), Some(class));
+    }
 }
