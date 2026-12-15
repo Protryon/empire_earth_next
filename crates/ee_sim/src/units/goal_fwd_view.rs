@@ -437,8 +437,9 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 io.i[5] = i64::from(class.unit_class);
                 class.handle as i64
             }
-            GoalOp::FindLoadedGhost => crate::units::world_save::loaded_ghost(a as u32).complex as i64,
-            GoalOp::FindLoadedGhostUnit => crate::units::world_save::loaded_ghost(a as u32).unit as i64,
+            GoalOp::RestoreTarget { complex } => {
+                crate::units::world_save::restore_goal_target(a as u32, complex) as i64
+            }
             _ => return None,
         })
     }

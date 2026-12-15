@@ -356,7 +356,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             }
 
             UnitEdit::Command(command) => (Trace::ApplyCommand, unit, crate::ids::ActionHandle::opt_u64(command), 0),
-            UnitEdit::Planet(id) => (Trace::UnitSetPlanet, 0, unit, i64::from(id)),
             UnitEdit::NextFrame(frame) => (Trace::SetNextFrame, unit, 0, i64::from(frame)),
             UnitEdit::KeepMapPosition => (Trace::KeepMapPosition, 0, unit, 0),
             _ => panic!("unexpected complex-unit edit"),
@@ -368,8 +367,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             self.record(Trace::SetCommand, unit, 0, i64::from(action), 0, &mut [0.0; 4]) as u64
         )
     }
-    fn land_continent(&mut self, unit: u64) -> u16 {
-        self.record(Trace::LandContinent, 0, unit, 0, 0, &mut [0.0; 4]) as u16
+    fn set_land_planet(&mut self, unit: u64) {
+        let planet = self.record(Trace::LandContinent, 0, unit, 0, 0, &mut [0.0; 4]) as u16;
+        self.record(Trace::UnitSetPlanet, 0, unit, i64::from(planet), 0, &mut [0.0; 4]);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4]);
@@ -755,7 +755,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn show_on_minimap(&mut self, unit: u64) {
         self.record(Trace::ShowOnMinimap, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn start_gathering(&mut self, unit: u64) {
+    fn start_gathering(&mut self, unit: u64, resource: u64) {
+        use crate::units::cu_records::{Change, Link};
+        self.write_record(unit, Change::Link(Link::GatheredResource, resource));
+        self.reference_other(unit, resource);
         self.record(Trace::SetGathering, unit, 0, 1, 0, &mut [0.0; 4]);
     }
     fn unload_buttons(&mut self, unit: u64) {

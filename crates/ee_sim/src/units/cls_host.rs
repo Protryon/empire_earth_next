@@ -324,13 +324,8 @@ impl BuildingHost for ClsGame {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.0.unit(obj)
     }
-    fn gate_unit_info(&mut self, obj: u64) -> (i32, u8, u32, f32) {
-        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
-            let c = cls?;
-            Some((u.unit.mHitPoints, c.fields.mDomains, c.fields.mUnitType, c.fields.mInnerCollisionSphere))
-        })
-        .flatten()
-        .unwrap_or((0, 0, 0, 0.0))
+    fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
+        self.0.inspect_unit(obj, Some(crate::units::uu::Overlap::Set(crate::units::cls_building::GATE_SET)))
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -366,9 +361,6 @@ impl BuildingHost for ClsGame {
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
         // EEGetUnitsNear (ee_units_uu_units_near's units)
         crate::units::uu_ffi::units_near(point, radius)
-    }
-    fn unit_set_contains(&mut self, unit_type: u32, set: i32) -> bool {
-        self.0.unit_set_contains(unit_type, set)
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.0.enemy(player, other_id)
@@ -611,15 +603,15 @@ impl CondHost for ClsGame {
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
         crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
     }
-    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
-        let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goals::game_time_now().wrapping_sub(start) >= ms
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+        self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
-        crate::units::waypoints::next_auto(unit)
+        self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
+            && crate::units::waypoints::can_advance_auto_path(unit)
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(unit, check)

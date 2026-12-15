@@ -156,15 +156,6 @@ pub fn with_upgrade_and_classes_mut<R>(
     })
 }
 
-/// Removes a live [`UnitClassUpgrade`] from [`World`](crate::world::World) and returns ownership to the caller for
-/// dropping outside the world borrow.
-pub fn remove_upgrade(handle: u64) -> Option<Box<UnitClassUpgrade>> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.remove_upgrade(handle))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

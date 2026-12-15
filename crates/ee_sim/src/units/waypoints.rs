@@ -533,17 +533,10 @@ mod game {
         pm::call(PathCall::CancelPaths { unit, auto_paths: true });
     }
 
-    /// `ShouldMoveToNextAutoWaypoint()`.
-    pub fn next_auto(unit: u64) -> bool {
-        let Some(queued) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
-            let goal = u.complex.mGoalState?;
-            crate::units::goals::auto_waypoint_in(world.goals(), goal.to_raw())
-                .then(|| u.owned_goal_queue(0).map(|q| q.len()))
-        })
-        .flatten() else {
-            return false;
-        };
-        if queued.unwrap_or_default() <= 1 || !is_path_done(unit) || has_auto_path(unit) {
+    /// The current order is an automatic waypoint with a following goal.
+    /// Run path manager callbacks before sampling the remaining path.
+    pub(crate) fn can_advance_auto_path(unit: u64) -> bool {
+        if !is_path_done(unit) || has_auto_path(unit) {
             return false;
         }
         // The archived region size can differ from the live influence map.

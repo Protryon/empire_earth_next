@@ -281,6 +281,10 @@ pub fn bucket(player: u64, index: usize) -> EeRtsUnitBucket {
 /// No reference to a player or unit survives the next virtual call.
 pub(crate) enum UnitQuery {
     Unit(u64),
+    /// A saved ID may have no live bucket entry. Let the caller check
+    /// alternate owners (such as the ghost list) in the same World.
+    #[cfg(not(test))]
+    WorldId(u32),
     #[cfg(not(test))]
     ComplexById(u32),
     Next {
@@ -303,6 +307,8 @@ impl UnitQuery {
         let units = world.units();
         match *self {
             Self::Unit(handle) => Some(handle),
+            #[cfg(not(test))]
+            Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
             #[cfg(not(test))]
             Self::ComplexById(id) => {
                 let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;

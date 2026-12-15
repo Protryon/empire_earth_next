@@ -18,9 +18,30 @@ pub fn count() -> usize {
     status().0
 }
 
+/// Read a consecutive group of preview parts and their bounds together.
+/// A gate needs three parts, ordinary placements need one, and the renderer
+/// only needs the list size and dirty flag before running media callbacks.
+pub(crate) struct Window<const N: usize> {
+    pub count: usize,
+    pub changed: bool,
+    pub parts: [Option<GhostId>; N],
+}
+
+pub(crate) fn window<const N: usize>(index: usize) -> Window<N> {
+    with_world(|world| {
+        let tail = world.app_ghosts.get(index..).unwrap_or_default();
+        Window {
+            count: count_in(world),
+            changed: world.ghost_units_changed,
+            parts: std::array::from_fn(|offset| tail.get(offset).copied()),
+        }
+    })
+}
+
 /// Snapshot the draw flag and bounds under the same borrow.
 pub fn status() -> (usize, bool) {
-    with_world(|w| (count_in(w), w.ghost_units_changed))
+    let header = window::<0>(0);
+    (header.count, header.changed)
 }
 
 /// Updates the draw flag separately from list membership, as in ghost placement.
@@ -35,7 +56,7 @@ pub fn at_in(w: &crate::World, i: usize) -> Option<GhostId> {
 
 /// The ghost `i` (`mGhostUnits[i]`), None past the end.
 pub fn at(i: usize) -> Option<GhostId> {
-    with_world(|w| at_in(w, i))
+    window::<1>(i).parts[0]
 }
 
 /// `mGhostUnits.size()`.
@@ -161,6 +182,11 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         set_changed(true);
+        let gate = window::<3>(0);
+        assert_eq!((gate.count, gate.changed), (2, true));
+        assert_eq!(gate.parts, [Some(a), Some(b), None]);
+        assert_eq!(window::<3>(1).parts, [Some(b), None, None]);
+        assert_eq!(window::<3>(usize::MAX).parts, [None; 3]);
         assert_eq!(status(), (2, true));
         clear();
         assert_eq!(status(), (0, true));

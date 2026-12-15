@@ -20,7 +20,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
-use crate::units::goal_obj::{with_goals_mut, GoalOrder};
+use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::world::goal::GoalKind;
 
@@ -128,10 +128,6 @@ pub(super) enum PathEdit {
 }
 
 impl PathEdit {
-    pub(super) fn apply(self, goal: u64) {
-        with_goals_mut(|goals| self.apply_in(goals, goal));
-    }
-
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
         let Some(record) = goals.get_raw_mut(goal) else {
             // Synthetic handles in unit tests keep their kind state outside the arena.
@@ -193,7 +189,7 @@ impl PathEdit {
 }
 
 pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
-    PathEdit::Location(x).apply(goal);
+    crate::units::rust_goal::GoalUpdate::Path(PathEdit::Location(x)).apply(goal);
 }
 
 fn remove(goal: u64) {

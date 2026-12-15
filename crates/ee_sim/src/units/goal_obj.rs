@@ -118,11 +118,6 @@ pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.start_time)
 }
 
-/// A goal object's `mStartTime` (0 for none/stale).
-pub fn goal_start_time(goal: u64) -> u32 {
-    goal_base(goal).map_or(0, |base| base.start_time)
-}
-
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
 pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
     w.goals().get_raw(goal).map_or(0, |x| x.creation_time)

@@ -480,6 +480,27 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
 }
 
 #[test]
+fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    let mut world = crate::World::new();
+    let mut add = |kind| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 42;
+        unit.rts.mObjectKind.mValue = kind;
+        world.units_mut().insert(unit, false).1
+    };
+    let ghost = add(EE_OBJECT_COMPLEX_UNIT);
+    let simple = add(EE_OBJECT_UNIT);
+    let complex = add(EE_OBJECT_COMPLEX_UNIT);
+    world.world_save_ghosts.made.push(ghost as usize);
+    for (live, need_complex, expected) in
+        [(0, false, ghost), (simple, false, simple), (simple, true, ghost), (complex, true, complex)]
+    {
+        assert!(matches!(saved_goal_target(&world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected));
+    }
+}
+
+#[test]
 fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
     let mut world = crate::World::new();
     let ghost = EeUnitsWorldGhost { id: 42, ..Default::default() };

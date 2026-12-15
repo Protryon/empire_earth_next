@@ -524,19 +524,9 @@ pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32,
     let units = of_type(h, CP_TYPE_AIRPORT);
     let mut i = 0;
     while i < units.len() && !result {
-        let wall = h.unit(units[i]).complex;
-        let wall_info = h.unit(wall);
-        let mut last = wall_info.next_part;
-        loop {
-            let next = h.unit(last).next_part;
-            if next == 0 {
-                break;
-            }
-            last = next;
-        }
-        let end = h.unit(last).tile;
+        let (facing, end) = h.runway_end(units[i]);
         let (mut x, y) = (end[0], end[1]);
-        match wall_info.facing {
+        match facing {
             0 => gate = [x + half, y + gate_size],
             1 => gate = [x + half, y],
             2 => {
@@ -1494,20 +1484,13 @@ fn next_adjacent_site<H: PlaceHost + ?Sized>(
 /// the player's docks within `kNextDockSpacing` of it; the fish's tile out.
 fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &mut Tile) -> bool {
     let town = h.town();
-    if town[0] == CP_NO_TILE || !h.class_exists(CP_TYPE_DOCK) {
+    if town[0] == CP_NO_TILE {
         return false;
     }
-    let Some(nature) = h.nature_units() else {
+    let Some(super::place_host::DockInputs { nature, docks, size }) = h.dock_inputs(CP_TYPE_DOCK) else {
         return false;
     };
-    let mut docks: Vec<Tile> = Vec::new();
-    for i in h.owned_placements() {
-        if i.unit_type == CP_TYPE_DOCK && i.hit_points > 0 {
-            docks.push(i.tile);
-        }
-    }
-    let class_size = h.class_tile_size(CP_TYPE_DOCK);
-    let size = if class_size > 0 { class_size } else { 1 };
+    let size = size.max(1);
     let continent = h.tile_continent(town);
     let mut best: Option<Tile> = None;
     let mut best_d2: i64 = 0;
