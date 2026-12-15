@@ -21,7 +21,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::player_save::EeUnitsPlayerSaved;
-#[cfg(not(test))]
 use std::ops::Bound::{Excluded, Unbounded};
 
 /// `kPlayerHealInterval` (ms)
@@ -49,7 +48,6 @@ pub trait PlayerTickHost {
     fn kill_herd(&mut self, handle: u64);
     fn update_air_traffic(&mut self);
     fn tick_events(&mut self);
-    fn tick_time(&self) -> f32;
     fn apply_improvement(&mut self, key: u32, improvement: u32);
     fn advance_improvement(&mut self, key: u32) -> bool;
     fn tick_ms(&self) -> i32;
@@ -58,9 +56,7 @@ pub trait PlayerTickHost {
     fn next_healed(&self, previous: u64) -> Option<(u64, i32, i32)>;
     fn set_hit_points(&mut self, unit: u64, value: i32);
     fn set_heal_timer(&mut self, value: f32);
-    fn instant_build(&self) -> bool;
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)>;
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32>;
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)>;
     fn queued_finish(&mut self, key: u32, pop: bool);
     fn queued_remove(&mut self, key: u32);
 }
@@ -97,23 +93,40 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// The queued improvements in key order (the record's Rust queue): a running timer counts down by the tick (capped
-/// at 1 with instant build) and when it runs out the list's first improvement is applied (dropped, the timer 0);
-/// then an entry whose queue `AdvanceImprovement` finds empty is erased. The walk goes on to the next key after each
-/// host call, so the C++ (`ApplyImprovement`, the virtual `AdvanceImprovement`: player.rs) may use the queue.
+pub enum QueuedStep {
+    Advance,
+    Finish(Option<u32>),
+}
+
+/// Count down in key order only as far as the first external call. Both
+/// improvement callbacks can edit the queue or toggle instant build.
+fn next_due(
+    queue: &mut super::player::EeUnitsQueued,
+    after: Option<u32>,
+    elapsed: f32,
+    instant: bool,
+) -> Option<(u32, QueuedStep)> {
+    for (&key, (timer, list)) in queue.map.range_mut((after.map_or(Unbounded, Excluded), Unbounded)) {
+        if *timer == 0.0 {
+            return Some((key, QueuedStep::Advance));
+        }
+        *timer -= elapsed;
+        if instant && *timer > 1.0 {
+            *timer = 1.0;
+        }
+        if *timer > 0.0 {
+            continue;
+        }
+        return Some((key, QueuedStep::Finish(list.first().copied())));
+    }
+    None
+}
+
 fn tick_queued<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    let mut cursor: Option<u32> = None;
-    while let Some((key, timer)) = h.queued_next(cursor) {
+    let mut cursor = None;
+    while let Some((key, step)) = h.queued_due(cursor) {
         cursor = Some(key);
-        if timer != 0.0 {
-            let mut timer = timer - h.tick_time();
-            if h.instant_build() && timer > 1.0 {
-                timer = 1.0;
-            }
-            let front = h.queued_set_timer(key, timer);
-            if timer > 0.0 {
-                continue;
-            }
+        if let QueuedStep::Finish(front) = step {
             if let Some(front) = front {
                 h.apply_improvement(key, front);
             }
@@ -329,26 +342,9 @@ impl PlayerTickHost for LivePlayer {
             p.saved.mHealTimer = value
         });
     }
-    fn instant_build(&self) -> bool {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.fields.mInstantBuild
-        })
-        .unwrap_or(false)
-    }
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
-        self.with_queued(|q| {
-            match after {
-                None => q.map.iter().next(),
-                Some(k) => q.map.range((Excluded(k), Unbounded)).next(),
-            }
-            .map(|(k, e)| (*k, e.0))
-        })
-        .flatten()
-    }
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32> {
-        self.with_queued(|q| {
-            q.entry(key).0 = timer;
-            q.entry(key).1.first().copied()
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)> {
+        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(self.player), |p| {
+            next_due(&mut p.fields.mQueued, after, self.tick.elapsed, p.fields.mInstantBuild)
         })
         .flatten()
     }
@@ -402,9 +398,6 @@ impl PlayerTickHost for LivePlayer {
     }
     fn tick_events(&mut self) {
         crate::units::player_events::tick(self.player, self.tick.elapsed);
-    }
-    fn tick_time(&self) -> f32 {
-        self.tick.elapsed
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         if let Some(refs) = crate::units::player::refs_of(self.player) {

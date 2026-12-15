@@ -1,6 +1,5 @@
 use super::*;
 use crate::units::player::EeUnitsQueued;
-use std::ops::Bound::{Excluded, Unbounded};
 
 /// A player: herds (next update, active, state), units (hit points, max, healed), the records' fields and queue
 /// (`fields`), and the calls made.
@@ -14,6 +13,7 @@ struct Mock {
     game_time: u32,
     epoch: i64,
     advance_empty: bool,
+    add_on_apply: Option<u32>,
     queue: Box<EeUnitsQueued>,
     instant: bool,
     heals: bool,
@@ -42,19 +42,8 @@ impl PlayerTickHost for Mock {
     fn set_heal_timer(&mut self, value: f32) {
         self.heal_timer = value;
     }
-    fn instant_build(&self) -> bool {
-        self.instant
-    }
-    fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
-        match after {
-            None => self.queue.map.iter().next(),
-            Some(k) => self.queue.map.range((Excluded(k), Unbounded)).next(),
-        }
-        .map(|(k, e)| (*k, e.0))
-    }
-    fn queued_set_timer(&mut self, key: u32, timer: f32) -> Option<u32> {
-        self.queue.entry(key).0 = timer;
-        self.queue.entry(key).1.first().copied()
+    fn queued_due(&mut self, after: Option<u32>) -> Option<(u32, QueuedStep)> {
+        next_due(&mut self.queue, after, self.tick_time, self.instant)
     }
     fn queued_finish(&mut self, key: u32, pop: bool) {
         if let Some(e) = self.queue.map.get_mut(&key) {
@@ -106,11 +95,12 @@ impl PlayerTickHost for Mock {
         assert_eq!(self.log.pop().as_deref(), Some("air"));
         self.log.push("air events".into());
     }
-    fn tick_time(&self) -> f32 {
-        self.tick_time
-    }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         self.log.push(format!("apply {key} {improvement}"));
+        if let Some(next) = self.add_on_apply.take() {
+            self.queue.map.insert(next, (1.0, vec![5]));
+            self.instant = true;
+        }
     }
     fn advance_improvement(&mut self, key: u32) -> bool {
         let e = self.queue.map.get_mut(&key).expect("the walk's entry");
@@ -178,6 +168,16 @@ fn queued_timers_count_down_apply_and_erase() {
     // 3 still runs (1.0 left); 5 runs out: 9 applied, its list empty, erased; 6 empty: erased; 9 idle: started
     assert_eq!(m.log, vec!["validate", "air events", "apply 5 9", "erase 5", "erase 6"]);
     assert_eq!(m.queued(), vec![(3, 1.0, vec![7, 8]), (9, 30.0, vec![4])]);
+}
+
+#[test]
+fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
+    let mut m = Mock::with_queue(&[(1, 10.0, vec![1]), (2, 1.0, vec![2]), (4, 10.0, vec![4])]);
+    m.tick_time = 1.0;
+    m.add_on_apply = Some(3);
+    tick_queued(&mut m);
+    assert_eq!(m.log, vec!["apply 2 2", "erase 2", "apply 3 5", "erase 3"]);
+    assert_eq!(m.queued(), vec![(1, 9.0, vec![1]), (4, 1.0, vec![4])]);
 }
 
 #[test]
