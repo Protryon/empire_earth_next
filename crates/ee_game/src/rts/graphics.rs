@@ -153,6 +153,7 @@ pub struct EeRtsGraphicsFields {
     /// message 0x40a
     pub mIsSlowPlayback: bool,
     signals: Arc<GraphicsSignals>,
+    session: Option<Arc<ee_sim::world::game_hooks::SharedWorld>>,
     /// (named by the ctor's asserts)
     mThread: *mut ee_base::ts::EeTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -187,7 +188,6 @@ ee_base::cpp_shims! {
     fn objects_push(graphics: usize, object: usize) = rust::objects_push;
     fn objects_pop(graphics: usize) = rust::objects_pop;
     fn objects_clear(graphics: usize) = rust::objects_clear;
-    fn object_pass(object: usize, which: u32) = rust::object_pass;
     fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_restore_all;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
@@ -215,7 +215,6 @@ ee_base::cpp_shims! {
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
     fn thread_new(&mut self, slot: &mut *mut ee_base::ts::EeTsThread, parameter: usize) -> i32;
-    fn thread_free(&mut self, thread: *mut c_void);
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
@@ -239,7 +238,8 @@ mod rust {
     }
     pub fn game_handle_message(graphics: usize, message: u32, first: usize, second: usize) {
         let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
-        game::ee_gamecpp_gfx_handle_message(g, message as u32, a, b)
+        let session = Arc::clone(gf(&mut Ffi, graphics).session.as_ref().expect("graphics session"));
+        game::ee_gamecpp_gfx_handle_message(&session.camera, g, message as u32, a, b)
     }
     pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
         super::render(&mut Ffi, graphics, draw_mouse, show_scene)
@@ -251,10 +251,10 @@ mod rust {
         game::ee_gamecpp_gfx_frame_starting(graphics as *mut c_void)
     }
     pub fn scene_starting(graphics: usize) {
-        objects_pass(&mut Ffi, graphics, 1)
+        objects_pass_direct(graphics, 1)
     }
     pub fn render_scene(graphics: usize) {
-        objects_pass(&mut Ffi, graphics, 2)
+        objects_pass_direct(graphics, 2)
     }
     pub fn game_frame_done(graphics: usize) {
         game::ee_gamecpp_gfx_frame_done(graphics as *mut c_void)
@@ -278,9 +278,6 @@ mod rust {
     }
     pub fn objects_clear(graphics: usize) {
         g(graphics).mRenderObjectCount = 0;
-    }
-    pub fn object_pass(object: usize, which: u32) {
-        crate::rts::render_objects::pass(object as u8, which)
     }
     pub fn rasterizer(graphics: usize) -> usize {
         g(graphics).mRasterizer as usize
@@ -338,6 +335,7 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     set_surface(c, graphics, surface);
     c.set_mouse(graphics, mouse);
     let f = gf(c, graphics);
+    f.session = Some(crate::sim_world::shared());
     f.mScreen = screen;
     f.signals = Arc::clone(&state);
     f.mIsQuitting = false;
@@ -362,10 +360,11 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
 }
 
 /// `RTSGraphics::~RTSGraphics` destroys the events and the thread.
-pub fn destruct<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
+fn destruct<C: GraphicsCpp>(c: &mut C, graphics: usize, stop: impl FnOnce(*mut c_void)) {
     let f = gf(c, graphics);
     f.signals = Arc::default();
-    p.thread_free(f.mThread.cast());
+    stop(f.mThread.cast());
+    gf(c, graphics).session = None;
 }
 
 /// `RTSGraphics::Main`'s start: the creation event set, single precision.
@@ -590,7 +589,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
 
 /// The render objects' pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone), each object's
 /// slot in order; RenderScene first resets the alpha test reference.
-pub fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32) {
+fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32, mut visit: impl FnMut(u8, u32)) {
     if which == 2 {
         let screen = gf(c, graphics).mScreen;
         let r = c.rasterizer(graphics);
@@ -599,7 +598,7 @@ pub fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32) {
     let mut i = 0;
     while i < c.objects_size(graphics) {
         let o = c.object_at(graphics, i);
-        c.object_pass(o, which);
+        visit(o as u8, which);
         i += 1;
     }
 }
@@ -653,9 +652,6 @@ impl GraphicsPlat for Plat {
             0,
             false,
         )
-    }
-    fn thread_free(&mut self, thread: *mut c_void) {
-        ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
     }
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
         Self::thread(thread).set_priority(&ee_base::ts::PlatHost, priority)
@@ -737,7 +733,9 @@ pub fn destruct_direct(graphics: usize) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
     crate::gamecpp::render_to::register_viewport(false);
     crate::gamecpp::render_object::ee_gamecpp_ro_release_scene();
-    destruct(&mut Ffi, &mut Plat, graphics)
+    destruct(&mut Ffi, graphics, |thread| {
+        ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
+    })
 }
 
 /// `RTSGraphics::RestoreSurfaces`: the screen's surfaces restored (the game's restore, gamecpp graphics.rs, calls it
@@ -771,7 +769,8 @@ pub fn render_direct(graphics: usize, draw_mouse: bool, show_scene: bool) {
 /// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
 #[cfg(not(test))]
 pub fn objects_pass_direct(graphics: usize, which: u32) {
-    objects_pass(&mut Ffi, graphics, which)
+    let session = Arc::clone(gf(&mut Ffi, graphics).session.as_ref().expect("graphics session"));
+    objects_pass(&mut Ffi, graphics, which, |kind, pass| crate::rts::render_objects::pass(&session, kind, pass))
 }
 
 /// `RTSGraphics::Shutdown`.
@@ -796,6 +795,7 @@ mod tests {
             mScreen: 2,
             mShowOverdraw: false,
             signals: Arc::default(),
+            session: None,
             mIsQuitting: false,
             mIsSlowPlayback: false,
             mThread: core::ptr::null_mut(),
@@ -975,14 +975,28 @@ mod tests {
     }
 
     #[test]
+    fn graphics_releases_its_session_after_the_worker_stops() {
+        let mut f = record();
+        let session = Arc::default();
+        let weak = Arc::downgrade(&session);
+        f.session = Some(session);
+        let waiter = Arc::clone(&f.signals);
+        let mut c = fake(&mut f);
+        destruct(&mut c, 1, |_| assert!(weak.upgrade().is_some()));
+        assert!(weak.upgrade().is_none());
+        drop(waiter);
+    }
+
+    #[test]
     fn the_object_passes_call_each_object_in_order() {
         let mut f = record();
         let mut c = fake(&mut f);
         c.answer("objects_size", &[2, 2, 2]);
         c.answer("object_at", &[5, 6]);
-        objects_pass(&mut c, 1, 2);
+        let mut passes = Vec::new();
+        objects_pass(&mut c, 1, 2, |kind, pass| passes.push((kind, pass)));
         let calls = c.calls();
         assert!(calls.starts_with("fields(1)\nrasterizer(1)\nraster_alpha_ref_zero(112, 2)"));
-        assert!(calls.contains("object_pass(5, 2)") && calls.contains("object_pass(6, 2)"));
+        assert_eq!(passes, [(5, 2), (6, 2)]);
     }
 }

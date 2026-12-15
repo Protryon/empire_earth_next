@@ -12,7 +12,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::EffectScope;
+use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
@@ -127,6 +129,7 @@ impl Default for EeGfxEffectArgs {
 /// The manager: its containers (the effects by handle, the list, the destruction queue, the last handle) and the
 /// current player's goal markers.
 pub struct EeGfxEffectManager {
+    session: Arc<SharedWorld>,
     store: EffectStore,
     goals: *mut EeGfxGoalMarkers,
 }
@@ -351,8 +354,9 @@ pub(super) fn goal_move_icon(handle: u32, to: &Ge3DPoint) {
 // ---- the C interface
 
 /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
-pub fn ee_gfx_manager_new() -> *mut EeGfxEffectManager {
+pub fn ee_gfx_manager_new(session: Arc<SharedWorld>) -> *mut EeGfxEffectManager {
     Box::into_raw(Box::new(EeGfxEffectManager {
+        session,
         store: EffectStore::new(),
         goals: crate::gfx::goal_markers::ee_gfx_goals_new(),
     }))
@@ -363,11 +367,14 @@ pub fn ee_gfx_manager_new() -> *mut EeGfxEffectManager {
 ///
 /// # Safety
 /// `m` is null or a live manager, not used again.
-pub unsafe fn ee_gfx_manager_free(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
+pub unsafe fn ee_gfx_manager_free(world: &WorldRead, m: *mut EeGfxEffectManager) {
     if m.is_null() {
         return;
     }
-    ee_gfx_manager_clear(token, m);
+    ee_gfx_manager_clear(world, m);
+
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
     // SAFETY: the function's contract
     unsafe {
         crate::gfx::goal_markers::ee_gfx_goals_free(token, (*m).goals, &mworld().goals);
@@ -435,18 +442,27 @@ pub(crate) fn create(
 /// # Safety
 /// `m` is a live manager; `args` is valid.
 pub unsafe fn ee_gfx_manager_create(
-    token: EffectScope<'_>,
+    world: &WorldRead,
     m: *mut EeGfxEffectManager,
     args: *const EeGfxEffectArgs,
     out_handle: *mut u32,
 ) -> i32 {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     // SAFETY: the function's contract
     create(token, m, unsafe { &*args }, out_handle)
 }
 
-fn store_of<'a>(m: *const EeGfxEffectManager) -> &'a EffectStore {
-    // SAFETY: the C++ passes a live manager
-    unsafe { &(*m).store }
+fn inspect<R>(m: *const EeGfxEffectManager, f: impl FnOnce(&EffectStore, &Arc<SharedWorld>) -> R) -> R {
+    // SAFETY: the caller holds a live manager. Copy the result before any
+    // callback can mutate the store or drop the last manager reference.
+    let m = unsafe { &*m };
+    f(&m.store, &m.session)
+}
+
+pub(super) fn session(m: *const EeGfxEffectManager) -> Arc<SharedWorld> {
+    inspect(m, |_, session| Arc::clone(session))
 }
 
 pub(crate) fn find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
@@ -488,28 +504,33 @@ pub fn ee_gfx_manager_destroy(m: *mut EeGfxEffectManager, handle: u32) {
 
 /// The effect list's first effect (newest first; null: none).
 pub fn ee_gfx_manager_first(m: *const EeGfxEffectManager) -> EffectPtr {
-    ep(store_of(m).head())
+    ep(inspect(m, |s, _| s.head()))
 }
 
 /// The effect after `e` in the list (null: none).
 pub fn ee_gfx_manager_next(m: *const EeGfxEffectManager, e: EffectPtr) -> EffectPtr {
-    ep(store_of(m).next(e as effect_store::EffectPtr))
+    ep(inspect(m, |s, _| s.next(e as effect_store::EffectPtr)))
 }
 
 /// The index's size, or the destruction queue's.
 pub fn ee_gfx_manager_count(m: *const EeGfxEffectManager, destroyed: bool) -> u32 {
-    let s = store_of(m);
-    (if destroyed { s.destroyed_len() } else { s.count() }) as u32
+    inspect(m, |s, _| (if destroyed { s.destroyed_len() } else { s.count() }) as u32)
 }
 
 /// `ClearEffects`: every effect, in handle order, released, removed and unindexed.
-pub fn ee_gfx_manager_clear(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
+pub fn ee_gfx_manager_clear(world: &WorldRead, m: *mut EeGfxEffectManager) {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     effect_manager::clear(&mut Store(m), &mut Objects::of(token, m))
 }
 
 /// `RepairPointers`: each effect's, dropping those whose unit is gone or that are above the detail setting; the
 /// first other error.
-pub fn ee_gfx_manager_repair(token: EffectScope<'_>, m: *mut EeGfxEffectManager) -> i32 {
+pub fn ee_gfx_manager_repair(world: &WorldRead, m: *mut EeGfxEffectManager) -> i32 {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     effect_manager::repair(&mut Store(m), &mut Objects::of(token, m))
 }
 
@@ -518,12 +539,15 @@ pub fn ee_gfx_manager_repair(token: EffectScope<'_>, m: *mut EeGfxEffectManager)
 /// # Safety
 /// `m` is a live manager; `file` is valid.
 pub unsafe fn ee_gfx_manager_load(
-    token: EffectScope<'_>,
+    world: &WorldRead,
     m: *mut EeGfxEffectManager,
     file: *const EeGfxEffectFile,
     major: u32,
     minor: u32,
 ) -> i32 {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     // SAFETY: the function's contract
     let mut f = File(unsafe { &*file });
     effect_manager::load(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f, major, minor)
@@ -534,12 +558,15 @@ pub unsafe fn ee_gfx_manager_load(
 /// # Safety
 /// `m` is a live manager; `file` is valid.
 pub unsafe fn ee_gfx_manager_save(
-    token: EffectScope<'_>,
+    world: &WorldRead,
     m: *mut EeGfxEffectManager,
     file: *const EeGfxEffectFile,
     major: u32,
     minor: u32,
 ) -> i32 {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     // SAFETY: the function's contract
     let mut f = File(unsafe { &*file });
     effect_manager::save(&mut Store(m), &mut Objects { token, m, file, major, minor }, &mut f)
@@ -547,7 +574,10 @@ pub unsafe fn ee_gfx_manager_save(
 
 /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish), then the
 /// TEST ONLY captures (EFMU, EFST).
-pub fn ee_gfx_manager_update(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
+pub fn ee_gfx_manager_update(world: &WorldRead, m: *mut EeGfxEffectManager) {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     effect_manager::update(&mut Store(m), &mut Objects::of(token, m));
     capture_manager(m);
     capture_states(token, m);
@@ -564,13 +594,16 @@ pub fn ee_gfx_manager_replace_unit(m: *mut EeGfxEffectManager, old: u64, new: u6
 
 /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
 pub fn ee_gfx_manager_elevation_changed(
-    token: EffectScope<'_>,
+    world: &WorldRead,
     m: *mut EeGfxEffectManager,
     left: i64,
     top: i64,
     right: i64,
     bottom: i64,
 ) {
+    let session = session(m);
+    let token = EffectScope { world, session: &session };
+
     let mut e = ee_gfx_manager_first(m);
     while !e.is_null() {
         let next = ee_gfx_manager_next(m, e);
@@ -634,7 +667,7 @@ fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     let mut f = File(&file);
     let mut count = 0u32;
     let mut cursor = 0u64;
-    while let Some((handle, e)) = store_of(m).at_or_after(cursor) {
+    while let Some((handle, e)) = inspect(m, |s, _| s.at_or_after(cursor)) {
         cursor = u64::from(handle) + 1;
         let r = record(e);
         let (kind, player, local_only, saved) = (r.kind, r.player, r.local_only, r.saved);
