@@ -1098,7 +1098,7 @@ pub mod game {
         fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
             self.owner.inspect(|w| {
                 let class = w.unit_classes().at(usize::try_from(unit_type).ok()?)?;
-                Some((class.fields.mCategory as u32, class.fields.mIsLandBuildingClass))
+                Some((class.fields.mCategory, class.fields.mIsLandBuildingClass))
             })
         }
         fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
