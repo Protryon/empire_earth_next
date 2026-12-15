@@ -416,3 +416,15 @@ fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner
     assert_eq!(UnitEdit::Power(0).apply(&mut world, 0), None);
     assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, 0), Some(0));
 }
+
+#[test]
+fn scenario_capture_requires_the_callers_recording() {
+    let empty = ScenarioContext::default();
+    assert!(!empty.capturing());
+    let bytes = crate::app::capture::tests::recorded_as("scenario-context", |owner| {
+        let active = ScenarioContext { recording: Some(owner), ..empty };
+        assert!(active.capturing());
+        assert!(!empty.capturing());
+    });
+    assert!(bytes.is_empty());
+}
