@@ -134,6 +134,34 @@ fn a_research_keeping_kill_suppresses_the_death_units_and_keeps_production() {
 }
 
 #[test]
+fn insurance_uses_the_live_power_set_and_unrounded_amount() {
+    let mut world = crate::World::new();
+    let mut db = [0u8; 184];
+    db[0x68..0x6c].copy_from_slice(&1i32.to_le_bytes());
+    db[0x8c..0x90].copy_from_slice(&(UNIT_TYPE_FARM as i32).to_le_bytes());
+    crate::app::unit_sets::load_record_in(&mut world, &db);
+    crate::app::unit_sets::link_in(&mut world);
+    let id = crate::ids::ClassId::new(UNIT_TYPE_FARM as u16);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_FARM as u32;
+    world.unit_classes_mut().insert(id, class);
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.unit.mUnitClass = Some(id);
+    record.complex.mIsBuilt = false;
+    let (uid, unit) = world.units_mut().insert(record, true);
+    let index = (Insurance::POWER - crate::tech::civ::POWER_FIRST) as usize;
+    assert_eq!(Insurance.resolve(&world, unit), None);
+    world.civ_tables.powers.resize(index + 1, Default::default());
+    world.civ_tables.powers[index] =
+        crate::tech::civ::EeTechCivPower { mID: Insurance::POWER, mUnitSet: 0, mAmount: 0.375, ..Default::default() };
+    assert_eq!(Insurance.resolve(&world, unit), None);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
+    assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
+    world.civ_tables.powers[index].mUnitSet = -1;
+    assert_eq!(Insurance.resolve(&world, unit), None);
+}
+
+#[test]
 fn the_insurance_pays_a_covered_unit() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
