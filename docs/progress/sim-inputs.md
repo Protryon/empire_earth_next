@@ -1,6 +1,26 @@
 # Simulation input audit
 
-This audit covers production `ee_sim` through round 51. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit covers production `ee_sim` through round 52. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+
+## Intended boundary
+
+Given the same initial state and ordered inputs, two independent `ee_sim` worlds should produce the same gameplay state and ordered events after each tick. A standalone runner should be able to drive either world without installing `ee_game`, a renderer or a process-wide service. This is the target. The current game still depends on registration.
+
+| Concern | Game or standalone runner | Simulation |
+| --- | --- | --- |
+| Setup | Resolve rules, map inputs, scripts, content versions, options and seeds | Build world-owned records and initialize deterministic random streams |
+| Tick | Supply a tick index, elapsed simulation time, and the ordered commands and external responses for that tick | Apply rules and advance the world in a stable order |
+| Presentation | Consume events, manage media and decide when to draw or play sounds | Describe what happened using stable IDs and values |
+| Persistence and checks | Choose files, sinks, retry policy and exit status | Encode and restore state, emit records and report mismatches |
+
+Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
+
+## Changes in round 52
+
+- `ee_game` resolves random-map scripts by name, including nested includes, and reads Age of AI options. A generation caches each first lookup, including missing files, across retries. The parser accepts supplied bytes. Replays must pin the contents of all requested names.
+- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy.
+- Two fatal aborts remain for unprotected Lua errors and corrupted placement chains. These require separate recovery analysis. The exit-call counter only covers `process::exit`.
+- The next boundaries to separate include renderer answers that influence later updates, the remaining global World lookups, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
 
 ## Process state
 
