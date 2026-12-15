@@ -578,17 +578,15 @@ use crate::units::uai_cond;
 /// Resolve the unit link, flags and optional condition body in the same
 /// arena read. Evaluation can re-enter the game and must run after the read.
 fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
-    use crate::units::goal_obj::GoalCall;
+    use crate::units::goal_obj::GoalLink;
     let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
         if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
         let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
-        let record = world.goals().get(id);
-        let info = cond::Goal::from_record(id.to_raw(), record);
-        let check = event.map(|event| {
-            (GoalCall::from_record(id.to_raw(), crate::units::rust_goal::GoalAction::Evaluate, record), event)
-        });
+        let goal = GoalLink::read(world, Some(id));
+        let info = cond::Goal::from_record(goal.handle, goal.record);
+        let check = event.map(|event| (goal.prepare(crate::units::rust_goal::GoalAction::Evaluate), event));
         Some((info, check))
     })??;
     let matched = check.is_some_and(|(call, event)| call.invoke((unit, u64::from(event))) != 0);

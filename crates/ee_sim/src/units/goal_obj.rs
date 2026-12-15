@@ -375,6 +375,30 @@ fn resolve_dispatch(record: Option<&crate::world::Goal>, action: GoalAction) -> 
     Dispatch::Kind(record.kind)
 }
 
+/// Keep the saved goal identity even when its generation has expired. Callers
+/// take only owned condition fields or a prepared operation out of the borrow.
+pub(super) struct GoalLink<'w> {
+    pub handle: u64,
+    pub record: Option<&'w crate::world::Goal>,
+}
+
+impl<'w> GoalLink<'w> {
+    pub(super) fn read(world: &'w World, id: Option<crate::ids::GoalId>) -> Self {
+        Self { handle: id.map_or(0, crate::ids::GoalId::to_raw), record: id.and_then(|id| world.goals().get(id)) }
+    }
+
+    pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
+        GoalCall::from_record(self.handle, action, self.record)
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    pub(super) fn current_goal_call(self, action: GoalAction) -> GoalCall {
+        let goal = self.key.and_then(|id| self.world.units().get(id)).and_then(|unit| unit.complex.mGoalState);
+        GoalLink::read(self.world, goal).prepare(action)
+    }
+}
+
 /// A single operation resolved alongside its owner's goal link. Consume it
 /// immediately after releasing the world, before any intervening host call.
 pub(super) struct GoalCall {
@@ -672,6 +696,28 @@ mod tests {
         assert_eq!((snap.action, snap.id, snap.path_attempts, snap.b1d), (42, 99, 5, true));
         dealloc_in(&mut world, g);
         assert!(goal_base_in(&world, g).is_none());
+    }
+
+    #[test]
+    fn a_prepared_action_keeps_its_generation_and_never_dispatches_to_a_replacement() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let id = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mGoalState = Some(id);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let call = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Work);
+        world.goals_mut().remove(id);
+        let other = world.goals_mut().alloc(GOAL_GATHER, true, 0);
+        assert_ne!(other, id);
+        assert_eq!(call.goal, id.to_raw());
+        let stale = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::Step);
+        assert_eq!(stale.goal, id.to_raw());
+        assert!(matches!(stale.dispatch, Dispatch::Kind(0)));
+        world.units_mut().remove(key);
+        let missing = UnitStep::new(&mut world, handle, false).current_goal_call(GoalAction::FaceYaw);
+        assert_eq!(missing.goal, 0);
+        assert!(matches!(missing.dispatch, Dispatch::Kind(0)));
     }
 
     #[test]
