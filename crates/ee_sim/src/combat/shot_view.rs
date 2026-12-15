@@ -95,7 +95,7 @@ impl Shot {
     }
     pub(super) fn begin_rotting(&self) {
         write_world(|w| {
-            let time = w.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime as i32);
+            let time = w.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
             if let Some(id) = super::world_views::unit_id_in(w, self.unit) {
                 if let Some(u) = w.units_mut().get_mut(id) {
                     u.complex.mRottingAwayTime = time;
@@ -178,7 +178,7 @@ impl Shot {
                     .and_then(|id| w.units().get(id))
                     .and_then(|cx| cx.complex.mGoalState);
                 let target = attack_target(w, goal.map_or(0, crate::ids::GoalId::to_raw));
-                let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
+                let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
                 CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
             })
         });
@@ -244,7 +244,7 @@ impl Shot {
     pub(super) fn release_population(&self) {
         write_world(|w| {
             let Some(u) = crate::units::rec::unit_in(w, self.unit) else { return };
-            let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight as i32);
+            let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight);
             if cost > 0 {
                 let Some(id) = u.rts.mPlayer else { return };
                 if let Some(pl) = w.player_mut(id) {

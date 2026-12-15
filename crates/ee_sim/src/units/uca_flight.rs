@@ -74,10 +74,8 @@ impl UcaRust for crate::units::uc_body::game::Game {
         host_fwd::unit_location(unit)
     }
     fn footprint(&mut self, unit: u64) -> ([i32; 2], i32) {
-        rec::with_unit_and_class(unit, |_, u, c| {
-            ([u.rts.mTileX as i32, u.rts.mTileY as i32], c.map_or(0, |c| c.fields.mTileSize as i32))
-        })
-        .unwrap_or_default()
+        rec::with_unit_and_class(unit, |_, u, c| ([u.rts.mTileX, u.rts.mTileY], c.map_or(0, |c| c.fields.mTileSize)))
+            .unwrap_or_default()
     }
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
         crate::units::uc_body::UcHost::tile_coords(self, unit)
@@ -92,7 +90,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::uc_body::UcHost::tile_at(self, xy)
     }
     fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
-        crate::terrain::ground::closest_tile(at).0 as u64
+        crate::terrain::ground::closest_tile(at).0
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
         WorldUnits.tile_height(tile)
@@ -111,16 +109,10 @@ impl UcaRust for crate::units::uc_body::game::Game {
     }
     fn load_at_home(&mut self, unit: u64) {
         let base = self.home(unit);
-        crate::units::cu_cargo::load_cargo(
-            &mut crate::units::cu_body::game::Game::default(),
-            base,
-            unit as u64,
-            true,
-            false,
-        );
+        crate::units::cu_cargo::load_cargo(&mut crate::units::cu_body::game::Game::default(), base, unit, true, false);
     }
     fn set_home(&mut self, unit: u64, airport: u64) {
-        crate::units::cu_world::set_home_base(&mut crate::units::cu_body::game::Game::default(), unit, airport as u64);
+        crate::units::cu_world::set_home_base(&mut crate::units::cu_body::game::Game::default(), unit, airport);
     }
     fn take_off_carrier(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_take_off_from_carrier(class, unit);

@@ -382,7 +382,7 @@ impl UnitLookup for Game {
     fn unit_id(&mut self, unit: u64) -> u32 {
         #[cfg(not(test))]
         {
-            super::rec::with_unit(unit, |u| u.rts.mUnitID as u32).unwrap_or(0)
+            super::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
         }
         #[cfg(test)]
         {

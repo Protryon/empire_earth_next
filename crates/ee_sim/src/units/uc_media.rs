@@ -187,8 +187,7 @@ impl ClassMedia {
                 crate::tech::store::with(|store, _| {
                     let node = store.tree_get(tree?, technology)?;
                     let button = store.fields(node).mButton;
-                    let calamity =
-                        store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity as u32);
+                    let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
                     Some((button, calamity))
                 })
             },

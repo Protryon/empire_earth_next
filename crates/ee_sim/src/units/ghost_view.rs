@@ -139,7 +139,7 @@ mod live {
             obj_fields::with_ghost_mut(g, edit);
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-            rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type() as i32)).flatten()
+            rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type())).flatten()
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {
             crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)

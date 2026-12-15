@@ -555,7 +555,7 @@ pub mod game {
                 let kind_six = owner.zip(class).is_some_and(|(owner, class)| {
                     let player = rec::player_handle_in(w, owner.rts.mPlayer);
                     player != 0
-                        && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32)
+                        && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
                             .read(w, player)
                             .and_then(|node| w.tech().node_data(node))
                             .is_some_and(|data| data.fields.mKind == 6)

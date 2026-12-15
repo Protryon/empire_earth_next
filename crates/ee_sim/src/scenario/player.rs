@@ -160,21 +160,21 @@ mod tests {
         fn dump(&mut self) {
             self.log.push_str(" |");
             for r in self.resources {
-                write!(self.log, " {}", r as i32).unwrap();
+                write!(self.log, " {}", r).unwrap();
             }
-            write!(self.log, " sb={}", self.share as i32).unwrap();
+            write!(self.log, " sb={}", self.share).unwrap();
             if let Some(d) = self.computer {
-                write!(self.log, " d={}", d as u32).unwrap();
+                write!(self.log, " d={}", d).unwrap();
             }
             self.log.push_str(" v=");
             for v in self.variables {
-                write!(self.log, "{},", v as u32).unwrap();
+                write!(self.log, "{},", v).unwrap();
             }
             self.log.push_str(" t=");
             for t in self.tributes {
-                write!(self.log, "{},", t as u32).unwrap();
+                write!(self.log, "{},", t).unwrap();
             }
-            write!(self.log, " m={}", self.mining as i32).unwrap();
+            write!(self.log, " m={}", self.mining).unwrap();
         }
     }
 

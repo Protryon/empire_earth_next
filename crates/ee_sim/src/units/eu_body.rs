@@ -378,7 +378,7 @@ pub mod game {
     }
 
     fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
-        let coords = |u: &crate::world::Unit| (i32::from(u.rts.mTileX), i32::from(u.rts.mTileY));
+        let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
         let source = crate::units::rec::with_unit(unit, coords).unwrap_or_default();
         let (target, size) =
             crate::units::rec::with_unit_and_class(if other == 0 { unit } else { other }, |_, u, class| {

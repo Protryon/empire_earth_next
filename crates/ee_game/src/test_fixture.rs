@@ -112,17 +112,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(
-                &mut ee_sim::units::cu_body::game::Game::default(),
-                c.h as u64,
-            ))
+            i64::from(ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), c.h))
         }
         Op::Distance => {
             if c.h == 0 {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h as u64, [c.f[0], c.f[1], c.f[2]]);
+            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(c.h, [c.f[0], c.f[1], c.f[2]]);
             0
         }
         Op::PatrolAction => rec::read_unit(rec::UnitKey::Handle(c.h as usize), |world, unit| {
@@ -165,10 +162,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::cu_world::find_nearest_town(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    c.h as u64,
-                ) as i64
+                ee_sim::units::cu_world::find_nearest_town(&mut ee_sim::units::cu_body::game::Game::default(), c.h)
+                    as i64
             }
         }
         Op::FxGoalAttackTarget => {
@@ -186,7 +181,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(c.h as u64, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(c.h, i[0] as u32) as i64
             }
         }
         #[cfg(test)]

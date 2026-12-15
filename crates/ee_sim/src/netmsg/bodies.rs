@@ -1753,7 +1753,7 @@ impl Simulation for View<'_> {
         self.0
             .units()
             .get_by_handle(handle)
-            .and_then(|u| Some(self.0.class(self.0.class(u.unit.mUnitClass?)?.links.mPackedClass?)?.as_handle() as u64))
+            .and_then(|u| Some(self.0.class(self.0.class(u.unit.mUnitClass?)?.links.mPackedClass?)?.as_handle()))
             .unwrap_or_default()
     }
     fn flight_time(&mut self, handle: u64) -> i32 {

@@ -68,10 +68,8 @@ pub(super) fn sync_state_in(
                     let id = crate::units::ffi::resolve_unit_in(w, c.main).map_or(0, |u| u.rts.mUnitID);
                     write!(text, "{}{id}:{}:{}", if k > 0 { "," } else { "" }, c.active as i32, c.units.len()).unwrap();
                 }
-                let started = w
-                    .player_id_of_addr(cp as usize)
-                    .and_then(|pid| w.computer_player(pid))
-                    .is_some_and(|c| c.fields.mIsStarted);
+                let started =
+                    w.player_id_of_addr(cp).and_then(|pid| w.computer_player(pid)).is_some_and(|c| c.fields.mIsStarted);
                 write!(text, " started={}", started as i64).unwrap();
             }
         }

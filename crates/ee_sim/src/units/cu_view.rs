@@ -99,10 +99,8 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
         .unwrap_or(0.0)
     }
     fn goal_state(&mut self, unit: u32) -> u64 {
-        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| {
-            u.complex.mGoalState.map_or(0, GoalId::to_raw) as u64
-        })
-        .unwrap_or_default()
+        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| u.complex.mGoalState.map_or(0, GoalId::to_raw))
+            .unwrap_or_default()
     }
     fn goal_kind(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)

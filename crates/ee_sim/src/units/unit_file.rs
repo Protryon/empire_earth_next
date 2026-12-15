@@ -240,7 +240,7 @@ impl Writer for Context {
             return r;
         }
         let (x, y) = goal.unwrap_or_default();
-        ee_base::math::u2d::point_io_long(&mut CppFile(self.file.as_ptr()), &mut [x as i32, y as i32], true)
+        ee_base::math::u2d::point_io_long(&mut CppFile(self.file.as_ptr()), &mut [x, y], true)
     }
     fn save_projectile_start(&mut self) -> i32 {
         let pt = with_unit(self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();

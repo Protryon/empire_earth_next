@@ -2030,7 +2030,7 @@ mod tests {
         assert_eq!(Query::Technology(0).get(&world, unit), -77);
         assert_eq!(Query::FrontFlag.get(&world, unit), 1);
         assert_eq!(Query::BackTech.get(&world, unit), 22);
-        Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
+        Change::Field(Field::QueueTechnology(1, 33)).apply(&mut world, unit);
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
     }
