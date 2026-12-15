@@ -78,7 +78,7 @@ pub fn helper_new(h: P) {
 
 /// `mTeams = inWorld.mTeams` (the save's helper).
 pub fn helper_from_world(h: P) -> ee_sim::units::player_areas::AreaIds {
-    let snapshot = teams::snapshot();
+    let snapshot = teams::snapshot_with_wonders(0);
     helper(h, |t| t.clone_from(&snapshot.teams));
     snapshot.area_ids
 }
@@ -149,7 +149,7 @@ pub fn helper_save(h: P, file: Pf) -> i64 {
 
 /// `gWorld.mTeams.size() > 0`.
 pub fn ee_screenscpp_mf_has_teams() -> bool {
-    !teams::snapshot().teams.is_empty()
+    !teams::snapshot_with_wonders(0).teams.is_empty()
 }
 
 #[cfg(test)]
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
         assert_eq!(state_to_world(), 2);
-        assert_eq!(*teams::snapshot().teams, vec![vec![1, 2], vec![3], vec![4, 5]]);
+        assert_eq!(*teams::snapshot_with_wonders(0).teams, vec![vec![1, 2], vec![3], vec![4, 5]]);
         state_clear();
         assert_eq!(state_to_world(), 0);
         // a reused address starts empty; old helpers are dropped past the kept count
