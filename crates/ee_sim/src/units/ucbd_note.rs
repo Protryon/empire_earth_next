@@ -177,7 +177,6 @@ mod game {
     use std::sync::Arc;
 
     pub(super) struct Sink {
-        clock: Arc<crate::units::physics_save::SessionClock>,
         recording: Arc<crate::app::capture::Recording>,
     }
 
@@ -186,17 +185,16 @@ mod game {
         /// the clock sampled on return. Disabled sessions never allocate a stream.
         pub(crate) fn for_session(
             kind: u32,
-            diagnostics: &mut crate::units::notes::Diagnostics,
+            diagnostics: &crate::units::notes::Diagnostics,
             recording: &Arc<crate::app::capture::Recording>,
-            clock: &Arc<crate::units::physics_save::SessionClock>,
         ) -> Note {
             if !recording.active() {
                 return Note::begin(None, kind);
             }
-            let stream = diagnostics.class_bodies.get_or_insert_with(Default::default);
+            let stream = diagnostics.class_bodies.get_or_init(Default::default);
             let mut note = Note::begin(Some(stream), kind);
             if note.is_on() {
-                note.owner = Some(Sink { clock: clock.clone(), recording: recording.clone() });
+                note.owner = Some(Sink { recording: recording.clone() });
             }
             note
         }
@@ -210,7 +208,7 @@ mod game {
 
     impl UcbdWorld for Sink {
         fn ticks(&mut self) -> u32 {
-            self.clock.snapshot().map_or(0, |p| p.mNumTicksDone)
+            self.recording.clock.snapshot().map_or(0, |p| p.mNumTicksDone)
         }
         fn record(&mut self, tick: u32, calls: u32, digest: u64) {
             let mut r = crate::app::capture_record::Record::for_recording(UCBD, self.recording.clone());

@@ -55,11 +55,12 @@ impl NoteWorld for W {
 }
 
 fn note(kind: u32) -> Note {
-    #[cfg(not(feature = "test-world"))]
-    if !crate::world::game_hooks::is_installed() {
-        return Note::begin(None, kind);
-    }
-    crate::units::notes::with(|d, session| Note::for_session(kind, d, &session.recording, &session.clock))
+    // Geometry can run without a session. Keep just the active stream and
+    // recording handles across callbacks, so a reset can replace diagnostics.
+    RecordRead::scope(|read| {
+        read.inspect(|world| Some(Note::for_session(kind, &world.unit_diagnostics, &world.shared.recording)))
+    })
+    .unwrap_or_else(|| Note::begin(None, kind))
 }
 
 fn done(n: Note) {
