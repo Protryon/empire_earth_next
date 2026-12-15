@@ -161,14 +161,15 @@ pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
 }
 
 fn try_context(player: u64) -> Option<EeCpPlaceCtx> {
-    let mut ctx = crate::units::player::with_player(player, context_in)??;
+    let mut ctx = super::Owner::Player(player).read(context_in)??;
     ctx.capture = u8::from(capture_record::active());
     Some(ctx)
 }
 
-fn context_in(player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
+fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
     let cp = player.computer()?;
     Some(EeCpPlaceCtx {
+        areas: world.shared.areas.clone(),
         session: Some(player.ai_session().clone()),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -1193,7 +1194,7 @@ impl ScheduledPlayer {
         let p = world.player_by_handle(player).expect("registered player");
         let fields = &p.computer().expect("computer player").fields;
         fields.mActive.then(|| Self {
-            ctx: context_in(p).expect("computer player"),
+            ctx: context_in(world, p).expect("computer player"),
             starting: !fields.mIsStarted,
             observer: p.rts.mObserverMode,
         })
