@@ -143,12 +143,13 @@ impl ScenarioStore {
 }
 
 fn evaluate(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     host: &mut impl Host,
     t: ScenarioElementId,
     time: f32,
     cinematic: impl FnOnce() -> bool,
 ) -> Vec<trigger::EeScenarioTimedEffect> {
-    let (mut state, conditions, effects) = super::world_views::read_world(|world| {
+    let (mut state, conditions, effects) = owner.inspect(|world| {
         let s = world.scenario();
         let tr = s.trigger(t);
         let n = &tr.mFields;
@@ -182,12 +183,12 @@ fn evaluate(
     });
     let mut timed = Vec::new();
     trigger::evaluate(host, &mut state, cinematic(), &conditions, &effects, time, &mut timed);
-    store::with_trigger_mut(t, |tr| {
+    owner.update(|world| {
+        let tr = world.scenario_mut().trigger_mut(t);
         tr.mFields.mIsOn = state.is_on;
         tr.mFields.mHasFired = state.has_fired;
         tr.mFields.mConditionStartTime = state.condition_start_time as _;
-    })
-    .expect("live trigger");
+    });
     timed
 }
 
@@ -196,13 +197,13 @@ pub(super) fn evaluate_trigger(
     host: &mut impl Host,
     t: ScenarioElementId,
     time: f32,
-    world: crate::world::WorldView<'_>,
+    scene: super::world_views::ScenarioContext<'_>,
 ) {
-    let timed = evaluate(host, t, time, || world.in_cinematic());
+    let timed = evaluate(scene.owner(), host, t, time, || scene.cinematic());
     if timed.is_empty() {
         return;
     }
-    super::entry::edit_current_scenario(|store, mid| {
+    super::entry::edit_current_scenario(scene, |store, mid| {
         let cinematic = store.element(t).and_then(|e| e.as_trigger()).is_some_and(|tr| tr.mFields.mIsInCinematic);
         if let Some(mgr) = store.manager_mut(mid) {
             for effect in timed {

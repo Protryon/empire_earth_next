@@ -327,23 +327,25 @@ fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObj
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
-pub(crate) fn show_dialog(view: WorldView<'_>) {
+pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'_>) {
     #[cfg(test)]
-    let _ = view;
+    let _ = (view, owner);
     #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(view, |host| {
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(owner, view, |host| {
         ee_sim::scenario::round::show_dialog(host)
     });
     #[cfg(test)]
     panic!("no world in the tests");
 }
-fn scenario_replace_unit(view: WorldView<'_>, old: i32, new: i32) {
+fn scenario_replace_unit(frame: PhysicsFrame<'_>, old: i32, new: i32) {
     #[cfg(test)]
-    let _ = view;
+    let _ = frame;
     #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(view, |host| {
-        ee_sim::scenario::cinematic::replace_unit(host, old, new)
-    });
+    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
+        frame.owner,
+        frame.world,
+        |host| ee_sim::scenario::cinematic::replace_unit(host, old, new),
+    );
     #[cfg(test)]
     panic!("no world in the tests ({old}, {new})");
 }
@@ -1051,7 +1053,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
             if let Some(view) = scope.view().filter(|view| {
                 !view.fields().get().mScenarioManager.is_null() && !gc::globals::get!(gScenarioSimDialogs)
             }) {
-                show_dialog(view);
+                show_dialog(scope.owner.expect("live scenario owner"), view);
             }
         }),
         0x509 => init(p),
@@ -1149,7 +1151,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) != 0
         || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
         || get!(r, mGameOver)
-        || crate::gamecpp::camera_io::unit(frame.owner, &session.camera, 0) == 0
+        || crate::gamecpp::camera_io::unit(&session.camera, 0) == 0
     {
         crate::gamecpp::camera_host::update(&session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
@@ -1522,19 +1524,21 @@ fn queue_message(p: P, message: P) {
 /// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
 /// switch to it.
 fn swap_unit(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::CameraTargets, old: P, new: P) {
-    crate::gamecpp::camera_io::swap_unit(frame.owner, camera, old, new);
+    crate::gamecpp::camera_io::swap_unit(frame.owner, old, new);
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
         &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
         new as u64,
     );
-    let (old_id, new_id) =
-        crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(old), |world, before| {
+    let (old_id, new_id) = frame
+        .owner
+        .inspect(std::panic::Location::caller(), |world| {
+            let before = world.units().get_by_handle(old as u64)?;
             let after = world.units().get_by_handle(new as u64)?;
             Some((before.rts.mUnitID as i32, after.rts.mUnitID as i32))
         })
         .expect("live swap units");
-    scenario_replace_unit(frame.world, old_id, new_id);
+    scenario_replace_unit(frame, old_id, new_id);
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(effect_manager(), old as u64, new as u64);
 }
 

@@ -102,7 +102,7 @@ pub fn clear_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
 pub fn build_regions_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
-    let (inputs, ids) = crate::scenario::entry::region_inputs();
+    let (inputs, ids) = owner.inspect(crate::scenario::entry::region_inputs);
     crate::astar::cm_passes::build_regions(owner, map, &inputs, &ids);
 }
 

@@ -254,7 +254,7 @@ mod live {
         }
         fn queue_technology_effect(&mut self) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(|s, manager| s.add_pending_copy(manager, source));
+            entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
         }
         fn player_is_human(&mut self, player: i32) -> bool {
             kind_of(self.scene.player(player as usize).unwrap_or_default()) == EeUnitsPlayerKindTag::Human
@@ -281,7 +281,7 @@ mod live {
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(|s, manager| queue_for_player(s, manager, source, player_choice));
+            entry::edit_current_scenario(self.scene, |s, manager| queue_for_player(s, manager, source, player_choice));
         }
     }
 }

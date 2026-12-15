@@ -81,17 +81,11 @@ pub fn captured<R: Copy>(
     r
 }
 
-/// `ReplaceUnit`'s loop: each element equal to `old` (as the unsigned id) becomes `new`, by the list's statements.
-pub fn replace_ids(
-    count: usize,
-    at: &mut dyn FnMut(usize) -> u64,
-    set: &mut dyn FnMut(usize, u64),
-    old: u64,
-    new: u64,
-) {
-    for i in 0..count {
-        if at(i) == old {
-            set(i, new);
+/// Scenario object lists contain unsigned saved ids, including high player slots.
+fn replace_ids(ids: &mut [u32], old: i32, new: i32) {
+    for id in ids {
+        if *id == old as u32 {
+            *id = new as u32;
         }
     }
 }
@@ -159,10 +153,12 @@ pub mod game {
     /// Retain only the caller's published view over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
     pub fn with_current_round<G: ScenarioGame>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         view: crate::world::WorldView<'_>,
         operation: impl FnOnce(&mut EeScenarioRoundHost<'_, G>),
     ) {
-        operation(&mut v::ScenarioContext::from(view).round());
+        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
+        operation(&mut scene.round());
     }
     /// Read the manager alongside its store without re-entering global World access.
     pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
@@ -171,8 +167,11 @@ pub mod game {
     }
     /// Resolve the active manager in the same borrow as its queued changes.
     /// Finish all game callbacks before entering this scope.
-    pub(crate) fn edit_current_scenario(edit: impl FnOnce(&mut store::ScenarioStore, crate::ids::ScenarioManagerId)) {
-        v::write_world(|world| {
+    pub(crate) fn edit_current_scenario(
+        scene: v::ScenarioContext<'_>,
+        edit: impl FnOnce(&mut store::ScenarioStore, crate::ids::ScenarioManagerId),
+    ) {
+        scene.owner().update(|world| {
             if let Some(manager) = current_manager_in(world) {
                 edit(world.scenario_mut(), manager);
             }
@@ -243,18 +242,19 @@ pub mod game {
     };
     impl<G> EeScenarioRoundHost<'_, G> {
         fn element(&self, kind: lists::ScenarioElementKind, index: usize) -> Option<crate::ids::ScenarioElementId> {
-            store::with_manager(self.manager, |m| m.lists.list(kind).get(index).copied()).flatten()
-        }
-        fn at(&self, kind: lists::ScenarioElementKind, index: usize) -> *mut c_void {
-            self.element(kind, index).map_or(std::ptr::null_mut(), elem_ptr)
+            self.scene
+                .owner()
+                .inspect(|world| world.scenario().manager(self.manager)?.lists.list(kind).get(index).copied())
         }
         fn len(&self, kind: lists::ScenarioElementKind) -> usize {
-            store::with_manager(self.manager, |m| m.lists.list(kind).len()).unwrap_or_default()
+            self.scene
+                .owner()
+                .inspect(|world| world.scenario().manager(self.manager).map_or(0, |m| m.lists.list(kind).len()))
         }
         /// Resolve the current message and its target together. The camera
         /// can replace the queue, so the caller must ask again after clearing it.
         fn dialog_target(&self, index: usize) -> Option<(u64, i32)> {
-            v::read_world(|world| {
+            self.scene.owner().inspect(|world| {
                 let fields = world.scenario().manager(self.manager)?.messages.items[index].mFields;
                 let unit = crate::units::uu_cases::world_unit_in(world, fields.mUnitID as u32);
                 Some((unit, fields.mScrollSpeed))
@@ -262,8 +262,9 @@ pub mod game {
         }
         /// Give the UI a detached copy. Dialog callbacks can replace the queue.
         fn with_message(&self, index: usize, post: impl FnOnce(&elements::EESMDialogMessage)) {
-            let mut copy =
-                store::with_manager(self.manager, |m| m.messages.items[index].clone_of()).expect("live manager");
+            let mut copy = self.scene.owner().inspect(|world| {
+                world.scenario().manager(self.manager).expect("live manager").messages.items[index].clone_of()
+            });
             post(&copy);
             copy.destroy();
         }
@@ -303,33 +304,33 @@ pub mod game {
             Cinematic::trigger_count(self)
         }
         fn evaluate_trigger(&mut self, index: usize) {
-            let (trigger, time) = store::with_manager(self.manager, |m| {
+            let (trigger, time) = self.scene.owner().inspect(|world| {
+                let m = world.scenario().manager(self.manager).expect("live manager");
                 (m.lists.list(lists::ScenarioElementKind::Triggers)[index], m.fields.mTime)
-            })
-            .expect("live manager");
+            });
             ee_scenario_en_trigger_evaluate::<G>(elem_ptr(trigger), time, self.difficulty(), self.scene);
         }
         type Effect = crate::ids::ScenarioElementId;
         fn next_due(&mut self, cursor: &mut i32) -> Option<(Self::Effect, bool)> {
             let cinematic = self.world().in_cinematic();
-            store::with_manager_mut(self.manager, |manager| {
+            self.scene.owner().update(|world| {
+                let manager = world.scenario_mut().manager_mut(self.manager).expect("live manager");
                 let effects = manager.lists.list(lists::ScenarioElementKind::Effects);
                 crate::scenario::round::next_due(&mut manager.timed, cursor, manager.fields.mTime, cinematic, |index| {
                     effects.get(index as usize).copied()
                 })
             })
-            .expect("live manager")
         }
         fn execute(&mut self, effect: Self::Effect, cinematic: bool) {
             ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(effect), cinematic);
         }
         fn finish_round(&mut self) {
-            store::with_manager_mut(self.manager, |mgr| {
+            self.scene.owner().update(|world| {
+                let mgr = world.scenario_mut().manager_mut(self.manager).expect("live manager");
                 mgr.timed.erase_run();
                 mgr.fields.mTriggerTimer = 0.0;
                 elements::clear_wide(&mut mgr.data.mLastChatText);
-            })
-            .expect("live manager");
+            });
         }
         fn capture(&mut self, human: bool) {
             if self.scene.capturing() {
@@ -368,13 +369,19 @@ pub mod game {
             G::hide_messages()
         }
         fn message_count(&mut self) -> usize {
-            store::with_manager(self.manager, |m| m.messages.len()).unwrap_or_default()
+            self.scene.owner().inspect(|world| world.scenario().manager(self.manager).map_or(0, |m| m.messages.len()))
         }
         fn message_cinematic(&mut self, index: usize) -> bool {
-            store::with_manager(self.manager, |m| m.messages.items[index].mFields.mIsCinematic).expect("live manager")
+            self.scene.owner().inspect(|world| {
+                world.scenario().manager(self.manager).expect("live manager").messages.items[index].mFields.mIsCinematic
+            })
         }
         fn message_erase(&mut self, index: usize) {
-            store::with_manager_mut(self.manager, |m| m.messages.erase(index));
+            self.scene.owner().update(|world| {
+                if let Some(m) = world.scenario_mut().manager_mut(self.manager) {
+                    m.messages.erase(index);
+                }
+            });
         }
         fn num_players(&mut self) -> u32 {
             self.world().num_players() as u32
@@ -452,11 +459,22 @@ pub mod game {
             self.len(lists::ScenarioElementKind::Objects)
         }
         fn replace_object_unit(&mut self, index: usize, old: i32, new: i32) {
-            ee_scenario_en_object_replace_unit(self.at(lists::ScenarioElementKind::Objects, index), old, new);
+            self.scene.owner().update(|world| {
+                let store = world.scenario_mut();
+                let id =
+                    store.manager(self.manager).expect("live manager").lists.list(lists::ScenarioElementKind::Objects)
+                        [index];
+                let object = store.element_mut(id).and_then(|e| e.as_object_mut()).expect("live object");
+                replace_ids(object.mUnits.as_mut_slice(), old, new);
+            });
         }
         fn message_voiced(&mut self, index: usize) -> bool {
-            store::with_manager_mut(self.manager, |m| !m.messages.as_mut_slice()[index].mSound.bytes_vec().is_empty())
-                .unwrap_or(false)
+            self.scene.owner().update(|world| {
+                world
+                    .scenario_mut()
+                    .manager_mut(self.manager)
+                    .is_some_and(|m| !m.messages.as_mut_slice()[index].mSound.bytes_vec().is_empty())
+            })
         }
         fn post_dialog(&mut self, index: usize) {
             self.with_message(index, G::post_dialog)
@@ -761,22 +779,6 @@ pub mod game {
         result == placement::EE_SCENARIO_PLACEMENT_FOUND
     }
 
-    /// `EESMObject::ReplaceUnit`.
-    pub fn ee_scenario_en_object_replace_unit(o: *mut c_void, old: i32, new: i32) {
-        with_object(o, |obj| {
-            let units = obj.mUnits.as_mut_slice();
-            let count = units.len();
-            let units = std::cell::RefCell::new(units);
-            replace_ids(
-                count,
-                &mut |i| units.borrow()[i] as u64,
-                &mut |i, v| units.borrow_mut()[i] = v as u32,
-                old as u32 as u64,
-                new as u32 as u64,
-            );
-        });
-    }
-
     /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
     pub fn ee_scenario_en_object_copy(o: *mut c_void, from: *mut c_void) {
         crate::scenario::store::with_two_elements(elem_id(o), elem_id(from), |dst, src| {
@@ -851,11 +853,10 @@ pub mod game {
         difficulty: i32,
         scene: v::ScenarioContext<'_>,
     ) {
-        let world = scene.view.expect("active trigger");
         let run = || {
             let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
             let mut h = host::<G>(&mut ctx, scene);
-            trigger_members::evaluate_trigger(&mut h, elem_id(t), time, world);
+            trigger_members::evaluate_trigger(&mut h, elem_id(t), time, scene);
         };
         if !scene.capturing() {
             run();
@@ -1229,22 +1230,20 @@ pub mod game {
 
     /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
     /// for each area, [`area_fields::region_input`]), with their ids; empty without a manager.
-    pub fn region_inputs() -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
-        v::read_world(|world| {
-            let store = world.scenario();
-            let Some(manager) = current_manager_in(world).and_then(|id| store.manager(id)) else {
-                return Default::default();
-            };
-            manager
-                .lists
-                .list(lists::ScenarioElementKind::Areas)
-                .iter()
-                .map(|&area| {
-                    let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
-                    area_fields::region_input(fields)
-                })
-                .unzip()
-        })
+    pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
+        let store = world.scenario();
+        let Some(manager) = current_manager_in(world).and_then(|id| store.manager(id)) else {
+            return Default::default();
+        };
+        manager
+            .lists
+            .list(lists::ScenarioElementKind::Areas)
+            .iter()
+            .map(|&area| {
+                let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
+                area_fields::region_input(fields)
+            })
+            .unzip()
     }
 }
 
@@ -1319,11 +1318,11 @@ mod tests {
 
     #[test]
     fn replace_ids_changes_every_match() {
-        let mut v = vec![3u64, 5, 3, 7];
-        let n = v.len();
-        let copy = v.clone();
-        replace_ids(n, &mut |i| copy[i], &mut |i, x| v[i] = x, 3, 9);
-        assert_eq!(v, vec![9, 5, 9, 7]);
+        let mut v = [3, 5, 3, 7, 0xff000012u32];
+        replace_ids(&mut v, 3, 9);
+        assert_eq!(v, [9, 5, 9, 7, 0xff000012]);
+        replace_ids(&mut v, 0xff000012u32 as i32, -1);
+        assert_eq!(v, [9, 5, 9, 7, u32::MAX]);
     }
 
     #[test]
