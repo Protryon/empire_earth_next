@@ -617,7 +617,24 @@ impl super::player::PlayerQuery for UnitList {
     }
 }
 
+impl From<u64> for Roster {
+    fn from(player: u64) -> Self {
+        Self::Player(player)
+    }
+}
+
 impl Roster {
+    /// Resolve the published header first. A staged player can occupy the
+    /// header slot while the installed arena still refers to another player.
+    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Player(handle) => handle,
+            Self::Slot(index) => crate::world::WorldView::from_world(world)
+                .and_then(|header| header.player(index))
+                .map_or(0, |p| p.handle()),
+        }
+    }
+
     pub fn handles(self, complex: bool) -> Vec<u64> {
         use super::player::PlayerQuery;
         UnitList { source: self, complex }.query(0)

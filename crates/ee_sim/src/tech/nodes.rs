@@ -1467,7 +1467,7 @@ fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> 
 
 /// This lookup uses only players in the active table. A staged player
 /// is not an eligible recipient of scenario technology effects.
-fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
+pub(crate) fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
     let slot = world.player_id_of_addr(player as usize)?;
     world.player(slot)?.objects.mTechnologies
 }

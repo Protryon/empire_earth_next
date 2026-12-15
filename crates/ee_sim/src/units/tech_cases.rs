@@ -159,12 +159,24 @@ fn class_slot(world: &crate::World, index: i32) -> Option<u64> {
 
 struct TechnologyClass(i32);
 
+struct Product {
+    #[cfg(not(test))]
+    player: u64,
+    node: Option<TechNodeId>,
+    class: Option<u64>,
+}
+
 impl PlayerQuery for TechnologyClass {
-    type Output = (Option<TechNodeId>, Option<u64>);
+    type Output = Product;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
         let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
-        (node, class_slot(world, index))
+        Product {
+            #[cfg(not(test))]
+            player,
+            node,
+            class: class_slot(world, index),
+        }
     }
 }
 
@@ -317,11 +329,11 @@ pub(super) fn complete_research(unit: u64) -> Option<u64> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn gate_class(player: u64, technology: i32) -> u64 {
-    TechnologyClass(technology)
-        .query(player)
-        .1
-        .unwrap_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology))
+pub(crate) fn gate_plan(index: i32, technology: i32) -> super::ucb_gate::GatePlan {
+    let Product { player, class, .. } =
+        TechnologyClass(technology).query(super::player_units::Roster::Slot(index as usize));
+    let class = class.unwrap_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology));
+    super::ucb_gate::GatePlan { player, class }
 }
 #[cfg(not(test))]
 pub(super) struct GateResearch {
@@ -351,18 +363,19 @@ pub(crate) fn space_gates(node: TechNodeId, class: u64) -> bool {
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).
-const UCA_FIGHTERS: [i64; 3] =
-    [T::kTechInf15Watchman as i64, T::kTechInf14Guardian as i64, T::kTechInf13Sentinel as i64];
+const UCA_FIGHTERS: [i32; 3] =
+    [T::kTechInf15Watchman as i32, T::kTechInf14Guardian as i32, T::kTechInf13Sentinel as i32];
 
 /// Select a carrier fighter only if the player's technology is both available and allowed.
 pub(crate) fn carrier_fighter(player: i32, priority: usize) -> Option<usize> {
-    let node = node_of(to::world_player(i64::from(player)), *UCA_FIGHTERS.get(priority)?);
+    let node = crate::tech::nodes::PlayerTechnology(*UCA_FIGHTERS.get(priority)?)
+        .query(super::player_units::Roster::Slot(player as usize));
     (available(node) && fields(node).mIsAllowed).then(|| node_class(node) as usize)
 }
 
 /// A missing technology drops the order. A missing class only disallows the node.
 pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool {
-    let Some((Some(node), class)) = super::player_units::UnitQuery::Unit(unit).read(|w, handle| {
+    let Some(Product { node: Some(node), class, .. }) = super::player_units::UnitQuery::Unit(unit).read(|w, handle| {
         let player = rec::unit_in(w, handle).and_then(|u| u.rts.mPlayer);
         TechnologyClass(tech).read(w, rec::player_handle_in(w, player))
     }) else {
@@ -381,7 +394,7 @@ pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
 }
 
 pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {
-    TechnologyClass(tech as i32).query(player).1.unwrap_or(0)
+    TechnologyClass(tech as i32).query(player).class.unwrap_or(0)
 }
 
 #[cfg(not(test))]
