@@ -62,8 +62,7 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
         let Some(id) = super::unit_id_in(world, self.unit) else { return };
         let Some(unit) = world.units_mut().get_mut(id) else { return };
         if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-            unit.complex.mIsDetachedFromAI = true;
-            unit.complex.mAIState = 290008;
+            detach_unit(&mut unit.complex);
         }
     }
 }
@@ -76,6 +75,12 @@ pub(super) fn finish_idle(world: &mut crate::World, id: crate::ids::UnitId, held
         unit.complex.mIsDetachedFromAI = false;
     }
     crate::world::UnitView::from_world_id(world, id)?.active_group_id()
+}
+
+/// `DetachUnitFromAI` on an already resolved complex unit.
+pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+    unit.mIsDetachedFromAI = true;
+    unit.mAIState = 290008;
 }
 
 /// CPEV's method ids (TEST ONLY; ee/EECPPlaceCapture.h had them as `kCpev*`).
