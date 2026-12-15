@@ -162,10 +162,6 @@ pub fn environment() -> Option<Arc<super::environment::Environment>> {
     Some(Arc::clone(&shared().environment))
 }
 
-pub fn area_records() -> Arc<AreaRecords> {
-    Arc::clone(&shared().areas)
-}
-
 /// Legacy producers that do not yet receive a recording explicitly use the
 /// same host read boundary as other simulation queries. Skip the lock entirely
 /// when capture is disabled. Never hold the world lock across a stream write.

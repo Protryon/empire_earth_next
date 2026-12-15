@@ -266,7 +266,7 @@ pub struct EeGfxEffectAnswers2D {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, location: Ge3DPoint, frame: u32, changed: bool, part0: bool),
     pub effect_visibility: fn() -> EffectVisibility,
     pub tile_blocked: fn(context: *mut c_void, x: i32, y: i32) -> bool,
-    pub area_effect: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool,
+
     pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
     pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
     pub icons_selected: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> bool,
@@ -1657,7 +1657,6 @@ fn host2d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_co
         part_frames: a_part_frames,
         part_texture: a_part_texture,
         parts_snapshot: a_parts_snapshot,
-        area_effect: c.area_effect,
         area_effects: c.area_effects,
         set_area_effects: c.set_area_effects,
         icons_selected: c.icons_selected,
