@@ -548,8 +548,8 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn transport_class(&mut self, unit: u64) -> u64 {
         self.record(Trace::TransportClass, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool {
-        self.record(Trace::TransportHasRoom, unit, cargo, 0, 0, &mut [0.0; 4]) != 0
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
+        self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
     }
     fn disband_effect(&mut self, unit: u64) {
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);

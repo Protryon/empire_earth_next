@@ -211,17 +211,7 @@ pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
-    crate::units::rec::with_unit_class(unit, |_, cls| transport_handle(cls)).unwrap_or(0)
-}
-
-fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
-    let category = cls.fields.mCategory;
-    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-        cls.as_handle()
-    } else {
-        0
-    }
+    crate::units::rec::with_unit_class(unit, |_, cls| crate::units::cu_cargo::transport_handle(cls)).unwrap_or(0)
 }
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
@@ -528,18 +518,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_class(&mut self, unit: u64) -> u64 {
         transport_class(unit)
     }
-    fn transport_has_room(&mut self, unit: u64, cargo: u64) -> bool {
-        let (transport, complex_a) = crate::world::game_hooks::with_world(|w| {
-            let units = w.units();
-            let transport = units
-                .get_by_handle(unit)
-                .and_then(|u| u.unit.mUnitClass)
-                .and_then(|id| w.class(id))
-                .map_or(0, transport_handle);
-            let complex = units.get_by_handle(cargo).and_then(|u| u.unit.mComplexUnit);
-            (transport, units.handle_of_opt(complex))
-        });
-        crate::units::ucn_noted::ee_units_ucn_has_room(transport, unit, complex_a)
+    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
+        crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
     }
     fn disband_effect(&mut self, unit: u64) {
         // kGraphicEffectDisbandUnitEmitter, kept by its unit
