@@ -419,7 +419,7 @@ impl UnitTab {
         // The model owns the first seventeen logical slots, through the rotation arrow.
         // The two gestures retain their logical slots for the replay adapter.
         let view = h.unit_view();
-        let command = crate::screens::command_units::gesture::Gesture::new(*index + 18, view);
+        let command = crate::screens::command_units::gesture::Gesture::new(*index + 18, view, &u.session.camera);
         {
             let mut model = u.model.lock();
             model.unit_start = Some(*index);
