@@ -515,6 +515,11 @@ impl EeUnitsPatrolGroup {
     pub fn is_town_patrol(&self) -> bool {
         self.fields.is_town_patrol
     }
+    #[cfg(test)]
+    pub(super) fn for_test(points: Vec<u64>) -> Self {
+        Self { points, ..Default::default() }
+    }
+
     /// `mPatrolPoints` (unit handles)
     pub fn points(&self) -> &[u64] {
         &self.points

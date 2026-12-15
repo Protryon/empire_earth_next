@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
+use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::{
     goal_spec::resolve,
     uc_body::{apply_unit_edit, EditTarget, UnitEdit},
@@ -90,8 +90,12 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
         crate::units::uck_dispatch::game::create_unit(class.handle(), 0, tile, player, false) as u64
     }
     fn is_transport(&mut self, id: u32) -> bool {
-        let unit = resolve(id);
-        unit != 0 && crate::units::uc_is::is_transport(class_of(unit))
+        inspect_order(id, |order| {
+            order
+                .unit()
+                .and_then(|u| order.world.class(u.unit.mUnitClass?))
+                .is_some_and(|class| class.fields.is_transport())
+        })
     }
     fn add_build_target(&mut self, id: u32, target: u32) {
         if let Some((actor, target)) =
