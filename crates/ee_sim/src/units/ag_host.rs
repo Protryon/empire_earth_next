@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 
-use crate::formations::units::{place_at, Placement};
+use crate::formations::units::place_at;
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect, Slot};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -64,7 +64,7 @@ impl AgHost for AgGame {
         crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
     }
     fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
-        let slots = place_at(center, Placement::Group { group: g, yaw });
+        let slots = place_at(center, g, yaw);
         slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
     }
     fn new_group(&mut self, g: u64) -> u64 {

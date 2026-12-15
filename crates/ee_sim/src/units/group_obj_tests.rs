@@ -82,7 +82,19 @@ impl World {
     }
 }
 
+struct TestLayout(usize);
+impl PathLayout for TestLayout {
+    fn positions(&self, center: [f32; 3]) -> Vec<[f32; 3]> {
+        (0..self.0).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
+    }
+}
+
 impl GroupRecords for World {
+    type Layout<'a> = TestLayout;
+    fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
+        TestLayout(units.len())
+    }
+
     fn class_count(&self) -> u64 {
         2
     }
@@ -136,13 +148,6 @@ impl GroupHost for World {
         if let Some(u) = self.units.get_mut(&unit) {
             u.active_group = group;
         }
-    }
-    fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
-        crate::formations::units::with_formation_fields(formation, |f| f.mCenter = center);
-    }
-    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
-        self.set_formation_center(formation, center);
-        (0..units.len()).map(|i| [center[0] + i as f32, center[1], 0.0]).collect()
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
