@@ -238,14 +238,30 @@ impl Note {
     }
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
     pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
-        if self.on {
-            for tx in x..x + size {
-                for ty in y..y + size {
-                    for u in tile_units(tx, ty) {
-                        self.u(u);
+        if self.on && size > 0 {
+            // A region edit may move or remove units. Walk the published
+            // tile chains only after the operation and release the world
+            // before appending words to the note stream.
+            let words = super::uu_cases::read_records(|reader| {
+                let world = reader.0;
+                let map = crate::units::rec::MapSource::Published.select(world);
+                let mut words = Vec::new();
+                for tx in x..x + size {
+                    for ty in y..y + size {
+                        if let Some(tile) = map.and_then(|map| map.tile(tx, ty)) {
+                            words.extend(
+                                crate::world::TileView::from_tile(tile)
+                                    .units_in(world)
+                                    .map(|unit| unit.map_or(-2, |u| i64::from(u.id()))),
+                            );
+                        }
+                        words.push(-3);
                     }
-                    self.i(-3);
                 }
+                words
+            });
+            for word in words {
+                self.i(word);
             }
         }
         self
@@ -306,12 +322,6 @@ fn class_type(class: u64) -> i64 {
     crate::units::uu_host::class_read(class, |c| c.unit_type() as i64)
 }
 
-/// The units on tile (x, y) of the world's map, in its list's order (none off the map or without one).
-#[cfg(not(test))]
-fn tile_units(x: i64, y: i64) -> Vec<u64> {
-    crate::units::rec::TileSource::Published(x, y).unit_handles().unwrap_or_default()
-}
-
 // the unit tests' world: handles are ids, every tile empty
 #[cfg(test)]
 fn unit_id(unit: u64) -> i64 {
@@ -328,10 +338,6 @@ fn player_id(player: u64) -> i64 {
 #[cfg(test)]
 fn class_type(class: u64) -> i64 {
     unit_id(class)
-}
-#[cfg(test)]
-fn tile_units(_x: i64, _y: i64) -> Vec<u64> {
-    Vec::new()
 }
 
 /// An event of the thread's recording note (the C++ host's writes: `UUEvent`).

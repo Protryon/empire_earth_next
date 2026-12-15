@@ -525,30 +525,35 @@ fn the_gather_reach_measures_to_the_targets_point() {
     assert!(!within_reach(&mut w, unit, tree, None));
     assert!(within_reach(&mut w, unit, tree, Some([2.5, 4.0, 0.0])));
     assert_eq!(w.acts, vec!["reach 4", "reach 0.25"]);
-    assert!(!footprint_visible(&mut w, unit, 1));
+    let map = w.map();
+    let actor = UuView(w.unit(unit));
+    assert!(!footprint_visible(&mut w, actor, map, 1));
     let seen = w.add(3, 2, 1, 1, |_| {});
-    assert!(footprint_visible(&mut w, seen, 1));
+    let visible = UuView(w.unit(seen));
+    assert!(footprint_visible(&mut w, visible, map, 1));
+    assert!(!footprint_visible(&mut w, visible, 0, 1));
 }
 
 #[test]
 fn the_escape_point_flees_the_widest_gap() {
     let mut w = World::new(16, 16);
     let unit = w.add(8, 8, 1, 1, |_| {});
+    let complex = w.unit(unit).complex;
     // no attacker: nothing written
     let mut out = [1.0, 2.0];
-    assert!(!escape_point(&mut w, unit, &mut out));
+    assert!(!escape_point(&mut w, unit, complex, &mut out));
     assert_eq!(out, [1.0, 2.0]);
     // one attacker east: a step of half the sight (2 tiles) west
     let east = w.add(10, 8, 1, 2, |_| {});
     let friend = w.add(9, 8, 1, 1, |_| {});
     w.near = vec![friend, east];
     assert_eq!(enemies_around(&mut w, unit), vec![east]);
-    assert!(escape_point(&mut w, unit, &mut out));
+    assert!(escape_point(&mut w, unit, complex, &mut out));
     assert_eq!(out, [6.0, 8.0]);
     // two attackers, north and east: between them, pushed out to the reach
     let north = w.add(8, 10, 1, 2, |_| {});
     w.near = vec![east, north];
-    assert!(escape_point(&mut w, unit, &mut out));
+    assert!(escape_point(&mut w, unit, complex, &mut out));
     assert!(out[0] > 8.0 && out[1] > 8.0, "{out:?}");
 }
 
@@ -556,18 +561,19 @@ fn the_escape_point_flees_the_widest_gap() {
 fn a_footprint_is_linked_tile_by_tile_its_own_tile_first() {
     let mut w = World::new(8, 8);
     let fort = w.add(6, 6, 0x50, 1, |c| c.mTileSize = 2);
-    footprint_link(&mut w, fort, true);
+    let fort_view = UuView(w.unit(fort));
+    footprint_link(&mut w, fort, fort_view, true);
     assert_eq!(w.acts, vec!["add 0 6 6", "add 0 6 7", "add 0 7 6", "add 0 7 7"]);
     w.acts.clear();
     let tree = w.add(7, 7, 2, 0, |_| {});
-    building_region(&mut w, fort, true);
+    building_region(&mut w, fort, fort_view, true);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 true", "clear 0", "clear 1"]);
     w.acts.clear();
-    building_region(&mut w, fort, false);
+    building_region(&mut w, fort, fort_view, false);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 false"]);
     w.acts.clear();
     w.loading = true;
-    building_region(&mut w, fort, true);
+    building_region(&mut w, fort, fort_view, true);
     assert_eq!(w.acts, vec!["regions 6 6 2 0 true"]);
     let _ = tree;
 }
