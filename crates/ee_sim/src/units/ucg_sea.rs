@@ -33,8 +33,13 @@ pub trait UcgSeaRust {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     fn place(&mut self, unit: u64, at: [f32; 3]);
     fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
-    fn random(&mut self) -> f32;
-    fn random_range(&mut self, low: f32, high: f32) -> f32;
+    fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
+    fn random(&mut self, random: &ee_base::random::RandomStream) -> f32 {
+        random.generate()
+    }
+    fn random_range(&mut self, random: &ee_base::random::RandomStream, low: f32, high: f32) -> f32 {
+        self.random(random) * (high - low) + low
+    }
 
     /// `ee_units_uu_seabed(0, unit, at)` (its UUTL note is the original call's)
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32;
@@ -242,9 +247,7 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
     unit: u64,
     path: &mut [[f32; 3]],
 ) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    let mut depth = t.m[2][3];
+    let (mut depth, random) = h.sea_origin(unit);
     let mut surfaced = true;
     for i in (0..path.len()).rev() {
         let ground = h.mesh_z(path[i][0], path[i][1]);
@@ -254,21 +257,21 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
             if dive {
                 dive = !surfaced;
                 if dive {
-                    dive = h.random() < 0.35;
+                    dive = h.random(&random) < 0.35;
                 }
             }
         }
         let target = if !dive {
-            win_min(SEA_ANIMAL_MINIMUM_DEPTH, h.random_range(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
+            win_min(SEA_ANIMAL_MINIMUM_DEPTH, h.random_range(&random, 0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
         } else {
             surfaced = true;
-            h.random_range(0.45, 0.85) * ground
+            h.random_range(&random, 0.45, 0.85) * ground
         };
         if surfaced {
             surfaced = false;
         }
         let dolphin = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        let step = h.random_range(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
+        let step = h.random_range(&random, 0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
         if depth < target {
             depth += step;
         } else {
@@ -311,13 +314,13 @@ pub(crate) mod game {
                 creator,
             )
         }
-        fn random(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
+        fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
+            let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+            query.inspect_target(|target| {
+                let depth = target.unit().map_or(0., |u| u.physical_model.location.m[2][3]);
+                (depth, target.world.shared.random.clone())
+            })
         }
-        fn random_range(&mut self, low: f32, high: f32) -> f32 {
-            self.random() * (high - low) + low
-        }
-
         fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
             crate::units::uu_ffi::seabed_depth(unit, at)
         }

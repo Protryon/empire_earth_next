@@ -32,11 +32,16 @@ impl UcgSeaRust for Mock {
         self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
         40
     }
-    fn random(&mut self) -> f32 {
+    fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
+        let mut t = GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut t.m);
+        (t.m[2][3], Default::default())
+    }
+    fn random(&mut self, _: &ee_base::random::RandomStream) -> f32 {
         self.sea.draws += 1;
         0.1
     }
-    fn random_range(&mut self, low: f32, high: f32) -> f32 {
+    fn random_range(&mut self, _: &ee_base::random::RandomStream, low: f32, high: f32) -> f32 {
         self.sea.ranges.push([low, high]);
         self.sea.sample
     }
