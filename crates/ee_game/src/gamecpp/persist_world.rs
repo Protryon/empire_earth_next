@@ -407,7 +407,7 @@ fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
-                crate::physics::after_load_rust(Box::new(ee_sim::units::town_save::ee_units_towns_clear));
+                crate::physics::after_load_world_rust(Box::new(ee_sim::units::town_save::clear_pending));
             }
             r as i64
         }

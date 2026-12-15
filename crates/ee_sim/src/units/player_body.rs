@@ -1101,13 +1101,10 @@ pub mod game {
             player_units::repair_pointers(player, version);
         }
         fn make_saved_towns(&mut self, player: u64) -> bool {
-            with_player(player, crate::world::Player::raw_id)
-                .is_some_and(|id| crate::units::town_save::repair(player, id, false))
+            crate::units::town_save::repair(player, false)
         }
         fn apply_saved_towns(&mut self, player: u64) {
-            if let Some(id) = with_player(player, crate::world::Player::raw_id) {
-                crate::units::town_save::repair(player, id, true);
-            }
+            crate::units::town_save::repair(player, true);
         }
         fn next_player_unit(&mut self, player: u64, previous: u64) -> u64 {
             player_units::next(player, previous)
