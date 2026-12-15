@@ -65,7 +65,7 @@ impl StatusHost for ClsGame {
     }
     fn camouflage_start(&mut self, unit: u64) -> st::CamouflageStart {
         UnitStep::live(unit, |frame| {
-            let UnitStep { world, handle, key, id, .. } = frame;
+            let UnitStep { world, handle, key, id, capture } = frame;
             let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
             // A player can be staged during load. Resolve through the staged handle.
             let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
@@ -81,7 +81,7 @@ impl StatusHost for ClsGame {
             let events = world.with_unit_store_ctx(|s, d| {
                 step::step_camouflage(s, &mut d.reads, id, handle, timer, second, no_vital, tick_ms)
             });
-            st::CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events }
+            st::CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events }
         })
     }
     fn fade_state(&mut self, unit: u64, capitol: bool) -> (st::StatusFields, bool, Clock) {
@@ -117,11 +117,8 @@ impl StatusHost for ClsGame {
     fn cloak_detection(&mut self, class: u64, unit: u64) {
         ee_units_st_cloak_detection(class, unit);
     }
-    fn noting(&mut self) -> bool {
-        crate::units::notes::noting()
-    }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        crate::units::notes::step(kind, id, words);
+        crate::units::notes::with(|d, _| d.notes.step(kind, id, words));
     }
 }
 
