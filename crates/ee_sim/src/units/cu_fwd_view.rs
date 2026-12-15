@@ -527,11 +527,8 @@ impl Relocation for LiveUnit {
         game::tile_membership(class(unit), unit, false);
         same_region
     }
-    fn relocate(&mut self, to: (i64, i64)) -> Option<bool> {
-        Simple.records(|world| write_position(world, self.0, to))
-    }
-    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool) {
-        use crate::units::{rec, uck_dispatch::game};
+    fn enter(&mut self, to: (i64, i64), same_region: bool) {
+        use crate::units::uck_dispatch::game;
         let unit = self.0;
         game::tile_membership(class(unit), unit, true);
         if !same_region {
@@ -541,22 +538,6 @@ impl Relocation for LiveUnit {
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );
         }
-        if !origin.on_tile && origin.complex {
-            Simple.records(|w| {
-                let Some(u) = rec::unit_in(w, unit) else { return };
-                let class = u.unit.mUnitClass.and_then(|id| w.class(id));
-                let Some(cx) = u.unit.mComplexUnit.and_then(|id| w.units().get(id)) else { return };
-                if cx.complex.mPreviousPart.is_none()
-                    && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0)
-                {
-                    let handle = cx.as_handle();
-                    crate::app::active_ffi::queue_unit_in(w, handle, true);
-                }
-            });
-        }
-    }
-    fn resort(&mut self) {
-        super::placement::resort(self.0)
     }
 }
 

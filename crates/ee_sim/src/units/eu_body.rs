@@ -92,9 +92,11 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
 pub(super) trait Relocation {
     fn prepare(&mut self, origin: &MoveOrigin, to: (i64, i64));
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
-    fn relocate(&mut self, to: (i64, i64)) -> Option<bool>;
-    fn enter(&mut self, origin: &MoveOrigin, to: (i64, i64), same_region: bool);
-    fn resort(&mut self);
+    /// A leaf edit only. No movement callbacks while the world is borrowed.
+    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+        write_position(world, unit, to)
+    }
+    fn enter(&mut self, to: (i64, i64), same_region: bool);
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -102,17 +104,52 @@ pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32)
         && (oy as i32).wrapping_div(size) == (y as i32).wrapping_div(size)
 }
 
-fn update_move(h: &mut impl Relocation, origin: MoveOrigin, to: (i64, i64)) {
-    let same_region = {
-        h.prepare(&origin, to);
-        h.leave(&origin, to)
-    };
-    let Some(on_tile) = h.relocate(to) else { return };
-    if on_tile {
-        h.enter(&origin, to, same_region)
+fn activate_on_entry(world: &mut crate::World, unit: u64) {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return };
+    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+    let Some(cx) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return };
+    if cx.complex.mPreviousPart.is_none() && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0) {
+        let handle = cx.as_handle();
+        crate::app::active_ffi::queue_unit_in(world, handle, true);
     }
-    if (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0 {
-        h.resort()
+}
+
+fn update_move(
+    owner: &mut impl super::eu_more::UnitRecords,
+    h: &mut impl Relocation,
+    unit: u64,
+    origin: MoveOrigin,
+    to: (i64, i64),
+) {
+    use super::placement::Change::Resort;
+    h.prepare(&origin, to);
+    let same_region = h.leave(&origin, to);
+    let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
+    let entered = owner.records(|world| {
+        let tile = h.relocate(world, unit, to);
+        // A move outside the map runs no entry callbacks. A missing
+        // map or a removed unit instead cancels the rest of the move.
+        if tile == Some(false) && resort {
+            Resort.apply_in(world, unit);
+        }
+        tile == Some(true)
+    });
+    if !entered {
+        return;
+    }
+    h.enter(to, same_region);
+    let activate = !origin.on_tile && origin.complex;
+    if activate || resort {
+        // Membership and influence callbacks may have moved or removed
+        // the unit. Re-resolve the live complex part for both operations.
+        owner.records(|world| {
+            if activate {
+                activate_on_entry(world, unit);
+            }
+            if resort {
+                Resort.apply_in(world, unit);
+            }
+        });
     }
 }
 
@@ -333,8 +370,9 @@ pub mod game {
     pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
         use crate::units::eu_more::{Game, UnitRecords};
         let mut live = LiveUnit(unit);
-        if let Some(origin) = Game.records(|world| begin_move(world, unit, to, update)) {
-            update_move(&mut live, origin, to);
+        let mut owner = Game;
+        if let Some(origin) = owner.records(|world| begin_move(world, unit, to, update)) {
+            update_move(&mut owner, &mut live, unit, origin, to);
         }
     }
     pub fn set_hit_points(unit: u64, points: i64) {
