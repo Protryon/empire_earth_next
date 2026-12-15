@@ -76,13 +76,8 @@ pub enum EeRmapCpp {
     RuleMapSizeCount,
     RuleMapSizeTiles,
     RuleMapSizeScript,
-    // ---- a unit class (p: an EEUnitClass*)
-    /// `CreateUnitAtPoint(a0 player, f0, f1, a1 map, f2)`
-    ClassCreateAtPoint = 26,
-    /// `CreateUnitAtTile(a0 player, a1, a2, a3 map, f0)`
-    ClassCreateAtTile,
     // ---- the terrain tables (p: unused, or the table)
-    TerrainCount,
+    TerrainCount = 28,
     Terrain,
     TerrainName,
     TerrainUnitCount,
@@ -222,8 +217,9 @@ pub struct RandomMap {
     pub valid_tiles: Grid<u8>,
     /// `mUnitNames`: name, unit class, size
     pub unit_names: Vec<(Vec<u8>, i32, u32)>,
-    /// Slot bound for the installed class database, including unnamed classes.
-    pub class_count: u32,
+    /// Sparse database slots for terrain and footprint checks. Never keep
+    /// a class address across the generator's game callbacks.
+    classes: Vec<Option<views::Class>>,
     pub teams: Vec<Team>,
     pub objects: Vec<Object>,
     pub water_points: Vec<Point>,
@@ -430,7 +426,7 @@ impl World {
 /// The game passes' host over the world, the water points kept in Rust.
 struct PassHost<'a> {
     world: World,
-    class_count: u32,
+    classes: &'a [Option<views::Class>],
     water_points: &'a mut Vec<Point>,
 }
 
@@ -490,21 +486,23 @@ impl GameHost for PassHost<'_> {
         }
     }
     fn unit_class_count(&mut self) -> u32 {
-        self.class_count
+        self.classes.len() as u32
     }
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass> {
-        views::class(class).map(|c| c.placement)
+        self.classes.get(class as usize)?.as_ref().map(|c| c.placement)
     }
     fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool {
-        views::class(class).and_then(|c| c.terrain_types.get(terrain_type as usize).copied()).unwrap_or(false)
+        self.classes
+            .get(class as usize)
+            .and_then(Option::as_ref)
+            .and_then(|c| c.terrain_types.get(terrain_type as usize).copied())
+            .unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
         h(O::PlayerMaxStartingCitizens, self.world.player(player), &[]) as i32
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let c = views::class(class).map_or(0, |c| c.handle);
-        let player = self.world.player(owner) as i64;
-        let unit = hf(O::ClassCreateAtPoint, c, &[player, self.world.map as i64], &[x, y, heading]) as usize;
+        let unit = create_unit(class, self.world.player(owner), self.world.map, Site::Point(x, y), heading);
         if unit == 0 {
             return -1;
         }
@@ -523,14 +521,11 @@ impl GameHost for PassHost<'_> {
         -1
     }
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        let c = views::class(class).map_or(0, |c| c.handle);
-        let player = self.world.player(owner) as i64;
-        hf(O::ClassCreateAtTile, c, &[player, x as i64, y as i64, self.world.map as i64], &[heading]);
+        create_unit(class, self.world.player(owner), self.world.map, Site::Tile(x, y), heading);
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
-        let c = views::class(class).map_or(0, |c| c.handle);
         let player = self.world.player(player);
-        place_wall(self.world, c, start, end, player);
+        place_wall(self.world, class, start, end, player);
     }
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
         *out = wall_line_tiles(start, end).iter().map(|t| (t[0], t[1])).collect();
@@ -538,6 +533,42 @@ impl GameHost for PassHost<'_> {
     fn push_water_point(&mut self, point: Point) {
         self.water_points.push(point);
     }
+}
+
+enum Site {
+    Point(f32, f32),
+    Tile(i32, i32),
+}
+
+impl Site {
+    /// Match the map host's unsigned tile conversion before centering.
+    /// Its rounded float cast saturates before the wrapping correction.
+    fn coordinates(self) -> ([f32; 3], [i64; 2]) {
+        match self {
+            Self::Point(x, y) => {
+                let tile = |v: f32| {
+                    let r = v.round_ties_even() as u32;
+                    i64::from(if r as f32 > v { r.wrapping_sub(1) } else { r } as i32)
+                };
+                ([x, y, 0.0], [tile(x), tile(y)])
+            }
+            Self::Tile(x, y) => ([(x as u32 as f32) + 0.5, (y as u32 as f32) + 0.5, 0.0], [i64::from(x), i64::from(y)]),
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> usize {
+    use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
+    let kind = ClassRef::at(class as usize).and_then(uc_create::ClassProfile::read).unwrap_or_default();
+    let (point, tile) = site.coordinates();
+    uc_create::place_unit(&mut Game::default(), (kind.handle, kind), player as u64, point, tile, map as u64, heading)
+        as usize
+}
+
+#[cfg(test)]
+fn create_unit(_: u32, _: usize, _: usize, _: Site, _: f32) -> usize {
+    unreachable!("unit placement requires the live simulation")
 }
 
 /// A wall line's tiles (`EERMWallLineTiles`): a point every tile along the line, truncated to tiles, the diagonal
@@ -565,7 +596,7 @@ pub fn wall_line_tiles(start: Point, end: Point) -> Vec<Tile> {
 
 /// `EERandomMap::PlaceWall`: drops the cliff and edge tiles of the line, places the shaped pieces on the free dry tiles
 /// and joins the player's fortifications already on it.
-pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: usize) {
+fn place_wall(world: World, class: u32, start: Point, end: Point, player: usize) {
     let c = world.context;
     let mut tiles = wall_line_tiles(start, end);
     let mut j = 0usize;
@@ -598,9 +629,8 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
             if terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER {
                 continue;
             }
-            let unit =
-                hf(O::ClassCreateAtTile, class, &[player as i64, x as i64, y as i64, world.map as i64], &[3.1415927]);
-            let complex = views::unit(unit as usize).complex;
+            let unit = create_unit(class, player, world.map, Site::Tile(x, y), 3.1415927);
+            let complex = views::unit(unit).complex;
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             placed.push([x, y]);
             let raised = crate::units::rec::MapSource::Installed(world.map as u64)
@@ -712,7 +742,7 @@ impl RandomMap {
         // Terrain metadata comes from the game database. Finish those reads before
         // borrowing the world for the script's class and terrain bindings.
         crate::world::game_hooks::with_world_mut(|world| {
-            self.class_count = views::class_names(world.unit_classes(), &mut self.unit_names);
+            self.classes = views::classes(world.unit_classes(), &mut self.unit_names);
             self.space_terrain = resolve_space_terrain(world, &self.terrain_names);
         });
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
@@ -1003,7 +1033,7 @@ impl RandomMap {
             forest_tree_types: &forest_tree_types,
             available_animals: &animals,
         };
-        let mut host = PassHost { world, class_count: self.class_count, water_points: &mut self.water_points };
+        let mut host = PassHost { world, classes: &self.classes, water_points: &mut self.water_points };
         let (result, seeds) = {
             let mut game = Game::new(
                 &state,
@@ -1294,13 +1324,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn point_placement_and_explicit_tiles_preserve_their_distinct_conversions() {
+        assert_eq!(Site::Point(1.9, 0.5).coordinates(), ([1.9, 0.5, 0.0], [1, 0]));
+        assert_eq!(Site::Point(-0.6, 3.0).coordinates(), ([-0.6, 3.0, 0.0], [-1, 3]));
+        assert_eq!(Site::Tile(-1, 3).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
+    }
+
+    #[test]
     fn editor_generation_reads_its_installed_map_but_edits_only_the_active_map() {
         use crate::world::game_hooks::with_world_mut;
 
         let fixture = crate::world::view_tests::fixture();
         let mut host = PassHost {
             world: World { context: 0, map: fixture.map_addr, start_epoch: 0, set_carbon: |_| {}, progress: |_| {} },
-            class_count: 0,
+            classes: &[],
             water_points: &mut Vec::new(),
         };
         let other = with_world_mut(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
