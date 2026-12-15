@@ -21,7 +21,7 @@ fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
 
 /// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
 pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
-    crate::units::rec::MapSource::terrain(map).read(|m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
+    crate::units::rec::MapSource::terrain(map).read(|_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
 }
 
 /// `f` of the world map's unit regions (None before there are any).
@@ -73,12 +73,12 @@ impl UuHost for Game {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
         crate::units::rec::MapSource::Published
-            .read(|m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
+            .read(|_, m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
         crate::units::rec::MapSource::Active(map)
-            .read(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
+            .read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
             .unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
@@ -95,7 +95,7 @@ impl UuHost for Game {
     }
     #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
-        crate::units::rec::MapSource::Installed(map).read(|m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
+        crate::units::rec::MapSource::Installed(map).read(|_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         ee_units_uu_host_mesh_z(map, x, y)
@@ -241,9 +241,8 @@ impl UuHost for Game {
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
         crate::units::ucn_noted::facing_quarter(x, y)
     }
-    fn resource_users(&mut self, unit: u64) -> i32 {
-        // SAFETY: a live unit
-        crate::units::host_fwd::resource_users(unit)
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        super::step::UnitStep::live(unit, |step| step.farm_candidate(player, free_only))
     }
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         // SAFETY: the physics' generator
@@ -269,7 +268,7 @@ impl UuHost for Game {
         crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
-        crate::units::rec::MapSource::Active(0).read(|m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
+        crate::units::rec::MapSource::Active(0).read(|_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
         use crate::units::player::PlayerQuery;
@@ -314,10 +313,10 @@ impl UuHost for Game {
         crate::units::cu_more::game::center_offset(complex, x, y)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
+        crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
+        crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
     }
 
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {

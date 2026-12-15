@@ -551,11 +551,23 @@ impl BodySnapshot {
     }
 }
 
+/// Only owned data and reference changes may survive a goal edit.
+/// A reference callback may reenter and change the same goal.
+pub(super) enum GoalEffect {
+    Done,
+    Restored(BodySnapshot),
+    Reference(u64),
+    Release(u64),
+    ReleaseAll(Vec<u64>),
+}
+
 /// Loading the six serialized fields must preserve the runtime active flag.
 /// Gathering changes only that flag.
 pub(super) enum GoalUpdate {
     Restore(GoalBase),
     Path(crate::units::location::PathEdit),
+    Gather(crate::units::gather::Edit),
+    Manifest(crate::units::load::Edit),
     Build(crate::units::build::Build),
     Calamity(crate::units::calamity::Cast),
     Patrol(crate::units::patrol::Patrol),
@@ -566,13 +578,15 @@ pub(super) enum GoalUpdate {
 }
 
 impl GoalUpdate {
-    pub(super) fn apply(self, goal: u64) -> BodySnapshot {
+    pub(super) fn apply(self, goal: u64) -> GoalEffect {
         goal_obj::with_goals_mut(|goals| self.apply_in(goals, goal))
     }
-    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> BodySnapshot {
+    fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
         match self {
             Self::Path(edit) => edit.apply_in(goals, goal),
+            Self::Gather(edit) => edit.apply_in(goals, goal),
+            Self::Manifest(edit) => return edit.apply_in(goals, goal),
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
@@ -590,17 +604,17 @@ impl GoalUpdate {
                 }
             }
             Self::Restore(f) => {
-                let Some(g) = goals.get_raw_mut(goal) else { return BodySnapshot::Other };
+                let Some(g) = goals.get_raw_mut(goal) else { return GoalEffect::Restored(BodySnapshot::Other) };
                 g.action = f.action;
                 g.b1c = f.b1c;
                 g.id = f.id;
                 g.b1d = f.b1d;
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
-                return BodySnapshot::from_state(&g.state);
+                return GoalEffect::Restored(BodySnapshot::from_state(&g.state));
             }
         }
-        BodySnapshot::Other
+        GoalEffect::Done
     }
 }
 
@@ -1246,7 +1260,7 @@ impl ExploreHost for OpHost<'_> {
         // come from the active map, which can differ during editor loads.
         let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width as i32, r.height as i32));
         let (span, edge) =
-            crate::units::rec::MapSource::Active(0).read(|m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
+            crate::units::rec::MapSource::Active(0).read(|_, m| (m.rts.mL195614, m.rts.mL195610)).unwrap_or_default();
         [width, height, span, edge]
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
@@ -1525,16 +1539,13 @@ impl LoadHost for OpHost<'_> {
         self.call(GoalOp::GarrisonUpgrade, container, 0, &mut io);
         (io.i[0] != 0, io.i[1] as i32, io.i[2] != 0)
     }
-    fn unit_goal(&mut self, unit: u64, goal_state: bool) -> (u64, i64) {
-        // GetGoal() (mGoalState) or GetLoadGoal() (mActiveGoal), its kind (-1: none)
-        read_unit(unit, |world, u| {
-            let (goal, kind) = if goal_state {
-                (u.goal_handle(), u.goal_in(world))
-            } else {
-                (u.active_goal_handle(), u.active_goal_in(world))
-            };
-            (goal, kind.map_or(-1, |(k, _)| i64::from(k)))
-        })
+    fn contains_passenger(&mut self, container: u64, unit: u64) -> bool {
+        read_unit(container, |world, u| crate::units::load::contains_in(world, u.active_goal_handle(), unit))
+    }
+    fn remove_passenger(&mut self, container: u64, unit: u64, current_kind: Option<u8>) {
+        use crate::units::dop_records::RecordUpdate;
+        let effect = crate::units::load::RemovePassenger { unit, current_kind }.commit(container);
+        crate::units::load::apply_references(effect, self);
     }
     fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64 {
         self.op(GoalOp::QueuedGoalKind, unit, index as u64)
@@ -1705,8 +1716,20 @@ impl BuildHost for OpHost<'_> {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
     }
-    fn resource_users(&mut self, unit: u64) -> i32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(unit))
+    fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
+        if unit == 0 {
+            return (EeUnitsBuildUnit::default(), 0);
+        }
+        super::step::UnitStep::live(unit, |step| {
+            let view = crate::world::UnitView::from_world_handle(step.world, unit).expect("a unit handle");
+            let fields = build_unit_in(step.world, &view, false);
+            let users = if fields.unit_type == super::gather_world::UNIT_TYPE_FARM {
+                step.world.units_mut().resource_users(unit)
+            } else {
+                0
+            };
+            (fields, users)
+        })
     }
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64 {
         crate::units::goal_calls::gather(arg, resource, storage)
@@ -1958,13 +1981,9 @@ impl GatherHost for OpHost<'_> {
     fn naval_search(&mut self, unit: u64, resource: u64) -> (i64, u64) {
         crate::units::world::naval_search(self, unit, resource)
     }
-    fn reset_active_path(&mut self, unit: u64) {
-        let active =
-            crate::units::rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
-                .unwrap_or(0);
-        if active != 0 {
-            GoalUpdate::Attempts { value: 0, has_host: goal_obj::has_host() }.apply(active);
-        }
+    fn reset_active_path(&mut self, unit: u64, finished: Option<u64>) {
+        use crate::units::dop_records::RecordUpdate;
+        crate::units::gather::ResetPath(finished).commit(unit);
     }
 }
 
@@ -2137,7 +2156,9 @@ pub(super) fn run_record(
         let version = (targets.0 as u32, targets.1 as u32);
         let mut fields = base;
         let result = base_load(&mut h, version.0, version.1, &mut fields);
-        let start = GoalUpdate::Restore(fields).apply(goal);
+        let GoalEffect::Restored(start) = GoalUpdate::Restore(fields).apply(goal) else {
+            unreachable!("base field restoration returns the body")
+        };
         if result != 0 {
             return i64::from(result);
         }
@@ -2246,14 +2267,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         io.i[3] = resource as i64;
         self.call(GoalOp::ResourceOfKind, unit, center, &mut io) as u64
     }
-    fn resource_class(&mut self, class: u64) -> (bool, i32) {
-        read_class(class, |c| (c.tree(), c.unit_class().fields.mAnimalID))
+    fn mine_full(&mut self, player: u64, resource: u64) -> bool {
+        super::step::UnitStep::live(resource, |step| step.mine_full(player))
     }
-    fn mining_limit(&mut self, player: u64) -> i32 {
-        read_player(player, |p| p.player().fields.mMiningLimit)
-    }
-    fn users_of(&mut self, resource: u64) -> u32 {
-        crate::units::uu_direct::with_game(|g| g.resource_users(resource)) as u32
+    fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
+        super::step::UnitStep::live(resource, |step| step.open_spot(worker, space))
     }
     fn shuffle_units(&mut self, units: &mut [u64]) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| {
@@ -2332,14 +2350,17 @@ mod archive_tests {
         let updated = EeUnitsLocationGoal { forced_move: true, location: [9., -7., 3.], ..Default::default() };
         arena.set_kind_state(handle, GoalKind::Location(updated));
         let start = GoalUpdate::Restore(base).apply_in(&mut arena, handle);
-        assert!(matches!(start,BodySnapshot::Location(location) if location==updated));
+        assert!(matches!(start,GoalEffect::Restored(BodySnapshot::Location(location)) if location==updated));
         let record = arena.get(id).unwrap();
         assert!(record.is_active);
         assert_eq!(record.id, 77);
         arena.remove(id);
         let replacement = arena.alloc(GOAL_LOCATION, false, 0);
         let current_id = arena.get(replacement).unwrap().id;
-        assert!(matches!(GoalUpdate::Restore(base).apply_in(&mut arena, handle), BodySnapshot::Other));
+        assert!(matches!(
+            GoalUpdate::Restore(base).apply_in(&mut arena, handle),
+            GoalEffect::Restored(BodySnapshot::Other)
+        ));
         assert_eq!(arena.get(replacement).unwrap().id, current_id);
     }
 }

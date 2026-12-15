@@ -604,7 +604,7 @@ pub fn place_wall(world: World, class: usize, start: Point, end: Point, player: 
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             placed.push([x, y]);
             let raised = crate::units::rec::MapSource::Installed(world.map as u64)
-                .read(|m| m.raised_corners(x as u32, y as u32))
+                .read(|_, m| m.raised_corners(x as u32, y as u32))
                 .unwrap_or(0);
             shape_wall(complex as u64, corners.get(k).copied().unwrap_or(0), raised);
         }

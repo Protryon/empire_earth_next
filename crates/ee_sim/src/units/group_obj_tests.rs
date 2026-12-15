@@ -21,6 +21,7 @@ struct Path {
 
 #[derive(Default)]
 struct World {
+    areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
@@ -90,6 +91,10 @@ impl PathLayout for TestLayout {
 }
 
 impl GroupRecords for World {
+    fn fill_members(&self, _player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+        let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
+        crate::units::ffi::SelectedMembers::unrecorded(members)
+    }
     type Layout<'a> = TestLayout;
     fn path_layout(&self, _: u64, units: &[u64]) -> TestLayout {
         TestLayout(units.len())
@@ -150,10 +155,13 @@ impl GroupHost for World {
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
     }
-    fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        if let Some(u) = self.units.get_mut(&unit) {
-            u.active_group = group;
-        }
+    fn change_membership(&mut self, unit: u64, change: Membership) -> u32 {
+        let id = self.units.get_mut(&unit).map_or(0, |u| {
+            u.active_group = change.link();
+            u.id
+        });
+        crate::world::game_hooks::with_world_mut(|w| change.update_group(w.groups_mut(), id));
+        id
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -250,14 +258,14 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn fill_members(&mut self, _player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
-        (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect()
-    }
-    fn clear_area_outlines(&mut self) {
-        self.log.push("clear outlines".into());
+    fn clear_area_outlines_if_shown(&mut self) {
+        if std::mem::take(&mut self.areas_shown) {
+            self.log.push("clear outlines".into());
+        }
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
+        self.areas_shown = true;
     }
     fn area_effect_radius(&mut self, _template: i64) -> f32 {
         2.0
@@ -832,14 +840,13 @@ impl crate::units::selection::UpgradesHost for World {
     fn init_upgrade(&mut self, _upgrade: u64) {
         self.upgrade_values = (20, 30, 0, 7);
     }
-    fn flight_time(&mut self, _complex: u64) -> i32 {
-        5
-    }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.log.push(format!("hp {unit:#x} {value}"));
     }
-    fn set_flight_time(&mut self, complex: u64, value: i32) {
-        self.log.push(format!("flight {complex:#x} {value}"));
+    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
+        if let Some(value) = crate::units::selection::scaled_flight(5, old, new) {
+            self.log.push(format!("flight {complex:#x} {value}"));
+        }
     }
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));

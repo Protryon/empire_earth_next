@@ -8,20 +8,28 @@
 //! ClearContacts also removes the unit from its contacts' lists, so a unit-by-unit rebuild would undo its
 //! neighbours'.
 
-#![cfg(not(test))]
-
-use crate::units::dop_file::*;
+#[cfg(not(test))]
+use super::dop_file::restore_loaded_contacts;
+use super::step::UnitStep;
+#[cfg(not(test))]
 use crate::world::game_hooks;
 
+impl UnitStep<'_> {
+    /// The first list schedules the two-pass restore even when it is empty.
+    /// Older saves without a contact section still need the original unit ID.
+    fn stage_contacts(self, contacts: Option<Vec<u32>>) -> (u32, bool) {
+        let Some(contacts) = contacts else { return (self.id, false) };
+        let saved = &mut self.world.dop_contacts_loaded;
+        let first = saved.is_empty();
+        saved.push((self.handle, self.id, contacts));
+        (self.id, first)
+    }
+}
+
+#[cfg(not(test))]
 /// Queue the two-pass restore before the first saved unit's own state.
 pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::EeUnitsLiveState) {
-    let (id, first) = game_hooks::with_world_mut(|world| {
-        let id = crate::units::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
-        let Some(contacts) = state.contacts.take() else { return (id, false) };
-        let first = world.dop_contacts_loaded.is_empty();
-        world.dop_contacts_loaded.push((unit, id, contacts));
-        (id, first)
-    });
+    let (id, first) = UnitStep::live(unit, |step| step.stage_contacts(state.contacts.take()));
     if first {
         game_hooks::WorldFixup::Then(Box::new(|world| {
             // Detach before clearing peers: releases may re-enter the world.
@@ -32,7 +40,7 @@ pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::
                     saved,
                     game_hooks::world_unit,
                     game_hooks::world_complex,
-                    |unit| crate::units::cu_world::clear_contacts(&mut Game::default(), unit),
+                    crate::units::cu_world::clear_loaded_contacts,
                     |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
                 );
                 None
@@ -41,4 +49,17 @@ pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::
         .queue();
     }
     crate::units::dop_load::queue(unit, id, state);
+}
+
+#[test]
+fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids() {
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 74;
+    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(None), (74, false));
+    assert!(world.dop_contacts_loaded.is_empty());
+    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(Some(vec![])), (74, true));
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 75;
+    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(Some(vec![4, 3])), (75, false));
+    assert_eq!(world.dop_contacts_loaded, [(unit, 74, vec![]), (unit, 75, vec![4, 3])]);
 }

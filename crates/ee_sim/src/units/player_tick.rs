@@ -326,8 +326,13 @@ impl super::player::PlayerQuery for HerdAt {
         Some(HerdTick {
             handle,
             due: h.mNextUpdateTime as u32 <= self.time && h.mIsActive,
-            ended_members: (h.mState as u32 == 0xb)
-                .then(|| h.mLists.units.iter().map(|&id| world.unit_ids.resolve(id, false) as u64).collect()),
+            ended_members: (h.mState as u32 == 0xb).then(|| {
+                h.mLists
+                    .units
+                    .iter()
+                    .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
+                    .collect()
+            }),
         })
     }
 }

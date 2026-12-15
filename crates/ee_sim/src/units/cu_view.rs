@@ -83,7 +83,7 @@ pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     let ux = x as i32 as u32 as u64 as i64;
     let uy = y as i32 as u32 as u64 as i64;
     crate::units::rec::MapSource::Active(0)
-        .read(|m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
+        .read(|_, m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
         .unwrap_or(0)
 }
 
@@ -231,7 +231,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
+        rec::MapSource::terrain(0).read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
     fn in_space(&mut self, unit: u64) -> bool {
         Query::InSpace.live(unit) != 0

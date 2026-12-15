@@ -300,12 +300,12 @@ pub mod game {
     // Return the map handle only for an existing tile. Terrain callbacks run
     // after the borrow ends.
     fn map_at(x: i32, y: i32) -> Option<u64> {
-        MapSource::Active(0).read(|map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
+        MapSource::Active(0).read(|_, map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
     }
 
     impl AreaHost for Game {
         fn has_map(&mut self) -> bool {
-            MapSource::Active(0).read(|_| ()).is_some()
+            MapSource::Active(0).read(|_, _| ()).is_some()
         }
         fn hull_bounds(&mut self) -> EeHerdRect {
             bounds(self.herd)
@@ -507,7 +507,7 @@ pub mod game {
         }
         fn map_size(&mut self) -> MapSize {
             let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
-            let side = MapSource::Active(0).read(|m| m.size() as i32).unwrap_or(0);
+            let side = MapSource::Active(0).read(|_, m| m.size() as i32).unwrap_or(0);
             MapSize { width, height, side }
         }
         fn birth(&mut self, parent: u64, animal: u64) {

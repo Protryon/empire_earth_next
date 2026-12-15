@@ -576,6 +576,11 @@ impl World {
         self.maps.iter().find(|m| m.as_handle() == handle).map(|m| &**m)
     }
 
+    /// Locate an editor or live tile without dereferencing the incoming handle.
+    pub(crate) fn map_for_tile(&self, tile: u64) -> Option<&Map> {
+        self.maps.iter().find(|m| m.array_index_of_handle(tile).is_some()).map(Box::as_ref)
+    }
+
     /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
     pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
         self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)

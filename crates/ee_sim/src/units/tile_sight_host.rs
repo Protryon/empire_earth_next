@@ -160,7 +160,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
     }
 
     fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
-        self.source.read(|m| m.terrain.is_valid_tile(x, y) && m.terrain.is_water_tile(x, y)).expect("sight terrain")
+        self.source.read(|_, m| m.terrain.is_valid_tile(x, y) && m.terrain.is_water_tile(x, y)).expect("sight terrain")
     }
 
     fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {

@@ -769,7 +769,7 @@ impl PatrolGroupHost for Ffi {
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
         crate::units::rec::MapSource::Active(0)
-            .read(|m| {
+            .read(|_, m| {
                 m.tile(x as i32 as i64, y as i32 as i64)
                     .map_or((0.0, false), |tile| (tile.height(), probe != 0 && tile.has_unit(probe)))
             })

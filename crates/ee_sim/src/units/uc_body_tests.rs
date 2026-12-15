@@ -597,3 +597,49 @@ fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
     assert!(!UnitTick::read_and_remember(&mut u).on_map);
     assert_eq!(u.complex.mLastHitPoints, 75);
 }
+
+#[test]
+fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
+    use crate::units::step::UnitStep;
+    use crate::world::unit_class_fields::PhysicsModelHandle;
+    let mut w = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.links.mPhysicsModel = PhysicsModelHandle::from_raw(crate::units::pm::ee_units_pm_model(1) as usize);
+    let active = class.as_handle();
+    w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let passive = crate::ids::ClassId::new(2);
+    w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mUnitClass = Some(passive);
+    u.rts.mTileX = 0;
+    u.physical_model.frame = 6;
+    u.unit.mHitPoints = 80;
+    let (id, handle) = w.units_mut().insert(u, true);
+    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, true)));
+    let u = w.units_mut().get_mut(id).unwrap();
+    assert_eq!(u.complex.mLastHitPoints, 80);
+    u.rts.mTileX = -10000;
+    u.unit.mHitPoints = 70;
+    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, false)));
+    assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
+    w.units_mut().remove(id);
+    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), None);
+}
+
+#[test]
+fn production_samples_the_owners_instant_build_before_callbacks() {
+    let mut w = crate::World::new();
+    let pid = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.fields.mInstantBuild = true;
+    w.set_player(pid, player);
+    let mut u = crate::world::Unit::new(true);
+    u.unit.mHitPoints = 5;
+    u.complex.mProductionTime = 23;
+    u.rts.mPlayer = Some(pid);
+    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Advance { time: 23, tick: 0, instant: true });
+    u.complex.mIsDisabled = true;
+    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
+    u.unit.mHitPoints = 0;
+    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+}

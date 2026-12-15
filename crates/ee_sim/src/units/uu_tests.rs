@@ -353,8 +353,12 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn resource_users(&mut self, _unit: u64) -> i32 {
-        0
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
     }
     fn random_long(&mut self, min: i32, _max: i32) -> i32 {
         self.draws.pop().unwrap_or(min)
@@ -871,4 +875,34 @@ fn ship_clearance_distinguishes_missing_center_and_missing_corner() {
         assert_eq!((x, y), (0, 0));
         0
     }));
+}
+
+#[test]
+fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UU_TYPE_FARM;
+    world.unit_classes_mut().insert(id, class);
+    let mut farm = Box::new(crate::world::Unit::new(true));
+    farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    farm.unit.mUnitClass = Some(id);
+    farm.unit.mHitPoints = 5;
+    farm.complex.mIsBuilt = true;
+    let (key, f) = world.units_mut().insert(farm, true);
+    let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    piece.unit.mComplexUnit = Some(key);
+    let (_, u) = world.units_mut().insert(piece, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), Some(f));
+    let mut worker = Box::new(crate::world::Unit::new(true));
+    worker.complex.mGatheredResource = Some(key);
+    let (_, h) = world.units_mut().insert(worker, true);
+    world.units_mut().set_gathering(h, true);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, true), None);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), Some(f));
+    world.units_mut().remove(key);
+    assert_eq!(UnitStep::new(&mut world, u, false).farm_candidate(0, false), None);
 }

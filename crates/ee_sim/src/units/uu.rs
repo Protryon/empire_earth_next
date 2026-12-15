@@ -429,8 +429,8 @@ pub trait UuHost {
     fn part(&mut self, complex: u64, next: bool) -> u64;
     /// `EEGetFacingQuarter(x, y)`
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
-    /// `gWorld.GetResourceUsers(unit)`
-    fn resource_users(&mut self, unit: u64) -> i32;
+    /// Inspect a tile occupant and the farm it links to under the same owner.
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64>;
     /// `gPhysics->GetRandom(min, max)` (the `long` and the `float` forms)
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn random_float(&mut self, min: f32, max: f32) -> f32;
@@ -923,6 +923,34 @@ fn town_center_last_ring<H: UuHost + ?Sized>(h: &mut H) -> i32 {
     m * m - 1
 }
 
+/// Reading the users map creates an entry. Only a built ordinary farm
+/// needs this query, and only in a free-farm search.
+pub(super) fn available_farm(
+    complex: UuView,
+    player: u64,
+    free_only: bool,
+    users: impl FnOnce(u64) -> u32,
+) -> Option<u64> {
+    let ty = complex.class().unit_type();
+    if !matches!(ty, UU_TYPE_FARM | UU_TYPE_ROBOTIC_FARM) || complex.hit_points() <= 0 || complex.0.player != player {
+        return None;
+    }
+    (!free_only
+        || (ty == UU_TYPE_FARM && complex.is_built() && users(complex.obj()) == 0)
+        || (!complex.is_built() && complex.num_builders() == 0))
+        .then_some(complex.obj())
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn farm_candidate(self, player: u64, free_only: bool) -> Option<u64> {
+        let unit = self.world.units().get(self.key?)?;
+        unit.rts.mTileNode?;
+        let farm = self.world.units().handle_of_opt(unit.unit.mComplexUnit);
+        let candidate = UuView(unit_record(self.world, farm));
+        available_farm(candidate, player, free_only, |handle| self.world.units_mut().resource_users(handle))
+    }
+}
+
 /// `EEFindFreeFarm` (0x245a19): the unit's player's first farm (or robotic farm) on the slot tiles ring by ring from
 /// `ring` (free: a built farm nobody works or an unbuilt one nobody builds, with `free_only`); the units of every
 /// ring so far are read again each ring, as the C++'s list grows. The ring reached goes back.
@@ -942,25 +970,11 @@ pub fn find_free_farm<H: UuHost + ?Sized>(h: &mut H, obj: u64, free_only: bool, 
         units_on(h, &tiles, &mut units);
         let mut i = 0;
         while !found && !units.is_empty() && i < units.len() {
-            let other = UuView(h.unit(units[i]));
+            let other = units[i];
             i += 1;
-            if !other.on_map() {
-                continue;
-            }
-            let complex = UuView(h.unit(other.0.complex));
-            let t = complex.class().unit_type();
-            if (t != UU_TYPE_FARM && t != UU_TYPE_ROBOTIC_FARM)
-                || complex.hit_points() <= 0
-                || complex.0.player != unit.0.player
-            {
-                continue;
-            }
-            if !free_only
-                || (t == UU_TYPE_FARM && complex.is_built() && h.resource_users(complex.obj()) == 0)
-                || (!complex.is_built() && complex.num_builders() == 0)
-            {
+            if let Some(farm) = h.farm_candidate(other, unit.0.player, free_only) {
                 found = true;
-                result = complex.obj();
+                result = farm;
             }
         }
         r += 1;

@@ -277,6 +277,10 @@ impl Snap {
 }
 
 impl UnitStep<'_> {
+    pub(super) fn drop_path(&mut self) {
+        self.edit_path(PathEdit::Remove(PathRemoval::All));
+    }
+
     fn edit_path(&mut self, edit: PathEdit<'_>) -> bool {
         // The published map may differ from a newly allocated editor map.
         let border = match edit {
@@ -610,7 +614,7 @@ mod game {
         let mut i = 0;
         while i < points.len() {
             if crate::units::rec::MapSource::Active(0)
-                .read(|map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
+                .read(|_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
                 .unwrap_or(false)
             {
                 return Some(i);
@@ -702,7 +706,7 @@ mod game {
     }
 
     pub(crate) fn drop_path_safe(unit: u64) {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::All)));
+        UnitStep::live(unit, |mut step| step.drop_path());
     }
 
     /// `DropPath()`

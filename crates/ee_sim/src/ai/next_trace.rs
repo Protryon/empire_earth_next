@@ -693,40 +693,58 @@ pub(super) struct Sample {
     trace: Option<crate::ai::next_sync::TraceHash>,
 }
 
+/// One publication supplies both the current physics tick and the roster
+/// for the checksum. A tick with no hash due needs neither.
+pub(super) struct SyncInputs<'w, 'a> {
+    sample: Sample,
+    published: Option<WorldView<'w>>,
+    dump: Option<&'a mut Vec<u8>>,
+}
+
+impl<'a> Selection for SyncRequest<'a> {
+    type Matched<'w> = SyncInputs<'w, 'a>;
+
+    fn select_in(self, w: &crate::World) -> Option<SyncInputs<'_, 'a>> {
+        let mut sample = Sample::default();
+        match self {
+            Self::Checksum(dump) => Some(SyncInputs { sample, published: WorldView::from_world(w), dump }),
+            Self::Tick { time, log, seed, inputs } => {
+                let (tick, trace_hash) = schedule::Tick::start_in(w, time, log)?;
+                sample.tick = Some(tick);
+                if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
+                    return Some(SyncInputs { sample, published: None, dump: None });
+                }
+                let (count, units) = crate::units::us_check::chain_hash(w);
+                let published = WorldView::from_world(w);
+                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
+                sample.trace = Some(crate::ai::next_sync::TraceHash {
+                    time,
+                    units: [tick, count, units],
+                    seed: *seed,
+                    inputs: *inputs,
+                });
+                Some(SyncInputs { sample, published, dump: None })
+            }
+        }
+    }
+}
+
 impl SyncRequest<'_> {
     pub(super) fn sample(self) -> Sample {
         if matches!(self, Self::Checksum(_)) && !crate::world::game_hooks::is_installed() {
             return Sample::default();
         }
-        let sample = crate::world::game_hooks::with_world(|w| self.sample_in(w));
+        let sample = self
+            .read(|w, SyncInputs { mut sample, published, dump }| {
+                if let Some(view) = published {
+                    let players = view.published_players().map(|player| player.handle());
+                    sample.checksum = crate::ai::next_sync::sync_state_in(w, players, dump);
+                }
+                sample
+            })
+            .unwrap_or_default();
         if let Some(hash) = &sample.trace {
             debug_out(&cstr(hash.line(sample.checksum).as_bytes()));
-        }
-        sample
-    }
-
-    fn sample_in(self, w: &crate::World) -> Sample {
-        let mut sample = Sample::default();
-        let dump = match self {
-            Self::Checksum(dump) => dump,
-            Self::Tick { time, log, seed, inputs } => {
-                let Some((tick, trace_hash)) = schedule::Tick::start_in(w, time, log) else { return sample };
-                sample.tick = Some(tick);
-                if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
-                    return sample;
-                }
-                // Preserve the sampling order. Only these two physics fields
-                // are borrowed and logging waits until the World is released.
-                let units = next_host::sim_hash(w);
-                sample.trace = Some(crate::ai::next_sync::TraceHash { time, units, seed: *seed, inputs: *inputs });
-                None
-            }
-        };
-        if let Some(view) = WorldView::from_world(w) {
-            let rts = view.rts();
-            let slots = &rts.get().mPlayers;
-            let n = (rts.get().mNumPlayers as usize).min(slots.len());
-            sample.checksum = crate::ai::next_sync::sync_state_in(w, slots[..n].iter().map(|&p| p as u64), dump);
         }
         sample
     }
