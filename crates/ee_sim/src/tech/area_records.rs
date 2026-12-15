@@ -162,16 +162,17 @@ impl ae::AreaEffectHost for Owner {
         }
         let Some(owner) = self.0 else { return r };
         let handle = owner.raw() as u64;
-        match call.op {
-            OwnerScale => {
-                r.ok = true;
-                r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
+        r.ok = matches!(call.op, OwnerScale);
+        rec::with_unit_and_class(handle, |world, unit, class| {
+            let stats = || world.upgrade(unit.unit.mStats?.raw_u64());
+            match call.op {
+                OwnerScale => r.x = stats().map_or(0., |s| s.fields.mAreaEffectScale),
+                OwnerHitPoints => r.value = unit.unit.mHitPoints as i32,
+                OwnerLeadership => r.x = stats().map_or(0., |s| s.fields.mLeadership),
+                OwnerGarrisonBonus => r.x = class.map_or(0., |c| c.fields.mGarrisonBonus),
+                _ => unreachable!("not an area owner query"),
             }
-            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints as i32).unwrap_or(0),
-            OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
-            OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
-            _ => unreachable!("not an area owner query"),
-        }
+        });
         r
     }
 }

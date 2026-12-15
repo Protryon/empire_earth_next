@@ -291,8 +291,10 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     if !((room >= cost || ignore_room) && long(h.read_peer(unit, cargo, Query::HitPoints)) > 0) {
         return 7;
     }
-    h.write_record(unit, Change::Field(Field::CargoRoom(room.wrapping_sub(cost))));
-    h.write_record(unit, Change::Link(Link::AppendCargo, cargo));
+    h.write_records(
+        unit,
+        [Change::Field(Field::CargoRoom(room.wrapping_sub(cost))), Change::Link(Link::AppendCargo, cargo)],
+    );
     h.reference_other(unit, cargo);
     if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
         h.write_peer(unit, cargo, Change::Link(Link::Container, unit));

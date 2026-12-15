@@ -15,6 +15,13 @@ pub(super) enum Release<R> {
 }
 
 impl super::step::UnitStep<'_> {
+    /// Consecutive stores use the same resolved generation. Reacquire a
+    /// step after any operation that invokes the host or releases a unit.
+    pub(super) fn change(&mut self, change: Change) -> bool {
+        let key = self.key.filter(|id| self.world.units().get(*id).is_some());
+        change.apply_to(self.world, self.handle, key)
+    }
+
     pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
         let id = self.key?;
         self.world.units_mut().add_holder(id)?;
@@ -261,6 +268,9 @@ pub enum FloatField {
     Attack,
     MaxVelocity,
     AreaEffect,
+    LineOfSight,
+    InverseMaxVelocity,
+    ConversionResistance,
 }
 
 impl RecordQuery for FloatField {
@@ -283,6 +293,9 @@ impl RecordQuery for FloatField {
             Self::Attack => stats().map_or(0.0, |s| s.mAttack),
             Self::MaxVelocity => stats().map_or(0.0, |s| s.mMaxVelocity),
             Self::AreaEffect => stats().map_or(0.0, |s| s.mAreaEffect),
+            Self::LineOfSight => stats().map_or(0.0, |s| s.mLineOfSight),
+            Self::InverseMaxVelocity => stats().map_or(0.0, |s| s.mInverseMaxVelocity),
+            Self::ConversionResistance => stats().map_or(0.0, |s| s.mConversionResistance),
         }
     }
 
@@ -721,13 +734,12 @@ pub(super) fn passenger(
 }
 
 impl Change {
-    #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64) -> bool {
-        crate::world::game_hooks::with_world_mut(|world| self.apply(world, unit))
-    }
-
     pub(super) fn apply(self, world: &mut World, handle: u64) -> bool {
         let id = rec::unit_id_in(world, handle);
+        self.apply_to(world, handle, id)
+    }
+
+    fn apply_to(self, world: &mut World, handle: u64, id: Option<crate::ids::UnitId>) -> bool {
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
@@ -1922,12 +1934,18 @@ mod tests {
         let mut upgrade = UnitClassUpgrade::new(None);
         upgrade.fields.mBC = 3.5;
         upgrade.fields.mRange = 9.25;
+        upgrade.fields.mLineOfSight = 13.;
+        upgrade.fields.mInverseMaxVelocity = 0.25;
+        upgrade.fields.mConversionResistance = 1.;
         let stats = world.register_upgrade(upgrade);
         let mut record = Box::new(Unit::new(true));
         record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
         assert_eq!(FloatField::Range.resolve(&world, unit), 9.25);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, unit), 13.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, unit), 0.25);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, unit), 1.);
         Change::Stop.apply(&mut world, unit);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
@@ -1935,6 +1953,9 @@ mod tests {
         Change::Stop.apply(&mut world, unit);
         assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
         assert_eq!(FloatField::Range.resolve(&world, unit), 0.0);
+        assert_eq!(FloatField::LineOfSight.resolve(&world, unit), 0.);
+        assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, unit), 0.);
+        assert_eq!(FloatField::ConversionResistance.resolve(&world, unit), 0.);
     }
 
     #[test]
@@ -1966,6 +1987,22 @@ mod tests {
         Change::Field(Field::QueueTechnology(1 as usize, 33 as i32)).apply(&mut world, unit);
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
+    }
+
+    #[test]
+    fn consecutive_changes_stay_with_the_original_generation() {
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let mut step = UnitStep::new(&mut world, handle, false);
+        step.change(Change::Field(Field::CargoRoom(7)));
+        assert_eq!(step.world.units().get(id).unwrap().complex.mCargoRoom, 7);
+        let unit = step.world.units_mut().remove(id).unwrap().unit;
+        let (replacement, same_handle) = step.world.units_mut().insert(unit, true);
+        assert_eq!(same_handle, handle);
+        assert_ne!(replacement, id);
+        step.change(Change::Field(Field::CargoRoom(11)));
+        assert_eq!(step.world.units().get(replacement).unwrap().complex.mCargoRoom, 7);
     }
 
     #[test]

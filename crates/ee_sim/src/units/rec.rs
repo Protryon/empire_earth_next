@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::tech::nodes::EeTechNodeFields;
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::UnitKey;
 use crate::world::unit_class::{ClassQuery, UnitClass, UnitClassTable};
@@ -393,21 +392,6 @@ pub(super) fn current_tick() -> Tick {
             random: tick.mTickRandom,
         }
     })
-}
-
-/// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
-#[inline]
-pub fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFields) -> R) -> Option<R> {
-    with_unit_upgrade(handle, |upgrade| f(&upgrade.fields))
-}
-
-/// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
-#[inline]
-pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
-    with_world_unit(handle, |w, _, u| {
-        let st = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-        Some(f(w.upgrade(st)?))
-    })?
 }
 
 /// Lookup in the registered class table, either from an object link or a table slot.

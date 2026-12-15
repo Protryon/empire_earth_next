@@ -832,7 +832,8 @@ pub(crate) mod game {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
         }
         fn regenerates(&mut self, unit: u64) -> bool {
-            rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target(|target| target.stats().is_some_and(|stats| stats.mRegeneration > 0))
         }
         fn regenerate_power(&mut self, class: u64, unit: u64) {
             crate::units::cls_status_host::ee_units_st_power(class, unit);

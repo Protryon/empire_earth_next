@@ -697,3 +697,32 @@ fn goal_edits_keep_optional_slots_and_signed_counter_wraps() {
     assert!(record.complex.mIsSpecialAttack);
     assert_eq!(record.complex.mTargetSearchTimer, -1);
 }
+
+#[test]
+fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut airframe = UnitClass::new();
+    airframe.fields.mAmmunition = 12;
+    let class = world.unit_classes_mut().insert(ClassId::new(4), airframe);
+    let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(2)));
+    upgrade.fields.mFlightTime = 80;
+    let stats = world.register_upgrade(upgrade);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mFlightTime = 7;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units_mut().get_mut(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
+    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.complex.mAmmunition = 3;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (80, 3));
+    world.upgrade_mut(stats).unwrap().fields.mFlightTime = -1;
+    UnitEdit::Refuel(0).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
+}
