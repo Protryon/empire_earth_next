@@ -47,7 +47,7 @@ fn ids_from_pointer_members() {
     }
     // Verify safe UnitView::of_id_in resolves the arena unit directly.
     {
-        let t = crate::units::rec::read_token();
+        let t = crate::world::WorldRead::begin();
         let v = UnitView::of_id_in(&t, &world, u_id).expect("unit view");
         assert_eq!(v.id(), 5);
     }

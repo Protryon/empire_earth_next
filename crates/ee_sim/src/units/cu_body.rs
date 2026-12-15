@@ -4,7 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query, RecordQuery};
+use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -35,7 +35,8 @@ pub trait UnitProperties {
     fn held_clear_holder(&mut self, unit: u64, index: i64);
     fn held_dereference(&mut self, unit: u64, index: i64);
     fn build_target_dereference(&mut self, unit: u64, index: i64);
-    fn citizen_front_dereference(&mut self, unit: u64);
+    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
+    fn citizen_front_dereference(&mut self, unit: u64, target: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
     fn first_queue_len(&mut self, unit: u64) -> usize;
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
@@ -214,6 +215,7 @@ pub trait UnitServices {
     fn add_dead_statistic(&mut self, unit: u64) -> i32;
     fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
     fn dereference(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
     fn shutting_down(&mut self, unit: u64) -> bool;
     fn floor_coordinate(&mut self, unit: u64, value: f32) -> i32;
@@ -226,7 +228,9 @@ pub trait UnitActions {
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    #[cfg(test)]
     fn clear_model(&mut self, unit: u64);
+    #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn affecting_removed_from(&mut self, unit: u64, index: usize);
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
@@ -291,7 +295,6 @@ pub trait UnitActions {
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_this(&mut self, unit: u64);
-    fn swap_kind(&mut self, unit: u64) -> i32;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
@@ -366,14 +369,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         Vec::new()
     }
 
-    #[cfg(not(test))]
-    fn effect_origin(&mut self, unit: u64) -> Option<[f32; 2]> {
-        crate::units::rec::with_unit(unit, |u| {
-            let loc = &u.physical_model.location;
-            [loc.m[0][3], loc.m[1][3]]
-        })
-    }
-
     #[cfg(test)]
     fn effect_origin(&mut self, _unit: u64) -> Option<[f32; 2]> {
         None
@@ -383,32 +378,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     /// callback populated excess queues, remove them last-first, one at a time.
     #[cfg(not(test))]
     fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
-        use crate::units::cu_life::QueueCleanup;
-        let mut first = Some(change);
-        let mut remaining = 0;
-        loop {
-            let Some(removed) = crate::units::rec::with_unit_mut(unit, |u| match first.take() {
-                Some(change) => change.apply_to_unit(u),
-                None => QueueCleanup::pop(u, remaining),
-            }) else {
-                return;
-            };
-            match removed {
-                QueueCleanup::Done => return,
-                QueueCleanup::Removed(queues) => {
-                    for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::Goals);
-                    }
-                    return;
-                }
-                QueueCleanup::Excess(mut queue, count) => {
-                    queue.clear_owned(&mut crate::units::goals::Goals);
-                    if count == 0 {
-                        return;
-                    }
-                    remaining = count;
-                }
-            }
+        let pending = crate::units::step::UnitStep::live(unit, |step| {
+            let id = step.key?;
+            let u = step.world.units_mut().get_mut(id)?;
+            Some((id, change.apply_to_unit(u)))
+        });
+        if let Some((id, cleanup)) = pending {
+            cleanup.release(id);
         }
     }
 
@@ -435,14 +411,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             self.copy_step(handles, crate::units::cu_life::CopyStep::Movement);
             Default::default()
         }
-    }
-
-    #[cfg(not(test))]
-    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
-        if handles[0] == handles[1] || handles.contains(&0) {
-            return;
-        }
-        crate::world::game_hooks::with_world_mut(|world| step.apply_in(world, handles));
     }
 
     #[cfg(test)]
@@ -708,7 +676,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let power = world.civ_tables.power(Self::POWER)?;
+        let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
 
@@ -766,8 +734,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.activate(unit);
     }
     let mut refund = true;
-    if h.read_record(unit, Query::PreviousPart) == 0 && !h.shutting_down(unit) {
-        let state = h.swap_kind(unit);
+    if let Some(state) = h.read_record(unit, DeathSwap(None)) {
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
@@ -1330,7 +1297,7 @@ pub mod game {
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::host_fwd::set_unit_transform(unit, *m);
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform(*m);
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {

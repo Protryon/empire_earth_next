@@ -10,6 +10,19 @@ use crate::screens::civ_load::load_civilization;
 use crate::screens::civ_whole::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
+/// One builder operation reads a single snapshot, initialized on the first
+/// database query. A subsequent operation observes any intervening reload.
+#[derive(Default)]
+pub(crate) struct Host {
+    tables: std::cell::OnceCell<std::sync::Arc<civ::CivTables>>,
+}
+
+impl Host {
+    pub(super) fn tables(&self) -> &civ::CivTables {
+        self.tables.get_or_init(civ::catalog)
+    }
+}
+
 /// The text up to its first NUL (the C++ cases' `UWideString(theBytes.c_str())`).
 fn c_str(text: &[u8]) -> &[u8] {
     text.iter().position(|&b| b == 0).map_or(text, |n| &text[..n])
@@ -29,6 +42,7 @@ fn main_button(which: i64) -> u32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op<C: Cpp + ?Sized>(
     c: &mut C,
+    host: &Host,
     op: u32,
     p: usize,
     a: i64,
@@ -53,11 +67,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         }
         EE_SCREENS_CBW_RESERVED => {
             let name = c_str(text);
-            let reserved = civ::with_tables(|t| {
-                t.civilizations.iter().any(|entry| {
-                    let file: Vec<u8> = entry.mFileName.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
-                    file.eq_ignore_ascii_case(name)
-                })
+            let reserved = host.tables().civilizations.iter().any(|entry| {
+                let file: Vec<u8> = entry.mFileName.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect();
+                file.eq_ignore_ascii_case(name)
             });
             if !reserved {
                 return 0;
@@ -69,27 +81,27 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         }
         EE_SCREENS_CBW_LOOKUP_LEVEL => {
             let upgrade = a as u32;
-            let level = civ::with_tables(|t| t.category_level(upgrade >> 16, upgrade & 0xffff));
+            let level = host.tables().category_level(upgrade >> 16, upgrade & 0xffff);
             let (value, bonus) = level.as_ref().map_or((0.0f32, 0.0f32), |l| (l.mValue, l.mBonus));
             out.values.push(value.to_bits() as i64);
             out.values.push(bonus.to_bits() as i64);
             level.is_some() as i64
         }
-        EE_SCREENS_CBW_EXTRA_COST | EE_SCREENS_CBW_C_EXTRA_COST => civ::with_tables(|t| t.extra_cost(a as u32)) as i64,
+        EE_SCREENS_CBW_EXTRA_COST | EE_SCREENS_CBW_C_EXTRA_COST => host.tables().extra_cost(a as u32) as i64,
         EE_SCREENS_CBW_CATEGORY_NAME_ID => {
-            let id = civ::with_tables(|t| t.category(a as u32).map(|category| category.mNameID));
+            let id = host.tables().category(a as u32).map(|category| category.mNameID);
             out.values.push(id.unwrap_or(0) as i64);
             id.is_some() as i64
         }
         EE_SCREENS_CBW_LEVEL_NAME_ID => civ::ee_tech_civ_level_name_id(a as u32) as i64,
         EE_SCREENS_CBW_IS_POWER_LEVEL => civ::ee_tech_civ_is_power_level(a as u32) as i64,
         EE_SCREENS_CBW_ALL_UPGRADES => {
-            let upgrades = civ::with_tables(civ::CivTables::upgrades);
+            let upgrades = host.tables().upgrades();
             out.values.extend(upgrades.into_iter().map(|u| u as i64));
             0
         }
         EE_SCREENS_CBW_UPGRADE_KEY => {
-            let key = civ::with_tables(|t| t.upgrade_key(&civ::rules(), a as u32));
+            let key = host.tables().upgrade_key(&civ::rules(), a as u32);
             out.text.extend_from_slice(key.as_deref().unwrap_or_default());
             key.is_some() as i64
         }
@@ -98,7 +110,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             0
         }
         // the civilization's cost members (ee/EECivilization.h: the manager's tables, its purchased upgrades)
-        EE_SCREENS_CBW_C_BASE_COST => ee_sim::tech::civilization::ee_tech_civ_base_cost(a as u32) as i32 as i64,
+        EE_SCREENS_CBW_C_BASE_COST => {
+            ee_sim::tech::civilization::ee_tech_civ_base_cost(host.tables(), a as u32) as i32 as i64
+        }
         EE_SCREENS_CBW_C_COMPUTE => (a as i32).wrapping_add((b as i32).wrapping_mul(cc as i32)) as i64,
         EE_SCREENS_CBW_C_COUNT => {
             let list: Vec<u32> = (0..c.cbh_civ_purchased_count(p)).map(|i| c.cbh_civ_purchased(p, i)).collect();
@@ -279,7 +293,7 @@ mod tests {
 
     fn run(fake: &mut Fake, op_: u32, p: usize, a: i64, b: i64, cc: i64, text: &[u8]) -> (i64, EeScreensCbOut) {
         let mut out = EeScreensCbOut::default();
-        let r = op(fake, op_, p, a, b, cc, text, &mut out);
+        let r = op(fake, &Default::default(), op_, p, a, b, cc, text, &mut out);
         (r, out)
     }
 

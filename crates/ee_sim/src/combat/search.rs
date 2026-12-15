@@ -5,7 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::combat::walks::EeCombatHandle;
+use crate::combat::walks::{EeCombatHandle, TargetCheck};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -89,8 +89,8 @@ pub trait SearchHost {
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
     /// The unit's location's x and y.
     fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32);
-    /// The unit before (`prev`) or after it in the x-sorted unit list (its tile node's `mPrev` / `mNext`), 0 for none.
-    fn list_next(&mut self, unit: EeCombatHandle, prev: bool) -> EeCombatHandle;
+    /// Both tile-node links in x order, [previous, next]. A missing link is zero.
+    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     /// `IsCandidate`: an enemy's live unit (not disabled unless protected).
@@ -121,10 +121,8 @@ pub trait SearchHost {
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's goal attacks the unit.
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is the unit's player or not its enemy.
-    fn not_enemy(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate class's technology in its owner's tree is of kind 6.
-    fn tech_kind_6(&mut self, unit: EeCombatHandle) -> bool;
+    /// Check enemy status and technology in the candidate's tree.
+    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
     /// The candidate's hit points are positive.
     fn alive(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
@@ -455,8 +453,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
 /// the backward neighbour is missing only for that side; a missing forward neighbour ends both.
 pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut dyn SearchHost) -> EeCombatSearchOut {
     let mut s = Search::new(i);
-    let mut forward = host.list_next(unit, true);
-    let mut backward = host.list_next(unit, false);
+    let [mut forward, mut backward] = host.list_links(unit);
     let (mut forward_done, mut backward_done) = (false, false);
     if i.attack == 0.0 {
         forward_done = true;
@@ -480,7 +477,7 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
                     // `continue`: no step forward
                     continue;
                 }
-                forward = host.list_next(forward, true);
+                forward = host.list_links(forward)[0];
             }
         }
         if backward_done {
@@ -500,7 +497,7 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
             if preferred {
                 continue;
             }
-            backward = host.list_next(backward, false);
+            backward = host.list_links(backward)[1];
         }
     }
     s.out()
@@ -517,10 +514,8 @@ impl Search {
         row: &[i32],
     ) -> bool {
         // the technology's kind is read before the tests, as the original did
-        let kind_6 = host.tech_kind_6(unit);
-        let passes = !host.not_enemy(unit)
-            && (!host.nature(unit) || host.attacked_by(unit))
-            && !kind_6
+        let check = host.list_target(unit);
+        let passes = check.acceptable(|| host.attacked_by(unit))
             && host.can_target_class(unit)
             && !host.foundation(unit)
             && host.alive(unit)

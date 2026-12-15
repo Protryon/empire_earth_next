@@ -32,6 +32,8 @@ use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
+    /// Stable RTS record bound at game registration. Standalone worlds have no game record.
+    pub(super) published_rts: u64,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
     /// Shared across all upgrades and game resets, like the database they protect.
@@ -141,8 +143,6 @@ pub struct World {
     /// Nested A* search events and path-manager capture records for this world.
     pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
     pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
-    /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
-    pub(crate) event_table: crate::scenario::event::EvTable,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
@@ -176,10 +176,6 @@ pub struct World {
     // ---- Wave 5 Lane 2: loaded DB/script lookup tables (outlive a game; preserved across `World::clear`) ----
     /// Database unit sets (`gUnitSetManager`; moved from `app::unit_sets::TABLE`).
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
-    /// Combat damage multiplier tables (`gDamageTable` and difficulty twins; moved from `combat::damage_table::TABLES`).
-    pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
-    /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
-    pub(crate) civ_tables: crate::tech::civ::CivTables,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -217,6 +213,7 @@ impl Default for World {
             ai_units_states: Arena::new(),
             shared,
             recording: Default::default(),
+            published_rts: 0,
             ai_session,
             towns: TownTable::default(),
             area_ids: Default::default(),
@@ -244,7 +241,6 @@ impl Default for World {
             cm_capturing: false,
             search_runs: Vec::new(),
             path_scopes: Vec::new(),
-            event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),
@@ -260,8 +256,6 @@ impl Default for World {
             ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
             scenario_ev_text: Vec::new(),
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
-            damage_tables: None,
-            civ_tables: crate::tech::civ::CivTables::default(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }
@@ -301,12 +295,12 @@ impl World {
         self.collision_period = 1;
     }
 
-    /// The tech trees' nodes, epochs and node data.
+    /// The tech trees' nodes, epochs, node data and event tables.
     pub fn tech(&self) -> &crate::tech::store::TechStore {
         &self.tech
     }
 
-    /// The tech trees' nodes, epochs and node data, mutably.
+    /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
     }
@@ -397,6 +391,12 @@ impl World {
         player.ai_session = Some(self.ai_session.clone());
         self.staging_players[id.index()] = 0;
         self.players[id.index()].replace(player)
+    }
+
+    /// The same session serves staged and installed players across map setup.
+    /// Clone its handle before invoking game callbacks outside this borrow.
+    pub fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
+        &self.ai_session
     }
 
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
@@ -906,8 +906,10 @@ mod tests {
         let mut first = World::new();
         let mut second = World::new();
         let slot = PlayerId::new(1).unwrap();
+        let setup = first.ai_session().clone();
+        first.clear();
         let handle = first.register_unplaced_player(Box::new(Player::new_computer()));
-        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &first.ai_session));
+        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &setup));
         first.install_player_from_handle(slot, handle);
         let player = first.take_player(slot).unwrap();
         second.set_player(slot, player);

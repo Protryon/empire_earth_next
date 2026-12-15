@@ -44,14 +44,6 @@ pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
     unsafe { &*ptr }
 }
 
-/// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
-pub(crate) fn world_read() -> ee_sim::world::WorldRead {
-    // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
-    {
-        ee_sim::world::WorldRead::begin()
-    }
-}
-
 /// A calamity's plain members (`EeCalamityFields`, its first base).
 pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
@@ -194,23 +186,28 @@ pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
-/// A short-lived snapshot of the published game slots, including players
+/// A short-lived snapshot of the published map and game slots, including players
 /// being staged before installation into the simulation arena. Consume it
-/// before calls which can load or replace players.
+/// before calls which can replace either the map or any player.
 #[derive(Default)]
-pub(crate) struct PlayerRoster {
+pub(crate) struct PublishedWorld {
+    pub map: P,
     slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
 }
 
-impl PlayerRoster {
+impl PublishedWorld {
+    #[inline]
     pub fn capture() -> Self {
-        let token = world_read();
-        let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
-        let rts = view.rts().get();
-        let fields = view.fields().get();
-        Self { slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index: fields.mCurrentPlayer }
+        crate::sim_world::WorldScope::with_current(|scope| {
+            let Some(view) = scope.view() else { return Self::default() };
+            Self::from_fields(view.rts().get(), view.fields().get().mCurrentPlayer)
+        })
+    }
+
+    fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
+        Self { map: rts.mMap as P, slots: rts.mPlayers.map(|p| p as P), count: rts.mNumPlayers, current_index }
     }
 
     pub fn at(&self, index: i64) -> P {
@@ -224,13 +221,20 @@ impl PlayerRoster {
 
 #[test]
 fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
-    let mut players = PlayerRoster { count: 2, current_index: 16, ..Default::default() };
-    players.slots[16] = 42;
-    assert_eq!(players.current(), 42);
-    assert_eq!(players.at(17), 0);
-    assert_eq!(players.at(i64::MAX), 0);
-    players.current_index = -1;
-    assert_eq!(players.current(), 0);
+    let mut rts = ee_sim::records::EeRtsWorldFields {
+        mMap: core::ptr::with_exposed_provenance_mut(1234),
+        mNumPlayers: 2,
+        ..Default::default()
+    };
+    rts.mPlayers[16] = core::ptr::with_exposed_provenance_mut(42);
+    let first = PublishedWorld::from_fields(&rts, 16);
+    rts.mMap = core::ptr::null_mut();
+    rts.mPlayers[16] = core::ptr::null_mut();
+    let second = PublishedWorld::from_fields(&rts, -1);
+    assert_eq!((first.map, first.count, first.current()), (1234, 2, 42));
+    assert_eq!(first.at(17), 0);
+    assert_eq!(first.at(i64::MAX), 0);
+    assert_eq!((second.map, second.at(16), second.current()), (0, 0, 0));
 }
 
 use ee_sim::units::rec::{with_class_ref, ClassRef};
@@ -424,6 +428,21 @@ pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit
         let unit = key.resolve(world)?;
         read(world, unit)
     })
+}
+
+/// Walk a player's current chain under one arena borrow. Project owned
+/// facts here and invoke game callbacks only once the scan returns.
+pub(crate) fn visit_player_units(
+    player: &ee_sim::world::PlayerView<'_>,
+    mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
+) {
+    let head = player.player().objects.mFirstUnit.raw();
+    read_unit(UnitKey::Handle(head), |world, _| {
+        for unit in player.units_in(world) {
+            visit(world, unit);
+        }
+        Some(())
+    });
 }
 
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).

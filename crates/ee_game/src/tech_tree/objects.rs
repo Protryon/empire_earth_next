@@ -49,6 +49,7 @@ pub(crate) fn handle_of(node: Option<TechNodeId>) -> usize {
 }
 
 /// The node a UI or host handle names (the callers pass a live one).
+#[cfg(not(test))]
 pub(crate) fn live(handle: usize) -> TechNodeId {
     node_of_handle(handle).expect("a live tech node")
 }
@@ -199,7 +200,8 @@ pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
 
 /// The virtual `GetCost`: an epoch's or a node's.
 pub fn ee_gamecpp_tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    ee_sim::tech::pricing::PreparedCost::for_node(node, unit_class).resource(resource, scale)
+    store::with(|_, world| ee_sim::tech::pricing::PreparedCost::in_world(world, node, unit_class))
+        .resource(resource, scale)
 }
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
@@ -299,7 +301,7 @@ pub(crate) fn class_technology(i: i64) -> i64 {
 
 /// `gWorld.GetPlayer(i)` (0: none).
 pub fn world_player(i: i64) -> P {
-    crate::gamecpp::records::PlayerRoster::capture().at(i)
+    crate::gamecpp::records::PublishedWorld::capture().at(i)
 }
 
 /// A player's `mPlayerID`.

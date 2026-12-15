@@ -108,7 +108,7 @@ pub trait PlayerHost {
     fn node_info(&mut self, node: u64) -> Node {
         crate::ids::TechNodeId::from_raw(node)
             .and_then(|id| {
-                crate::tech::store::with(|store| {
+                crate::tech::store::with(|store, _| {
                     let data = store.node_data(id)?;
                     let d = &data.fields;
                     Some(Node {
@@ -388,11 +388,8 @@ pub trait PlayerHost {
     fn player_at(&mut self, index: u32) -> u64 {
         self.live().read(super::player_views::PlayerAt(index))
     }
-    fn swapped_out(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        return crate::app::active::swap_kind(unit) == 3;
-        #[cfg(test)]
-        panic!("no swap for {unit}");
+    fn counts_death(&mut self, unit: u64) -> bool {
+        self.unit_info(unit).complex != 0
     }
     #[cfg(test)]
     fn queue_tech(&mut self, unit: u64, index: usize) -> i32 {
@@ -1213,6 +1210,10 @@ impl PlayerHost for EeUnitsPlayerRefs {
     }
     fn live(&self) -> &EeUnitsPlayerRefs {
         self
+    }
+
+    fn counts_death(&mut self, unit: u64) -> bool {
+        super::player_units::UnitQuery::Unit(unit).read(super::player_units::counts_death).unwrap_or(false)
     }
 
     fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {

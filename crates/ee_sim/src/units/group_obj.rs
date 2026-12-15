@@ -250,8 +250,11 @@ pub trait GroupRecords {
         (facts.hit_points > 0 && !facts.disabled && facts.has_tile).then_some(unit)
     }
     fn snapshot(&self, unit: u64) -> GroupUnit;
+    fn keeps(&self, test: u32, unit: u64) -> bool;
     fn class_count(&self) -> u64;
     fn player_upgrades(&self, player: u64) -> &[u64];
+    /// Published player handles in save order, including zero for an empty slot.
+    fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
     fn current_selection(&self) -> Option<(u64, u64)>;
@@ -333,8 +336,6 @@ pub trait GroupHost {
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// `ee_units_keeps_non_citizen` (0), `ee_units_keeps_ground_attacker` (1), `ee_units_keeps_citizen` (2)
-    fn keeps(&mut self, test: u32, id: u32) -> bool;
     /// `ee_units_fill_members` and its capture (TEST ONLY)
     fn fill_members(&mut self, player: u64, ids: &[u32], slot: i64) -> Vec<u32>;
     /// `gWorld.mMap->ClearU1955DC()`
@@ -345,8 +346,6 @@ pub trait GroupHost {
     fn area_effect_radius(&mut self, template: i64) -> f32;
     /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
     fn player_units(&mut self, player: u64) -> Vec<u64>;
-    /// the world's players `gWorld.mPlayers[0 .. gWorld.mNumPlayers]` (0 for an empty slot)
-    fn world_players(&mut self) -> Vec<u64>;
 }
 
 const UNIT_GONE: i64 = -10000;
@@ -482,7 +481,26 @@ pub struct GroupDump {
     pub running: Vec<Vec<u32>>,
 }
 
-impl PlayerGroups<'_> {
+impl<'w> PlayerGroups<'w> {
+    pub fn in_world(world: &'w World, handle: u64) -> Option<Self> {
+        Some(Self { world, player: world.player_by_handle(handle)? })
+    }
+
+    /// The physics tick already selected the player slots. Resolve those
+    /// exact handles in one arena generation, including the aircraft queues.
+    pub fn sync_checksum(world: &'w World, players: impl IntoIterator<Item = u64>, flags: u32) -> u32 {
+        players.into_iter().fold(0u32, |mut sum, handle| {
+            let groups = Self::in_world(world, handle).expect("live player in synchronization checksum");
+            if flags & 0x200 != 0 {
+                sum = sum.wrapping_add(groups.checksum());
+            }
+            if flags & 0x40 != 0 {
+                sum = sum.wrapping_add(groups.air_traffic_checksum());
+            }
+            sum
+        })
+    }
+
     fn members(&self, group: u64) -> impl Iterator<Item = u32> + '_ {
         let members = self.world.groups().get_raw(group).map_or(&[][..], |group| group.units.as_slice());
         members.iter().map(|&handle| self.world.units().get_by_handle(handle).expect("live group member").rts.mUnitID)
@@ -563,12 +581,20 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     player.objects.mAirTraffic[2] = Some(world.atcs_mut().insert(atc));
     // Two IDs of -2, a non-complex plane with no ID contribution, and kinds 1 and 3.
     assert_eq!(PlayerGroups { world: &world, player: &player }.air_traffic_checksum(), 16);
+    let slot = crate::ids::PlayerId::new(3).unwrap();
+    let installed = Box::new(player);
+    let handle = installed.as_handle();
+    world.set_player(slot, installed);
+    assert!(PlayerGroups::in_world(&world, 0).is_none());
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 9);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups { world: &world, player: &player }.dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
-    assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 0);
-    player.objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups { world: &world, player: &player }.dump().selected, None);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
+    world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// `GetFirstUnit()`: 0 when empty.
@@ -1751,14 +1777,15 @@ pub fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
 /// `KeepNonCitizens()` (0), `KeepGroundAttackers()` (1), `KeepCitizens()` (2): the units failing the store's test
 /// removed.
 pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
-    let mut i = 0;
-    while let Some(unit) = member_at(g, i) {
-        let id = h.unit(unit).id;
-        if h.keeps(test, id) {
-            i += 1;
-        } else {
-            remove_unit(h, g, unit);
-        }
+    // Scan each retained run together. Removing a unit can post events and
+    // release references, so resume at that index in the resulting group.
+    let mut start = 0;
+    while let Some((index, unit)) = h.inspect(|world, records| {
+        let members = &world.groups().get_raw(raw_of(g))?.units;
+        members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))
+    }) {
+        remove_unit(h, g, unit);
+        start = index;
     }
 }
 
@@ -2174,7 +2201,9 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
 
 /// `EESaveActiveGroups`: per world player its running, then its pending active groups.
 pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: &mut F) {
-    let players = h.world_players();
+    // Freeze the slots in the file header, but visit each group list only
+    // when its turn arrives. File and saved path callbacks can reenter.
+    let players = h.inspect(|_, records| records.world_players());
     file.write_ulong(players.len() as u32);
     for &player in &players {
         for list in SAVED_LISTS {
@@ -2232,7 +2261,7 @@ pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
 
 /// The loaded groups back at the loaded game's first tick (`EELoadActiveGroups`' `EEAfterLoad`).
 pub fn restore_all<H: GroupHost + PathWaits>(h: &mut H, lists: &mut [Vec<SavedGroup>]) {
-    let players = h.world_players();
+    let players = h.inspect(|_, records| records.world_players());
     for (l, saved) in lists.iter_mut().enumerate() {
         let player = players.get(l / SAVED_LISTS.len()).copied().unwrap_or(0);
         if player == 0 {
@@ -2326,11 +2355,6 @@ pub enum GroupList {
 }
 
 const SAVED_LISTS: [GroupList; 2] = [GroupList::Running, GroupList::Pending];
-
-/// Resolve all the player's groups before returning to the diagnostic stream.
-pub fn with_player_groups<R>(p: u64, f: impl FnOnce(PlayerGroups<'_>) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|world| Some(f(PlayerGroups { world, player: world.player_by_handle(p)? })))
-}
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {

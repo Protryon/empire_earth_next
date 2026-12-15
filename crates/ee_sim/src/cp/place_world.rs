@@ -148,6 +148,45 @@ pub(super) fn houses_in_rect(
     crate::units::uu_reads::units_in_rectangle(regions, rect, footprint, keep, units);
 }
 
+/// Read terrain and class permissions together. During setup the class
+/// table already exists even if there is no installed tile grid yet.
+#[derive(Clone, Copy)]
+pub(crate) struct Terrain<'w> {
+    world: &'w crate::World,
+    pub classes: &'w crate::world::UnitClassTable,
+    pub map: Option<&'w crate::world::Map>,
+}
+
+impl<'w> Terrain<'w> {
+    pub fn from_world(world: &'w crate::World) -> Self {
+        Self { world, classes: world.unit_classes(), map: world.map() }
+    }
+
+    /// Herd targets retain the original reverse region order and duplicate
+    /// occupants, unlike placement searches which deduplicate large buildings.
+    pub fn visit_units(
+        &self,
+        (left, top, right, bottom): crate::units::uu_reads::TileRect,
+        mut visit: impl FnMut(&'w crate::World, crate::world::UnitView<'w>, i32, i32),
+    ) {
+        let Some(regions) = self.map.and_then(|m| m.unit_regions_ref()) else { return };
+        let (l, t, r, b) = regions.rect(left, top, right, bottom);
+        for rx in l..=r {
+            for ry in t..=b {
+                let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
+                for &handle in region.iter().rev() {
+                    let Some(u) = crate::world::UnitView::from_world_handle(self.world, handle) else { continue };
+                    let (x, y) = u.tile_xy();
+                    if (i64::from(left)..=i64::from(right)).contains(&x)
+                        && (i64::from(top)..=i64::from(bottom)).contains(&y)
+                    {
+                        visit(self.world, u, x as i32, y as i32);
+                    }
+                }
+            }
+        }
+    }
+}
 #[cfg(not(test))]
 pub(crate) use game::*;
 
@@ -156,18 +195,9 @@ mod game {
 
     use super::*;
 
-    /// Read terrain and class permissions together. During setup the class
-    /// table already exists even if there is no installed tile grid yet.
-    #[derive(Clone, Copy)]
-    pub(crate) struct Terrain<'w> {
-        world: &'w crate::World,
-        pub classes: &'w crate::world::UnitClassTable,
-        pub map: Option<&'w crate::world::Map>,
-    }
-
     impl<'w> Terrain<'w> {
         pub fn read<R>(read: impl FnOnce(Terrain<'_>) -> R) -> R {
-            crate::cp::cp_world(|w| read(Terrain { world: w, classes: w.unit_classes(), map: w.map() }))
+            crate::cp::cp_world(|w| read(Terrain::from_world(w)))
         }
 
         pub fn class(&self, index: i32) -> Option<&'w crate::world::UnitClass> {
@@ -274,6 +304,13 @@ mod tests {
         house(4, 5, false, 2);
         w.install_map(map);
         let rect = (3, 2, 4, 2);
+        let grid = Terrain::from_world(&w);
+        assert_eq!(grid.classes.get(class_id).unwrap().fields.mTileSize, 2);
+        let mut all = Vec::new();
+        grid.visit_units(rect, |_, u, x, y| all.push((u.handle(), x, y)));
+        assert!(all.contains(&(built, 4, 2)));
+        assert!(all.contains(&(unfinished, 3, 2)));
+        assert!(all.iter().all(|&(_, x, y)| (3..=4).contains(&x) && y == 2));
         let mut found = Vec::new();
         houses_in_rect(&w, rect, player, false, &mut found);
         assert_eq!(found, [unfinished]);

@@ -21,7 +21,7 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
-    Unit(i32),
+    Unit { kind: i32, handle: u64 },
     Building(u64),
 }
 
@@ -52,7 +52,7 @@ impl ResearchProperties {
                 .at(class as usize)
                 .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::EEUnitAIKind::kAIKindHero as u32);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.civ_tables.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
+        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
         Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit }
     }
 }
@@ -93,7 +93,6 @@ pub trait UnitOrders {
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn load_goal(&mut self, id: u32) -> u64;
-    fn restore_combat_readiness(&mut self, unit: u64);
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
     fn load_tile(&mut self, goal: u64) -> [i32; 2];
@@ -103,7 +102,8 @@ pub trait UnitOrders {
 }
 
 pub trait PlacementServices {
-    fn local_creation_sound(&mut self, source: Creation, player: i64) -> u64;
+    /// Complete unit readiness and return any sound for the local player.
+    fn finish_placement(&mut self, source: Creation, player: i64) -> u64;
     fn play_sound(&mut self, sound: u64);
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32;
 }
@@ -376,6 +376,70 @@ pub fn group_split_calamity_casters<H: UhHost + ?Sized>(
     h.split_casters(group, (class, node), target);
 }
 
+/// Delivered goods use the live RTS registry, while the amount carried by
+/// a non-farm worker comes from the refreshed store record.
+pub(super) fn accepts_delivery(world: &crate::World, carrier: u64, site: u64, check_load: Option<u32>) -> bool {
+    if carrier == 0 || site == 0 {
+        return false;
+    }
+    if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
+        return false;
+    }
+    let resource = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.unit.mResourceType);
+    let have = resource(site);
+    have == 1 || have == resource(carrier)
+}
+
+pub(super) fn targetable_fields(
+    class: crate::world::ClassView<'_>,
+    has_attacker: bool,
+    attacker: Option<crate::world::UnitView<'_>>,
+) -> crate::combat::leaves::EeCombatTargetableIn {
+    use crate::combat::leaves;
+    let mut input = leaves::EeCombatTargetableIn {
+        attacker: i32::from(has_attacker),
+        category: class.category() as i32,
+        unit_type: class.unit_type() as u32,
+        family: class.family() as u32,
+        can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
+        ..Default::default()
+    };
+    if let Some(unit) = attacker {
+        let ac = unit.class().expect("an attacker has a class");
+        input.ammo_type = ac.unit_class().fields.mAmmoType;
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.computer = i32::from(unit.player().is_some_and(|p| p.has_computer_player()));
+    }
+    input
+}
+
+/// Resolve both classes under this borrow. Evaluate anti-air attacks only
+/// after releasing the world, since damage lookup needs its own read.
+pub(crate) fn targetable_input(
+    world: &crate::World,
+    attacker: u64,
+    class: crate::world::ClassView<'_>,
+) -> crate::combat::leaves::EeCombatTargetableIn {
+    let view = crate::world::UnitView::from_world_handle(world, attacker);
+    targetable_fields(class, attacker != 0, view)
+}
+
+/// The ghost belongs to the live registry entry. The target class follows
+/// UnitView::of's saved index and store fallback, even across reload.
+pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
+    if id == u32::MAX || (!seen && !unit_ghost_seen(world, live as usize)) {
+        return false;
+    }
+    let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+    let Some((_, unit)) = key.resolve(world) else {
+        return false;
+    };
+    unit.unit
+        .mUnitClass
+        .and_then(|c| crate::world::ClassView::from_world(world, c))
+        .is_some_and(|class| crate::combat::leaves::targetable(&targetable_input(world, 0, class)))
+}
+
 /// Look up the unit, tile and images in one World, ignoring any retired image IDs.
 pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
     let Some(unit) = w.units().get_by_handle(handle as u64) else { return false };
@@ -475,10 +539,7 @@ pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y
         row[3] = coordinate;
     }
     let unit = h.create_at(unit_type, player_id as i32, transform.m);
-    if h.has_tile_node(unit) {
-        h.restore_combat_readiness(unit);
-    }
-    let sound = h.local_creation_sound(Creation::Unit(unit_type), player_id);
+    let sound = h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
     if sound != 0 {
         h.play_sound(sound);
     }
@@ -498,7 +559,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     if h.has_tile_node(unit) {
         complete(unit);
     }
-    let sound = h.local_creation_sound(Creation::Building(unit), player_id);
+    let sound = h.finish_placement(Creation::Building(unit), player_id);
     if sound != 0 {
         h.play_sound(sound);
     }

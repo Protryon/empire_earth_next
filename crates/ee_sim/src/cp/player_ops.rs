@@ -9,6 +9,27 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Commit the completed seat and release its deferred kill list together.
+/// Inactive seats, and profiled seats whose lists were already cleared
+/// before diagnostic output, advance only the cursor.
+pub(crate) fn finish_turn(
+    active: Option<&mut super::fields::EeCpFields>,
+    mut cursor: crate::units::world_save::SavedSchedule,
+    seats: usize,
+    interval: u32,
+    time: u32,
+) -> crate::units::world_save::SavedSchedule {
+    if let Some(fields) = active {
+        fields.lists_mut().kill.clear();
+    }
+    cursor.next_player += 1;
+    if cursor.next_player as usize == seats {
+        cursor.next_player = 0;
+    }
+    cursor.next_time = interval.wrapping_add(time);
+    cursor
+}
+
 /// Bases eligible for SendToNearestBase, in the roster order used for
 /// both the capture and the tie-breaking input to MSVC sort.
 pub(super) fn base_tiles(
@@ -293,6 +314,18 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_and_skipped_turns_advance_exactly_one_seat() {
+        let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
+        fields.lists_mut().kill.push(9);
+        let cursor = finish_turn(None, Default::default(), 2, 500, 42);
+        assert_eq!((cursor.next_player, cursor.next_time), (1, 542));
+        assert_eq!(fields.lists().kill, [9]);
+        let cursor = finish_turn(Some(&mut fields), cursor, 2, 500, u32::MAX);
+        assert_eq!((cursor.next_player, cursor.next_time), (0, 499));
+        assert!(fields.lists().kill.is_empty());
+    }
 
     fn soldier() -> FavoriteClass {
         FavoriteClass { epoch: 3, max_velocity: 1.5, attack: 4, category: 1, ai_kind: 5, ..Default::default() }

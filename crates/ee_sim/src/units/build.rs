@@ -14,9 +14,10 @@
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::detach;
 use crate::units::load::{um_ceil, um_floor};
 use crate::units::physics::lrintf;
+use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
 
@@ -122,10 +123,11 @@ pub(crate) fn technology(goal: u64) -> i32 {
 }
 
 fn get(goal: u64) -> Build {
-    with_goals(|g| match g.kind_state(goal) {
-        Some(GoalKind::Build(b)) => *b,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Build(state) => state,
         _ => Build::empty(),
-    })
+    }
 }
 
 /// `GetBuildTargetType()` and `GetBuildTargetClass()` (its handle) of a build/repair goal (zeros for another goal)
@@ -136,14 +138,7 @@ pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
 }
 
 fn put(goal: u64, state: Build) {
-    let _ = replace(goal, Some(state));
-}
-
-fn replace(goal: u64, state: Option<Build>) -> Option<Build> {
-    match with_goals_mut(|goals| goals.replace_kind_state(goal, state.map(GoalKind::Build))) {
-        Some(GoalKind::Build(previous)) => Some(previous),
-        _ => None,
-    }
+    GoalUpdate::Build(state).apply(goal);
 }
 
 /// Initial facts for one build tick. Re-read changes after work callbacks.
@@ -301,7 +296,7 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    if let Some(state) = replace(goal, None) {
+    if let Some(GoalKind::Build(state)) = detach(goal) {
         release(state, host);
     }
 }
@@ -371,8 +366,7 @@ fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
 
 /// `GetDestination`: the next free tile around the building (kept as the site), else its position, the unit's
 /// group told; without a building the site, else where the unit stands.
-fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn BuildHost) {
-    let mut b = get(goal);
+fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn BuildHost) {
     if let Held::Object(t) = b.target {
         let complex = host.build_unit(t).complex;
         if let Some(p) = host.next_free_tile(unit, complex) {
@@ -888,7 +882,10 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 
 
 /// `Load`'s part after the base goal's (the building's id resolved by `repair`).
 pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    let mut b = get(goal);
+    load_state(get(goal), goal, (major, minor), host)
+}
+
+pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), host: &mut dyn BuildHost) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {
@@ -950,28 +947,75 @@ fn suits(unit: u64, host: &mut dyn BuildHost) -> bool {
     category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
 }
 
+/// These operations consume the current body immediately. None can read
+/// the goal after first invoking a callback.
+pub(super) enum BuildRead {
+    Clone,
+    Location,
+    Destination,
+    BuildFields,
+    BuildSiteTaken,
+}
+impl BuildRead {
+    pub(super) fn for_action(action: GoalAction) -> Option<Self> {
+        Some(match action {
+            GoalAction::Clone => Self::Clone,
+            GoalAction::Location => Self::Location,
+            GoalAction::Destination => Self::Destination,
+            GoalAction::BuildFields => Self::BuildFields,
+            GoalAction::BuildSiteTaken => Self::BuildSiteTaken,
+            _ => return None,
+        })
+    }
+
+    pub(super) fn run(
+        self,
+        s: Build,
+        goal: u64,
+        (a, b): (u64, u64),
+        io: &mut EeUnitsGoalIo,
+        host: &mut dyn BuildHost,
+    ) -> i64 {
+        match self {
+            Self::Clone => {
+                let copy = host.new_goal(GOAL_BUILD_REPAIR, b != 0);
+                create(copy, s.player, s.target.object(), host);
+                return copy as i64;
+            }
+            Self::Location => io.f[..3].copy_from_slice(&s.location),
+            Self::Destination => {
+                let mut out = [io.f[0], io.f[1], io.f[2]];
+                destination(s, goal, a, &mut out, host);
+                io.f[..3].copy_from_slice(&out);
+            }
+            Self::BuildFields => {
+                io.i[0] = i64::from(s.target_type);
+                io.i[1] = i64::from(s.technology);
+                io.i[2] = s.node as i64;
+                io.i[3] = s.class as i64;
+                return s.target.object() as i64;
+            }
+            Self::BuildSiteTaken => {
+                return i64::from(host.site_taken(s.target.object(), s.player, s.target_type));
+            }
+        }
+        0
+    }
+}
+
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn BuildHost) -> i64 {
+    if let Some(read) = BuildRead::for_action(op) {
+        return read.run(get(goal), goal, (a, b), io, host);
+    }
     match op {
         GoalAction::NewBuild => create(goal, a, b, host),
         GoalAction::BuildNewEmpty => put(goal, Build::empty()),
         GoalAction::Destroy => destroy(goal, host),
-        GoalAction::Clone => {
-            let s = get(goal);
-            let copy = host.new_goal(GOAL_BUILD_REPAIR, b != 0);
-            create(copy, s.player, s.target.object(), host);
-            return copy as i64;
-        }
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugLine => debug_line(goal, host),
         GoalAction::DebugText => debug_text(goal, host),
-        GoalAction::Location => io.f[..3].copy_from_slice(&get(goal).location),
-        GoalAction::Destination => {
-            let mut out = [io.f[0], io.f[1], io.f[2]];
-            destination(goal, a, &mut out, host);
-            io.f[..3].copy_from_slice(&out);
-        }
         GoalAction::StartAction => return ACTION_MOVE_TO_REPAIR_SITE,
         GoalAction::MaxPathAttempts => return 3,
         GoalAction::Suits => return i64::from(suits(a, host)),
@@ -984,18 +1028,6 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::Evaluate => return i64::from(evaluate(goal, a, b as i64, host)),
         GoalAction::ReplaceUnit => replace_unit(goal, a, b, host),
         GoalAction::Abandon => abandon(goal, a, host),
-        GoalAction::BuildFields => {
-            let s = get(goal);
-            io.i[0] = i64::from(s.target_type);
-            io.i[1] = i64::from(s.technology);
-            io.i[2] = s.node as i64;
-            io.i[3] = s.class as i64;
-            return s.target.object() as i64;
-        }
-        GoalAction::BuildSiteTaken => {
-            let s = get(goal);
-            return i64::from(host.site_taken(s.target.object(), s.player, s.target_type));
-        }
         // SetOwner, AddCreatedUnit: the base's (empty)
         _ => {}
     }

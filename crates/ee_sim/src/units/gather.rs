@@ -15,7 +15,7 @@ use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::units::build::BuildHost;
-use crate::units::goal_obj::{with_goals, with_goals_mut};
+use crate::units::goal_obj::with_goals_mut;
 use crate::units::load::um_floor;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
@@ -124,11 +124,18 @@ pub fn gather_units(goal: u64) -> (u64, u64) {
     get(goal).handles()
 }
 
+/// Resource kind for the game log while walking the owning player's units.
+pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
+    let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
+    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
+}
+
 fn get(goal: u64) -> Gather {
-    with_goals(|goals| match goals.kind_state(goal) {
-        Some(GoalKind::Gather(g)) => *g,
+    use crate::units::rust_goal::BodySnapshot;
+    match BodySnapshot::read(goal) {
+        BodySnapshot::Gather(state) => state,
         _ => Gather::empty(),
-    })
+    }
 }
 
 fn put(goal: u64, state: Gather) {
@@ -776,7 +783,10 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn GatherHost) -> i32
 
 /// `Load`'s part after the base goal's (the ids resolved by `repair`).
 pub fn load(goal: u64, host: &mut dyn GatherHost) -> i32 {
-    let mut g = get(goal);
+    load_state(get(goal), goal, host)
+}
+
+pub(super) fn load_state(mut g: Gather, goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut id = 0u32;
     let mut result = host.read_u32(&mut id);
     if result != 0 {

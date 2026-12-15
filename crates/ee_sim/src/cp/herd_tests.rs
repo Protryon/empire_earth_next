@@ -38,8 +38,8 @@ struct World {
     goals: Vec<Goal>,
     fled: Vec<u64>,
     generate: f32,
-    /// the record FIELDS_OF hands out
-    other_fields: EeHerdFields,
+    prey: Vec<u32>,
+    prey_on_release: Option<Vec<u32>>,
     /// the formation's slots (x, y, z, heading)
     slots: Vec<[f32; 4]>,
 }
@@ -112,6 +112,11 @@ impl AreaHost for World {
         EeHerdPoint { mX: 5, mY: 6 }
     }
 }
+impl World {
+    fn lookup(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
+}
 impl HerdHost for World {
     fn this(&self) -> u64 {
         HERD
@@ -119,16 +124,24 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, ids: &[u32], handles: &mut [u64]) {
-        for (&id, out) in ids.iter().zip(handles) {
-            *out = self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p);
-        }
+    fn resolve_members(&mut self, members: HerdMembers<'_>) -> Vec<u64> {
+        let ids = match members {
+            HerdMembers::Draft(ids) => ids,
+            HerdMembers::Prey(_) => &self.prey,
+        };
+        ids.iter().map(|&id| self.lookup(id)).collect()
+    }
+    fn resolve(&mut self, id: u32) -> u64 {
+        self.lookup(id)
     }
     fn reference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() += 1;
     }
     fn dereference(&mut self, u: u64) {
         *self.refs.entry(u).or_default() -= 1;
+        if let Some(prey) = self.prey_on_release.take() {
+            self.prey = prey;
+        }
     }
     fn set_herd(&mut self, u: u64, herd: u64) {
         self.units.get_mut(&u).unwrap().herd = herd
@@ -189,7 +202,7 @@ impl HerdHost for World {
         self.formation_center = [center.x, center.y, center.z];
         self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect()
     }
-    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u64]) -> bool {
+    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
         false
     }
     fn media(&mut self, media: u64, load: bool) {
@@ -237,8 +250,11 @@ impl HerdHost for World {
         MapSize::default()
     }
     fn birth(&mut self, _: u64, _: u64) {}
-    fn player_herds(&mut self, _: u64) -> Vec<u64> {
-        vec![]
+    fn other_herds(&mut self, _: u64) -> Vec<Candidate> {
+        if self.prey.is_empty() {
+            return vec![];
+        }
+        vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
     fn goals(&mut self, _: u64) -> usize {
         0
@@ -273,11 +289,11 @@ impl HerdHost for World {
     fn animal_on_map(&mut self, _: u64) -> bool {
         true
     }
-    fn animal_fields(&mut self, _animal: u64) -> EeDataAnimalFields {
+    fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields {
+        if animal == ANIMAL + 1 {
+            return EeDataAnimalFields::default();
+        }
         *self.animal
-    }
-    fn with_other_fields(&mut self, _herd: u64, f: &mut dyn FnMut(&EeHerdFields)) {
-        f(&self.other_fields);
     }
 }
 
@@ -504,6 +520,30 @@ fn the_whole_herd_attacks_back_from_the_last() {
     w.units.get_mut(&0x100).unwrap().attack = 0;
     Herd::new(&mut w, &mut f).attack_back(0x100, true);
     assert!(w.goals.is_empty());
+    free(&f);
+}
+
+#[test]
+fn hunting_follows_the_roster_after_releasing_the_old_target() {
+    let mut w = World::new();
+    w.animal.mIsPredator = true;
+    w.unit(0x100, 11, 10, 10, 40);
+    w.unit(0x200, 12, 20, 10, 40);
+    w.unit(0x300, 13, 21, 10, 40);
+    w.unit(0x400, 14, 22, 10, 40);
+    let mut f = herd_of(&mut w, &[0x100]);
+    f.mTarget = 12;
+    f.mIsActive = true;
+    f.mBreeds = false;
+    f.mFollowTime = 0;
+    f.mContinent = 0;
+    w.prey = vec![12];
+    w.prey_on_release = Some(vec![13, 14]);
+    // Resolve the new members in order. Reverse iteration and <= favor
+    // the first member when two targets are equally far away.
+    Herd::new(&mut w, &mut f).update(1);
+    assert_eq!((f.mState, f.mTarget), (2, 13));
+    assert_eq!(w.refs.get(&0x300), Some(&1));
     free(&f);
 }
 

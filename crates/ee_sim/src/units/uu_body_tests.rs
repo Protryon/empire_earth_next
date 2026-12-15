@@ -142,11 +142,11 @@ impl ConstructionHost for Mock {
             b"gift".to_vec(),
         )
     }
-    fn restore_points(&mut self, player: u64, points: u32) {
-        self.restored.push((player, points, self.log.len()));
-    }
-    fn announce(&mut self, unit: u64, name: &[u8]) {
-        self.announcements.push((unit, name.to_vec()));
+    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]) {
+        self.restored.push((grant.player, grant.points, self.log.len()));
+        if self.local == grant.player {
+            self.announcements.push((grant.source, name.to_vec()));
+        }
     }
     fn grant(&mut self, player: u64, upgrade: u32) {
         self.grants.push((player, upgrade, self.log.len()));
@@ -188,9 +188,14 @@ impl UbHost for Mock {
         self.ignored.push((unit, target));
     }
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-        let (selected,tile,radius) = site.center(target, |_| {
-            (self.unit_class(target).category == CATEGORY_GATE).then(|| self.ends.map(|end|(end,self.distances[&end])))
-        }, |u| self.placement(u).tile);
+        let (selected, tile, radius) = site.center(
+            target,
+            |_| {
+                (self.unit_class(target).category == CATEGORY_GATE)
+                    .then(|| self.ends.map(|end| (end, self.distances[&end])))
+            },
+            |u| self.placement(u).tile,
+        );
         self.searches.push((unit, selected, tile, radius));
     }
     fn target_site(&self, unit: u64) -> TargetSite {
@@ -212,9 +217,6 @@ impl UbHost for Mock {
     }
     fn player_at(&self, index: i64) -> u64 {
         self.players[&index]
-    }
-    fn local_player(&self) -> u64 {
-        self.local
     }
     fn player_id(&self, _player: u64) -> u32 {
         0
@@ -254,9 +256,6 @@ impl UbHost for Mock {
     }
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
-    }
-    fn upgrade_model(&self, _player: u64, unit_type: i64) -> u64 {
-        unit_type as u64
     }
     fn resource_neighbors(&mut self, _unit: u64) -> Option<(Vec<u64>, f32)> {
         self.neighbors.take()
@@ -309,7 +308,7 @@ impl UbHost for Mock {
     fn class_at(&self, unit_type: i64) -> ClassSummary {
         self.class_ids
             .get(&unit_type)
-            .map(|&handle| ClassSummary { handle, kind: unit_type, model: unit_type as u64, ..Default::default() })
+            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
             .unwrap_or_default()
     }
     fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
@@ -677,14 +676,34 @@ fn production_revisits_accumulated_units_only_after_a_successful_search() {
 
 #[test]
 fn the_class_graphic_follows_the_tile_size() {
-    for (size, upgrade) in [(1, FOUNDATION_1), (2, FOUNDATION_2), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)] {
-        let mut h = Mock::default().with_class(ClassSummary { handle: CLASS, tile_size: size, ..Default::default() });
-        assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), upgrade as u64);
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    for index in [FOUNDATION_1, FOUNDATION_2, FOUNDATION_3, UNIT_TYPE_FOUNDATION6X6, UNIT_TYPE_FOUNDATION_AIRPORT] {
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.links.mModel = GraphicObjectHandle::from_raw(index as usize);
+        let slot = index as usize;
+        if p.objects.upgrades.len() <= slot {
+            p.objects.upgrades.resize(slot + 1, 0);
+        }
+        p.objects.upgrades[slot] = w.register_upgrade(stats);
     }
-    let mut h =
-        Mock::default().with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ROBOTIC_FARM, ..Default::default() });
-    h = h.with_class_at(UNIT_TYPE_SPACE_FALLOW_FARM, 21);
-    assert_eq!(player_class_graphic(&mut h, PLAYER, CLASS), UNIT_TYPE_SPACE_FALLOW_FARM as u64);
+    w.set_player(id, p);
+    let mut class = crate::world::UnitClass::new();
+    for (size, upgrade) in
+        [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
+    {
+        class.fields.mTileSize = size;
+        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), upgrade as usize);
+    }
+    class.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
+    assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), UNIT_TYPE_FOUNDATION_AIRPORT as usize);
+    assert!(foundation_graphic(&w, None, Some(&class)).is_null());
+    class.fields.mUnitType = UNIT_TYPE_ROBOTIC_FARM as u32;
+    let mut fallow = crate::world::UnitClass::new();
+    fallow.links.mModel = GraphicObjectHandle::from_raw(21);
+    w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
+    assert_eq!(foundation_graphic(&w, None, Some(&class)).raw(), 21);
 }
 
 #[test]
@@ -888,17 +907,40 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
     );
     world.units_mut().get_mut(last).unwrap().rts.mTileX = 6;
     world.units_mut().get_mut(middle).unwrap().rts.mTileY = 7;
-    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier,[0,7],1,0));
+    assert_eq!(TargetSite::Linked(carrier).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
     let gate = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = CATEGORY_GATE as u32;
-    world.unit_classes_mut().insert(gate,class);
+    world.unit_classes_mut().insert(gate, class);
     world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail,[6,0],1,0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (tail, [6, 0], 1, 0));
     world.units_mut().get_mut(middle).unwrap().physical_model.location.m[0][3] = 2.;
-    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier,[0,7],1,0));
+    assert_eq!(TargetSite::Linked(tail).search(&world, origin, tail), (carrier, [0, 7], 1, 0));
     world.units_mut().remove(first).unwrap();
     world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units().get(last).unwrap();
     assert_eq!(crate::units::cu_inline::outermost_carrier(world.units(), unit).as_handle(), tail);
+}
+
+#[test]
+fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.names.mName = crate::wide_text::WideText::from_bytes(b"after");
+    player.objects.mColor.red = 0.25;
+    let recipient = player.as_handle();
+    world.set_player(owner, player);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(owner);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let grant = AdaptationGrant { source: handle, player: recipient, points: 42 };
+    let (colour, name) =
+        grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).unwrap();
+    assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
+    assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), 0).is_none());
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    grant.restore(&mut world);
+    assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
+    assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
 }

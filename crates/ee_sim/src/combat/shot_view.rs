@@ -167,7 +167,7 @@ impl Shot {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
         CastOrder::execute_from(|w| {
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let chance = w.civ_tables.power(power).map_or(0., |p| p.mChance as f32);
+            let chance = w.tech().civ.power(power).map_or(0., |p| p.mChance as f32);
             roll.succeeds(chance).then(|| {
                 let source = crate::units::rec::unit_in(w, self.unit);
                 let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());

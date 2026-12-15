@@ -115,7 +115,7 @@ struct ExplorationPulse(u64);
 impl super::player::PlayerQuery for ExplorationPulse {
     type Output = (f32, i32);
     fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        let amount = world.civ_tables.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
+        let amount = world.tech().civ.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
         let id = super::rec::unit_in(world, self.0).map_or(0, |u| u.rts.mUnitID as i32);
         (amount, id)
     }
@@ -345,6 +345,12 @@ impl UnitQuery {
     pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {
         self.read(unit_record).flatten()
     }
+}
+
+pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
+    crate::world::UnitView::from_world_handle(world, unit)
+        .and_then(|u| u.complex_unit_in(world))
+        .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
 }
 
 fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
@@ -945,11 +951,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.h.allow(TECH_CAPITOL, false);
             }
         }
-        let u = self.unit(x);
-        if u.complex == 0 || self.h.swapped_out(u.complex) {
-            return;
+        if self.h.counts_death(x) {
+            self.h.changes().reset_deaths(x);
         }
-        self.h.changes().reset_deaths(x);
     }
 
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the

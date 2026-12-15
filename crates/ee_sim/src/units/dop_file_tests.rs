@@ -165,3 +165,45 @@ fn a_simple_view_stands_built_at_its_tile_centre() {
         [5., 7., 0.25]
     );
 }
+
+#[test]
+fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
+    let mut w = crate::World::new();
+    let cid = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTileSize = 1;
+    class.fields.mScale = 1.25;
+    w.unit_classes_mut().insert(cid, class);
+    let mut owner = Box::new(crate::world::Player::new());
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.links.mModel = GraphicObjectHandle::from_raw(37);
+    owner.objects.upgrades = vec![w.register_upgrade(stats); 0x137];
+    w.set_player(pid, owner);
+    let mut linked = Box::new(crate::world::Unit::new(true));
+    linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    linked.rts.mPlayer = Some(pid);
+    linked.complex.mIsFoundation = true;
+    linked.physical_model.frame = 11;
+    let (_, complex) = w.units_mut().insert(linked, false);
+    let mut source = Box::new(crate::world::Unit::new(false));
+    source.unit.mUnitClass = Some(cid);
+    source.unit.mHitPoints = 7;
+    source.rts.mTileX = 3;
+    source.rts.mTileY = 4;
+    let (_, unit) = w.units_mut().insert(source, false);
+    let image = w.register_doppelganger(Default::default());
+    let Observed::Complex(Some(model)) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
+        panic!("missing complex image")
+    };
+    assert_eq!(model.raw(), 37);
+    let view = &w.doppelganger(image).unwrap().complex;
+    assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
+    let Observed::Simple { model, tile, scale, half } =
+        (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw())
+    else {
+        panic!("missing simple image")
+    };
+    assert!(model.is_null());
+    assert_eq!((tile, scale, half), ([3, 4], 1.25, 0.5));
+}

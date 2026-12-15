@@ -586,11 +586,11 @@ pub fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
 pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: bool) {
     let (w, file) = (w as P, file as P);
-    for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::game::write_media(player(w, i) as u64, |bytes| {
-                crate::preload_media::print(file, bytes)
-            });
+    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
+    let report = ee_sim::units::player_rest::MediaReport::capture(&players, leaks);
+    for player in report.players {
+        if let Some(row) = player {
+            row.write(|bytes| crate::preload_media::print(file, bytes));
         }
         dump_file_bytes(file, b"\n\n");
     }
@@ -600,8 +600,8 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
     super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     super::app_direct::dump_textures_and_models(file);
-    if leaks == true {
-        super::unit_complex_host::dump_unit_leaks(file as *mut _);
+    if leaks {
+        super::unit_complex_host::dump_unit_leaks(file as *mut _, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
@@ -767,15 +767,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    // Take the pending continent block with the IDs it belongs to. The
-    // owned bytes survive map initialization without holding a World borrow.
-    let saved_regions = crate::sim_world::with_world_mut(|world| {
+    // Keep the pending continent block and its AI session through map
+    // initialization. The trace reset must still precede player creation.
+    let (saved_regions, ai_session) = crate::sim_world::with_world_mut(|world| {
         world.area_ids = ids;
-        if loaded {
-            ee_sim::astar::cm_file::take_regions(world)
-        } else {
-            None
-        }
+        let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
+        (regions, world.ai_session().clone())
     });
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     super::app_direct_ops::w_create_influence_table(w, map(w));
@@ -805,7 +802,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct_ops::w_create_minimap(w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(); // the computer players' per-game statics cleared
+    ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
+    drop(ai_session);
     world_create_players(w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {

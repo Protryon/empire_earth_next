@@ -69,7 +69,7 @@ impl PatrolGroupHost for Mock {
         self.fields.entry(group).or_default().is_loop = true;
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
-        with_patrol_groups_mut(|pg| pg.next_id = pg.next_id.max(next_id_floor));
+        with_patrol_groups_mut(|_| next_id_floor, |pg, floor| pg.next_id = pg.next_id.max(floor));
         self.fields.insert(group, fields);
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
@@ -548,4 +548,20 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     assert_eq!(route.neighbor(world.units(), b, Direction::Next), a);
     route.points.reverse();
     assert_eq!(route.closest(world.units(), [4, -3]), b);
+}
+
+#[test]
+fn only_the_selected_patrol_is_retained() {
+    let mut host = ObjectHost(Mock::new());
+    let first = new_group();
+    let other = new_group();
+    assert_eq!(reference_matching(|_| None), None);
+    let chosen = reference_matching(|w| {
+        assert!(w.patrol_groups().get_raw(first).is_some());
+        PatrolGroupId::from_raw(other)
+    });
+    assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
+    assert!(dereference(first, &mut host));
+    assert!(!dereference(other, &mut host));
+    assert!(dereference(other, &mut host));
 }

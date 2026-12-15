@@ -16,8 +16,14 @@ fn with_patrol_groups<R>(f: impl FnOnce(&PatrolGroups, &crate::World) -> R) -> R
     crate::world::game_hooks::with_world(|w| f(w.patrol_groups(), w))
 }
 
-fn with_patrol_groups_mut<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.patrol_groups_mut()))
+fn with_patrol_groups_mut<T, R>(
+    select: impl FnOnce(&crate::World) -> T,
+    f: impl FnOnce(&mut PatrolGroups, T) -> R,
+) -> R {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let input = select(w);
+        f(w.patrol_groups_mut(), input)
+    })
 }
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
@@ -83,7 +89,7 @@ const OK: i32 = 0;
 
 /// `ResetIDs` (0x160cdc): ids restart at 0.
 pub fn reset_ids() {
-    with_patrol_groups_mut(|pg| pg.next_id = 0);
+    with_patrol_groups_mut(|_| (), |pg, ()| pg.next_id = 0);
 }
 
 #[cfg(test)]
@@ -513,15 +519,31 @@ struct RouteEdit<'a> {
 }
 
 fn with_group<R>(group: u64, edit: impl FnOnce(&mut RouteEdit<'_>) -> R) -> R {
-    with_patrol_groups_mut(|pg| {
-        let route =
-            PatrolGroupId::from_raw(group).and_then(|id| pg.arena.get_mut(id)).expect("live patrol group handle");
+    edit_route(|_| PatrolGroupId::from_raw(group), |_, entry| edit(entry)).expect("live patrol group handle")
+}
+
+/// Resolve and edit before any callback can release the selected route.
+fn edit_route<R>(
+    select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>,
+    edit: impl FnOnce(PatrolGroupId, &mut RouteEdit<'_>) -> R,
+) -> Option<R> {
+    with_patrol_groups_mut(select, |pg, id| {
+        let id = id?;
+        let route = pg.arena.get_mut(id).expect("live patrol group handle");
         let mut entry = RouteEdit { route, counter: &mut pg.next_id, retire: false };
-        let result = edit(&mut entry);
+        let result = edit(id, &mut entry);
         if entry.retire {
-            pg.remove_raw(group);
+            pg.remove_raw(id.to_raw());
         }
-        result
+        Some(result)
+    })
+}
+
+/// Retain the first matching patrol before releasing its world.
+pub(crate) fn reference_matching(select: impl FnOnce(&crate::World) -> Option<PatrolGroupId>) -> Option<PatrolGroupId> {
+    edit_route(select, |id, entry| {
+        entry.route.retain();
+        id
     })
 }
 
@@ -532,7 +554,7 @@ fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup, &crate::World) -
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
 #[cfg(test)]
 fn new_group() -> u64 {
-    with_patrol_groups_mut(new_group_in)
+    with_patrol_groups_mut(|_| (), |pg, ()| new_group_in(pg))
 }
 
 /// New lone patrols create their first path point using the player ID

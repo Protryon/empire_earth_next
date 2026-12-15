@@ -80,12 +80,21 @@ pub struct CondUnit {
 pub enum GoalAnswer {
     Matched(u64),
     Fallback(Option<Goal>),
+    /// No goal body ran, so the first trigger read still describes the unit.
+    Inactive {
+        last_attacker: u64,
+        cargo: usize,
+    },
 }
 
 /// Which linked records the trigger needs in addition to the unit's own state.
 /// Queue traversal and target lookups are deliberately opt-in.
 #[derive(Clone, Copy)]
 pub enum Focus {
+    CurrentGoal,
+    ActiveGoal,
+    Evaluate,
+    Herd,
     Unit,
     Terrain,
     Orders,
@@ -96,6 +105,9 @@ pub enum Focus {
 
 #[derive(Default)]
 pub struct TriggerState {
+    pub(super) goal: Option<Goal>,
+    pub(super) evaluation: Option<crate::units::goal_obj::GoalCall>,
+    pub herd: Option<HerdTrigger>,
     pub state_goal: u64,
     pub last_attacker: u64,
     pub cargo: usize,
@@ -110,6 +122,11 @@ pub struct TriggerState {
     pub location_queued: bool,
     pub fighter_goal: bool,
     pub secondary_target: bool,
+}
+
+pub struct HerdTrigger {
+    pub animal: u64,
+    pub can_attack: bool,
 }
 
 /// A secondary target only counts for a live attack goal with a surviving target.
@@ -149,6 +166,22 @@ impl TriggerState {
     /// Capture related values before a trigger can call back into the game.
     pub(crate) fn read(world: &crate::World, unit: u64, focus: Focus) -> Self {
         use crate::world::UnitView;
+        // A herd and the member's attack capability must describe the
+        // same generation. Read the animal table after releasing the world.
+        if matches!(focus, Focus::Herd) {
+            let herd = world.units().get_by_handle(unit).and_then(|u| {
+                let handle = crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64;
+                (handle != 0).then(|| HerdTrigger {
+                    animal: world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal),
+                    can_attack: u
+                        .unit
+                        .mUnitClass
+                        .and_then(|id| world.class(id))
+                        .is_some_and(|class| class.fields.mAttack > 0),
+                })
+            });
+            return TriggerState { herd, ..Default::default() };
+        }
         // Orders are also available for simple units.
         if matches!(focus, Focus::Orders) {
             let Some(u) = world.units().get_by_handle(unit) else { return TriggerState::default() };
@@ -171,6 +204,19 @@ impl TriggerState {
             ..Default::default()
         };
         match focus {
+            Focus::CurrentGoal | Focus::ActiveGoal | Focus::Evaluate => {
+                let id = match focus {
+                    Focus::CurrentGoal => view.complex_fields().mGoalState,
+                    _ => view.complex_fields().mActiveGoal,
+                };
+                if let Some(id) = id {
+                    let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
+                    state.goal = Some(Goal::from_record(link.handle, link.record));
+                    if matches!(focus, Focus::Evaluate) {
+                        state.evaluation = Some(link.prepare(crate::units::rust_goal::GoalAction::Evaluate));
+                    }
+                }
+            }
             Focus::Terrain => {
                 state.position = view.location();
                 if let Some(tile) = view.tile_in(world) {
@@ -195,7 +241,7 @@ impl TriggerState {
                     state.distance_squared = crate::units::unit_geom::distance_squared_to(&view, &other);
                 }
             }
-            Focus::Unit | Focus::Orders => {}
+            Focus::Unit | Focus::Orders | Focus::Herd => {}
         }
         state
     }
@@ -252,7 +298,7 @@ pub trait CondHost {
     fn owner(&mut self, unit: u64) -> Owner;
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
-    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields>;
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields;
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool;
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn has_build_target(&mut self, unit: u64) -> bool;
@@ -796,20 +842,24 @@ fn queued<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 /// when it is not the current goal), then the unit's triggers.
 pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClassFields, unit: u64, event: u32) -> i32 {
     let u = unit;
-    let g = match h.evaluate_active(u, event, true) {
+    let (g, idle) = match h.evaluate_active(u, event, true) {
         GoalAnswer::Matched(active) => {
             // The goal callback may have replaced the current goal.
             let state = h.trigger_state(u, Focus::Unit).state_goal;
             return if active != state { 2 } else { 1 };
         }
-        GoalAnswer::Fallback(info) => info,
+        GoalAnswer::Fallback(info) => (info, None),
+        GoalAnswer::Inactive { last_attacker, cargo } => (None, Some((last_attacker, cargo))),
     };
+    // Only reuse the initial read at the start of a branch. After any host
+    // operation we must resolve the unit and its links again.
+    let initial_attacker = |h: &mut H| idle.map_or_else(|| h.trigger_state(u, Focus::Unit).last_attacker, |x| x.0);
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
     let elapsed = |h: &mut H, ms: u32| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
     let flag = match event {
         TRIGGER_CAN_I_TARGET_ENEMIES => h.unit_behavior(u).mCanTargetEnemies || queued(h, u),
-        TRIGGER_AM_I_UNDER_ATTACK => h.trigger_state(u, Focus::Unit).last_attacker != 0 && h.condition_target(u) != 0,
+        TRIGGER_AM_I_UNDER_ATTACK => initial_attacker(h) != 0 && h.condition_target(u) != 0,
         TRIGGER_ATTACK_MOVE_ENABLED => {
             kind == GOAL_LOCATION && can_attack_move(class_kinds(this)) && !g.is_some_and(|g| g.forced)
         }
@@ -819,15 +869,15 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_RELOADED => rec(h, u).cx().mReloadTimer == 0,
         TRIGGER_ATTACKER_IS_NOT_BUILDING => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && rec(h, attacker).class().mFamily as u32 != FAMILY_BUILDING
         }
         TRIGGER_ATTACKER_IS_REACHABLE => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && h.can_reach(u, attacker)
         }
         TRIGGER_CAN_DAMAGE_ATTACKER => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             if attacker == 0 {
                 false
             } else {
@@ -897,7 +947,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
         TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
+            let attacker = initial_attacker(h);
             attacker != 0 && h.in_reach(u, attacker) && {
                 let r = rec(h, u);
                 r.flag(&r.cx().mIsBuilt)
@@ -925,7 +975,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_LOCATION_WAY_OFF_MAP => h.map_test(u, MapCheck::Stray),
         TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(h, 1500),
         TRIGGER_THREE_SECONDS_ELAPSED => elapsed(h, 3000),
-        TRIGGER_CARGO_IS_EMPTY => h.trigger_state(u, Focus::Unit).cargo == 0,
+        TRIGGER_CARGO_IS_EMPTY => idle.map_or_else(|| h.trigger_state(u, Focus::Unit).cargo, |x| x.1) == 0,
         TRIGGER_UNIT_HIT_SPACE => {
             let state = h.trigger_state(u, Focus::Terrain);
             state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
@@ -957,7 +1007,16 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_IS_BABY => rec(h, u).cx().mGrowth < 1.0,
         TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && rec(h, u).cx().mHealSearchTimer == 0.0,
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
-        TRIGGER_HAS_GROUP_ATTACK => h.herd_behavior(u).is_some_and(|a| a.mHasGroupAttack),
+        TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
+            h.trigger_state(u, Focus::Herd).herd.is_some_and(|herd| {
+                let animal = h.animal_fields(herd.animal);
+                match event {
+                    TRIGGER_HAS_GROUP_ATTACK => animal.mHasGroupAttack,
+                    TRIGGER_HAS_GROUP_FLEE => animal.mHasGroupFlee,
+                    _ => animal.mHasParentalVengeance && herd.can_attack,
+                }
+            })
+        }
         TRIGGER_CAN_I_SEE_ENEMY => {
             if !h.unit_behavior(u).mCanTargetEnemies && !queued(h, u) {
                 false
@@ -975,10 +1034,6 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 && !b1c
         }
         TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
-        TRIGGER_HAS_PARENTAL_VENGANCE => {
-            h.herd_behavior(u).is_some_and(|a| a.mHasParentalVengeance) && rec(h, u).class().mAttack > 0
-        }
-        TRIGGER_HAS_GROUP_FLEE => h.herd_behavior(u).is_some_and(|a| a.mHasGroupFlee),
         TRIGGER_ALWAYS_TRUE => true,
         _ => false,
     };

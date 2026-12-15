@@ -135,16 +135,16 @@ impl WorldHost for World {
             self.active.push(u);
         }
     }
-    fn forests(&self) -> Vec<u64> {
-        let mut all: Vec<_> = self.forests.iter().map(|f| f.0).collect();
-        all.insert(1, 0);
-        all
-    }
-    fn renewal(&self, id: u64) -> u32 {
-        self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.1)
-    }
-    fn forest_tiles(&self, id: u64) -> Vec<(i32, i32)> {
-        self.forests.iter().find(|f| f.0 == id).unwrap().2.clone()
+    fn timers(&self) -> SavedTimers {
+        SavedTimers {
+            forests: self
+                .forests
+                .iter()
+                .filter(|(id, time, _)| *id != 0 && *time != 0)
+                .map(|(_, time, points)| (*time, points.clone()))
+                .collect(),
+            schedule: self.ai,
+        }
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
         self.forests.iter().find(|f| f.2.contains(&(x, y))).map_or(0, |f| f.0)
@@ -154,9 +154,6 @@ impl WorldHost for World {
     }
     fn forest_size(&self, id: u64) -> usize {
         self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.2.len())
-    }
-    fn ai_schedule(&self) -> SavedSchedule {
-        self.ai
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
@@ -450,23 +447,36 @@ fn the_host_protocol_carries_long_lists_whole() {
 }
 
 #[test]
+fn ghost_creation_requires_a_live_class_and_player() {
+    let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
+    assert!(GhostInit::new(record, 0, 7).is_none());
+    assert!(GhostInit::new(record, 12, 0).is_none());
+    let init = GhostInit::new(record, 12, 7).unwrap();
+    assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+}
+
+#[test]
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.unit.mResourceAmount = 128;
     let (_, h) = world.units_mut().insert(u, false);
     let mut g =
         EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
     g.placement[1][3] = 42.0;
-    restore_ghost(&mut world, h, &g);
-    assert_eq!(made_ghost(&world, 42), Some(h));
-    assert_eq!(made_ghost(&world, 41), None);
+    let restored = g.apply(&mut world, h);
+    assert_eq!(restored, GhostHandle { unit: h, complex: h });
+    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost == restored));
+    assert!(matches!(request_ghost(&world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
     assert_eq!(u.as_handle(), h);
     assert!(!u.rts.mIsValid);
     assert!(u.complex.mIsBuilt);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
+    world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0));
 }
 
 #[test]

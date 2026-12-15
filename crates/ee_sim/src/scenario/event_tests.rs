@@ -123,17 +123,8 @@ impl EventEffects for Fake {
     fn node_class(&mut self, _node: TechNodeId) -> u32 {
         0
     }
-    fn node_kind(&mut self, _node: TechNodeId) -> i32 {
-        0
-    }
-    fn next_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
-        if walk.start.take().is_some() {
-            walk.class = CLASS;
-        }
-        if let Some(unit) = walk.restore.take() {
-            self.restored.push((unit, self.unit_reads.len()));
-        }
-        walk.units.next().map(|u| (u, self.unit_state(u)))
+    fn conversion_source(&mut self, _player: u64, _source: ConversionSource) -> Option<(u32, bool)> {
+        None
     }
     fn research(&mut self, _node: TechNodeId) -> i32 {
         0
@@ -184,17 +175,8 @@ impl EventEffects for Fake {
     fn play(&mut self, _sound: NonZeroUsize) {}
     fn obsolete(&mut self, _player: u64, _technology: i32) {}
     fn prerequisite(&mut self, _player: u64, _technology: i32, _id: i32) {}
-    fn set_contains(&mut self, _set: u32, _unit_type: u32) -> bool {
-        false
-    }
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
         change_max_hp(upgrade.map(|_| self.upgrade.as_mut()), base, 1., values)
-    }
-    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
-        let destination = self.upgrade(source.player, to as usize);
-        let origin = self.upgrade(source.player, source.unit_type as usize);
-        self.copies.push((origin, destination));
-        (CLASS, self.class.mTechnology)
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         self.queued.push((player, class, technology))
@@ -254,6 +236,22 @@ impl EvHost for Fake {
     }
 }
 impl UpgradeEdits for Fake {
+    fn advance_conversion(&mut self, walk: &mut ConversionWalk) -> Option<(u64, EventUnit)> {
+        if walk.start.take().is_some() {
+            walk.class = CLASS;
+        }
+        if let Some(unit) = walk.restore.take() {
+            self.restored.push((unit, self.unit_reads.len()));
+        }
+        walk.units.next().map(|u| (u, self.unit_state(u)))
+    }
+    fn convert_levels(&mut self, source: ClassTarget, to: u32) -> (u64, i32) {
+        let destination = self.upgrade(source.player, to as usize);
+        let origin = self.upgrade(source.player, source.unit_type as usize);
+        self.copies.push((origin, destination));
+        (CLASS, self.class.mTechnology)
+    }
+
     fn fields(&mut self, upgrade: Option<StatsHandle>) -> Option<&mut EeUnitsUnitClassUpgradeFields> {
         upgrade.map(|_| self.upgrade.as_mut())
     }
@@ -375,6 +373,26 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn tree_events_resolve_staged_players_and_reject_stale_units() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 5;
+    let actor = EventActor::from_tree(&world, tree, None);
+    assert_eq!((actor.player_index, actor.player, actor.unit), (5, 0, 0));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    let player = world.register_unplaced_player(player);
+    world.tech_mut().tree_fields_mut(tree).mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    let actor = EventActor::from_tree(&world, tree, Some(id));
+    assert_eq!((actor.player_index, actor.player, actor.unit), (2, player, handle));
+    world.units_mut().remove(id);
+    world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+    assert_eq!(EventActor::from_tree(&world, tree, Some(id)).unit, 0);
+}
+
+#[test]
 fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() {
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -387,11 +405,42 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     player.objects.upgrades = vec![handle, handle];
     let player = world.register_unplaced_player(player);
     let source = ClassTarget { player, unit_type: 0 };
-    assert_eq!(convert_levels(&mut world, source, 1), (class_handle, 203));
-    assert_eq!(convert_levels(&mut world, source, 2), (class_handle, 0));
-    assert_eq!(convert_levels(&mut world, ClassTarget { player, unit_type: 2 }, 0), (0, 203));
+    assert_eq!(world.convert_levels(source, 1), (class_handle, 203));
+    assert_eq!(world.convert_levels(source, 2), (class_handle, 0));
+    assert_eq!(world.convert_levels(ClassTarget { player, unit_type: 2 }, 0), (0, 203));
     let _removed = world.remove_upgrade(handle);
-    assert_eq!(convert_levels(&mut world, source, 1), (0, 0));
+    assert_eq!(world.convert_levels(source, 1), (0, 0));
+}
+
+#[test]
+fn only_kind_three_research_resolves_the_original_unit_type() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mID = 0;
+    store.fields_mut(epoch).mData = Some(data);
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
+    player.objects.mTechnologies = Some(tree);
+    world.set_player(slot, player);
+    let handle = world.player_handle(slot);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 42;
+    let class_id = crate::ids::ClassId::new(2);
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(crate::world::unit::Unit::new(false));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.unit.mUnitClass = Some(class_id);
+    let (_, unit) = world.units_mut().insert(unit, false);
+    let source = || ConversionSource { technology: 0, unit, set: 0 };
+    world.tech_mut().data_mut(data).unwrap().fields.mKind = 2;
+    assert_eq!(source().read(&world, handle), None);
+    world.tech_mut().data_mut(data).unwrap().fields.mKind = 3;
+    assert_eq!(source().read(&world, handle), Some((42, false)));
 }
 
 #[test]
@@ -640,8 +689,7 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
     assert_eq!(table.effect_by_index(1).unwrap().mValue, 1.25);
     assert!(table.effect_by_index(2).is_none());
     let (count, first) = table.event_step(0, Some(0), None);
-    let mut table = table;
-    table.set_events_enabled(false);
+    let _paused = table.suppress();
     let second = table.event_step(0, Some(1), None).1.unwrap();
     assert_eq!(count, 2);
     assert!(first.unwrap().enabled);
@@ -684,15 +732,43 @@ fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_
 }
 
 #[test]
+fn absent_research_slot_releases_the_event_gate_on_early_return() {
+    fn first_slot(world: &mut crate::World) -> Option<EventStep> {
+        let _paused = world.tech().events.suppress();
+        let slot = world.tech().events.event_step(0, Some(0), None).1?;
+        assert!(!slot.enabled);
+        Some(slot)
+    }
+    let mut world = crate::World::new();
+    assert!(first_slot(&mut world).is_none());
+    assert!(world.tech().events.enabled());
+    world.tech_mut().events.events.push(EeScenarioEvent { mNumEffects: 1, effects: vec![0], ..Default::default() });
+    assert!(first_slot(&mut world).is_some());
+    assert!(world.tech().events.enabled());
+}
+
+#[test]
 fn event_suppression_is_local_to_the_world() {
     let mut first = crate::World::new();
     let second = crate::World::new();
-    assert!(!first.event_table.suppressed);
-    first.event_table.set_events_enabled(false);
-    assert!(first.event_table.suppressed);
-    assert!(!second.event_table.suppressed);
-    first.event_table.set_events_enabled(true);
-    assert!(!first.event_table.suppressed);
+    assert!(first.tech().events.enabled());
+    let paused = first.tech().events.suppress();
+    assert!(!first.tech().events.enabled());
+    assert!(second.tech().events.enabled());
+    {
+        let _inner = first.tech().events.suppress();
+        assert!(!first.tech().events.enabled());
+    }
+    assert!(!first.tech().events.enabled());
+    let mut replacement = EvTable::default();
+    replacement.events.push(EeScenarioEvent { mID: 88, ..Default::default() });
+    first.tech_mut().events.install(replacement);
+    first.clear();
+    assert_eq!(first.tech().events.event_by_id(0).unwrap().mID, 88);
+    assert!(!first.tech().events.enabled());
+    drop(paused);
+    assert!(first.tech().events.enabled());
+    assert!(second.tech().events.event_by_id(0).is_none());
 }
 
 #[test]

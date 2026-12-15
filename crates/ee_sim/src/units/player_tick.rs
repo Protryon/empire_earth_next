@@ -31,7 +31,8 @@ pub const EE_UNITS_PLAYER_HEAL_INTERVAL: f32 = 10000.0;
 pub struct HerdTick {
     pub handle: u64,
     pub due: bool,
-    pub ended: bool,
+    /// Snapshot only the terminal roster. Killing any member can reenter the simulation.
+    pub ended_members: Option<Vec<u64>>,
 }
 
 /// Snapshot only one phase at a time. Events and improvements may change
@@ -47,7 +48,7 @@ pub trait PlayerTickHost {
     fn game_time(&self) -> u32;
     fn herd(&self, index: usize, time: u32) -> Option<HerdTick>;
     fn update_herd(&mut self, handle: u64, time: u32);
-    fn kill_herd(&mut self, handle: u64);
+    fn kill_herd(&mut self, members: &[u64]);
     fn update_air_traffic(&mut self);
     fn tick_events(&mut self);
     fn apply_improvement(&mut self, key: u32, improvement: u32);
@@ -89,8 +90,8 @@ fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
             let Some(current) = h.herd(index, time) else { continue };
             entry = current;
         }
-        if entry.ended {
-            h.kill_herd(entry.handle);
+        if let Some(members) = entry.ended_members {
+            h.kill_herd(&members);
         }
     }
 }
@@ -325,7 +326,8 @@ impl super::player::PlayerQuery for HerdAt {
         Some(HerdTick {
             handle,
             due: h.mNextUpdateTime as u32 <= self.time && h.mIsActive,
-            ended: h.mState as u32 == 0xb,
+            ended_members: (h.mState as u32 == 0xb)
+                .then(|| h.mLists.units.iter().map(|&id| world.unit_ids.resolve(id, false) as u64).collect()),
         })
     }
 }
@@ -401,8 +403,8 @@ impl PlayerTickHost for LivePlayer {
     fn update_herd(&mut self, handle: u64, time: u32) {
         crate::cp::herd_game::update(handle, time);
     }
-    fn kill_herd(&mut self, handle: u64) {
-        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, handle, false);
+    fn kill_herd(&mut self, members: &[u64]) {
+        crate::units::player_rest::kill_herd_units(&mut crate::units::player_rest::game::Game, members, false);
     }
     fn update_air_traffic(&mut self) {
         crate::units::player_rest::update_air_traffic(&mut crate::units::player_rest::game::Game, self.player);

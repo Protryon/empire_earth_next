@@ -32,6 +32,7 @@ fn kept_long(index: usize) -> i32 {
     SEAX.with(|s| s.borrow().longs[index])
 }
 
+#[cfg(not(test))]
 fn sep_unit(id: i32) -> usize {
     ee_sim::units::ffi::UnitLookup::Live.resolve(id as u32)
 }
@@ -163,9 +164,9 @@ pub(crate) fn seax(
             0
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
-            let u = sep_unit(iv(0));
+            let unit = ee_sim::units::uc_body::EditTarget::EditorUnit(iv(0) as u32);
             let val = *t.expect("placement transformation");
-            ee_sim::units::ffi::place_complex_unit(u as u64, val.m).expect("live editor unit");
+            unit.set_transform(val.m).expect("live editor unit");
             0
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE => {

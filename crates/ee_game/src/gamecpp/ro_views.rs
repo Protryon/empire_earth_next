@@ -726,7 +726,7 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
 enum RvCmd<'a> {
     #[cfg(not(test))]
     MouseLoad(usize, usize),
-    RfilWrite(&'a ee_sim::World, &'a rfil::EeGfxRfilFrame),
+    RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame),
     StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
 }
 
@@ -736,8 +736,8 @@ fn exec_rv(cmd: RvCmd<'_>) -> i32 {
         match cmd {
             #[cfg(not(test))]
             RvCmd::MouseLoad(mouse, screen) => crate::rts::mouse::ffi::load_direct(mouse, screen, &MO_POINTER_FILES),
-            RvCmd::RfilWrite(w, f) => {
-                rfil::write(w, f);
+            RvCmd::RfilWrite(classes, f) => {
+                rfil::write(classes, f);
                 0
             }
             RvCmd::StormMove(effect, x, y, b) => {
@@ -775,11 +775,30 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.flags = (if crate::sim_world::shared().camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });
-    f.picked = if picked_unit != 0 { super::unit_id(picked_unit) as i32 } else { -1 };
-    f.world_key = super::render_object::ee_gamecpp_ro_world_key();
     f.fighting = fighting;
     f.unit_count = unit_count;
-    crate::sim_world::with_world(|w| exec_rv(RvCmd::RfilWrite(w, &f)));
+
+    // Snapshot list identities before borrowing the simulation. Resolving
+    // model names and writing the record may acquire unrelated locks.
+    let handles = super::ro_lists::with_pools(|p| {
+        p.units[..p.unit_count as usize]
+            .iter()
+            .map(|u| u.head.info)
+            .chain(p.ghosts.iter().map(|g| g.unit.head.info))
+            .collect::<Vec<_>>()
+    });
+    use ee_sim::units::group_obj::{GroupHost, GroupRecords};
+    let classes = ee_sim::units::group_host::GameGroups.inspect(|world, groups| {
+        let (player, group) = groups.current_selection().expect("RFIL player");
+        f.picked = if picked_unit == 0 {
+            -1
+        } else {
+            world.units().get_by_handle(picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
+        };
+        f.world_key = super::render_object::world_key(world, player, group);
+        rfil::ClassNames::capture(world, handles)
+    });
+    exec_rv(RvCmd::RfilWrite(&classes, &f));
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)

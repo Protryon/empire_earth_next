@@ -80,7 +80,11 @@ impl PlayerTickHost for Mock {
     }
     fn herd(&self, index: usize, time: u32) -> Option<HerdTick> {
         let &(next, active, state) = self.herds.get(index)?;
-        Some(HerdTick { handle: index as u64, due: next <= time && active, ended: state == 0xb })
+        Some(HerdTick {
+            handle: index as u64,
+            due: next <= time && active,
+            ended_members: (state == 0xb).then(|| vec![index as u64]),
+        })
     }
     fn update_herd(&mut self, index: u64, time: u32) {
         self.log.push(format!("herd {index} update {time}"));
@@ -88,7 +92,8 @@ impl PlayerTickHost for Mock {
             self.herds[index as usize].2 = state;
         }
     }
-    fn kill_herd(&mut self, index: u64) {
+    fn kill_herd(&mut self, members: &[u64]) {
+        let index = members[0];
         self.log.push(format!("herd {index} kill"));
     }
     fn update_air_traffic(&mut self) {

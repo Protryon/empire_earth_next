@@ -31,6 +31,8 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 use ee_base::time::{ee_time_get, EeTimeOfDay};
+use ee_sim::units::group_host::GameGroups;
+use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 
 use crate::gamecpp as gc;
@@ -898,8 +900,9 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let dump = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| groups.dump())
-            .expect("live player in synchronization dump");
+        let dump = GameGroups.inspect(|world, _| {
+            PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump()
+        });
         if let Some(ids) = dump.selected {
             put(file, "\n");
             let count = ids.len();
@@ -1006,16 +1009,11 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
         unit = hp(O::UnitNext, unit, &[]);
     }
     if flags & (0x200 | 0x40) != 0 {
-        for i in 0..frame.world.num_players() as usize {
-            let player = frame.player_at(i);
-            let contribution = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
-                let selection = if flags & 0x200 != 0 { groups.checksum() } else { 0 };
-                let traffic = if flags & 0x40 != 0 { groups.air_traffic_checksum() } else { 0 };
-                selection.wrapping_add(traffic)
-            })
-            .expect("live player in synchronization checksum");
-            sum = sum.wrapping_add(contribution);
-        }
+        let contribution = GameGroups.inspect(|world, _| {
+            let players = (0..frame.world.num_players() as usize).map(|i| frame.player_at(i) as u64);
+            PlayerGroups::sync_checksum(world, players, flags)
+        });
+        sum = sum.wrapping_add(contribution);
     }
     let r = p;
     let tick_sum =
@@ -1248,12 +1246,18 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     let ai_time = get!(r, mGameTime) as u32;
     crate::game_log::ee_game_log_tick(ai_time, &view);
     #[cfg(not(test))]
-    if let Some((tick, hash)) = ee_sim::ai::next_game::schedule::Tick::begin(ai_time, crate::game_log::ee_game_log_on())
-    {
-        if let Some(sample) = hash {
-            let physics = object(p);
-            sample.write(physics.random.seed, physics.members.mInputMessagesProcessed);
-        }
+    let ai_tick = {
+        let log = crate::game_log::ee_game_log_on();
+        let physics = object(p);
+        ee_sim::ai::next_game::schedule::Tick::begin(
+            ai_time,
+            log,
+            &physics.random.seed,
+            &physics.members.mInputMessagesProcessed,
+        )
+    };
+    #[cfg(not(test))]
+    if let Some(tick) = ai_tick {
         let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),

@@ -109,6 +109,9 @@ impl GroupRecords for World {
             hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().unwrap_or(0xdead)),
         }
     }
+    fn world_players(&self) -> Vec<u64> {
+        vec![PLAYER, 0]
+    }
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
         self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
     }
@@ -123,6 +126,9 @@ impl GroupRecords for World {
     }
     fn is_complex(&self, unit: u64) -> bool {
         self.units.contains_key(&unit)
+    }
+    fn keeps(&self, _test: u32, unit: u64) -> bool {
+        self.keeps.get(&self.snapshot(unit).id).copied().unwrap_or(true)
     }
     fn snapshot(&self, unit: u64) -> GroupUnit {
         self.units.get(&unit).copied().unwrap_or_default()
@@ -244,9 +250,6 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn keeps(&mut self, _test: u32, id: u32) -> bool {
-        self.keeps.get(&id).copied().unwrap_or(true)
-    }
     fn fill_members(&mut self, _player: u64, ids: &[u32], slot: i64) -> Vec<u32> {
         (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect()
     }
@@ -261,9 +264,6 @@ impl GroupHost for World {
     }
     fn player_units(&mut self, _player: u64) -> Vec<u64> {
         self.units.keys().copied().collect()
-    }
-    fn world_players(&mut self) -> Vec<u64> {
-        vec![PLAYER, 0]
     }
 }
 
@@ -616,9 +616,15 @@ fn active_groups_save_load_and_restore() {
         });
         set_goal_raw(g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
-        w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
+        // Stale entries and non-active groups must not enter the stream.
+        let stale = detached(&[]);
+        free_detached(stale);
+        let saved = detached(&[]);
+        w.lists.insert((PLAYER, GroupList::Running), vec![stale as u64, g as u64]);
+        w.lists.insert((PLAYER, GroupList::Pending), vec![saved as u64]);
         let mut f = File::default();
         save_all(&mut w, &mut f);
+        free_detached(saved);
         let path = requests(g)[0].1.path;
         assert_eq!(f.paths, vec![path]);
         // the loaded request is a new one with one reference
@@ -628,6 +634,7 @@ fn active_groups_save_load_and_restore() {
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
         assert_eq!(lists[0].len(), 1);
+        assert!(lists[1..].iter().all(Vec::is_empty));
         let s = &lists[0][0];
         assert_eq!(s.units, vec![(1, true), (2, false)]);
         assert_eq!(s.type_counts, vec![(7, 1), (9, 1)]);
@@ -1045,21 +1052,30 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn release_player_media(&mut self, _player: u64) {
         self.log.push("body unload_all_media 0x0 0 0".to_owned());
     }
-    fn disabled(&mut self, unit: u64) -> bool {
+    fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
+        let unit = self.list_at(player, PlayerList::Repatrol, index);
         self.log.push(format!("body disabled {:#x} 0 0", unit));
-        self.answer("disabled") != 0
+        (self.answer("disabled") == 0).then_some(unit)
     }
     fn nearest_town(&mut self, unit: u64) -> u64 {
         self.log.push(format!("body nearest_town {:#x} 0 0", unit));
         self.answer("nearest_town") as u64
     }
-    fn patrol_nearest(&mut self, patrol: u64, tile: (i32, i32)) -> u64 {
-        self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.0, tile.1));
-        self.answer("patrol_nearest") as u64
-    }
-    fn patrol_of(&mut self, unit: u64) -> u64 {
-        self.log.push(format!("body patrol_of {:#x} 0 0", unit));
-        self.answer("patrol_of") as u64
+    fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)> {
+        self.log.push(format!("body town_patrol {:#x} 0 0", town));
+        let patrol = self.answer("town_patrol");
+        if patrol == 0 {
+            return None;
+        }
+        let tile = GroupHost::unit(self, unit);
+        self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.tile_x, tile.tile_y));
+        let point = self.answer("patrol_nearest") as u64;
+        if point == 0 {
+            return None;
+        }
+        self.log.push(format!("body patrol_of {:#x} 0 0", point));
+        let group = self.answer("patrol_of") as u64;
+        (group != 0).then_some((point, group))
     }
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
         self.log.push(format!("body new_patrol_goal {:#x} {} 0", point, patrol));
@@ -1077,9 +1093,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn town_patrol(&mut self, town: u64) -> u64 {
+    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+        let town = self.list_at(player, PlayerList::Towns, index);
+        if town == 0 {
+            return None;
+        }
         self.log.push(format!("body town_patrol {:#x} 0 0", town));
-        self.answer("town_patrol") as u64
+        (self.answer("town_patrol") == 0).then_some(town)
     }
     fn restore_off_map(&mut self, _player: u64, unit: u64) {
         if self.unit_tile(unit).0 != -10000 {
@@ -1750,4 +1770,21 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
     assert_eq!(w.paths[&13].refs, 0);
     assert_eq!(w.group_paths, vec![(6, vec![]), (6, vec![]), (1, vec![])]);
     dereference(&mut w, g);
+}
+
+#[test]
+fn keeping_members_resumes_at_the_removed_slot_and_releases_references() {
+    let mut world = World::default();
+    let group = new(&mut world, GroupKind::Saved, PLAYER, 4);
+    let units_to_add = [1, 2, 3, 4, 5].map(|id| world.unit(0x100 + id as u64, id, 7, 1));
+    for unit in units_to_add {
+        add(&mut world, group, unit);
+    }
+    for id in [1, 3, 4] {
+        world.keeps.insert(id, false);
+    }
+    keep(&mut world, group, 1);
+    assert_eq!(units(group), [units_to_add[1], units_to_add[4]]);
+    assert_eq!(units_to_add.map(|u| world.refs(u)), [0, 1, 0, 0, 1]);
+    dereference(&mut world, group);
 }

@@ -969,9 +969,9 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 }
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
-fn unit_opacity(unit: P, opacity: &mut f32) -> bool {
+fn unit_opacity(candidate: &DrawnUnit, opacity: &mut f32) -> bool {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(unit, show_hidden, opacity)
+    super::ro_units::unit_opacity(candidate.unit, candidate.scale, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -979,25 +979,55 @@ fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::
     super::ro_lists::insert(objects, k, texture, item);
 }
 
-/// EERenderObject::FillUnit: a render unit for a unit, filed in the picker and the texture maps (the ambient
-/// counters, the media, the priest tower's circle in the original's order; ee_gfx fill.rs makes every read and field
-/// write between).
-fn fill_unit(unit: P, complex: P, out: P, map: i64, info: &mut FrameInfo) {
-    if complex != 0 {
-        if info.ambient {
+/// Fill one live entry. Ambient counting and the primary model load precede
+/// the world read for both pools. Each pool has its own drawing and picker order.
+fn fill_live(candidate: &DrawnUnit, info: &mut FrameInfo) {
+    enum Filled {
+        Tree { selected: bool, transformation: GeTransformation },
+        Unit { fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
+    }
+    let unit = candidate.unit;
+    let complex = candidate.complex;
+    let (pool_index, out, map) = if candidate.tree {
+        let index = object_count();
+        let out = object_at(index as usize) as P;
+        (index, out, i64::from(unit_opacity(candidate, &mut fill_object_at(out).opacity)))
+    } else {
+        let index = unit_count();
+        let out = unit_at(index as usize) as P;
+        (index, out, i64::from(unit_opacity(candidate, &mut list_unit_at(out).head.opacity)))
+    };
+    if info.ambient {
+        if candidate.tree || complex == 0 {
+            super::ambient_io::game_count_tree(unit);
+        } else {
             super::ambient_io::game_count_unit(complex);
         }
-    } else if info.ambient {
-        super::ambient_io::game_count_tree(unit);
     }
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
-    list_unit_at(out).head.source = source as u64;
+    if candidate.tree {
+        fill_object_at(out).object = source as u64;
+    } else {
+        list_unit_at(out).head.source = source as u64;
+    }
     super::media_load(source, true);
     let frame = fill_frame(info);
-    let (result, circle_draw, is_foundation) = ee_sim::world::game_hooks::with_world(|sim_world| {
+    let filled = ee_sim::world::game_hooks::with_world(|sim_world| {
         let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
+        if candidate.tree {
+            let mut transformation = GeTransformation::default();
+            let selected = fill_object_fields(
+                sim_world,
+                view,
+                fill_object_at(out),
+                &frame,
+                &mut transformation,
+                &mut GameFill(sim_world),
+            );
+            return Filled::Tree { selected, transformation };
+        }
         let cls = view.class_in(sim_world).expect("a unit's class");
-        let list_u = super::records::at_head_mut::<EeGfxListUnit>(out, 0);
+        let list_u = list_unit_at(out);
         list_u.inner_collision_sphere = cls.inner_collision_sphere();
         list_u.class_scale = cls.unit_class().fields.mScale;
         list_u.air = cls.domains() & 1 != 0;
@@ -1011,48 +1041,40 @@ fn fill_unit(unit: P, complex: P, out: P, map: i64, info: &mut FrameInfo) {
         });
         let is_foundation =
             complex != 0 && view.complex_unit_in(sim_world).is_some_and(|c| c.complex_fields().mIsFoundation);
-        (r, circle_draw, is_foundation)
-    });
-    info.fighting += result.fighting;
-    if let Some((location, stats)) = circle_draw {
-        draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
-    }
-    let head = &list_unit_at(out).head;
-    let (source2, opacity, animation, transformation) =
-        (head.source2 as P, head.opacity, head.animation, head.transformation);
-    if source2 != 0 {
-        super::media_load(source2, true);
-    }
-    picker_add(unit, &transformation, opacity);
-    insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(animation as usize), out);
-    if complex != 0 && !is_foundation {
-        insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
-    }
-}
 
-/// EERenderObject::FillObject: a render object for a map object (a class with mIsTree), filed by texture, in the
-/// picker and in the shadow lists (ee_gfx fill.rs makes the reads and field writes).
-fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
-    let mut transformation = GeTransformation::default();
-    if info.ambient {
-        super::ambient_io::game_count_tree(unit);
-    }
-    let object = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
-    fill_object_at(out).object = object as u64;
-    super::media_load(object, true);
-    let frame = fill_frame(info);
-    let selected = ee_sim::world::game_hooks::with_world(|sim_world| {
-        let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
-        fill_object_fields(sim_world, view, fill_object_at(out), &frame, &mut transformation, &mut GameFill(sim_world))
+        Filled::Unit { fighting: r.fighting, circle_draw, is_foundation }
     });
-    if selected {
-        super::ro_lists::select_object(out);
+    match filled {
+        Filled::Tree { selected, transformation } => {
+            if selected {
+                super::ro_lists::select_object(out);
+            }
+            let head = fill_object_at(out);
+            let (index, opacity) = (head.model_index, head.opacity);
+            insert(true, map, ee_render::gfx::effect_reads::Gobj(source).texture(index as usize), out);
+            picker_add(unit, &transformation, opacity);
+            insert(true, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
+            set_object_count(pool_index + 1);
+        }
+        Filled::Unit { fighting, circle_draw, is_foundation } => {
+            info.fighting += fighting;
+            if let Some((location, stats)) = circle_draw {
+                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
+            }
+            let head = &list_unit_at(out).head;
+            let (source2, opacity, animation, transformation) =
+                (head.source2 as P, head.opacity, head.animation, head.transformation);
+            if source2 != 0 {
+                super::media_load(source2, true);
+            }
+            picker_add(unit, &transformation, opacity);
+            insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(animation as usize), out);
+            if complex != 0 && !is_foundation {
+                insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
+            }
+            set_unit_count(pool_index + 1);
+        }
     }
-    let head = fill_object_at(out);
-    let (index, opacity) = (head.model_index, head.opacity);
-    insert(true, map, ee_render::gfx::effect_reads::Gobj(object).texture(index as usize), out);
-    picker_add(unit, &transformation, opacity);
-    insert(true, 2, ee_render::gfx::effect_reads::Gobj(object).shadow_texture(), out);
 }
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
@@ -1331,6 +1353,7 @@ impl Part {
 
 struct DrawnUnit {
     unit: P,
+    scale: f32,
     tree: bool,
     complex: P,
     visible: bool,
@@ -1360,8 +1383,8 @@ fn drawn_unit(part: Part, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
         Some((unit, facts, complex, physical))
     })?;
     let mut ask = DrawnAsk { unit, drawn, scale: facts.scale, physical };
-    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask);
-    Some(DrawnUnit { unit, tree: facts.is_tree, complex, visible })
+    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask) && !super::picker::contains(facts.id as u32);
+    Some(DrawnUnit { unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
@@ -1453,23 +1476,11 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                 while let Some(candidate) = drawn_unit(part, tile, &mut drawn, player, free_camera) {
                     let unit = candidate.unit;
                     part = Part::After(unit);
-                    if candidate.visible && !super::picker::contains(unit) {
-                        if !candidate.tree {
-                            if candidate.complex != 0 {
-                                count += 1.0;
-                            }
-                            let idx = unit_count();
-                            let out = unit_at(idx as usize) as P;
-                            let translucent = unit_opacity(unit, &mut list_unit_at(out).head.opacity);
-                            fill_unit(unit, candidate.complex, out, translucent as i64, &mut info);
-                            set_unit_count(idx + 1);
-                        } else {
-                            let idx = object_count();
-                            let out = object_at(idx as usize) as P;
-                            let translucent = unit_opacity(unit, &mut fill_object_at(out).opacity);
-                            fill_object(unit, out, translucent as i64, &mut info);
-                            set_object_count(idx + 1);
+                    if candidate.visible {
+                        if !candidate.tree && candidate.complex != 0 {
+                            count += 1.0;
                         }
+                        fill_live(&candidate, &mut info);
                     }
                 }
             }
@@ -1576,45 +1587,52 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
 /// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
 /// command, build state and selection).
-pub fn ee_gamecpp_ro_world_key() -> u64 {
+pub(super) fn world_key(world: &ee_sim::World, player: u64, group: u64) -> u64 {
     let mut key = Fnv::new();
-    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    key.add(super::player_id(player) as u32);
-    key.add(super::unit_id(super::pobj(player).mViewedUnit.raw()) as u32);
-    key.add(super::unit_id(super::pobj(player).mSelectedViewedUnit.raw()) as u32);
-    for &[y, first, last] in world_render_terrain().visible_rows() {
+    let player = world.player_by_handle(player).expect("published RFIL player");
+    let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+    let id = |handle: usize| {
+        if handle == 0 {
+            0
+        } else {
+            world.units().get_by_handle(handle as u64).expect("live viewed unit").rts.mUnitID
+        }
+    };
+    key.add(player.raw_id());
+    key.add(id(player.objects.mViewedUnit.raw()));
+    key.add(id(player.objects.mSelectedViewedUnit.raw()));
+    let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
+    let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
+    let terrain: &ee_render::renderer::terrain_state::TerrainRender = map.render.get().expect("map terrain");
+    for &[y, first, last] in terrain.visible_rows() {
         for x in first..=last {
-            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+            let tile = map.tile(i64::from(x as u32), i64::from(y as u32));
             key.add(x as u32);
             key.add(y as u32);
-            let (visibility, all) = super::map::player_tile_sight(tile, player);
-            let visible = all || visibility > 0;
-            let seen = all || visibility > 1;
+            let visibility = tile.map_or(0, |tile| tile.visibility(player.raw_id() as usize));
+            let visible = player.rts.mSeesAll || visibility > 0;
+            let seen = player.rts.mSeesAll || visibility > 1;
             key.add(visible as u32 | (seen as u32) << 1);
-            key.add(super::map::tile_doppelgangers(tile).len() as u32);
-            for unit in super::map::tile_units(tile) {
-                // Preserve RFIL byte order and release the arena before querying selection.
-                let complex = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, unit| {
-                    key.add(unit.rts.mUnitID);
-                    key.add(unit.unit.mHitPoints as u32);
-                    key.add(unit.unit.mResourceAmount as u32);
-                    let cx = world.units().get(unit.unit.mComplexUnit?)?;
-                    for row in cx.physical_model.location.m {
-                        for v in row {
-                            key.bytes(&v.to_le_bytes());
-                        }
+            key.add(tile.map_or(0, |tile| tile.doppelgangers().len() as u32));
+            let Some(tile) = tile else { continue };
+            for &handle in tile.units() {
+                let Some(unit) = world.units().get_by_handle(handle) else { continue };
+                key.add(unit.rts.mUnitID);
+                key.add(unit.unit.mHitPoints as u32);
+                key.add(unit.unit.mResourceAmount as u32);
+                let Some(cx) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { continue };
+                for row in cx.physical_model.location.m {
+                    for v in row {
+                        key.bytes(&v.to_le_bytes());
                     }
-                    key.add(cx.physical_model.frame);
-                    key.add(cx.complex.mNextFrame as u32);
-                    key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
-                    key.add(cx.complex.mAnimation);
-                    key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
-                    Some((cx.as_handle() as P, cx.complex.mIsBuilt))
-                });
-                if let Some((complex, built)) = complex {
-                    let selected = crate::gamecpp::sim_calls::selected_contains(player, complex);
-                    key.add(built as u32 | (selected as u32) << 1);
                 }
+                key.add(cx.physical_model.frame);
+                key.add(cx.complex.mNextFrame as u32);
+                key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
+                key.add(cx.complex.mAnimation);
+                key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
+                let member = selected.contains(&cx.as_handle());
+                key.add(cx.complex.mIsBuilt as u32 | (member as u32) << 1);
             }
         }
     }

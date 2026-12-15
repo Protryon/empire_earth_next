@@ -4,7 +4,7 @@
 
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
-use crate::world::unit_class_fields::GraphicEffectHandle;
+use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
@@ -152,6 +152,32 @@ pub enum Acquisition {
     Upgrade(u32),
 }
 
+/// Restore the recipient's budget after a grant, using the original source
+/// handle to resolve the sender again in case the grant changed its owner.
+pub struct AdaptationGrant {
+    source: u64,
+    player: u64,
+    points: u32,
+}
+
+impl AdaptationGrant {
+    fn restore(&self, world: &mut crate::World) {
+        if let Some(recipient) = world.player_by_handle_mut(self.player) {
+            recipient.civilization.mAvailablePoints = self.points;
+        }
+    }
+
+    fn sender(&self, step: &crate::units::step::UnitStep<'_>, viewer: u64) -> Option<([f32; 3], Vec<u8>)> {
+        if viewer != self.player {
+            return None;
+        }
+        let owner = step.world.units().get(step.key?)?.rts.mPlayer?;
+        let player = step.world.player_by_handle(step.world.player_handle(owner))?;
+        let c = player.objects.mColor;
+        Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))
+    }
+}
+
 /// Construction and ownership changes may submit local input or grant an
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
@@ -160,8 +186,7 @@ pub trait ConstructionHost: UbHost {
     fn shuffle(&mut self, upgrades: &mut [u32]);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
-    fn restore_points(&mut self, player: u64, points: u32);
-    fn announce(&mut self, unit: u64, name: &[u8]);
+    fn finish_adaptation(&mut self, grant: AdaptationGrant, name: &[u8]);
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
@@ -234,8 +259,6 @@ pub struct ClassSummary {
     pub(super) handle: u64,
     pub(super) kind: i64,
     category: i64,
-    tile_size: i32,
-    model: u64,
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
@@ -249,8 +272,6 @@ impl ClassSummary {
             handle: class.as_handle(),
             kind: i64::from(f.mUnitType),
             category: i64::from(f.mCategory),
-            tile_size: f.mTileSize,
-            model: class.links.mModel.raw() as u64,
             technology: f.mTechnology,
             wall: f.mIsWall,
             tower: f.mIsTower,
@@ -442,7 +463,6 @@ pub trait UbHost {
     fn attack_goal(&self, unit: u64) -> u64;
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
-    fn local_player(&self) -> u64;
     fn player_id(&self, player: u64) -> u32;
     fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
@@ -456,7 +476,6 @@ pub trait UbHost {
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
     fn tech_available(&self, player: u64, technology: i64) -> bool;
-    fn upgrade_model(&self, player: u64, unit_type: i64) -> u64;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
     fn clear_garrison(&mut self, unit: u64);
     fn damage_threshold(&self, effect: GraphicEffectHandle) -> f32;
@@ -655,10 +674,7 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
     };
     let (upgrade, name) = h.acquisition(kind);
     h.grant(player, upgrade);
-    h.restore_points(player, recipient.points);
-    if h.local_player() == player {
-        h.announce(unit, &name);
-    }
+    h.finish_adaptation(AdaptationGrant { source: unit, player, points: recipient.points }, &name);
     true
 }
 
@@ -975,24 +991,49 @@ fn move_passengers<H: UbHost + ?Sized>(
     }
 }
 
-/// `EEGetPlayerClassGraphic(player, class)`: the foundation model the player uses for a building class of its size.
-pub fn player_class_graphic<H: UbHost + ?Sized>(h: &mut H, player: u64, class: u64) -> u64 {
-    let class = h.class(class);
-    let t = class.kind;
-    if t == UNIT_TYPE_ROBOTIC_FARM {
-        return h.class_at(UNIT_TYPE_SPACE_FALLOW_FARM).model;
+/// Resolve a foundation in the same world as the source unit. Farm graphics
+/// come from the class table even when no owner has been assigned yet.
+pub fn foundation_graphic(
+    world: &crate::World,
+    owner: Option<crate::ids::PlayerId>,
+    class: Option<&crate::world::UnitClass>,
+) -> GraphicObjectHandle {
+    let kind = class.map_or(0, |c| i64::from(c.fields.mUnitType));
+    if kind == UNIT_TYPE_ROBOTIC_FARM {
+        return world
+            .class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))
+            .map_or(GraphicObjectHandle::NONE, |c| c.links.mModel);
     }
-    let upgrade = if t != UNIT_TYPE_AIRPORT {
-        match class.tile_size {
+    let upgrade = if kind == UNIT_TYPE_AIRPORT {
+        UNIT_TYPE_FOUNDATION_AIRPORT
+    } else {
+        match class.map_or(0, |c| c.fields.mTileSize) {
             1 => FOUNDATION_1,
             2 => FOUNDATION_2,
             3 | 4 => FOUNDATION_3,
             _ => UNIT_TYPE_FOUNDATION6X6,
         }
-    } else {
-        UNIT_TYPE_FOUNDATION_AIRPORT
     };
-    h.upgrade_model(player, upgrade)
+    owner
+        .and_then(|id| world.player_by_handle(world.player_handle(id)))
+        .and_then(|p| world.upgrade(*p.objects.upgrades.get(upgrade as usize)?))
+        .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+}
+
+/// Model attachment and sound follow the complex link, but use the source
+/// unit's class and player even when the linked foundation is another unit.
+pub(super) fn linked_graphic(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+) -> GraphicObjectHandle {
+    if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
+        foundation_graphic(world, unit.rts.mPlayer, class)
+    } else {
+        world
+            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+            .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+    }
 }
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
@@ -1092,7 +1133,7 @@ pub mod game {
                 .read(|world, handle| {
                     let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
                     let player = world.player(owner)?;
-                    let tables = &world.civ_tables;
+                    let tables = &world.tech().civ;
                     Some((
                         Purchases::copy_from(&player.civilization),
                         tables.powers.len() as u32,
@@ -1129,18 +1170,16 @@ pub mod game {
                 }
             }
         }
-        fn restore_points(&mut self, player: u64, points: u32) {
-            crate::units::player_objects::with_player_civ_mut(player, |_, civ| civ.mAvailablePoints = points);
-        }
-        fn announce(&mut self, unit: u64, acquired: &[u8]) {
-            let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
-            let sender = crate::units::rec::with_world_unit(unit, |world, _, unit| {
-                let player = world.player_by_handle(world.player_handle(unit.rts.mPlayer?))?;
-                let c = player.objects.mColor;
-                Some(([c.red, c.green, c.blue], player.names.mName.bytes_vec()))
-            })
-            .flatten();
+        fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: &[u8]) {
+            let sender = crate::units::step::UnitStep::live(grant.source, |step| {
+                grant.restore(step.world);
+                let viewer = crate::world::WorldView::from_world(step.world)
+                    .and_then(|v| v.current_player())
+                    .map_or(0, |p| p.handle());
+                grant.sender(&step, viewer)
+            });
             if let Some((colour, name)) = sender {
+                let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
                 let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
                 crate::world::game_hooks::shared().ui.post_chat(message);
             }
@@ -1219,16 +1258,6 @@ pub mod game {
         );
     }
 
-    struct UpgradeModel(usize);
-    impl crate::units::player::PlayerQuery for UpgradeModel {
-        type Output = u64;
-        fn read(self, w: &crate::World, player: u64) -> u64 {
-            w.player_by_handle(player)
-                .and_then(|pl| w.upgrade(*pl.objects.upgrades.get(self.0)?))
-                .map_or(0, |u| u.model_handle())
-        }
-    }
-
     impl<C> UbHost for Game<C> {
         fn health(&self, unit: u64) -> Health {
             crate::units::player_units::UnitQuery::Unit(unit).read(Health::read).unwrap_or_default()
@@ -1287,8 +1316,7 @@ pub mod game {
             };
             let mut host = cu_body::game::Game::default();
             cu_small::clear_all_goal_queues(&mut host, unit);
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
-            cu_world::clear_build_targets(&mut host, unit);
+            cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
             Change::Field(Field::ProductionTime(0)).commit(unit);
         }
@@ -1435,9 +1463,6 @@ pub mod game {
             }
             Slot(index as usize).query(0)
         }
-        fn local_player(&self) -> u64 {
-            crate::units::cu_view::current_player().unwrap_or(0)
-        }
         fn player_id(&self, player: u64) -> u32 {
             crate::units::uc_host_fwd::player_id(player).unwrap_or(0)
         }
@@ -1470,8 +1495,8 @@ pub mod game {
             let goal = host_fwd::calamity_goal(unit);
             let mut target = [0.; 3];
             goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut target, true);
-            let range = tech_cases::calamity_range(unit, goal_calls::calamity_type(goal))?;
-            Some(Cast { target, origin: host_fwd::unit_position(unit), range })
+            let (origin, range) = tech_cases::calamity_origin_range(unit, goal_calls::calamity_type(goal))?;
+            Some(Cast { target, origin, range })
         }
 
         fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)> {
@@ -1533,10 +1558,6 @@ pub mod game {
             crate::units::tech_cases::tech_available(player, technology)
         }
 
-        fn upgrade_model(&self, player: u64, unit_type: i64) -> u64 {
-            use crate::units::player::PlayerQuery;
-            UpgradeModel(unit_type as usize).query(player)
-        }
         fn unload_last(&mut self, container: u64) -> Option<u64> {
             const OFF_MAP: [[f32; 4]; 4] =
                 [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -1608,7 +1629,7 @@ pub mod game {
             if update_tiles {
                 crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
             } else {
-                crate::units::host_fwd::set_unit_transform(unit, *matrix);
+                crate::units::uc_body::EditTarget::Direct(unit).set_transform(*matrix);
             }
         }
 

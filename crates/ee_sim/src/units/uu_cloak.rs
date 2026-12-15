@@ -6,7 +6,6 @@
 use crate::world::effects::EffectCreated;
 
 const TERRAIN_SPACE: i64 = 12;
-#[cfg(not(test))]
 const ACTION_UNIT_ROTTING: i64 = 6002;
 const MOVEMENT_AIR: i64 = 1;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -28,8 +27,6 @@ pub struct Appearance {
 }
 
 pub trait CkHost {
-    fn appearance(&mut self, unit: u64, translucent: bool) -> Appearance;
-    fn free_camera(&mut self) -> bool;
     fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)>;
     fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
         self.dock_tile(x, y).map(|(kind, _)| kind)
@@ -51,37 +48,76 @@ fn trunc(v: f32) -> i32 {
     v as i32
 }
 
-/// `Fn23CEE2(unit, translucent, opacity)`: whether the unit is drawn translucent; writes its opacity to
-/// `opacity`: the rotting fade, or its cloak opacity (dimmed and clamped for an enemy viewer). A translucent unit
-/// that is not cloaked is left as it is.
-pub fn translucent<H: CkHost + ?Sized>(h: &mut H, unit: u64, translucent: bool, opacity: &mut f32) -> bool {
-    let mut result = translucent;
-    let state = h.appearance(unit, translucent);
-    if translucent && !(state.cloakable && state.cloaked) {
-        return result;
-    }
-    if let Some(rot) = state.rot {
-        *opacity = rot;
-    } else if !state.cloakable || h.free_camera() {
-        *opacity = 1.0;
-    } else {
-        let value = state.opacity;
-        *opacity = value;
-        if value < 1.0 {
-            result = true;
+impl Appearance {
+    /// Capture cloak and decay state while the complex unit and its owner are borrowed.
+    pub fn read(w: &crate::World, u: crate::world::UnitView<'_>, translucent: bool) -> Self {
+        let mut state = Appearance {
+            cloakable: u.complex_fields().mIsCloakable,
+            cloaked: u.complex_fields().mIsCloaked,
+            opacity: u.complex_fields().mOpacity,
+            ..Default::default()
+        };
+        if translucent && !(state.cloakable && state.cloaked) {
+            return state;
         }
-        if state.enemy {
-            let range = CLOAKED_FULL_OPACITY - CLOAKED_OPACITY;
-            let mut v = (value - CLOAKED_OPACITY) / range * CLOAKED_OPACITY;
-            if v < 0.0 {
-                v = 0.0;
-            } else if v > CLOAKED_OPACITY {
-                v = CLOAKED_OPACITY;
+        if i64::from(u.command_type()) == ACTION_UNIT_ROTTING {
+            let time = u.unit_fields().mUnitClass.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.mRottingTime);
+            state.rot = Some(if time == 0 {
+                0.0
+            } else {
+                u.unit_fields()
+                    .mComplexUnit
+                    .and_then(|id| w.units().get(id))
+                    .map_or(0.0, |cx| cx.complex.mRottingAwayTime as f32 / time as f32)
+            });
+        } else if state.cloakable {
+            if let Some(viewer) =
+                crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.handle())
+            {
+                state.enemy = viewer != crate::units::rec::player_handle_in(w, u.rts_fields().mPlayer)
+                    && crate::units::cu_records::Query::StanceToward(viewer).get(w, u.handle()) != 0
+                    && !w
+                        .player_id_of_addr(viewer as usize)
+                        .and_then(|id| w.player(id))
+                        .is_some_and(|p| p.rts.mObserverMode);
             }
-            *opacity = v;
         }
+
+        state
     }
-    result
+
+    /// `Fn23CEE2(unit, translucent, opacity)`: whether the unit is drawn translucent; writes its opacity to
+    /// `opacity`: the rotting fade, or its cloak opacity (dimmed and clamped for an enemy viewer). A translucent unit
+    /// that is not cloaked is left as it is.
+    pub fn apply(self, translucent: bool, opacity: &mut f32, free_camera: impl FnOnce() -> bool) -> bool {
+        let mut result = translucent;
+        let state = self;
+        if translucent && !(state.cloakable && state.cloaked) {
+            return result;
+        }
+        if let Some(rot) = state.rot {
+            *opacity = rot;
+        } else if !state.cloakable || free_camera() {
+            *opacity = 1.0;
+        } else {
+            let value = state.opacity;
+            *opacity = value;
+            if value < 1.0 {
+                result = true;
+            }
+            if state.enemy {
+                let range = CLOAKED_FULL_OPACITY - CLOAKED_OPACITY;
+                let mut v = (value - CLOAKED_OPACITY) / range * CLOAKED_OPACITY;
+                if v < 0.0 {
+                    v = 0.0;
+                } else if v > CLOAKED_OPACITY {
+                    v = CLOAKED_OPACITY;
+                }
+                *opacity = v;
+            }
+        }
+        result
+    }
 }
 
 /// `EEGetSpaceDockYaw(x, y, size)`: a space dock's yaw from which of the 2 x 2 tiles at (x, y) are space (one or
@@ -373,48 +409,6 @@ pub mod game {
     pub struct Game;
 
     impl CkHost for Game {
-        fn appearance(&mut self, unit: u64, translucent: bool) -> Appearance {
-            crate::world::game_hooks::with_world(|w| {
-                let Some(u) = rec::unit_in(w, unit) else { return Appearance::default() };
-                let mut state = Appearance {
-                    cloakable: u.complex.mIsCloakable,
-                    cloaked: u.complex.mIsCloaked,
-                    opacity: u.complex.mOpacity,
-                    ..Default::default()
-                };
-                if translucent && !(state.cloakable && state.cloaked) {
-                    return state;
-                }
-                if crate::world::UnitView::from_world_handle(w, unit)
-                    .is_some_and(|view| i64::from(view.command_type()) == ACTION_UNIT_ROTTING)
-                {
-                    let time = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |cls| cls.fields.mRottingTime);
-                    state.rot = Some(if time == 0 {
-                        0.0
-                    } else {
-                        u.unit
-                            .mComplexUnit
-                            .and_then(|id| w.units().get(id))
-                            .map_or(0.0, |cx| cx.complex.mRottingAwayTime as f32 / time as f32)
-                    });
-                } else if state.cloakable {
-                    if let Some(viewer) =
-                        crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.handle())
-                    {
-                        state.enemy = viewer != rec::player_handle_in(w, u.rts.mPlayer)
-                            && crate::units::cu_records::Query::StanceToward(viewer).get(w, unit) != 0
-                            && !w
-                                .player_id_of_addr(viewer as usize)
-                                .and_then(|id| w.player(id))
-                                .is_some_and(|p| p.rts.mObserverMode);
-                    }
-                }
-                state
-            })
-        }
-        fn free_camera(&mut self) -> bool {
-            host_fwd::free_camera()
-        }
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
             rec::MapSource::Active(0)
                 .read(|m| {
@@ -428,7 +422,7 @@ pub mod game {
         }
         fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
-                self.free_camera(),
+                host_fwd::free_camera(),
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
                 tile,
@@ -462,10 +456,6 @@ pub mod game {
         fn continent(&mut self, x: i32, y: i32) -> u16 {
             host_fwd::cm().region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE) as u16
         }
-    }
-
-    pub fn translucent_of(unit: u64, is_translucent: bool, opacity: &mut f32) -> bool {
-        translucent(&mut Game, unit, is_translucent, opacity)
     }
 
     /// Update the planet of every air unit, space dock, space turret and orbital station.
@@ -527,7 +517,6 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         tiles: BTreeMap<(i64, i64), i64>,
-        appearance: Appearance,
         facing: usize,
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
         cloak: u32,
@@ -537,12 +526,6 @@ mod tests {
         asked: Option<[i32; 2]>,
     }
     impl CkHost for Mock {
-        fn appearance(&mut self, _: u64, _: bool) -> Appearance {
-            self.appearance
-        }
-        fn free_camera(&mut self) -> bool {
-            false
-        }
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
             self.tiles.get(&(x.into(), y.into())).map(|&kind| (kind, false))
         }
@@ -641,21 +624,30 @@ mod tests {
 
     #[test]
     fn an_enemy_sees_a_cloaked_unit_dimmed() {
-        let mut h = Mock {
-            appearance: Appearance { cloakable: true, cloaked: true, opacity: 0.8, rot: None, enemy: true },
-            ..Default::default()
-        };
+        let state = Appearance { cloakable: true, cloaked: true, opacity: 0.8, rot: None, enemy: true };
         let mut opacity = 0.0f32;
-        assert!(translucent(&mut h, 1, true, &mut opacity));
+        assert!(state.apply(true, &mut opacity, || false));
         let range = CLOAKED_FULL_OPACITY - CLOAKED_OPACITY;
         assert_eq!(opacity, ((0.8f32 - 0.6) / range * 0.6).clamp(0.0, 0.6));
     }
 
     #[test]
+    fn borrowed_appearance_preserves_the_early_out_for_an_uncloaked_unit() {
+        let mut w = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, _) = w.units_mut().insert(unit, true);
+        let mut opacity = 0.35;
+        let appearance = Appearance::read(&w, crate::world::UnitView::from_world_id(&w, id).unwrap(), true);
+        assert!(appearance.apply(true, &mut opacity, || panic!("camera must not be polled")));
+        assert_eq!(opacity, 0.35);
+    }
+
+    #[test]
     fn a_translucent_uncloaked_unit_is_left_alone() {
-        let mut h = Mock::default();
+        let state = Appearance::default();
         let mut opacity = 0.75f32;
-        assert!(translucent(&mut h, 1, true, &mut opacity));
+        assert!(state.apply(true, &mut opacity, || false));
         assert_eq!(opacity, 0.75f32);
     }
 

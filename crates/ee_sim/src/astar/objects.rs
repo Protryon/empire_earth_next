@@ -505,11 +505,6 @@ impl AreaTable {
         let id = *self.herd_by_handle.get(&handle)?;
         Some(&mut self.herds.get_mut(id)?.herd)
     }
-
-    /// Returns the `EeHerdFields` pointer for a herd handle owned by this table.
-    pub fn herd_fields_ptr(&self, handle: u64) -> Option<*mut EeHerdFields> {
-        self.herd_fields(handle).map(|fields| core::ptr::from_ref(fields).cast_mut())
-    }
 }
 
 const _: fn() = || {
@@ -874,32 +869,6 @@ pub fn delete_town_storage(h: u64) {
     AreaEdit::<EeTownFields>::Delete(h).run(|_, _, _| ());
 }
 
-/// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (null for 0 or a
-/// handle the world does not hold).
-pub fn herd_fields_ptr(handle: u64) -> *mut EeHerdFields {
-    with_herd_fields(handle, |herd| core::ptr::from_ref(herd).cast_mut()).unwrap_or(std::ptr::null_mut())
-}
-
-/// Runs `f` on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
-pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let store = w.areas();
-        let fields = store.herd_fields(handle)?;
-        Some(f(fields))
-    })
-}
-
-/// Resolve only the patrol link, without copying the entire town.
-pub(crate) fn town_patrol(handle: u64) -> Option<crate::ids::PatrolGroupId> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.towns().get(handle)?.town.mPatrolGroup)
-}
-
 /// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
@@ -916,6 +885,10 @@ pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_herd_fields<R>(h: u64, f: impl FnOnce(&EeHerdFields) -> R) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| world.areas().herd_fields(h).map(f))
+    }
 
     fn with_town_fields<R>(h: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
         crate::world::game_hooks::with_world(|w| w.towns().get(h).map(|obj| f(&obj.town)))
@@ -936,7 +909,7 @@ mod tests {
             },
         );
         assert_eq!(with_town_fields(dest, |t| t.mValue), Some(23));
-        assert!(town_patrol(source).is_none());
+        assert!(with_town_fields(source, |_| ()).is_none());
         delete_town_storage(dest);
     }
 
@@ -1028,7 +1001,7 @@ mod tests {
         for h in [0, town, herd] {
             assert!(with_area(h, |_, _| ()).is_none());
             assert!(with_town_fields(h, |_| ()).is_none());
-            assert!(herd_fields_ptr(h).is_null());
+            assert!(with_herd_fields(h, |_| ()).is_none());
         }
     }
 
@@ -1081,7 +1054,6 @@ mod tests {
         world.areas_mut().herd_fields_mut(h_herd).unwrap().mID = 432;
         let fields = world.areas().herd_fields(h_herd).unwrap();
         assert_eq!(fields.mID, 432);
-        assert_eq!(world.areas().herd_fields_ptr(h_herd), Some(std::ptr::from_ref(fields).cast_mut()));
         assert!(world.areas().herd_fields(h_town).is_none());
         assert!(world.towns().get(h_town).is_some());
         assert!(area_ref_in(world.areas(), world.towns(), h_herd).is_some());

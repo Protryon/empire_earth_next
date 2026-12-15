@@ -383,13 +383,62 @@ pub trait GatheringHost: WorldHost + GatherHost {
     fn high_tech_tools(&mut self, unit: u64) -> bool;
     fn release_fire(&mut self, unit: u64);
     fn mining_beam(&mut self, unit: u64, resource: u64);
-    /// the unit's `SetResourceType(type)`
-    fn set_resource_type(&mut self, unit: u64, resource_type: i32);
+    /// Set the gathered type, then face the resource for a land citizen.
+    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
     /// `gPhysics->mRandom.Generate()`, the unit's stats' `mCanFireOverWalls`
     fn random_draw(&mut self) -> f32;
     fn can_fire_over_walls(&mut self, unit: u64) -> bool;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Facing {
+    Point(u64),
+    Square { x: i32, y: i32, size: i32 },
+}
+
+/// The animation and beam callbacks have finished. Use the resource's live
+/// footprint when setting the carried type. Projection and turning run later.
+pub(super) struct AdoptResource {
+    pub kind: i32,
+    pub face: Option<u64>,
+}
+
+impl crate::units::dop_records::RecordUpdate for AdoptResource {
+    type Output = Option<Facing>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        use crate::units::cu_records::{ClassField, Query};
+        if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+            u.unit.mResourceType = self.kind as u32;
+        }
+        let target = self.face?;
+        let size = Query::Class(ClassField::TileSize).get(world, target) as i32;
+        if size > 1 {
+            Some(Facing::Square {
+                x: Query::TileX.get(world, target) as i32,
+                y: Query::TileY.get(world, target) as i32,
+                size,
+            })
+        } else {
+            Some(Facing::Point(target))
+        }
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Keep the previous resource linked until the usual release callback.
+    pub(super) fn credit_gatherer(self, resource: u64) -> crate::units::cu_world::LinkChange {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.unit.mResourceAmount += 1;
+        }
+        let previous = crate::units::cu_records::Query::LastResource.get(self.world, self.handle) as u64;
+        crate::units::cu_world::LinkChange {
+            previous,
+            next: resource,
+            link: crate::units::cu_records::Link::LastResource,
+        }
+    }
 }
 
 fn on_land(category: i32) -> bool {
@@ -424,10 +473,7 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
             _ => {}
         }
     }
-    h.set_resource_type(unit, r.resource_type);
-    if u.category != CATEGORY_NAVAL_CITIZEN {
-        h.face_target(unit, resource);
-    }
+    h.adopt_resource(unit, r.resource_type, (u.category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
     h.work_timer(unit, resource);
     h.drop_path(unit);
     h.reset_active_path(unit);
@@ -516,8 +562,11 @@ mod gathering_tests {
         fn mining_beam(&mut self, unit: u64, resource: u64) {
             self.log.push(format!("beam {unit:x} {resource:x}"));
         }
-        fn set_resource_type(&mut self, unit: u64, resource_type: i32) {
+        fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
             self.log.push(format!("type {unit:x} {resource_type}"));
+            if let Some(target) = face {
+                crate::units::build::BuildHost::face_target(self, unit, target);
+            }
         }
         fn find_fish(&mut self, _unit: u64, _fish: u64) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
@@ -539,6 +588,44 @@ mod gathering_tests {
         let r = w.unit(R);
         (r.category, r.unit_type, r.resource_type, r.hit_points, r.player) = (r_category, r_type, resource, hp, P);
         w
+    }
+
+    #[test]
+    fn resource_type_and_facing_use_the_current_target_footprint() {
+        use crate::units::dop_records::RecordUpdate;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut resource = Box::new(crate::world::Unit::new(false));
+        let class = crate::ids::ClassId::new(7);
+        resource.unit.mUnitClass = Some(class);
+        resource.rts.mTileX = -3;
+        resource.rts.mTileY = 13;
+        let (_, target) = world.units_mut().insert(resource, false);
+        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face }.apply(world, unit);
+        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(target)));
+        assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
+        let mut c = crate::world::unit_class::UnitClass::new();
+        c.fields.mTileSize = 3;
+        world.unit_classes_mut().insert(class, c);
+        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square { x: -3, y: 13, size: 3 }));
+        assert_eq!(adopt(&mut world, None), None);
+    }
+
+    #[test]
+    fn gathering_credits_the_unit_before_releasing_its_previous_resource() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let (old, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut gatherer = Box::new(crate::world::Unit::new(true));
+        gatherer.complex.mLastResource = Some(old);
+        gatherer.unit.mResourceAmount = 7;
+        let (id, handle) = world.units_mut().insert(gatherer, false);
+        let change = UnitStep::new(&mut world, handle, false).credit_gatherer(17);
+        assert_eq!((change.previous, change.next), (resource, 17));
+        assert!(matches!(change.link, crate::units::cu_records::Link::LastResource));
+        let u = world.units().get(id).unwrap();
+        assert_eq!(u.unit.mResourceAmount, 8);
+        assert_eq!(u.complex.mLastResource, Some(old));
     }
 
     #[test]

@@ -541,9 +541,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn dereference(&mut self, _unit: u64, other: u64) {
         unit_dereference(other);
     }
-    fn unit_free_node(&mut self, unit: u64) {
-        eu_more::rts_free_node(&mut Simple, unit);
-    }
     fn shutting_down(&mut self, _unit: u64) -> bool {
         ee_base::util::system::ee_util_shutdown_in_progress()
     }
@@ -564,7 +561,7 @@ impl Relocation for LiveUnit {
         let unit = self.0;
         let (tx, ty) = origin.coords;
         if x == crate::units::eu_body::OFF_MAP {
-            let time = if host_fwd::physics() != 0 { cu_view::game_time() as u32 } else { 0 };
+            let time = if host_fwd::physics() != 0 { crate::units::goals::game_time_now() } else { 0 };
             player_lists::player_off_map(
                 origin.owner,
                 player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
@@ -652,8 +649,7 @@ impl LiveUnit {
         crate::units::cu_records::Query::Selected.live(self.0) != 0
     }
     fn cloaked_enemy(&self) -> bool {
-        crate::units::cu_view::current_player()
-            .is_some_and(|p| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(self.0, p) != 0)
+        crate::units::uu_reads::cloaked_enemy(self.0)
     }
     pub(super) fn current(&self) -> bool {
         crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))

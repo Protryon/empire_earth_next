@@ -751,8 +751,8 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
 /// `EECPNextTreeAt`
 fn tree_at<'t>(g: &G<'t>, x: i32, y: i32, with_wood: bool) -> Option<UnitView<'t>> {
     let tile = g.world.map()?.tile(x as i64, y as i64)?;
-    tile.units().flatten().find(|u| {
-        u.class().is_some_and(|c| class_resource(&c) == RESOURCE_WOOD) && (!with_wood || u.resource_amount() > 0)
+    Scan::on_tile(g.t, tile).next_matching(|world, u| {
+        (class_resource(&u.class_in(world)?) == RESOURCE_WOOD && (!with_wood || u.resource_amount() > 0)).then_some(u)
     })
 }
 

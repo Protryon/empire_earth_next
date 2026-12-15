@@ -27,10 +27,7 @@ pub trait ImageRecord: DmHost {
     fn write_id(&mut self, id: u32) -> i64;
 }
 
-pub fn clear<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
     let image = h.read(|v| v.image(d));
     if image.unit != 0 {
         if !image.complex {
@@ -38,7 +35,18 @@ pub fn clear<H: ImageRecord + ?Sized>(
         }
         h.release(image.unit);
     }
-    h.update(d, Links { unit: Some(0), player: Some(0), tile: Some(0) }).complex.map(|c| c.mModel)
+}
+
+impl Links {
+    pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
+}
+
+pub fn clear<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+    release_references(h, d);
+    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
 }
 
 /// Link the image and return whether its complex tail needs initialization.
@@ -77,14 +85,20 @@ pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, Link
     (status, image)
 }
 
-pub fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64) -> i64 {
-    let saved = h.read(|v| v.image(d));
-    let unit = h.resolve_unit(saved.unit as u32);
+#[derive(Default, Clone, Copy)]
+pub(super) struct SavedImage {
+    pub unit: u32,
+    pub player: i32,
+    pub model: Option<u32>,
+}
+
+pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved: SavedImage) -> i64 {
+    let unit = h.resolve_unit(saved.unit);
     h.update(d, Links { unit: Some(unit), ..Default::default() });
     if unit != 0 {
         h.reference(unit)
     }
-    let player = h.read(|v| v.player_at(i64::from(saved.player as i32)));
+    let player = h.read(|v| v.player_at(i64::from(saved.player)));
     h.update(d, Links { player: Some(player), ..Default::default() });
     let image = h.read(|v| v.image(d));
     if unit == 0 || player == 0 {
@@ -104,30 +118,45 @@ pub fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64) -> i64 {
     0
 }
 
-/// Write the base record and report whether the caller must write the complex
-/// tail. A missing live ID skips the base only, as in the original save path.
-pub fn save<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> Result<bool, i64> {
+#[derive(Default)]
+pub(super) struct SaveRecord {
+    pub ids: Option<(u32, u32)>,
+    pub tail: Option<super::obj_fields::EeUnitsComplexDopFields>,
+}
+
+pub(super) trait SaveView {
+    fn save_record(&self, handle: u64) -> SaveRecord;
+}
+
+/// The scalar file writes go directly to disk or memory. Copy all fields
+/// before starting I/O, and stop at the first failed write. A missing live
+/// ID skips the base only, leaving a complex image's tail intact.
+pub(super) fn save<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+    file: u64,
+) -> Result<Option<super::obj_fields::EeUnitsComplexDopFields>, i64>
+where
+    H::View: SaveView,
+{
     let status = h.set_file(file);
     if status != 0 {
         return Err(status);
     }
-    let image = h.read(|v| v.image(d));
-    if let Some(id) = image.valid_id {
-        let status = h.write_flag(image.complex);
+    let image = h.read(|v| v.save_record(d));
+    if let Some((unit, viewer)) = image.ids {
+        let status = h.write_flag(image.tail.is_some());
         if status != 0 {
             return Err(status);
         }
-        let status = h.write_id(id);
-        if status != 0 {
-            return Err(status);
-        }
-        let viewer = h.read(|v| v.viewer(v.image(d).player));
-        let status = h.write_id(viewer.id as u32);
-        if status != 0 {
-            return Err(status);
+        for id in [unit, viewer] {
+            let status = h.write_id(id);
+            if status != 0 {
+                return Err(status);
+            }
         }
     }
-    Ok(image.complex)
+    Ok(image.tail)
 }
 
 #[cfg(test)]

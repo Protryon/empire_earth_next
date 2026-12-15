@@ -227,17 +227,23 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     let attacker = class_arg(l, s, 1);
     let target = class_arg(l, s, 2);
-    let pair = input.game().and_then(|_| {
-        s.read(|world, _| {
-            let a = class_at(world, attacker)?;
-            let b = class_at(world, target)?;
-            let ammo = a.unit_class().fields.mAmmoType;
-            let family = b.family() as i32;
-            (ammo >= 0 && family >= 0 && !b.unit_class().fields.mIsFlare).then_some((family, ammo))
+    let hurts = input
+        .game()
+        .and_then(|_| {
+            s.read(|world, _| {
+                let a = class_at(world, attacker)?;
+                let b = class_at(world, target)?;
+                let ammo = a.unit_class().fields.mAmmoType;
+                let family = b.family() as i32;
+                Some(
+                    ammo >= 0
+                        && family >= 0
+                        && !b.unit_class().fields.mIsFlare
+                        && world.unit_classes().damage_factor(family, ammo) != 0.,
+                )
+            })
         })
-    });
-    let hurts =
-        pair.is_some_and(|(family, ammo)| crate::combat::damage_table::ee_combat_damage_factor(family, ammo) != 0.0);
+        .unwrap_or(false);
     l.push_boolean(hurts);
     1
 }
@@ -273,12 +279,12 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         );
         count += 1;
         l.raw_seti(-3, count);
-        for u in p.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            let Some(class) = c.class() else { continue };
-            if c.hit_points() <= 0 || !host_ops::land_building(&class) {
-                continue;
-            }
+        let mut cursor = crate::ai::next_scan::Scan::new(g.t, &p);
+        while let Some((c, class)) = cursor.next_matching(|world, u| {
+            let c = u.complex_unit_in(world)?;
+            let class = c.class_in(world)?;
+            (c.hit_points() > 0 && host_ops::land_building(&class)).then_some((c, class))
+        }) {
             let Some(node) = tree.node(class.technology()) else { continue };
             let kind: i32 = node_data(&node).map_or(0, |d| d.mKind);
             if kind != 4 {
@@ -1009,15 +1015,15 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some(tech) = tech.filter(|_| is_int(l, 2) && is_int(l, 3)) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    if !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {
+    let Some(map) = g.world.map().filter(|m| m.tile(x as i64, y as i64).is_some()) else {
         return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    s.with_mut(|st| st.ids2.clear());
+    };
     if tree(&g).and_then(|tr| tr.node(tech)).is_none() {
+        s.with_mut(|st| st.ids2.clear());
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host_ops::gate_side(me_ptr, x, y);
+    let side = host_ops::gate_side(me_ptr, s, map.handle(), x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1736,10 +1742,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
     let n = fill_tiles(s, ends, host_ops::wall_line);
     charge(l, s, COST_CALL + n * 25 * COST_SCAN);
-    let blocked = {
-        let line = s.with(|st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>());
-        host_ops::wall_blocked(me_ptr, &line)
-    };
+    let blocked = host_ops::wall_blocked(me_ptr, s, input.map().map_or(0, |m| m.handle()));
     l.push_boolean(blocked);
     l.create_table(0, 0);
     if blocked {

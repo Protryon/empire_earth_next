@@ -51,15 +51,16 @@ fn wide_strings_read_and_assign_in_place() {
     assert!(CppWide::null().bytes().is_empty());
 }
 
-fn head(text: &str) -> FormCallHead {
-    let mut call = FormCallHead::default();
+fn head<'a>(scope: &'a crate::sim_world::WorldScope, text: &str) -> FormCallHead<'a> {
+    let mut call = FormCallHead::new(scope);
     call.text.assign_bytes(text.as_bytes());
     call
 }
 
 #[test]
 fn call_text_is_copied_before_the_next_operation() {
-    let mut h = head("first");
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "first");
     let line = h.text.bytes().to_vec();
     h.text.assign_bytes(b"second\0ignored");
     assert_eq!(line, b"first");
@@ -80,9 +81,11 @@ fn cursor_snapshot_preserves_the_previous_target() {
 
 #[test]
 fn nested_form_actions_own_independent_buffers() {
-    let mut outer = head("first");
+    let scope = crate::sim_world::WorldScope::read();
+    let mut outer = head(&scope, "first");
     {
-        let mut inner = head("second");
+        let scope = crate::sim_world::WorldScope::read();
+        let mut inner = head(&scope, "second");
         let replacement = "abc".repeat(512);
         inner.text.with_wide(|text| text.assign_bytes(replacement.as_bytes()));
         assert_eq!(outer.text.bytes(), b"first");
@@ -94,7 +97,8 @@ fn nested_form_actions_own_independent_buffers() {
 
 #[test]
 fn a_string_op_falls_through_for_a_missing_string() {
-    let mut h = head("kept");
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "kept");
     let mut io = EeScreensMainFormIo::default();
     let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
     assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, missing as i64, 0, &mut io), None);
@@ -106,7 +110,8 @@ fn a_string_op_falls_through_for_a_missing_string() {
 
 #[test]
 fn the_toolkit_ops_answer_zero_without_a_form() {
-    let mut h = head("");
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "");
     let mut io = EeScreensMainFormIo::default();
     for op in [
         EE_SCREENS_MF_OP_LABEL_INT,
@@ -127,7 +132,8 @@ fn the_toolkit_ops_answer_zero_without_a_form() {
 
 #[test]
 fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
-    let mut h = head("");
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "");
     let mut io = EeScreensMainFormIo::default();
     io.f[..4].fill(9.0);
     // SAFETY: h holds a live text record and no form is required for the viewport.

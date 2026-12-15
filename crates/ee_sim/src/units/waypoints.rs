@@ -4,8 +4,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use crate::units::rust_goal::GoalAction;
+use crate::units::{
+    goal_obj::{GoalCall, GoalLink},
+    rust_goal::GoalAction,
+    step::UnitStep,
+};
 use std::collections::VecDeque;
 
 use ee_base::math::um;
@@ -256,6 +259,51 @@ impl PathEdit<'_> {
     }
 }
 
+enum Snap {
+    Location(GoalCall),
+    Ready(Option<GoalCall>),
+}
+
+impl Snap {
+    fn prepare(world: &crate::World, unit: u64, taken: bool) -> Self {
+        let Some(u) = world.units().get_by_handle(unit) else { return Self::Ready(None) };
+        let link = GoalLink::read(world, u.complex.mGoalState);
+        if link.record.is_some_and(|g| snaps_to_goal(g.kind)) && u.waypoints.as_deref().is_some_and(|l| !l.is_empty()) {
+            Self::Location(link.prepare(GoalAction::Location))
+        } else {
+            Self::Ready((taken && link.handle != 0).then(|| link.prepare(GoalAction::PathTaken)))
+        }
+    }
+}
+
+impl UnitStep<'_> {
+    fn edit_path(&mut self, edit: PathEdit<'_>) -> bool {
+        // The published map may differ from a newly allocated editor map.
+        let border = match edit {
+            PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
+                crate::world::WorldView::from_world(self.world).and_then(|view| view.map()).map(|map| {
+                    let f = &map.as_map().rts;
+                    (f.mL195608, f.mL19560C, f.mL195610)
+                })
+            }
+            _ => None,
+        };
+        let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
+            return matches!(edit, PathEdit::ClearCollision { require_arrival: false });
+        };
+        edit.apply(u, border)
+    }
+
+    fn finish_snap(mut self, at: [f32; 3], taken: bool) -> Option<GoalCall> {
+        self.edit_path(PathEdit::SnapLast(at));
+        if !taken {
+            return None;
+        }
+        let id = self.world.units().get(self.key?)?.complex.mGoalState?;
+        Some(GoalLink::read(self.world, Some(id)).prepare(GoalAction::PathTaken))
+    }
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -416,8 +464,7 @@ mod game {
     use crate::units::goal_obj;
     use crate::units::kinds::*;
     use crate::units::rec::{self, unit_view};
-    use crate::units::rust_goal::EeUnitsGoalIo;
-    use crate::world::{WorldRead, WorldView};
+    use crate::world::WorldRead;
 
     fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
         crate::units::uu_host::read(f)
@@ -430,10 +477,20 @@ mod game {
         crate::units::uck_kinds::game::action_changed(class, unit);
     }
 
-    /// `EEComplexUnit::RefreshPath`: the unit's pending group path completed (`CompleteAutoPath` of its active
-    /// group's request for it, while not done) and, with at most two waypoints left, its own (`CompletePath`).
-    pub fn refresh_path(unit: u64) {
-        let (pending, count) = crate::units::host_fwd::with_world_unit(unit, |world, _, u| {
+    #[derive(Clone, Copy)]
+    enum Refresh {
+        Always,
+        ForNext,
+    }
+
+    impl RecordQuery for Refresh {
+        type Value = (Option<crate::ids::PathRequestId>, usize);
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let Some(u) = world.units().get_by_handle(unit) else { return (None, 0) };
+            let count = u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len);
+            if matches!(self, Self::ForNext) && count > 1 {
+                return (None, count);
+            }
             let path = u
                 .complex
                 .mActiveGroup
@@ -441,9 +498,17 @@ mod game {
                 .map_or(0, |group| crate::units::group_obj::path_for_member(group, u.rts.mUnitID));
             let pending = crate::ids::PathRequestId::from_raw(path)
                 .filter(|&id| world.path_requests.get(id).is_some_and(|request| !request.r.done));
-            (pending, u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len))
-        })
-        .unwrap_or_default();
+            (pending, count)
+        }
+    }
+
+    /// `EEComplexUnit::RefreshPath`: complete the group's pending path, then
+    /// the unit's own path when at most two waypoints remain.
+    pub fn refresh_path(unit: u64) {
+        let (pending, count) = Refresh::Always.live(unit);
+        complete(unit, pending, count);
+    }
+    fn complete(unit: u64, pending: Option<crate::ids::PathRequestId>, count: usize) {
         let count = if let Some(request) = pending {
             let path = request.to_raw();
             pm::call(PathCall::CompleteAutoPath { request: path });
@@ -529,15 +594,11 @@ mod game {
                 f
             }
             WaypointCheck::Next => {
-                let count = len();
-                if count == 0 {
-                    refresh_path(unit);
-                    return len() > 0;
+                let (pending, count) = Refresh::ForNext.live(unit);
+                if count <= 1 {
+                    complete(unit, pending, count);
                 }
-                if count == 1 {
-                    refresh_path(unit);
-                }
-                return true;
+                return count != 0 || len() > 0;
             }
             WaypointCheck::Arrived => true,
             WaypointCheck::Last => return len() == 1 && is_path_done(unit),
@@ -545,7 +606,9 @@ mod game {
         if !flag {
             return false;
         }
-        edit_path(unit, PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
+        UnitStep::live(unit, |mut step| {
+            step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
+        })
     }
 
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
@@ -586,17 +649,6 @@ mod game {
             // SAFETY: a live unit, three floats
             crate::units::landing::ee_units_find_landing_point(unit, &mut target);
             add(unit, target, false);
-        }
-    }
-
-    fn goal_call(stmt: GoalAction, goal: u64, unit: u64, io: Option<&mut EeUnitsGoalIo>) {
-        match io {
-            Some(io) => {
-                goal_obj::invoke_io(goal, stmt, (unit, 0), io);
-            }
-            None => {
-                goal_obj::invoke(goal, stmt, (unit, 0));
-            }
         }
     }
 
@@ -646,37 +698,18 @@ mod game {
         rec::with_unit(unit, |u| u.waypoints.as_deref().map(f)).flatten()
     }
 
-    fn edit_path(unit: u64, edit: PathEdit<'_>) -> bool {
-        crate::world::game_hooks::with_world_mut(|world| {
-            // The published map may differ from a newly allocated editor map.
-            let border = match edit {
-                PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
-                    WorldView::from_world(world).and_then(|view| view.map()).map(|map| {
-                        let f = &map.as_map().rts;
-                        (f.mL195608, f.mL19560C, f.mL195610)
-                    })
-                }
-                _ => None,
-            };
-            let Some(u) = rec::unit_mut_in(world, unit) else {
-                return matches!(edit, PathEdit::ClearCollision { require_arrival: false });
-            };
-            edit.apply(u, border)
-        })
-    }
-
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
     pub fn add(unit: u64, at: [f32; 3], snap: bool) {
-        edit_path(unit, PathEdit::Add { at, snap });
+        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
     }
 
     /// Remove the front waypoint if present. An empty path still resets collision recovery.
     pub fn advance_waypoint(unit: u64) -> bool {
-        edit_path(unit, PathEdit::Remove(PathRemoval::Next))
+        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
     }
 
     pub(crate) fn drop_path_safe(unit: u64) {
-        edit_path(unit, PathEdit::Remove(PathRemoval::All));
+        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::All)));
     }
 
     /// `DropPath()`
@@ -684,36 +717,30 @@ mod game {
         drop_path_safe(unit);
     }
 
-    /// `SnapLastWaypoint()`: the last waypoint re-added at the goal's location when both share a tile.
-    pub fn snap_last(unit: u64) {
-        let Some((goal, kind)) = read(|t| {
-            let u = unit_view(t, unit)?;
-            let goal = u.goal_handle();
-            if goal == 0 {
-                return None;
-            }
-            let (kind, _) = u.goal()?;
-            Some((goal, kind))
-        }) else {
-            return;
-        };
-        if with_list(unit, |l| l.is_empty()).unwrap_or(true) || !snaps_to_goal(kind) {
-            return;
-        }
-        let mut io = EeUnitsGoalIo::default();
-        goal_call(GoalAction::Location, goal, 0, Some(&mut io));
-        let at = [io.f[0], io.f[1], io.f[2]];
-        edit_path(unit, PathEdit::SnapLast(at));
+    #[derive(Clone, Copy)]
+    struct StartSnap {
+        taken: bool,
     }
 
-    /// Snap the last waypoint, then call the goal's `PathTaken(unit)` when `taken`.
+    impl RecordQuery for StartSnap {
+        type Value = Snap;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            Snap::prepare(world, unit, self.taken)
+        }
+    }
+
+    /// Resolving the location can replace the path and the current goal.
+    /// If no snap is needed, the first read can prepare PathTaken itself.
     pub fn snap_and_take(unit: u64, taken: bool) {
-        snap_last(unit);
-        if taken {
-            let goal = read(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
-            if goal != 0 {
-                goal_call(GoalAction::PathTaken, goal, unit, None);
+        let after = match (StartSnap { taken }).live(unit) {
+            Snap::Ready(call) => call,
+            Snap::Location(call) => {
+                let at = call.location();
+                UnitStep::live(unit, |step| step.finish_snap(at, taken))
             }
+        };
+        if let Some(call) = after {
+            call.invoke((unit, 0));
         }
     }
 
@@ -752,7 +779,7 @@ mod game {
         adjust_path(unit, path, smooth);
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
-            edit_path(unit, PathEdit::AppendReversed(&path[..end]));
+            UnitStep::live(unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
         }
     }
 }

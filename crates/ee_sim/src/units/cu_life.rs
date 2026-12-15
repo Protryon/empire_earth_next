@@ -267,6 +267,78 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+/// A copy can replace links and reenter the simulation through media,
+/// owner, effect or reference callbacks. Each local part works against
+/// the source and destination resolved in the same borrowed world.
+struct CopyPair<'a> {
+    world: &'a mut crate::World,
+    pair: [u64; 2],
+}
+
+impl CopyPair<'_> {
+    fn read(&self, query: Query) -> i64 {
+        query.get(self.world, self.pair[0])
+    }
+    fn source(&self, query: Query) -> i64 {
+        query.get(self.world, self.pair[1])
+    }
+    fn transform(&mut self) {
+        crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]).apply_in(self.world, self.pair[0]);
+    }
+    fn restore_behavior(&mut self) {
+        Change::RestoreBehavior.apply(self.world, self.pair[0]);
+    }
+    fn copy(&mut self, step: CopyStep) {
+        if self.pair[0] != self.pair[1] && !self.pair.contains(&0) {
+            step.apply_in(self.world, self.pair);
+        }
+    }
+    fn upgrades(&self) -> [u64; 2] {
+        self.pair.map(|handle| super::player_upgrades::class_upgrade_in(self.world, handle, 0).unwrap_or(0))
+    }
+}
+
+#[cfg(not(test))]
+fn copy_records<H: CuHost + ?Sized, R>(_: &mut H, pair: [u64; 2], edit: impl FnOnce(&mut CopyPair<'_>) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(|world| edit(&mut CopyPair { world, pair }))
+}
+
+/// Preserve the individual statements in the test recorder.
+#[cfg(test)]
+struct RecordedPair<'a, H: ?Sized> {
+    host: &'a mut H,
+    pair: [u64; 2],
+}
+#[cfg(test)]
+impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
+    fn read(&mut self, query: Query) -> i64 {
+        self.host.read_record(self.pair[0], query)
+    }
+    fn source(&mut self, query: Query) -> i64 {
+        self.host.read_peer(self.pair[0], self.pair[1], query)
+    }
+    fn transform(&mut self) {
+        self.host.edit_unit(self.pair[0], crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]));
+    }
+    fn restore_behavior(&mut self) {
+        self.host.write_record(self.pair[0], Change::RestoreBehavior);
+    }
+    fn copy(&mut self, step: CopyStep) {
+        self.host.copy_step(self.pair, step);
+    }
+    fn upgrades(&mut self) -> [u64; 2] {
+        self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
+    }
+}
+#[cfg(test)]
+fn copy_records<H: CuHost + ?Sized, R>(
+    host: &mut H,
+    pair: [u64; 2],
+    edit: impl FnOnce(&mut RecordedPair<'_, H>) -> R,
+) -> R {
+    edit(&mut RecordedPair { host, pair })
+}
+
 /// `CopyFrom(other)`: a replaced unit's state into this one (position, timers, the record's scaled copies, goals,
 /// cargo, links). Returns false for a base-only destination, before any callback.
 pub fn copy_from<H: CuHost + ?Sized>(
@@ -282,34 +354,44 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let pair = [unit, other];
     s.h.copy_animation_frame(s.unit, other);
     s.h.copy_animation(s.unit, other);
-    let same_size = s.h.read_record(s.unit, Query::SameTileSize(other)) != 0;
-    if same_size {
-        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::CopyTransform(other));
-    }
-    s.h.copy_step(pair, CopyStep::State { same_size });
-    s.h.write_record(unit, Change::RestoreBehavior);
-    s.h.copy_step(pair, CopyStep::Height);
-    let owner = s.h.read_peer(s.unit, other, Query::Owner) as u64;
+    let owner = copy_records(s.h, pair, |records| {
+        let same_size = records.read(Query::SameTileSize(other)) != 0;
+        if same_size {
+            records.transform();
+        }
+        records.copy(CopyStep::State { same_size });
+        records.restore_behavior();
+        records.copy(CopyStep::Height);
+        records.source(Query::Owner) as u64
+    });
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
+    let angles = if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
         let src_parts = s.h.unit_model_parts(s.unit, other);
-        let common_parts = if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 };
-        s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts });
-    }
-    if s.h.read_record(s.unit, Query::Sound) as u64 != 0 {
+        Some(if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 })
+    } else {
+        None
+    };
+    let playing = copy_records(s.h, pair, |records| {
+        if let Some(turrets) = angles {
+            records.copy(CopyStep::Angles { turrets });
+        }
+        records.read(Query::Sound) != 0
+    });
+    if playing {
         s.h.stop_sound(s.unit, false);
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let stats = s.h.unit_upgrade(s.unit, unit);
-    let other_stats = s.h.unit_upgrade(s.unit, other);
+    let [stats, other_stats] = copy_records(s.h, pair, |records| records.upgrades());
     let camouflage = if s.h.has_camouflage(s.unit) { s.h.camouflage_set(s.unit) } else { 0 };
-    let copy_cloakable = camouflage != 0
-        && s.h.read_peer(s.unit, other, Query::SetHasType(camouflage)) != 0
-        && s.h.read_record(unit, Query::SetHasType(camouflage)) != 0;
-    s.h.copy_step(pair, CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+    copy_records(s.h, pair, |records| {
+        let copy_cloakable = camouflage != 0
+            && records.source(Query::SetHasType(camouflage)) != 0
+            && records.read(Query::SetHasType(camouflage)) != 0;
+        records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+    });
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
     transfer_passengers(s.h, other, owners);
@@ -332,19 +414,25 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         i += 1;
     }
-    s.h.copy_step(pair, CopyStep::WaypointsAndBuildQueue);
-    let research = s.h.read_peer(s.unit, other, Query::Research);
+    let research = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::WaypointsAndBuildQueue);
+        records.source(Query::Research)
+    });
     s.h.play_effect(s.unit, research);
     // the original assigns each of the other unit's containers to itself, which clears them
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Generated);
     s.h.clear_effects(other, crate::tech::area_effect::UnitEffectList::Affecting);
-    s.h.copy_step(pair, CopyStep::Production);
-    let base = s.h.read_record(s.unit, Query::HomeBase) as u64;
+    let base = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::Production);
+        records.read(Query::HomeBase) as u64
+    });
     if base != 0 {
         s.h.reference_other(s.unit, base);
     }
-    s.h.copy_step(pair, CopyStep::Container);
-    let container = s.h.read_record(s.unit, Query::Container) as u64;
+    let container = copy_records(s.h, pair, |records| {
+        records.copy(CopyStep::Container);
+        records.read(Query::Container) as u64
+    });
     if container != 0 {
         s.h.reference_other(s.unit, container);
         s.h.replace_cargo_with_this(s.unit, (container, other));
@@ -378,6 +466,66 @@ pub(super) fn reset_behavior(
     (if has_class { class } else { Some(BEHAVIOR_DEFAULT) }).filter(available)
 }
 
+/// Snapshot the previous model after resetting the record or freeing its parts.
+/// Model release runs outside both unit borrows and may retire the unit.
+struct PendingModelRelease {
+    key: crate::ids::UnitId,
+    previous: Option<crate::geom::model_handle::ModelHandle>,
+}
+
+impl PendingModelRelease {
+    fn free_parts(step: super::step::UnitStep<'_>) -> Self {
+        let key = step.key.expect("live unit");
+        let unit = step.world.units_mut().get_mut(key).expect("live unit");
+        LifeUpdate::FreeParts.apply(&mut unit.complex);
+        Self { key, previous: unit.physical_model.model }
+    }
+
+    fn finish_free_node(
+        self,
+        step: super::step::UnitStep<'_>,
+        cleared: super::cu_small::ModelPlacement,
+    ) -> Result<(), crate::ids::UnitId> {
+        if step.key != Some(self.key) {
+            return Ok(());
+        }
+        cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
+        super::eu_more::release_node(step.world, step.handle, None)
+    }
+
+    fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
+        let key = step.key?;
+        let unit = step.world.units_mut().get_mut(key)?;
+        LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
+        Change::ResetLinks { has_class }.apply(step.world, step.handle);
+        Some(Self { key, previous: step.world.units().get(key)?.physical_model.model })
+    }
+
+    fn finish(
+        &self,
+        world: &mut crate::World,
+        cleared: super::cu_small::ModelPlacement,
+        queues: usize,
+    ) -> QueueCleanup {
+        let Some(unit) = world.units_mut().get_mut(self.key) else { return QueueCleanup::Done };
+        cleared.install(unit);
+        let model = &mut unit.physical_model;
+        model.scale = 1.;
+        model.location.m = ee_base::math::types::GeTransformation::default().m;
+        model.frame = 0;
+        LifeUpdate::ResetAppearance { queues }.apply_to_unit(unit)
+    }
+}
+
+#[cfg(not(test))]
+fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
+    use super::step::UnitStep;
+    let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
+    let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
+    let cleanup = UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues));
+    cleanup.release(reset.key);
+}
+
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
@@ -393,16 +541,21 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
-    s.h.update_life(unit, LifeUpdate::ResetRecord(input));
-    s.h.write_record(unit, Change::ResetLinks { has_class });
-    s.h.clear_model(s.unit);
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
-    s.h.edit_unit(
-        unit,
-        crate::units::uc_body::UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m),
-    );
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
-    s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
+    #[cfg(not(test))]
+    reset_model(unit, input, has_class, goal_queues as usize);
+    #[cfg(test)]
+    {
+        s.h.update_life(unit, LifeUpdate::ResetRecord(input));
+        s.h.write_record(unit, Change::ResetLinks { has_class });
+        s.h.clear_model(s.unit);
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(1.0));
+        s.h.edit_unit(
+            unit,
+            crate::units::uc_body::UnitEdit::Transform(ee_base::math::types::GeTransformation::default().m),
+        );
+        s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(0));
+        s.h.update_life(unit, LifeUpdate::ResetAppearance { queues: goal_queues as usize });
+    }
     crate::units::cu_world::release_held_units(s.h, unit);
     s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
@@ -446,11 +599,22 @@ pub fn init<H: CuHost + ?Sized>(
 }
 
 /// `FreeNode()`: the turret angles, orbitals, wheels and model freed, then the base unit's data.
-pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    s.h.update_life(unit, LifeUpdate::FreeParts);
-    s.h.clear_model(s.unit);
-    s.h.unit_free_node(s.unit);
+pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
+    #[cfg(test)]
+    {
+        _h.update_life(unit, LifeUpdate::FreeParts);
+        _h.clear_model(unit);
+        _h.unit_free_node(unit);
+    }
+    #[cfg(not(test))]
+    {
+        use super::{eu_more, step::UnitStep};
+        let pending = UnitStep::live(unit, PendingModelRelease::free_parts);
+        let cleared = super::cu_small::ModelPlacement::replace(pending.previous, None);
+        if let Err(id) = UnitStep::live(unit, |step| pending.finish_free_node(step, cleared)) {
+            eu_more::verify_release(&mut eu_more::game::Game, unit, id);
+        }
+    }
 }
 
 /// `SwapGraphic(old, new)`: the unit on another graphic, keeping its animation progress and turret, orbital and
@@ -861,6 +1025,32 @@ pub(super) enum QueueCleanup {
 }
 
 impl QueueCleanup {
+    /// The original generation, never the reusable address, identifies the
+    /// next queue after a destructor reenters the simulation.
+    #[cfg(not(test))]
+    pub(super) fn release(mut self, id: crate::ids::UnitId) {
+        loop {
+            match self {
+                Self::Done => return,
+                Self::Removed(queues) => {
+                    for mut queue in queues {
+                        queue.clear_owned(&mut crate::units::goals::Goals);
+                    }
+                    return;
+                }
+                Self::Excess(mut queue, count) => {
+                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    if count == 0 {
+                        return;
+                    }
+                    self = super::rec::with_units_mut(|units| {
+                        units.get_mut(id).map_or(Self::Done, |unit| Self::pop(unit, count))
+                    });
+                }
+            }
+        }
+    }
+
     pub(super) fn pop(unit: &mut crate::world::Unit, count: usize) -> Self {
         unit.pop_owned_goal_queue().map_or(Self::Done, |queue| Self::Excess(queue, count - 1))
     }
