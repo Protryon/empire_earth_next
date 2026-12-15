@@ -273,7 +273,6 @@ pub trait AgHost {
     fn rect_closest(&mut self, bounds: Rect, p: [f32; 2]) -> [f32; 2];
 
     // the goals
-    fn goal_kind(&mut self, goal: u64) -> i32;
     fn clone_goal(&mut self, goal: u64) -> u64;
     fn delete_goal(&mut self, goal: u64);
     fn location_fields(&mut self, goal: u64) -> LocationFields;
@@ -286,11 +285,8 @@ pub trait AgHost {
     fn can_unload_at_destination(&mut self, goal: u64) -> bool;
     /// `GetUnloadTransport(&x, &y)`'s tile
     fn unload_destination(&mut self, goal: u64) -> (i32, i32);
-    /// `mB1D = true`
-    fn set_b1d(&mut self, goal: u64);
-    /// `SetGroupPathState(0)`
-    fn clear_group_path_state(&mut self, goal: u64);
-    /// Resource and storage of a gather goal. None distinguishes other goal kinds from empty gather goals.
+    /// Mark an immediate goal or reset path state for a queued location.
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool);
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)>;
     fn set_gather_storage(&mut self, goal: u64, storage: u64);
     fn attack_target(&mut self, goal: u64) -> u64;
@@ -1218,15 +1214,11 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         if goal == 0 {
             continue;
         }
-        if !queued || s.goal_state == 0 {
-            h.set_b1d(goal);
-            if queued {
-                queued_units.push(u);
-            }
-        } else if h.goal_kind(goal) == GOAL_LOCATION {
-            h.clear_group_path_state(goal);
-        }
         let behind = queued && s.goal_state != 0;
+        h.prepare_formation_goal(goal, behind);
+        if queued && !behind {
+            queued_units.push(u);
+        }
         if s.carrier() {
             if queued {
                 let q = if on_water { 0 } else { 1 };

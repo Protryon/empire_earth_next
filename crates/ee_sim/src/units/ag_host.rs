@@ -253,21 +253,15 @@ impl AgHost for AgGame {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)
         ee_base::math::u2d::rect_closest_point([r.left, r.top, r.right, r.bottom], p)
     }
-    fn goal_kind(&mut self, goal: u64) -> i32 {
-        goal_kind_of(goal)
-    }
-    // the goals are Rust objects (goal_obj.rs): the goal calls are the C++ accessors' (ee/EEUnitGoal.h)
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        // `Clone()`: the kind's clone with the goal's mB1C
-        let b1c = goal_b1c(goal);
-        goal_call(crate::units::rust_goal::GoalAction::Clone, goal, 0, b1c as u64, &mut EeUnitsGoalIo::default()) as u64
+        crate::units::goal_obj::clone_goal(goal)
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal(goal);
     }
     fn location_fields(&mut self, goal: u64) -> LocationFields {
-        let l = crate::units::location::get(goal);
-        LocationFields { b1c: goal_b1c(goal), forced: l.forced_move, should_face: l.should_face, yaw: l.yaw }
+        let (b1c, l) = crate::units::location::with_argument(goal);
+        LocationFields { b1c, forced: l.forced_move, should_face: l.should_face, yaw: l.yaw }
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
         goal_b1c(goal)
@@ -311,12 +305,8 @@ impl AgHost for AgGame {
         goal_call(crate::units::rust_goal::GoalAction::UnloadFields, goal, 0, 0, &mut io);
         (io.i[0] as i32, io.i[1] as i32)
     }
-    fn set_b1d(&mut self, goal: u64) {
-        crate::units::goal_obj::goal_set_b1d(goal, true);
-    }
-    fn clear_group_path_state(&mut self, goal: u64) {
-        // `SetGroupPathState(0)`
-        crate::units::goal_calls::set_group_path_state(goal, 0);
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
+        crate::units::location::PathEdit::Formation { behind }.apply(goal);
     }
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
         if goal == 0 {
@@ -458,15 +448,6 @@ fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupF
 /// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
 fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
     crate::units::rec::with_unit_mut(u, |unit| f(&mut unit.complex));
-}
-
-/// A goal's `mKind` (-1: no goal)
-fn goal_kind_of(goal: u64) -> i32 {
-    if goal == 0 {
-        return -1;
-    }
-    // SAFETY: a live group's goal (the C++ deletes it only through ClearGoal, which clears the member)
-    i32::from(crate::units::goal_obj::goal_kind_at(goal as usize))
 }
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
