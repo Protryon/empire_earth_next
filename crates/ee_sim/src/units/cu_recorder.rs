@@ -963,9 +963,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         self.record(Trace::GateIsSidePart, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn free_camera(&mut self, unit: u64) -> bool {
-        self.record(Trace::FreeCamera, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         self.record(Trace::CreateAreaEffect, unit, 0, template, 0, &mut [0.0; 4]) as u64
     }

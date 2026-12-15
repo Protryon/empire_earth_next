@@ -193,7 +193,8 @@ impl Shot {
                 .by_handle(self.class)
                 .is_some_and(|c| c.links.mRemainsClass.is_some() && c.fields.mIsProjectile)
                 && !WorldView::from_world(w).is_some_and(|world| world.clearing())
-        }) && !crate::units::host_fwd::free_camera()
+                && !w.shared.camera.free()
+        })
     }
     pub(super) fn create_remains(&self) {
         crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);

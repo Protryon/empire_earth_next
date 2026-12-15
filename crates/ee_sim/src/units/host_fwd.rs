@@ -125,10 +125,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The game's free camera switch.
-pub(crate) fn free_camera() -> bool {
-    crate::world::game_hooks::shared().camera.free()
-}
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
@@ -1055,9 +1051,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     }
     fn gate_is_side_part(&mut self, unit: u64) -> bool {
         super::uu_cases::gate_side_part(unit) != 0
-    }
-    fn free_camera(&mut self, _unit: u64) -> bool {
-        free_camera()
     }
     fn create_area_effect(&mut self, unit: u64, template: i64) -> u64 {
         crate::ids::AreaEffectHandle::opt_raw(
