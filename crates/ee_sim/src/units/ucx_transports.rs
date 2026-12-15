@@ -40,7 +40,7 @@ pub struct Fortress {
 pub trait UcxRust: UcRust + UcgRust {
     fn boarding(&self, cargo: u64) -> Boarding;
     fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool;
-    fn passengers(&self, unit: u64) -> Vec<u64>;
+    fn passengers(&mut self, unit: u64) -> (u64, Vec<u64>);
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
@@ -102,9 +102,9 @@ pub fn unload_at<H: UcxRust + ?Sized>(h: &mut H, class: u64, transport: u64, x: 
 
 /// `LandTransportBadlyHurt(unit)`: all cargo unloaded at once.
 pub fn badly_hurt<H: UcxRust + ?Sized>(h: &mut H, unit: u64) {
-    let transport = h.complex_handle(unit);
+    let (transport, passengers) = h.passengers(unit);
     // Unloading changes the passenger list. Keep the original order, skipping holes.
-    for one in h.passengers(transport) {
+    for one in passengers {
         if one != 0 {
             h.unload_now(transport, one);
         }
@@ -227,9 +227,12 @@ pub(crate) mod game {
             let tiles = crate::units::uu_ffi::tiles_around(transport, cargo, 1, 0, false);
             crate::units::uu_ffi::pick_tile_near(&tiles, transport, cargo, false, out)
         }
-        fn passengers(&self, unit: u64) -> Vec<u64> {
-            crate::units::unit_geom::with_unit(unit, |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())
-                .unwrap_or_default()
+        fn passengers(&mut self, unit: u64) -> (u64, Vec<u64>) {
+            rec::with_world_unit(rec::UnitKey::ComplexOf(unit), |world, _, transport| {
+                let passengers = transport.complex.mCargo.iter().map(|&id| world.units().handle_of_opt(id)).collect();
+                (transport.as_handle(), passengers)
+            })
+            .unwrap_or_default()
         }
         fn unload_now(&mut self, unit: u64, cargo: u64) {
             cu_cargo::unload_cargo_now(&mut cu_body::game::Game::default(), unit, cargo);

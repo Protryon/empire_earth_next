@@ -118,8 +118,8 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
-    fn flee_owner(&mut self, unit: u64) -> (i32, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-        (self.unit(unit).player_id, Default::default())
+    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
+        ((self.unit(unit).player_id != 0).then_some(3.), Default::default())
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         if obj == 0 {
@@ -250,9 +250,6 @@ impl MoveHost for Mock {
     }
     fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
         6
-    }
-    fn line_of_sight(&mut self, _unit: u64) -> f32 {
-        3.0
     }
     fn path_stride(&mut self, unit: u64) -> PathStride {
         PathStride::new(self.u(unit).max_velocity, 1.0, self.unit_class_fields(unit).mCruiseAltitude)

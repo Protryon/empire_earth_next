@@ -110,11 +110,7 @@ pub(super) fn conversion_cost_and_trace(unit: u64) -> (i32, FormulaTrace) {
 
 pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::units::uc_rest::SoundOuts<'_>) {
     base_sound(&mut crate::units::uc_body::game::Game::default(), class, unit, sound, outs);
-    let cam = crate::units::uu_host::sound_camera(None).map(|(position, _)| position).unwrap_or_default();
-    use crate::units::rec::{self, UnitKey};
-    let (loc, vel) = rec::with_unit(UnitKey::ComplexOf(unit), |u| (u.physical_model.location.m, u.complex.mVelocity))
-        .unwrap_or_default();
-    crate::units::uu_ffi::doppler_pitch_unnoted(*outs.volume, vel, &loc, cam, outs.pitch);
+    crate::units::uu_ffi::doppler_pitch(unit, *outs.volume, outs.pitch, false);
 }
 
 pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32) -> Option<i64> {
