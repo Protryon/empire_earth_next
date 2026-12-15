@@ -32,7 +32,7 @@ impl Drop for WorldWriteIfUnlocked {
 }
 
 /// Dispatch one synchronous operation while its borrowed inputs and outputs are live.
-fn statement(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64 {
+fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64 {
     use ee_base::util::fp;
     match op {
         EE_SCREENS_SELTX_TERRAIN => {
@@ -150,15 +150,13 @@ fn statement(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 2], a: [i6
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(owner, op, p, a)
-            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
-            .unwrap_or(0),
+        _ => world(op, p, a).or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer)).unwrap_or(0),
     }
 }
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
+fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
@@ -228,10 +226,6 @@ fn world(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 2], a: [i64; 2
             let _world = WorldWriteIfUnlocked::acquire();
             h(O::PlAddPendingUnits, p[1] as _, &[0, 0]);
         }
-        EE_SCREENS_SELTX_FLUSH_PLACEMENTS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::placement::flush_in(ee_sim::app::active::Lists::Session(owner));
-        }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
             ee_sim::units::player_roster::remove_killed_units(player as u64);
@@ -296,7 +290,11 @@ pub(crate) fn run_worker(
 ) {
     main(
         &mut |op, p, a, transfer| {
-            if op == EE_SCREENS_SELTX_GHOST {
+            if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::placement::flush_in(ee_sim::app::active::Lists::Session(owner));
+                0
+            } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
                 let rot = if a[1] != 0 {
                     let group = super::editor_form_ffi::active_handle(
@@ -316,7 +314,7 @@ pub(crate) fn run_worker(
                 );
                 0
             } else {
-                statement(owner, op, p, a, transfer)
+                statement(op, p, a, transfer)
             }
         },
         inbox,
