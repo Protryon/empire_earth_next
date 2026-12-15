@@ -1166,7 +1166,7 @@ fn debug_out(line: &str) {
 /// `EERandomMap::Initialize`: the generator list, every `.rmv` script of `Data\Random Map Scripts` that names the
 /// linked generator (Default), with its string table display name (else its name), sorted by display name (the C++'s
 /// `std::sort`); at least one.
-pub fn initialize_generators() {
+pub fn discover_generators() -> GeneratorCatalog {
     let mut list = Vec::new();
     debug_out(
         "EERandomMap::Initialize: Default random map generator detected.
@@ -1211,7 +1211,7 @@ pub fn initialize_generators() {
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    crate::world::game_hooks::with_world_mut(|w| w.rmap_generators = GeneratorCatalog(list.into()));
+    GeneratorCatalog(list.into())
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1252,6 +1252,14 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 pub struct GeneratorCatalog(std::sync::Arc<[Generator]>);
 
 impl GeneratorCatalog {
+    /// Publish the discovered list or an empty shutdown catalog. Retire old
+    /// scripts only after releasing the world, once their last reader leaves.
+    pub fn install(self) {
+        let previous =
+            crate::world::game_hooks::with_world_mut(|world| std::mem::replace(&mut world.rmap_generators, self));
+        drop(previous);
+    }
+
     pub fn count(&self) -> u32 {
         self.0.len() as u32
     }
@@ -1286,17 +1294,6 @@ impl GeneratorCatalog {
 
 pub fn generator_catalog() -> GeneratorCatalog {
     crate::world::game_hooks::with_world(|w| w.rmap_generators.clone())
-}
-
-/// `EEClearRandomMapGenerators` (the shutdown's): 0.
-pub fn ee_rmap_generators_clear() -> i32 {
-    crate::world::game_hooks::with_world_mut(|w| w.rmap_generators = GeneratorCatalog::default());
-    0
-}
-
-/// `EERandomMap::Initialize` (its directory argument is unused, as the original's).
-pub fn ee_rmap_initialize_generators() {
-    initialize_generators()
 }
 
 /// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
@@ -1423,9 +1420,8 @@ mod generator_tests {
 
     #[test]
     fn owned_generator_queries_on_world_never_return_borrowed_pointers() {
-        let mut world = crate::World::new();
-        world.rmap_generators = GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into());
-        let catalog = world.rmap_generators.clone();
+        GeneratorCatalog([Generator::new(b"Continental", b"Continents", b"Default")].into()).install();
+        let catalog = generator_catalog();
         assert_eq!(catalog.count(), 1);
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
@@ -1433,8 +1429,8 @@ mod generator_tests {
         let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
-        world.rmap_generators = GeneratorCatalog::default();
-        assert_eq!(world.rmap_generators.count(), 0);
+        GeneratorCatalog::default().install();
+        assert_eq!(generator_catalog().count(), 0);
         assert_eq!(catalog.find_index(b"continental"), None);
         assert_eq!(catalog.script(b"continental").unwrap().name, b"Continental\0");
         assert_eq!(name.as_bytes(), b"Continental");

@@ -63,8 +63,10 @@ pub fn send_to_erase(lobby: u8) {
 /// EEServer's and EEClient's plain tails: their records (ee_sim records.rs).
 pub(crate) use ee_sim::records::{EeClientFields as EeGamecppClientTail, EeServerFields as EeGamecppServerTail};
 
+use ee_sim::netmsg::bodies::LoadingReplies;
+
 enum Role {
-    Server(Box<EeGamecppServerTail>),
+    Server(Box<EeGamecppServerTail>, LoadingReplies),
     Client(EeGamecppClientTail),
 }
 
@@ -160,8 +162,14 @@ pub(super) fn handles(id: P) -> Net {
 pub fn with_server_tail<R>(server: P, f: impl FnOnce(&mut EeGamecppServerTail) -> R) -> R {
     let mut table = sessions();
     let session = table.live.get_mut(&server).expect("server session is live");
-    let Role::Server(fields) = &mut session.role else { panic!("expected server session") };
+    let Role::Server(fields, _) = &mut session.role else { panic!("expected server session") };
     f(fields)
+}
+
+pub(super) fn with_replies<R>(server: P, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+    let mut table = sessions();
+    let Role::Server(_, replies) = &mut table.live.get_mut(&server)?.role else { return None };
+    Some(edit(replies))
 }
 
 pub fn with_client_tail<R>(client: P, f: impl FnOnce(&mut EeGamecppClientTail) -> R) -> R {
@@ -290,7 +298,7 @@ fn client_drop(c: P) {
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
-    let id = create_session(comms, Role::Server(Box::new(server_record())));
+    let id = create_session(comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
         (
             p.mMaxPTsPerSecond as u32,
@@ -362,7 +370,7 @@ fn begin_close(id: P) -> Option<(Net, bool)> {
         return None;
     }
     session.closing = true;
-    Some((session.net, matches!(session.role, Role::Server(_))))
+    Some((session.net, matches!(session.role, Role::Server(..))))
 }
 
 /// Stop workers without holding the session table. A nested delete during
@@ -734,7 +742,7 @@ mod tests {
 
     #[test]
     fn communications_callbacks_start_with_only_the_comms_handle() {
-        let server = create_session(41, Role::Server(Box::new(server_record())));
+        let server = create_session(41, Role::Server(Box::new(server_record()), LoadingReplies::default()));
         let client = create_session(43, Role::Client(client_record()));
         for (id, expected) in [(server, 41), (client, 43)] {
             let net = handles(id);
@@ -746,7 +754,10 @@ mod tests {
             assert!(!t.mAllowServerMigration);
         });
         assert_eq!(with_server_tail(server, |t| t.mVoted), [false; 256]);
+        assert_eq!(with_replies(client, |_| ()), None);
+        assert_eq!(with_replies(server, |_| ()), Some(()));
         sessions().live.remove(&server);
+        assert_eq!(with_replies(server, |_| ()), None);
         sessions().live.remove(&client);
     }
 

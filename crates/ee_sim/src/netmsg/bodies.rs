@@ -294,8 +294,49 @@ pub enum OrderResult {
     Created(i32),
 }
 
+/// Duplicate response suppression belongs to the session that accepted the
+/// response. A replacement server starts with empty tallies.
+#[derive(Default)]
+pub struct LoadingReplies {
+    main_slots: Vec<u8>,
+    main_count: u8,
+    loading_slots: Vec<u8>,
+}
+
+impl LoadingReplies {
+    fn main(&mut self, slot: u8, count: bool) -> Option<u8> {
+        if self.main_count == 0 {
+            self.main_slots.clear();
+        }
+        if self.main_slots.contains(&slot) {
+            return None;
+        }
+        self.main_slots.push(slot);
+        if count {
+            self.main_count = self.main_count.wrapping_add(1);
+        }
+        Some(self.main_count)
+    }
+
+    fn loading(&mut self, slot: u8, first: bool) -> bool {
+        if first {
+            self.loading_slots.clear();
+        }
+        if self.loading_slots.contains(&slot) {
+            return false;
+        }
+        self.loading_slots.push(slot);
+        true
+    }
+}
+
 /// What the bodies ask of the world.
 pub trait MsgHost {
+    type Server: Copy;
+    fn loading_server(&mut self) -> Self::Server;
+    /// Borrow only while updating the slot bookkeeping, never over a network command.
+    fn with_replies<R>(&mut self, server: Self::Server, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R>;
+
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
         crate::world::game_hooks::with_world(|w| read(&mut View(w)))
     }
@@ -1419,48 +1460,27 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }
             let slot = b.m.u8(1);
             let count_this = b.m.u8(2) != 0xff;
-            let Some(start) = crate::world::game_hooks::with_world_mut(|w| {
-                let s = &mut w.netmsg_load_main_screen;
-                if s.1 == 0 {
-                    s.0.clear();
-                }
-                if s.0.contains(&slot) {
-                    return None;
-                }
-                s.0.push(slot);
-                if count_this {
-                    s.1 = s.1.wrapping_add(1);
-                }
-                Some(s.1)
-            }) else {
+            let server = b.h.loading_server();
+            let Some(Some(start)) = b.h.with_replies(server, |s| s.main(slot, count_this)) else {
                 return;
             };
             if i16::from(start) == b.h.loaded_humans() {
                 b.h.world_command(b.message, WorldCommand::StartGame);
-                crate::world::game_hooks::with_world_mut(|w| w.netmsg_load_main_screen.1 = 0);
+                // StartGame can close the session. Never reset a new server's tally.
+                b.h.with_replies(server, |s| s.main_count = 0);
             }
         }
         t::START_LOADING_RESPONSE => {
             if !b.h.is_server() {
                 return;
             }
+            let server = b.h.loading_server();
             let n = b.h.load_responses();
             if n == 0 {
                 b.h.world_command(b.message, WorldCommand::ClearSendToSlots);
             }
             let slot = b.m.u8(1);
-            let dup = crate::world::game_hooks::with_world_mut(|w| {
-                let s = &mut w.netmsg_start_loading;
-                if n == 0 {
-                    s.clear();
-                }
-                if s.contains(&slot) {
-                    return true;
-                }
-                s.push(slot);
-                false
-            });
-            if dup {
+            if b.h.with_replies(server, |s| s.loading(slot, n == 0)) != Some(true) {
                 return;
             }
             b.h.world_command(b.message, WorldCommand::LoadResponses { count: n.wrapping_add(1) });
@@ -1895,6 +1915,7 @@ mod tests {
     }
     #[derive(Default)]
     struct Script {
+        replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
         world: Vec<WorldCommand>,
@@ -2022,6 +2043,12 @@ mod tests {
         }
     }
     impl MsgHost for Script {
+        type Server = ();
+        fn loading_server(&mut self) {}
+        fn with_replies<R>(&mut self, _: (), edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
+            Some(edit(&mut self.replies))
+        }
+
         fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
             read(self)
         }
@@ -2422,14 +2449,14 @@ mod tests {
 
     #[test]
     fn duplicate_loading_slots_are_ignored_until_the_next_round() {
-        let respond = |count| {
-            let mut host = Script::default()
-                .on(Question::Network(NetworkField::IsServer), 1)
-                .on(Question::Network(NetworkField::LoadResponses), count)
-                .on(Question::Network(NetworkField::Humans), 2);
+        let mut host = Script::default()
+            .on(Question::Network(NetworkField::IsServer), 1)
+            .on(Question::Network(NetworkField::Humans), 2);
+        let mut respond = |count| {
+            host.answers.push((Question::Network(NetworkField::LoadResponses), count));
             let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[5]), (2, &[1]), (3, &[2])]);
             run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[]);
-            host.world
+            std::mem::take(&mut host.world)
         };
         let first = [
             WorldCommand::ClearSendToSlots,
@@ -2454,14 +2481,16 @@ mod tests {
         run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[]);
         assert!(!started(&h));
         // the same slot again counts nothing
-        let mut h = script();
         run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[]);
         assert!(!started(&h));
         let mut r = record(t::LOAD_MAIN_SCREEN_RESPONSE, &[(1, &[5]), (2, &[1])]);
-        let mut h = script();
+        let mut replacement = script();
+        run(&mut replacement, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[]);
+        assert!(!started(&replacement));
         run(&mut h, t::LOAD_MAIN_SCREEN_RESPONSE, &mut r, &[]);
         assert!(started(&h));
-        assert_eq!(crate::world::game_hooks::with_world(|w| w.netmsg_load_main_screen.1), 0);
+        assert_eq!(h.replies.main_count, 0);
+        assert_eq!(replacement.replies.main_count, 1);
     }
 
     #[test]

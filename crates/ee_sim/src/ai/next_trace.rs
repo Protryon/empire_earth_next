@@ -443,8 +443,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             n.lost_by = [0; 3];
             v
         });
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "losses",
             format!(
@@ -453,8 +452,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             )
             .as_bytes(),
         );
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "stats",
             format!(
@@ -480,8 +478,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mining: i32 = g.me.player().fields.mMiningLimit;
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "sites",
             format!(
@@ -537,8 +534,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         for r in 0..=RESOURCE_IRON {
             mean[r] = if trips[r] > 0 { (trip[r] / trips[r] as f64 + 0.5) as i32 } else { -1 };
         }
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "trips",
             format!(
@@ -560,8 +556,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
                 top_other = a;
             }
         }
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "gatheract",
             format!(
@@ -571,8 +566,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             .as_bytes(),
         );
         let income = counters(session, id, |n| n.income);
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
@@ -590,11 +584,10 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
                 line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
             }
             truncate(&mut line, 1023);
-            trace_line(me, None, "spend", line.as_bytes());
+            g.trace_line(None, "spend", line.as_bytes());
         }
         counters(session, id, |n| n.income = [0; RESOURCE_IRON + 1]);
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "food",
             format!(
@@ -603,8 +596,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         )
             .as_bytes(),
         );
-        trace_line(
-            me,
+        g.trace_line(
             None,
             "builders",
             format!(
@@ -680,11 +672,12 @@ pub fn out_of_synch_dump() -> Vec<u8> {
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
-pub(super) fn unit_hash(session: &Session, time: u32) -> Option<TraceSample> {
+pub(super) fn unit_hash(world: &crate::World, time: u32) -> Option<TraceSample> {
+    let session = &world.ai_session;
     if !trace_on(session) || !with_stats(session, |stats| stats.hash_due(time)) {
         return None;
     }
-    Some(TraceSample { time, units: next_host::sim_hash() })
+    Some(TraceSample { time, units: next_host::sim_hash(world) })
 }
 
 /// Physics samples its counters between the unit and AI checksums.

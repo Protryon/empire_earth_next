@@ -39,7 +39,7 @@ pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
     let Some(bytes) = read_all(c, file) else { return 1 };
     use ee_sim::tech::civ::CivDatabase;
     let source = match which {
-        EE_SCREENS_CIVM_LOAD_TABLES => CivDatabase::Categories { powers_cost: c.civm_powers_cost() as i32 },
+        EE_SCREENS_CIVM_LOAD_TABLES => CivDatabase::categories(c.civm_powers_cost() as i32),
         EE_SCREENS_CIVM_LOAD_PREMADE => CivDatabase::Premade,
         _ => CivDatabase::Powers,
     };

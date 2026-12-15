@@ -10,7 +10,7 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::UpdateSteps;
+use super::update::{MiningTick, UpdateSteps};
 use super::update_views::UnitStore;
 use crate::units::cu_fwd_view::p;
 use crate::units::notes;
@@ -117,27 +117,33 @@ impl UpdateSteps for LiveUpdate {
     fn work_time_factor(&self) -> f32 {
         crate::units::host_fwd::game_variant_fields().mWorkTimeFactor
     }
-    fn work_timer(&self) -> i32 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mWorkTimer)).unwrap_or_default()
-    }
-    fn mine(&self) -> bool {
-        self.queries.inspect_link(|_, u| u.is_some_and(|u| u.complex.mMine.is_some()))
+    fn mining_tick(&self) -> MiningTick {
+        self.queries.inspect_link(|world, unit| {
+            let Some(unit) = unit else { return MiningTick::default() };
+            let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
+            if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+            {
+                return MiningTick { mine, ..Default::default() };
+            }
+            MiningTick {
+                mine,
+                time: unit.complex.mWorkTimer,
+                elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
+            }
+        })
     }
     fn mine_resource_type(&self) -> i32 {
         self.queries.inspect_link(|w, u| {
             u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
         })
     }
-    fn first_part(&self) -> bool {
-        self.queries
-            .inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mPreviousPart) == 0))
-            .unwrap_or_default()
-    }
-    fn has_next_part(&self) -> bool {
-        self.queries.has_next_part()
-    }
-    fn open_fraction(&self) -> f32 {
-        self.queries.inspect(|_, u, _, _| Some(u.complex_fields().mOpenFraction)).unwrap_or_default()
+    fn gate_opening(&self) -> Option<f32> {
+        self.queries.inspect(|w, u, _, _| {
+            let gate = u.complex_fields();
+            (w.units().handle_of_opt(gate.mPreviousPart) == 0 && w.units().handle_of_opt(gate.mNextPart) != 0)
+                .then_some(gate.mOpenFraction)
+        })
     }
 
     fn combat_timers(&mut self) {
@@ -299,7 +305,7 @@ impl UpdateSteps for LiveUpdate {
     }
     fn fanaticism_color(&mut self) {
         notes::update(32, 0, 0);
-        crate::units::cu_life::pulse_live_colors(&mut crate::units::cu_body::game::Game::default(), self.queries.unit);
+        crate::units::cu_life::pulse_live_colors(self.queries.unit);
     }
     fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
         // The trace sign-extends the step count but zero-extends the original frame.
@@ -348,11 +354,8 @@ impl UpdateSteps for LiveUpdate {
             self.queries.unit,
         );
     }
-    fn deplete_mine(&mut self) {
+    fn deplete_mine(&mut self, mine: u64) {
         notes::update(60, 0, 0);
-        let mine = crate::units::rec::with_units(|units| {
-            units.get_by_handle(self.queries.unit).map_or(0, |u| units.handle_of_opt(u.complex.mMine))
-        });
         crate::units::eu_body::game::deplete_resource(mine, 1);
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
@@ -361,36 +364,6 @@ impl UpdateSteps for LiveUpdate {
         crate::units::player_kind::ee_units_player_add_resource(owner, resource, amount);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
-        notes::update(58, i64::from(fraction.to_bits()), 0);
-        super::update::open_gate(fraction, |part, value| {
-            use super::update::GatePart;
-            let unit = self.queries.unit;
-            let target = match part {
-                GatePart::Gate => unit,
-                GatePart::Carrier | GatePart::Linked => {
-                    let linked = crate::units::uc_rest::game::last_linked(unit);
-                    if linked == 0 {
-                        return;
-                    }
-                    if matches!(part, GatePart::Carrier) {
-                        crate::units::rec::with_units_mut(|units| {
-                            let carrier = units.get_by_handle(linked).and_then(|u| u.complex.mPreviousPart);
-                            if let Some(u) = carrier.and_then(|id| units.get_mut(id)) {
-                                if u.complex.mOpenFraction != value {
-                                    u.complex.mOpenFraction = value;
-                                }
-                            }
-                        });
-                        return;
-                    }
-                    linked
-                }
-            };
-            crate::units::rec::with_unit_mut(target, |u| {
-                if u.complex.mOpenFraction != value {
-                    u.complex.mOpenFraction = value;
-                }
-            });
-        });
+        UnitStore::Gate(fraction).commit_update(self.queries.unit, 58, i64::from(fraction.to_bits()));
     }
 }

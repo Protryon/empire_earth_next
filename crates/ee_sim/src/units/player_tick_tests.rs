@@ -7,6 +7,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 #[derive(Default)]
 struct Mock {
     herds: Vec<(u32, bool, u32)>,
+    state_after_update: Option<u32>,
     units: Vec<(i32, i32, bool)>,
     tick_ms: i64,
     tick_time: f32,
@@ -69,8 +70,8 @@ impl PlayerTickHost for Mock {
     fn queued_remove(&mut self, key: u32) {
         self.queue.map.remove(&key);
     }
-    fn viewed_alone(&self, selected: bool) -> bool {
-        self.viewed[usize::from(selected)]
+    fn viewed_alone(&self) -> (bool, bool) {
+        self.viewed.into()
     }
     fn unview(&mut self) {
         self.log.push("unview".into());
@@ -88,16 +89,17 @@ impl PlayerTickHost for Mock {
     fn game_time(&self) -> u32 {
         self.game_time
     }
-    fn herd_due(&self, index: usize, time: u32) -> bool {
-        self.herds[index].0 <= time && self.herds[index].1
+    fn herd(&self, index: usize, time: u32) -> Option<HerdTick> {
+        let &(next, active, state) = self.herds.get(index)?;
+        Some(HerdTick { handle: index as u64, due: next <= time && active, ended: state == 0xb })
     }
-    fn update_herd(&mut self, index: usize, time: u32) {
+    fn update_herd(&mut self, index: u64, time: u32) {
         self.log.push(format!("herd {index} update {time}"));
+        if let Some(state) = self.state_after_update {
+            self.herds[index as usize].2 = state;
+        }
     }
-    fn herd_ended(&self, index: usize) -> bool {
-        self.herds[index].2 == 0xb
-    }
-    fn kill_herd(&mut self, index: usize) {
+    fn kill_herd(&mut self, index: u64) {
         self.log.push(format!("herd {index} kill"));
     }
     fn update_air_traffic(&mut self) {
@@ -156,6 +158,15 @@ fn run(m: &mut Mock, rec: &mut EeUnitsPlayerSaved) {
     m.heal_timer = rec.mHealTimer;
     update_player(m);
     rec.mHealTimer = m.heal_timer;
+}
+
+#[test]
+fn herd_end_is_checked_after_the_update() {
+    for (before, after, killed) in [(0, 0xb, true), (0xb, 0, false)] {
+        let mut m = Mock { herds: vec![(0, true, before)], state_after_update: Some(after), ..Default::default() };
+        update_player(&mut m);
+        assert_eq!(m.log.iter().any(|s| s == "herd 0 kill"), killed);
+    }
 }
 
 #[test]

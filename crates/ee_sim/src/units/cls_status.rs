@@ -12,7 +12,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
-use crate::units::step::{CamouflageEvent, EeUnitsPowerIn, EeUnitsPowerOut};
+use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
@@ -92,6 +92,8 @@ pub struct CamouflageStart {
     pub timer: u32,
     pub second: u32,
     pub no_vital: bool,
+    pub tick_ms: i64,
+    pub events: Vec<CamouflageEvent>,
 }
 
 /// The world the status ticks ask (the game's: cls_status_host.rs).
@@ -101,12 +103,9 @@ pub trait StatusHost {
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
     fn unit_meta(&mut self, obj: u64) -> UnitMeta;
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
-    fn land_building(&mut self, class: u64) -> bool;
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     fn clock(&mut self) -> Clock;
-    /// `EEGetRules().mCombat.mPowerRegenerationInterval`
-    fn power_interval(&mut self) -> i64;
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -133,27 +132,6 @@ pub trait StatusHost {
     fn max_velocity(&mut self, unit: u64) -> f32;
     fn random(&mut self) -> f32;
     fn random_range(&mut self, min: f32, max: f32) -> f32;
-    #[allow(clippy::too_many_arguments)] // the decision's inputs
-    fn step_camouflage(
-        &mut self,
-        id: u32,
-        unit: u64,
-        timer: u32,
-        second: u32,
-        no_vital: bool,
-        tick_ms: i64,
-    ) -> Vec<CamouflageEvent>;
-    #[allow(clippy::too_many_arguments)] // the decision's inputs
-    fn step_power(
-        &mut self,
-        id: u32,
-        unit: u64,
-        power: i64,
-        timer: i64,
-        built: bool,
-        land: bool,
-        inp: &EeUnitsPowerIn,
-    ) -> EeUnitsPowerOut;
 }
 
 /// `CamouflageNote`'s 48 words at most.
@@ -170,15 +148,13 @@ impl Words {
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`: the timers' events (the mini map's move only when the unit is then
 /// a cloaked enemy of the local player), then for a cloakable unit the detection and the cloak's fade.
 pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let CamouflageStart { id, unit_type, timer, second, no_vital } = h.camouflage_start(unit);
+    let CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
     let mut note = Words(Vec::new());
     let noting = h.noting() && ((timer & 0x7fff_ffff) > 0 || second > 0);
-    let clock = h.clock();
     note.add(timer);
     note.add(second);
     note.add(u32::from(no_vital));
-    note.add(clock.tick_ms as u32);
-    let events = h.step_camouflage(id, unit, timer, second, no_vital, clock.tick_ms);
+    note.add(tick_ms as u32);
     for event in events.into_iter().take(16) {
         let (mut code, value) = event.note_words();
         match event {
@@ -235,56 +211,77 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     h.set_opacity_chain(unit, opacity);
 }
 
-/// `EEUnitClass::RegeneratePower(unit)`: the regeneration over the unit store (step.rs `step_power`), its writes
-/// through the C++'s setters' stores.
-pub fn regenerate_power<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let meta = h.unit_meta(unit);
-    let s = h.stats(unit);
-    let land = h.land_building(class);
-    let clock = h.clock();
-    let in_cinematic = clock.cinematic;
-    let interval = h.power_interval();
-    let status = h.status(unit);
-    let mut words = [
-        s.mPowerRegeneration as u32,
-        s.mPower as u32,
-        u32::from(in_cinematic),
-        u32::from(land),
-        u32::from(status.built),
-        status.power as u32,
-        status.regen_timer as u32,
-        clock.tick_ms as u32,
-        interval as u32,
-        0,
-        0,
-        0,
-        0,
-    ];
-    let inp = EeUnitsPowerIn {
-        regeneration: s.mPowerRegeneration as i64,
-        max_power: s.mPower as i64,
-        in_cinematic: u8::from(in_cinematic),
-        interval,
-        tick_ms: clock.tick_ms,
-    };
-    let out = h.step_power(meta.id, unit, status.power as i64, status.regen_timer as i64, status.built, land, &inp);
-    if out.write != 0 {
-        h.edit_cx(unit, &mut |cx| {
-            if out.set_power != 0 && cx.mPower as i64 != out.power {
-                cx.mPower = out.power as _;
+impl UnitStep<'_> {
+    /// The store may override the unit members. Apply its result to the
+    /// original arena generation, then capture the actual post-write values.
+    pub(super) fn power(self, class: u64, clock: Clock, interval: i64) {
+        let UnitStep { world, handle, key, id, capture } = self;
+        let unit = key.and_then(|key| world.units().get(key));
+        let s = unit
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+            .map(|s| s.fields)
+            .unwrap_or_default();
+        let land = world
+            .unit_classes()
+            .by_handle(class)
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+        let in_cinematic = clock.cinematic;
+        let status = unit.map(|u| StatusFields::from(&u.complex)).unwrap_or_default();
+        let mut words = [
+            s.mPowerRegeneration as u32,
+            s.mPower as u32,
+            u32::from(in_cinematic),
+            u32::from(land),
+            u32::from(status.built),
+            status.power as u32,
+            status.regen_timer as u32,
+            clock.tick_ms as u32,
+            interval as u32,
+            0,
+            0,
+            0,
+            0,
+        ];
+        let inp = EeUnitsPowerIn {
+            regeneration: s.mPowerRegeneration as i64,
+            max_power: s.mPower as i64,
+            in_cinematic: u8::from(in_cinematic),
+            interval,
+            tick_ms: clock.tick_ms,
+        };
+        let member = crate::units::store::EeUnitRecord {
+            power: i64::from(status.power),
+            power_regen_timer: i64::from(status.regen_timer),
+            built: u8::from(status.built),
+            land_building: u8::from(land),
+            ..Default::default()
+        };
+        let out = world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.reads, id, handle, &member, &inp));
+        if out.write != 0 {
+            if let Some(u) = key.and_then(|key| world.units_mut().get_mut(key)) {
+                let cx = &mut u.complex;
+                if out.set_power != 0 && i64::from(cx.mPower) != out.power {
+                    cx.mPower = out.power as i32;
+                }
+                if i64::from(cx.mPowerRegenTimer) != out.regen_timer {
+                    cx.mPowerRegenTimer = out.regen_timer as i32;
+                }
             }
-            if cx.mPowerRegenTimer as i64 != out.regen_timer {
-                cx.mPowerRegenTimer = out.regen_timer as _;
+        }
+        if capture {
+            let after = key.and_then(|key| world.units().get(key));
+            words[9] = u32::from(out.write);
+            words[10] = u32::from(out.set_power);
+            if let Some(u) = after {
+                if out.set_power != 0 {
+                    words[11] = u.complex.mPower as u32;
+                }
+                if out.write != 0 {
+                    words[12] = u.complex.mPowerRegenTimer as u32;
+                }
             }
-        });
-    }
-    if h.noting() {
-        let status = h.status(unit);
-        words[9] = u32::from(out.write);
-        words[10] = u32::from(out.set_power);
-        words[11] = if words[10] != 0 { status.power as u32 } else { 0 };
-        words[12] = if words[9] != 0 { status.regen_timer as u32 } else { 0 };
-        h.note(STEP_POWER, meta.id, &words);
+            world.unit_diagnostics.notes.step(STEP_POWER, id, &words);
+        }
     }
 }
 
@@ -378,7 +375,6 @@ mod tests {
         stats: Box<EeUnitsUnitClassUpgradeFields>,
         events: Vec<CamouflageEvent>,
         detection: Option<(bool, f32)>,
-        power: EeUnitsPowerOut,
         enemy: bool,
         near: Vec<u64>,
         log: Vec<String>,
@@ -405,9 +401,6 @@ mod tests {
         }
         fn stats(&mut self, _unit: u64) -> EeUnitsUnitClassUpgradeFields {
             *self.stats
-        }
-        fn land_building(&mut self, _class: u64) -> bool {
-            true
         }
         fn class_fields(&mut self, _class: u64) -> EeUnitsUnitClassFields {
             *self.class
@@ -444,13 +437,12 @@ mod tests {
                 timer: self.cx.mCamouflageTimer,
                 second: self.cx.mU32C,
                 no_vital: false,
+                tick_ms: self.clock().tick_ms,
+                events: self.events.clone(),
             }
         }
         fn clock(&mut self) -> Clock {
             Clock { tick_ms: 125, tick_time: 0.125, game_time: 9000, cinematic: false }
-        }
-        fn power_interval(&mut self) -> i64 {
-            5000
         }
         fn cloaked_enemy(&mut self, _unit: u64) -> bool {
             self.enemy
@@ -480,29 +472,6 @@ mod tests {
         }
         fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
-        }
-        fn step_camouflage(
-            &mut self,
-            _id: u32,
-            _unit: u64,
-            _t: u32,
-            _s: u32,
-            _v: bool,
-            _ms: i64,
-        ) -> Vec<CamouflageEvent> {
-            self.events.clone()
-        }
-        fn step_power(
-            &mut self,
-            _id: u32,
-            _u: u64,
-            _p: i64,
-            _t: i64,
-            _b: bool,
-            _l: bool,
-            _i: &EeUnitsPowerIn,
-        ) -> EeUnitsPowerOut {
-            self.power
         }
     }
 
@@ -548,17 +517,29 @@ mod tests {
 
     #[test]
     fn power_writes_and_notes() {
-        let mut m = Mock::default();
-        m.stats.mPowerRegeneration = 2;
-        m.stats.mPower = 10;
-        m.cx.mPower = 4;
-        m.cx.mPowerRegenTimer = 100;
-        m.cx.mIsBuilt = true;
-        m.power = EeUnitsPowerOut { write: 1, set_power: 1, power: 6, regen_timer: 5000 };
-        regenerate_power(&mut m, 0, 1);
-        assert_eq!(m.cx.mPower, 6);
-        assert_eq!(m.cx.mPowerRegenTimer, 5000);
-        assert_eq!(m.notes[0], (STEP_POWER, vec![2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]));
+        let mut world = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = 2;
+        let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), class);
+        let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
+        stats.fields.mPowerRegeneration = 2;
+        stats.fields.mPower = 10;
+        let stats = world.register_upgrade(stats);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 13;
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        unit.complex.mPower = 4;
+        unit.complex.mPowerRegenTimer = 100;
+        unit.complex.mIsBuilt = true;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        let mut expected = crate::units::notes::Notes::default();
+        UnitStep::new(&mut world, handle, true).power(class, Clock { tick_ms: 125, ..Default::default() }, 5000);
+        let unit = world.units().get(id).unwrap();
+        assert_eq!(unit.complex.mPower, 6);
+        assert_eq!(unit.complex.mPowerRegenTimer, 5000);
+        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
+        assert_eq!(world.unit_diagnostics.notes.commit(2), expected.commit(2));
     }
 
     #[test]

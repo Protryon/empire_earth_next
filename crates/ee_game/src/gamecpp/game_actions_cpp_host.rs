@@ -335,19 +335,19 @@ pub(crate) fn ga(
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_IMPROVEMENT_LEVEL) => {
-            let stats = rec::with_unit(p, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
-            ee_sim::world::unit_class_upgrade::with_upgrade(stats as u64, |u| u.levels().get(i[2] as usize).copied())
-                .flatten()
-                .map_or(0, i64::from)
+            rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+                let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                world.upgrade(stats)?.levels().get(i[2] as usize).copied()
+            })
+            .map_or(0, i64::from)
         }
         EE_SCREENS_GAH_P_EVENT => {
             #[cfg(not(test))]
             {
-                let next = crate::sim_world::with_world_mut(|w| {
-                    w.player_by_handle_mut(cur_pl() as u64)
-                        .and_then(|pl| pl.events.events.as_deref_mut())
-                        .and_then(sys::ee_units_events_next)
-                });
+                let next = ee_sim::units::player::with_player_mut(cur_pl() as u64, |player| {
+                    player.events.events.as_deref_mut().and_then(sys::ee_units_events_next)
+                })
+                .flatten();
                 let (x, y) = next.unwrap_or_default();
                 i[1] = i64::from(x);
                 i[2] = i64::from(y);

@@ -498,17 +498,65 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, unit: u64, player: u64)
     }
 }
 
+pub struct RemainsSite {
+    pub class: u64,
+    pub transform: GeTransformation,
+    pub tile: [i32; 2],
+    pub size: i32,
+    pub human: bool,
+}
+
+/// Resolve the source class and dying unit once for each placement.
+/// The remains search and the immediate death spawn occur independently
+/// and can replace the records before the next placement.
+pub(super) struct DeathSite<'w> {
+    world: &'w crate::World,
+    class: &'w crate::world::UnitClass,
+    unit: Option<&'w crate::world::Unit>,
+}
+
+impl<'w> DeathSite<'w> {
+    fn resolve(world: &'w crate::World, class: u64, unit: u64) -> Option<Self> {
+        Some(Self { world, class: world.unit_classes().by_handle(class)?, unit: world.units().get_by_handle(unit) })
+    }
+
+    pub(super) fn inspect<R>(class: u64, unit: u64, read: impl FnOnce(DeathSite<'_>) -> Option<R>) -> Option<R> {
+        crate::world::game_hooks::with_world(|world| read(DeathSite::resolve(world, class, unit)?))
+    }
+
+    pub(super) fn remains(self) -> Option<RemainsSite> {
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        let class = self.world.class(self.class.links.mRemainsClass?)?.as_handle();
+        let owner = self
+            .unit
+            .and_then(|u| u.rts.mPlayer)
+            .and_then(|id| self.world.player_by_handle(self.world.player_handle(id)));
+        Some(RemainsSite {
+            class,
+            transform: self
+                .unit
+                .map_or(GeTransformation::IDENTITY, |u| GeTransformation { m: u.physical_model.location.m }),
+            tile: self.unit.map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
+            size: self.class.fields.mTileSize,
+            human: owner.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
+        })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn immediate(self) -> Option<(u64, i32, [i32; 2])> {
+        let unit = self.unit?;
+        let class = self.world.class(self.class.links.mDeathClass?)?.as_handle();
+        self.world.map()?.tile_at_pos(unit.rts.mTile?)?;
+        let owner = crate::world::WorldView::from_world(self.world)?.player(0)?.id() as i32;
+        Some((class, owner, [unit.rts.mTileX, unit.rts.mTileY]))
+    }
+}
+
 /// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
 pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    let remains = h.remains_class(class);
-    if remains == 0 {
+    let Some(RemainsSite { class: remains, transform: mut t, tile, size, human }) = h.remains_site(class, unit) else {
         return;
-    }
-    let tile = h.tile_coords(unit);
-    let size = h.class_profile(class).tile_size;
-    let human = h.human_owner(unit);
+    };
     let p = FindPlacement {
         point: position(&t),
         unit: 0,

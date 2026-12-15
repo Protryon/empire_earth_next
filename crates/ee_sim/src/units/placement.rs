@@ -279,6 +279,25 @@ pub(super) enum Change {
 }
 
 impl Change {
+    /// Resolve contact eligibility after publishing the chain and store
+    /// membership, before either contact callback can re-enter placement.
+    fn commit(self, handle: u64) {
+        let contacts = crate::world::game_hooks::with_world_mut(|world| {
+            self.apply_in(world, handle);
+            matches!(self, Self::Place { .. })
+                && world
+                    .units()
+                    .get_by_handle(handle)
+                    .is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
+        });
+        #[cfg(test)]
+        let _ = contacts;
+        #[cfg(not(test))]
+        if contacts {
+            crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), handle);
+            crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), handle);
+        }
+    }
     pub(super) fn apply_in(self, w: &mut crate::World, handle: u64) {
         let units = w.units_mut();
         let mut unit = handle as usize;
@@ -331,7 +350,7 @@ impl Change {
 }
 
 pub fn link(unit: u64, after: usize) {
-    super::uu_cases::change_chain(unit, Change::Link(after));
+    Change::Link(after).commit(unit);
 }
 /// Capture the tile x before callbacks, and ignore an invalidated creator.
 #[cfg(not(test))]
@@ -380,15 +399,11 @@ fn place_entry(unit: u64, creator: u64) {
             super::host_fwd::update_influence(unit, Some(tile));
         }
     }
-    super::uu_cases::change_chain(unit, Change::Place { anchor, x });
-    if super::rec::with_unit(unit, |u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0).unwrap_or(false) {
-        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
-        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
-    }
+    Change::Place { anchor, x }.commit(unit);
 }
 
 pub fn queue(unit: u64, creator: u64) {
-    super::uu_cases::change_chain(unit, Change::Queue(creator));
+    Change::Queue(creator).commit(unit);
 }
 
 #[cfg(not(test))]
@@ -403,11 +418,11 @@ pub fn flush() {
 }
 
 pub fn reset() {
-    super::uu_cases::change_chain(0, Change::Reset);
+    Change::Reset.commit(0);
 }
 #[cfg(not(test))]
 pub(super) fn resort(unit: u64) {
-    super::uu_cases::change_chain(unit, Change::Resort);
+    Change::Resort.commit(unit);
 }
 
 #[cfg(test)]

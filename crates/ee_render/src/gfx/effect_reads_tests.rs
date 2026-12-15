@@ -348,3 +348,27 @@ fn the_members_positions_and_ids() {
     assert_eq!(c.position, here);
     assert!(!c.tree && !c.dead_top, "alive");
 }
+
+#[test]
+fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
+    let w = world(0x2d);
+    let fixed = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
+    let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };
+    for (from, to, expected) in [
+        (&w.none, &w.unit_handles[0], [fixed, here]),
+        (&w.unit_handles[0], &w.none, [here, fixed]),
+        (&w.unit_handles[0], &w.unit_handles[0], [here, here]),
+    ] {
+        let r = EeGfxEffectRefs { from_unit: from, to_unit: to, ..refs(&w) };
+        assert_eq!(ask(&w, &r, 0).march_ends(&fixed, &fixed), expected);
+    }
+}
+
+#[test]
+fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
+    let w = world(0x40);
+    let r = EeGfxEffectRefs { target: &w.unit_handles[0], ..refs(&w) };
+    let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+    assert!(ends.has_target);
+    assert_eq!(ends.end, Ge3DPoint { x: 11.0, y: 22.0, z: 4.0 });
+}

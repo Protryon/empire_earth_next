@@ -125,9 +125,6 @@ pub mod game {
     use super::*;
     use crate::units::store::with_store;
 
-    pub fn ee_units_store_remove_object(unit: u64) {
-        with_store(|s| s.remove_stored_unit(unit));
-    }
     pub fn ee_units_store_linked(unit: u64) {
         with_store(|s| s.sync_map_link(unit));
     }
@@ -135,9 +132,6 @@ pub mod game {
         crate::world::game_hooks::with_world_mut(|w| {
             clear_player(w, player);
         });
-    }
-    pub fn ee_units_store_player_table(player: u64) {
-        crate::world::game_hooks::with_world_mut(|w| publish_player(w, player));
     }
 }
 

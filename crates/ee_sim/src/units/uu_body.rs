@@ -120,6 +120,18 @@ pub(super) fn wall_state(
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Clear the converted building's queue before examining the original
+    /// wall. Animation and action callbacks run after releasing this world.
+    fn conversion_state(self, old: u64, class: u64) -> Option<WallState> {
+        if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            unit.complex.mBuildQueue.clear();
+        }
+        let source = self.world.units().get_by_handle(old)?;
+        wall_state(self.world, source, self.world.unit_classes().by_handle(class)?)
+    }
+}
+
 /// Copy the purchased list once, then resolve its powers outside the world borrow.
 #[derive(Default, Clone)]
 pub struct Purchases {
@@ -153,7 +165,7 @@ pub trait ConstructionHost: UbHost {
     fn copy_from(&mut self, new: u64, source: u64);
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
-    fn restore_wall(&mut self, unit: u64, new: u64, class: u64);
+    fn finish_conversion(&mut self, unit: u64, new: u64, class: u64);
     fn replant(&mut self, unit: u64);
 }
 
@@ -325,7 +337,6 @@ pub trait UbHost {
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     fn create(&mut self, request: Creation) -> u64;
     fn swap_queues(&mut self, old: u64, new: u64);
-    fn clear_build_queue(&mut self, unit: u64);
     fn reset_production(&mut self, unit: u64);
     fn remove(&mut self, unit: u64, reason: Removal);
     fn drop_unsuited_goals(&mut self, unit: u64);
@@ -334,7 +345,7 @@ pub trait UbHost {
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, player: u64, class: u64);
-    fn mark_paid(&mut self, unit: u64);
+    fn pay_placed_site(&mut self, unit: u64);
     fn place_pending(&mut self, player: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
@@ -347,8 +358,7 @@ pub trait UbHost {
     fn outermost(&self, unit: u64) -> u64;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
-    fn gate_ends(&self, link: u64) -> [u64; 2];
-    fn distance_squared(&self, unit: u64, target: u64) -> f32;
+    fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2];
     fn placement(&self, unit: u64) -> Placement;
     fn player_at(&self, index: i64) -> u64;
     fn local_player(&self) -> u64;
@@ -484,8 +494,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
-            h.clear_build_queue(new);
-            h.restore_wall(unit, new, class.handle);
+            h.finish_conversion(unit, new, class.handle);
         } else {
             let category = class.category;
             let action = if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
@@ -678,10 +687,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(h: &mut H, player: u64, unit_
     let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
         h.pay(player, class);
-        let site = h.placement(unit);
-        if site.placed {
-            h.mark_paid(site.complex);
-        }
+        h.pay_placed_site(unit);
     }
     h.place_pending(player);
     let unit_class = h.unit_class(unit);
@@ -750,9 +756,8 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
         link = h.placement(link).next;
     }
     if h.unit_class(target).category == CATEGORY_GATE {
-        let [first, second] = h.gate_ends(link);
-        let distance = h.distance_squared(unit, first);
-        link = if h.distance_squared(unit, second) < distance { second } else { first };
+        let [(first, a), (second, b)] = h.gate_candidates(unit, link);
+        link = if b < a { second } else { first };
     }
     h.search_near_old(unit, link, h.placement(link).tile, 1);
 }
@@ -1088,10 +1093,9 @@ pub mod game {
             });
         }
 
-        fn restore_wall(&mut self, unit: u64, new: u64, class: u64) {
-            use crate::units::{cu_body, rec};
-            let state =
-                rec::with_world_unit(unit, |w, u| wall_state(w, u, w.unit_classes().by_handle(class)?)).flatten();
+        fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
+            use crate::units::{cu_body, step::UnitStep};
+            let state = UnitStep::live(new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::default();
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1196,10 +1200,6 @@ pub mod game {
             crate::app::active::queue_swap(old, new);
         }
 
-        fn clear_build_queue(&mut self, unit: u64) {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
-        }
-
         fn reset_production(&mut self, unit: u64) {
             use crate::units::{
                 cu_body, cu_misc,
@@ -1208,7 +1208,7 @@ pub mod game {
             };
             let mut host = cu_body::game::Game::default();
             cu_small::clear_all_goal_queues(&mut host, unit);
-            self.clear_build_queue(unit);
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
             cu_world::clear_build_targets(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
             Change::Field(Field::ProductionTime(0)).commit(unit);
@@ -1261,8 +1261,8 @@ pub mod game {
         fn pay(&mut self, player: u64, class: u64) {
             crate::units::host_fwd::pay_class(player, class);
         }
-        fn mark_paid(&mut self, unit: u64) {
-            crate::units::uu_cases::mark_paid(unit);
+        fn pay_placed_site(&mut self, unit: u64) {
+            crate::units::step::UnitStep::live(unit, |step| step.pay_placed_site());
         }
         fn place_pending(&mut self, player: u64) {
             crate::units::player_units::add_pending_units(player, false, true);
@@ -1340,20 +1340,10 @@ pub mod game {
                 .flatten()
                 .unwrap_or(0)
         }
-        fn gate_ends(&self, link: u64) -> [u64; 2] {
-            let carrier = self.outermost(link);
-            let first = crate::units::rec::with_world_unit(carrier, |w, u| {
-                w.units().handle_of_opt(crate::units::host_fwd::linked_tail_in(w, u).complex.mPreviousPart)
-            })
-            .unwrap_or(0);
-            let second = crate::units::uc_rest::game::last_linked(self.outermost(first));
-            [first, second]
+        fn gate_candidates(&self, unit: u64, link: u64) -> [(u64, f32); 2] {
+            crate::units::rec::with_world_unit(link, |w, u| crate::units::uu_cases::gate_candidates(w, u, unit))
+                .unwrap_or_default()
         }
-        fn distance_squared(&self, unit: u64, target: u64) -> f32 {
-            use crate::units::host_fwd::unit_transform;
-            crate::units::u12a_small::game::cu_distance_squared(&unit_transform(unit), &unit_transform(target))
-        }
-
         fn placement(&self, unit: u64) -> Placement {
             crate::units::player_units::UnitQuery::Unit(unit).read(Placement::read).unwrap_or_default()
         }

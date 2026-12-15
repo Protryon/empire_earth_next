@@ -30,6 +30,12 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, sqrt, um_arccos, um_arctan2, um_cos};
 use std::f32::consts::{FRAC_2_PI, FRAC_PI_2, PI, TAU};
 
+/// A path search window bounded by the map from which it was computed.
+pub struct SearchWindow {
+    pub map: u64,
+    pub bounds: [i32; 4],
+}
+
 /// Builders place paid foundations. The editor and scenario scripts finish
 /// each piece immediately, before activating energy walls and marking it paid.
 pub enum WallPlacement<'a> {
@@ -124,9 +130,15 @@ pub trait UuWorld: UuHost {
     fn wall_rise(&mut self, wall: u64) -> f32;
     /// `gWorld.GetMap()->mSize`; `gPathManager.FindPath(unit, map, from, to, bounds, path, 0xb, limit, walls ?
     /// new EEAIBPGModifierWallsDoNotBlock : NULL, NULL)`: the path's first tile (None: an empty path)
-    fn map_size(&mut self) -> i32;
-    fn find_path(&mut self, unit: u64, from: Tile, to: Tile, bounds: [i32; 4], limit: u32, walls: bool)
-        -> Option<Tile>;
+    fn find_path(
+        &mut self,
+        unit: u64,
+        from: Tile,
+        to: Tile,
+        window: SearchWindow,
+        limit: u32,
+        walls: bool,
+    ) -> Option<Tile>;
     /// `inContainer->CanTake(unit, kind)` (its answer unused); `gWorld.GetGameVariant()->mDepositFactor`;
     /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
     fn can_take(&mut self, container: u64, unit: u64, kind: u32);
@@ -981,13 +993,15 @@ pub fn path_length_to<H: UuWorld + ?Sized>(h: &mut H, unit: u64, tile: &mut Tile
     if left <= 0 {
         left = 0;
     }
-    let edge = h.map_size().wrapping_sub(1);
+    let map = h.published_map();
+    let edge = map.size.wrapping_sub(1);
     let b = margin.wrapping_add(bottom);
     bottom = if b < edge { b } else { edge };
     let r = margin.wrapping_add(right);
     right = if r < edge { r } else { edge };
     let limit = if limit > 0x32 { 0x32 } else { limit };
-    match h.find_path(unit, from, to, [left, top, right, bottom], limit, walls) {
+    let window = SearchWindow { map: map.handle, bounds: [left, top, right, bottom] };
+    match h.find_path(unit, from, to, window, limit, walls) {
         Some(first) if first == to => {
             *tile = first;
             let dy = first[1].wrapping_sub(from[1]);

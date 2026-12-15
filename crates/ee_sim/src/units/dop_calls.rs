@@ -13,7 +13,7 @@ pub(crate) fn load(dop: u64, file: CppFile, major: i64, minor: i64) -> i64 {
     if is_complex(dop) {
         complex::load(dop, file, major, minor)
     } else {
-        dm_dop::load(&mut Game::default(), dop, file.0 as u64)
+        dm_dop::load(&mut Game::default(), dop, file.0 as u64).0
     }
 }
 
@@ -50,9 +50,9 @@ pub fn initialize_copy(dop: u64, other: u64, player: u64) {
 }
 
 pub(crate) fn clear(dop: u64) {
-    if is_complex(dop) {
-        super::dop_more::game::clear(dop);
-    } else {
-        dm_dop::clear(&mut Game::default(), dop);
+    if let Some(model) = dm_dop::clear(&mut Game::default(), dop) {
+        super::dop_more::release_model(dop, model, |model| {
+            crate::units::upgrade_media::object_media(model.raw(), false);
+        });
     }
 }

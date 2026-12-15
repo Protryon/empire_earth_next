@@ -421,10 +421,7 @@ mod imp {
                     let target =
                         if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
                     if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
-                        ee_sim::scenario::manager_compose::destroy(&mut ee_sim::scenario::entry::round_host::<
-                            crate::gamecpp::scenario_host::Game,
-                        >(id));
-                        ee_sim::scenario::store::remove_manager(id);
+                        ee_sim::scenario::entry::destroy_manager::<crate::gamecpp::scenario_host::Game>(id);
                     }
                     0
                 }

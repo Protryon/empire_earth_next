@@ -1119,28 +1119,17 @@ pub fn hk_units_push(unit: u64) {
 }
 
 /// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
-fn hot_key_unit(index: u32) -> [f32; 3] {
-    let Some(id) = hk_units(|u| u.get(index as usize).copied().flatten()) else {
-        return [0.0; 3];
-    };
-    crate::gamecpp::records::with_units(|units| {
-        units.get(id).map_or([0.0; 3], |u| {
-            let m = u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
+pub fn hot_key_location(index: u32, location: &mut [f32; 3]) {
+    use crate::gamecpp::records::{read_unit, UnitKey};
+    let id = hk_units(|units| units.get(index as usize).copied().flatten());
+    *location = id
+        .and_then(|id| {
+            read_unit(UnitKey::Id(id), |_, unit| {
+                let m = unit.physical_model.location.m;
+                Some([m[0][3], m[1][3], m[2][3]])
+            })
         })
-    })
-}
-
-pub fn hot_key_unit_x(index: u32) -> f32 {
-    hot_key_unit(index)[0]
-}
-
-pub fn hot_key_unit_y(index: u32) -> f32 {
-    hot_key_unit(index)[1]
-}
-
-pub fn hot_key_unit_z(index: u32) -> f32 {
-    hot_key_unit(index)[2]
+        .unwrap_or_default();
 }
 
 // ---- lobby counters used by the start and boot flows

@@ -69,7 +69,9 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
         w.unit_classes_mut().insert(class, c);
     }
     let mut owner = player(OLD_UPGRADE);
-    owner.objects.upgrades[1] = NEW_UPGRADE;
+    let mut upgrade = crate::world::unit_class_upgrade::UnitClassUpgrade::new(Some(launcher));
+    upgrade.fields.mLaunchSpeed = 17.5;
+    owner.objects.upgrades[1] = w.register_upgrade(upgrade);
     w.set_player(id, owner);
     let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = w.units_mut().get_mut(uid).unwrap();
@@ -78,13 +80,16 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.complex.mLauncherClass = Some(launcher);
     let token = crate::world::WorldRead::begin();
     assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(OLD_UPGRADE));
-    assert_eq!(class_upgrade_in(&w, handle, 0, true), Some(NEW_UPGRADE));
+    assert_eq!(class_upgrade_in(&w, handle, 0), Some(OLD_UPGRADE));
+    let shot = launcher_in(&w, handle).unwrap();
+    assert_eq!(shot.unit_type, 1);
+    assert_eq!(shot.speed, Some(17.5));
     w.player_mut(id).unwrap().objects.upgrades.clear();
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(0));
+    assert_eq!(class_upgrade_in(&w, handle, 0), Some(0));
+    assert_eq!(launcher_in(&w, handle).unwrap().speed, None);
     w.units_mut().remove(uid);
     assert!(crate::units::rec::unit_view_in(&token, &w, handle).is_none());
-    assert_eq!(class_upgrade_in(&w, handle, 0, false), None);
+    assert_eq!(class_upgrade_in(&w, handle, 0), None);
 }
 
 #[test]
@@ -195,17 +200,36 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         pl.objects.upgrades.extend([0, NEW_UPGRADE]);
         w.register_unplaced_player(pl)
     });
-    let hole = class_slot(2, owner);
+    let hole = SlotAt(2).query(owner);
     assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
-    let present = class_slot(3, 0);
+    let present = SlotAt(3).query(0);
     assert_ne!(present.handle, 0);
     assert_eq!(present.details, Some((42, 1)));
-    assert_eq!(class_slot(4, owner).upgrade, 0);
-    assert_eq!(class_slot(usize::MAX, 0).details, None);
+    assert_eq!(SlotAt(4).query(owner).upgrade, 0);
+    assert_eq!(SlotAt(usize::MAX).query(0).details, None);
     with_world_mut(|w| {
         drop(w.take_player_by_addr(owner as usize));
         w.clear_unit_classes();
     });
+}
+
+#[test]
+fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
+    let mut w = crate::World::new();
+    let id = ClassId::new(3);
+    w.unit_classes_mut().insert(id, UnitClass::new());
+    let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 2;
+    let mut p = player(up);
+    p.objects.upgrades.push(up);
+    let owner = w.register_unplaced_player(p);
+    assert_eq!(LoadedMedia(0).read(&w, owner), Some((2, up)));
+    assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, owner), None);
+    assert!(MissingMedia { class: 2, buttons: true }.read(&w, owner).is_some());
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
+    assert_eq!(LoadedMedia(3).read(&w, owner), None);
+    assert!(MissingMedia { class: 3, buttons: false }.read(&w, owner).is_some());
+    assert_eq!(MissingMedia { class: -1, buttons: true }.read(&w, owner), None);
 }
 
 #[test]
@@ -236,9 +260,9 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         (w.units_mut().insert(u, false).1, weapon, base)
     });
     assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), Some(25.5));
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), Some(25.5));
     with_world_mut(|w| drop(w.remove_upgrade(weapon)));
-    assert_eq!(with_world(|w| launch_speed_in(w, unit)), None);
+    assert_eq!(with_world(|w| launcher_in(w, unit).unwrap().speed), None);
     with_world_mut(|w| {
         w.clear();
         drop(w.remove_upgrade(base));

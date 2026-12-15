@@ -22,14 +22,36 @@ pub(super) enum Notice {
     Status(i32),
 }
 
-pub(super) enum Event {
+pub(super) enum Event<'a> {
+    Swaps(&'a [(u64, u64)]),
     Unit(u64, Notice),
     Player { kind: i32, player: i32, x: i32, y: i32 },
 }
 
-impl Event {
+impl Event<'_> {
     pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: u64, now: i32) {
         match self {
+            Self::Swaps(swaps) => {
+                let Some(state_id) = cp.units_key(world) else { return };
+                // Preserve pair order, including chains of swaps within a single tick.
+                let notifications: Vec<_> = swaps
+                    .iter()
+                    .filter_map(|&(old, new)| {
+                        let old = UnitView::from_world_handle(world, old)?;
+                        let new = UnitView::from_world_handle(world, new)?;
+                        let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == cp.0);
+                        let new_mine = mine(new);
+                        if !new_mine && !mine(old) {
+                            return None;
+                        }
+                        let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
+                        Some((old.id() as i32, new.id() as i32, new_mine, ty))
+                    })
+                    .collect();
+                if let Some(state) = world.ai_units_states_mut().get_mut(state_id) {
+                    state.on_swaps(notifications, now);
+                }
+            }
             Self::Player { kind, player, x, y } => {
                 let Some(key) = cp.units_key(world) else { return };
                 if let Some(state) = world.ai_units_states_mut().get_mut(key) {
@@ -131,6 +153,37 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId, TilePos};
     use crate::world::{Map, Player, Unit, UnitClass};
+
+    #[test]
+    fn swapped_handles_follow_ownership_and_order_before_callbacks() {
+        let mut world = World::new();
+        let player = Box::new(Player::new_computer());
+        let cp = CpHandle(player.as_handle());
+        let me = PlayerId::new(1).unwrap();
+        world.set_player(me, player);
+        let mut add = |id, owner| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = 2;
+            unit.rts.mUnitID = id;
+            unit.rts.mPlayer = owner;
+            world.units_mut().insert(unit, false).1
+        };
+        let a = add(41, Some(me));
+        let b = add(42, Some(me));
+        let c = add(43, None);
+        let swaps = [(0, a), (c, c), (a, b), (b, c)];
+        Event::Swaps(&swaps).record(&mut world, cp, 0, 1);
+        assert!(cp.units_in(&world).is_none());
+        let key = cp.ensure_units(&mut world);
+        world.ai_units_states_mut().get_mut(key).unwrap().held.insert(41);
+        Event::Swaps(&swaps).record(&mut world, cp, 0, 2);
+        let state = cp.units_in(&world).unwrap();
+        assert!(state.held.is_empty());
+        assert_eq!(
+            state.events.iter().map(|e| (e.unit, e.other, e.time)).collect::<Vec<_>>(),
+            [(41, 42, 2), (42, 43, 2)]
+        );
+    }
 
     #[test]
     fn player_events_keep_flare_coordinates_and_ignore_absent_state() {

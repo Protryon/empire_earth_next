@@ -500,14 +500,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             lists::index_of(&mut manager(), objects, a[0] as *mut c_void) as i64
         }
         O::SmExportText => en::transfer_text::<gc::scenario_text::Language>(
-            cpp,
+            Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
             ee_base::fs::CppFile(a[0] as *mut c_void),
             true,
             0,
             false,
         ) as i64,
         O::SmImportText => en::transfer_text::<gc::scenario_text::Language>(
-            cpp,
+            Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
             ee_base::fs::CppFile(a[0] as *mut c_void),
             false,
             a[1] as u32,

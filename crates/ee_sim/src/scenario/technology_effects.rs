@@ -109,24 +109,21 @@ mod live {
     };
     use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
 
-    fn player_handle(index: i32) -> u64 {
-        world_views::player_handle(i64::from(index)).unwrap_or(0)
-    }
-
     // A tree walk or media load can call into the game. Resolve the current
     // player tree and generation-checked node again after each such call.
-    struct Technology {
+    struct Technology<'a> {
+        scene: world_views::ScenarioContext<'a>,
         player: i32,
         source: Option<ScenarioElementId>,
     }
 
-    impl Technology {
+    impl Technology<'_> {
         fn technology(&self) -> i32 {
             effect_bindings::effect_technology(self.source).unwrap_or_default()
         }
 
         fn tree(&self) -> usize {
-            trees::player_tree(player_handle(self.player) as usize)
+            trees::player_tree(self.scene.player(self.player as usize).unwrap_or_default() as usize)
         }
 
         fn node(&self) -> TechNodeId {
@@ -166,7 +163,7 @@ mod live {
             if G::needs_media(node) && !store::fields(node).mIsUnitMediaLoaded {
                 let class = store::data_fields(self.media_node()).expect("a loaded tech node").mUnitClass;
                 crate::units::host_fwd::player_class_media(
-                    player_handle(self.player),
+                    self.scene.player(self.player as usize).unwrap_or_default(),
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 );
@@ -186,7 +183,7 @@ mod live {
                 {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::host(),
-                        player_handle(self.player),
+                        self.scene.player(self.player as usize).unwrap_or_default(),
                         class,
                         100000,
                     );
@@ -198,22 +195,31 @@ mod live {
 
     impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
         fn add_technology(&mut self, player: i32) {
-            Technology { player, source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64) }
-                .add::<G>();
+            Technology {
+                scene: self.scene,
+                player,
+                source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64),
+            }
+            .add::<G>();
         }
         fn remove_technology(&mut self, player: i32) {
-            Technology { player, source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64) }.remove();
+            Technology {
+                scene: self.scene,
+                player,
+                source: ScenarioElementId::from_raw(self.ctx.host().effect as usize as u64),
+            }
+            .remove();
         }
         fn queue_technology_effect(&mut self) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
             entry::edit_current_scenario(|s, manager| s.add_pending_copy(manager, source));
         }
         fn player_is_human(&mut self, player: i32) -> bool {
-            kind_of(player_handle(player)) == EeUnitsPlayerKindTag::Human
+            kind_of(self.scene.player(player as usize).unwrap_or_default()) == EeUnitsPlayerKindTag::Human
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {
-                ee_cp_pl_set_active(player_handle(player), on);
+                ee_cp_pl_set_active(self.scene.player(player as usize).unwrap_or_default(), on);
             } else {
                 world_views::with_cp_fields_by_index_mut(player.into(), &mut |fields| {
                     update_toggle(fields, toggle, on)
@@ -228,7 +234,7 @@ mod live {
                 write,
                 || {
                     let time = crate::units::goal_obj::game_time();
-                    ee_cp_pl_set_next_attack_time(player_handle(player), time);
+                    ee_cp_pl_set_next_attack_time(self.scene.player(player as usize).unwrap_or_default(), time);
                 },
                 |edit| world_views::with_cp_fields_by_index_mut(player.into(), edit),
             );

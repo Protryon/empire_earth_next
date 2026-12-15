@@ -83,7 +83,7 @@ impl DmHost for Rec {
     }
 }
 impl ImageRecord for Rec {
-    fn update(&mut self, d: u64, links: Links) {
+    fn update(&mut self, d: u64, links: Links) -> LinkedImage {
         assert_eq!(d, D);
         self.log.push(Change(links));
         if let Some(u) = links.unit {
@@ -95,6 +95,7 @@ impl ImageRecord for Rec {
         if let Some(t) = links.tile {
             self.image.tile = t
         }
+        LinkedImage { unit: self.image.unit, complex: self.image.complex.then(Default::default) }
     }
     fn reference(&mut self, u: u64) {
         self.log.push(Reference(u))
@@ -169,7 +170,7 @@ fn initialize_copy_takes_the_other_ones_unit_and_tile() {
 #[test]
 fn load_keeps_the_ids_and_returns_the_second_read() {
     let mut r = Rec::default();
-    assert_eq!(load(&mut r, D, 0x900), 5);
+    assert_eq!(load(&mut r, D, 0x900).0, 5);
     assert_eq!(
         r.log,
         [
@@ -232,7 +233,20 @@ fn save_writes_flag_unit_and_player_while_each_succeeds() {
 #[test]
 fn failed_file_binding_propagates_without_touching_the_record() {
     let mut r = Rec::default();
-    assert_eq!(load(&mut r, D, 0), 9);
+    assert_eq!(load(&mut r, D, 0).0, 9);
     assert_eq!(save(&mut r, D, 0), 9);
     assert_eq!(r.log, [Bind(0), Bind(0)]);
+}
+
+#[test]
+fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
+    let mut r = Rec::default();
+    r.image.complex = true;
+    let (status, after) = load(&mut r, D, 0x900);
+    assert_eq!(status, 5);
+    assert_eq!(after.unit, 17);
+    assert!(after.complex.is_some());
+    assert!(clear(&mut r, D).unwrap().is_null());
+    r.image.complex = false;
+    assert!(clear(&mut r, D).is_none());
 }

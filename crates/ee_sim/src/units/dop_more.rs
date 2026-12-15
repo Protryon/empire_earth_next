@@ -1,6 +1,6 @@
 //! Complex doppelganger media and the pre-0.201 foundation fix.
 
-use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut, EeUnitsComplexDopFields};
+use crate::units::obj_fields::{with_doppelganger_mut, EeUnitsComplexDopFields};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 impl EeUnitsComplexDopFields {
@@ -9,8 +9,7 @@ impl EeUnitsComplexDopFields {
     }
 }
 
-fn release_model(dop: u64, unload: impl FnOnce(GraphicObjectHandle)) {
-    let model = with_doppelganger(dop, |d| d.complex.mModel).unwrap_or(GraphicObjectHandle::NONE);
+pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl FnOnce(GraphicObjectHandle)) {
     if !model.is_null() {
         unload(model);
     }
@@ -53,13 +52,6 @@ pub(crate) mod game {
     use super::*;
     use crate::units::dop_records::RecordEdit;
     use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, rec, upgrade_media};
-
-    pub(crate) fn clear(dop: u64) {
-        dm_dop::clear(&mut Game::default(), dop);
-        release_model(dop, |model| {
-            upgrade_media::object_media(model.raw(), false);
-        });
-    }
 
     pub(crate) fn repair_pointers(dop: u64) {
         let mut host = Game::default();

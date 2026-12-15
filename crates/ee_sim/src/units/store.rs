@@ -4,7 +4,7 @@
 //! A record lives while its unit is in a player's list: inserted by `RTSPlayer::InsertUnit` (seeded whole from the
 //! object), removed by `RTSPlayer::RemoveKilledUnits`, a player's records dropped by `RTSPlayer::Reset`. That is
 //! the domain of `RTSPlayer::GetUnit` / `gWorld.GetUnit`. Between, every read refreshes the record from its object
-//! ([`refresh`]): the plain members from the Rust records the unit classes derive from (round 26), the pointer
+//! ([`StoreCtx::get`]): the plain members from the Rust records the unit classes derive from (round 26), the pointer
 //! members' derived values from the members at their places in the object (round 27; the world's layout,
 //! [`crate::world::game_hooks`], since the world views' lane); only
 //! the location and the on-map flag are still reported by set_location and set_on_map; the stats object (`mStats`) is read in place too
@@ -129,7 +129,7 @@ pub struct EeUnitRecord {
     pub goal_id: u32,
     /// the twenty-sixth round's: the addresses of the object's Rust records (unit_fields.rs: its
     /// `EeUnitsRtsUnitFields`, `EeUnitsUnitFields`, `EeUnitsComplexUnitFields` base subobjects; 0 for a record its
-    /// class does not have). Every read of the store refreshes the mirrored plain values from them ([`refresh`]).
+    /// class does not have). Every read of the store refreshes the mirrored plain values from them ([`StoreCtx::get`]).
     pub rts_fields: u64,
     pub unit_fields: u64,
     pub complex_fields: u64,
@@ -150,28 +150,22 @@ macro_rules! flag {
     };
 }
 
-/// The mirrored plain values of `r` read again from its object's records (`rts_fields`, `unit_fields`,
-/// `complex_fields`; a zero address leaves those values as they are). The conversions are the ones the holders'
-/// reports made: `long`s and `unsigned long`s widened to 64 bits (an `unsigned long` zero-extended), floats as
-/// their bits, bools as 0 or 1.
-///
-/// The addresses are live while the record is in the store: a record leaves the store before its object goes
-/// (`RTSPlayer::RemoveKilledUnits`, `RTSUnit::FreeNode` and `~RTSUnit`, `~RTSPlayer`'s by the player).
-pub fn refresh(r: &mut EeUnitRecord) {
-    refresh_with_ctx(r, None, None, None);
+/// All linked records come from the same world as the stored unit.
+#[derive(Clone, Copy)]
+struct RecordTables<'a> {
+    goals: &'a crate::world::goal::Goals,
+    classes: &'a crate::world::unit_class::UnitClassTable,
+    scripts: &'a crate::units::script::Scripts,
 }
 
 /// Resolve the live fields without re-entering global World access.
 pub(super) fn refresh_in(world: &crate::World, r: &mut EeUnitRecord) {
-    refresh_with_ctx(r, Some(world.goals()), Some(world.unit_classes()), Some(&world.scripts));
+    refresh(r, RecordTables { goals: world.goals(), classes: world.unit_classes(), scripts: &world.scripts });
 }
 
-fn refresh_with_ctx(
-    r: &mut EeUnitRecord,
-    goals: Option<&crate::world::goal::Goals>,
-    classes: Option<&crate::world::unit_class::UnitClassTable>,
-    scripts: Option<&crate::units::script::Scripts>,
-) {
+/// Refresh mirrored plain values and pointer members. Each record is removed
+/// before its object dies, so the stored field addresses are still live.
+fn refresh(r: &mut EeUnitRecord, tables: RecordTables<'_>) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
     if r.rts_fields != 0 {
         let p = r.rts_fields as usize as *const EeUnitsRtsUnitFields;
@@ -208,13 +202,12 @@ fn refresh_with_ctx(
         r.cloakable = flag!(p, mIsCloakable);
         r.cloaked = flag!(p, mIsCloaked);
     }
-    refresh_pointers(r, crate::world::game_hooks::is_installed(), goals, classes, scripts);
+    refresh_pointers(r, crate::world::game_hooks::is_installed(), tables);
 }
 
-/// The class-derived values of a unit whose class is `class` (0: none), as the holders reported them.
-fn refresh_class(r: &mut EeUnitRecord, class: usize) {
-    use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-    if class == 0 {
+/// Read class properties directly from the same class slot as the unit.
+fn refresh_class(r: &mut EeUnitRecord, class: Option<&crate::world::UnitClass>) {
+    let Some(class) = class else {
         r.category = -1;
         r.unit_type = -1;
         r.domains = 0;
@@ -227,30 +220,30 @@ fn refresh_class(r: &mut EeUnitRecord, class: usize) {
         r.heal_threshold = 0;
         r.class_flags = 0;
         return;
-    }
-    let p = (class + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const EeUnitsUnitClassFields;
-    r.category = member!(p, mCategory) as i64;
-    let unit_type = member!(p, mUnitType);
+    };
+    let p = &class.fields;
+    r.category = p.mCategory as i64;
+    let unit_type = p.mUnitType;
     r.unit_type = unit_type as i64;
-    r.domains = member!(p, mDomains);
-    r.land_building = flag!(p, mIsLandBuildingClass);
-    r.can_attack_ground = flag!(p, mCanAttackGround);
-    r.family = member!(p, mFamily) as i64;
-    r.cloak_radius = member!(p, mCloakRadius) as i64;
+    r.domains = p.mDomains;
+    r.land_building = u8::from(p.mIsLandBuildingClass);
+    r.can_attack_ground = u8::from(p.mCanAttackGround);
+    r.family = p.mFamily as i64;
+    r.cloak_radius = p.mCloakRadius as i64;
     r.crusader = u8::from((CRUSADER_FIRST..=CRUSADER_LAST).contains(&(unit_type as u64)));
-    r.paratrooper_bomber = flag!(p, mIsParatrooperBomber);
-    r.heal_threshold = member!(p, mHealThreshold).to_bits();
+    r.paratrooper_bomber = u8::from(p.mIsParatrooperBomber);
+    r.heal_threshold = p.mHealThreshold.to_bits();
     let mut flags = 0;
-    if flag!(p, mIsWall) != 0 {
+    if p.mIsWall {
         flags |= EE_UNIT_CLASS_WALL;
     }
-    if flag!(p, mIsProjectile) != 0 {
+    if p.mIsProjectile {
         flags |= EE_UNIT_CLASS_PROJECTILE;
     }
     if r.paratrooper_bomber != 0 {
         flags |= EE_UNIT_CLASS_PARATROOPER_BOMBER;
     }
-    if flag!(p, mIsMelee) != 0 {
+    if p.mIsMelee {
         flags |= EE_UNIT_CLASS_MELEE;
     }
     r.class_flags = flags;
@@ -262,22 +255,11 @@ const CRUSADER_LAST: u64 = 0x2e9;
 
 /// The values derived from the unit's pointer members (the class's, the complex unit, the goal, the command, the
 /// group, the container, the herd), read from its `unit_fields` and `complex_fields` records.
-fn refresh_pointers(
-    r: &mut EeUnitRecord,
-    resolve_commands: bool,
-    goals: Option<&crate::world::goal::Goals>,
-    classes: Option<&crate::world::unit_class::UnitClassTable>,
-    scripts: Option<&crate::units::script::Scripts>,
-) {
+fn refresh_pointers(r: &mut EeUnitRecord, resolve_commands: bool, tables: RecordTables<'_>) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     if r.unit_fields != 0 {
         let p = r.unit_fields as usize as *const EeUnitsUnitFields;
-        let class = member!(p, mUnitClass)
-            .and_then(|cid| match classes {
-                Some(table) => table.handle_at(cid.index()),
-                None => crate::world::unit_class::class_handle_at(cid.index()),
-            })
-            .unwrap_or(0) as usize;
+        let class = member!(p, mUnitClass).and_then(|cid| tables.classes.get(cid));
         refresh_class(r, class);
         r.stats = crate::ids::StatsHandle::opt_u64(member!(p, mStats));
         r.complex = if member!(p, mComplexUnit).is_some() { EE_UNIT_COMPLEX_SELF } else { EE_UNIT_COMPLEX_NONE };
@@ -289,7 +271,7 @@ fn refresh_pointers(
             r.goal_kind = -1;
             r.goal_id = 0;
         } else {
-            let (kind, id) = goals.map_or_else(|| crate::units::goal_obj::kind_id(goal), |g| g.kind_id(goal));
+            let (kind, id) = tables.goals.kind_id(goal);
             r.goal_kind = i32::from(kind);
             r.goal_id = id;
         }
@@ -297,10 +279,7 @@ fn refresh_pointers(
         r.command = if command == 0 || !resolve_commands {
             0
         } else {
-            let kind = match scripts {
-                Some(s) => crate::units::script::action_kind_in(s, command as u64),
-                None => crate::units::script::action_kind(command as u64),
-            };
+            let kind = crate::units::script::action_kind_in(tables.scripts, command as u64);
             i64::from(kind.unwrap_or(0))
         };
         r.active_group = u8::from(member!(p, mActiveGroup).is_some());
@@ -309,24 +288,14 @@ fn refresh_pointers(
     }
 }
 
-/// `r` with its mirrored values read again ([`refresh`]).
-pub fn fresh(r: &EeUnitRecord) -> EeUnitRecord {
-    fresh_with_ctx(r, None, None, None)
-}
-
-fn fresh_with_ctx(
-    r: &EeUnitRecord,
-    goals: Option<&crate::world::goal::Goals>,
-    classes: Option<&crate::world::unit_class::UnitClassTable>,
-    scripts: Option<&crate::units::script::Scripts>,
-) -> EeUnitRecord {
+fn fresh(r: &EeUnitRecord, tables: RecordTables<'_>) -> EeUnitRecord {
     let mut copy = *r;
-    refresh_with_ctx(&mut copy, goals, classes, scripts);
+    refresh(&mut copy, tables);
     copy
 }
 
 impl EeUnitRecord {
-    /// This record's part of the checksum's flag 2 (`Store::checksum_flag2`).
+    /// This record's part of the checksum's flag 2 (`StoreCtx::checksums`).
     pub fn flag2(&self) -> i64 {
         let bits = |b: u32| i64::from(b as i32);
         self.times_updated
@@ -418,7 +387,7 @@ impl UnitView for BTreeMap<u32, EeUnitRecord> {
     }
 }
 
-/// The result of a consistency check (`Store::check`).
+/// The result of a consistency check (`StoreCtx::check`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct EeUnitStoreCheck {
     /// the objects compared
@@ -451,12 +420,6 @@ pub struct Store {
     records: BTreeMap<u32, EeUnitRecord>,
     by_object: BTreeMap<u64, u32>,
     unlisted: BTreeMap<u64, EeUnitRecord>,
-}
-
-impl UnitView for Store {
-    fn unit(&mut self, id: u32) -> Option<&EeUnitRecord> {
-        self.get(id)
-    }
 }
 
 impl Store {
@@ -609,17 +572,6 @@ impl Store {
         self.unlisted.clear();
     }
 
-    /// The record of an object (its `RTSUnit*`'s address), when the store has one of that object.
-    /// (Its mirrored values read again from the object: [`refresh`].)
-    pub fn by_object(&mut self, object: u64) -> Option<&EeUnitRecord> {
-        let r = match self.by_object.get(&object) {
-            Some(id) => self.records.get_mut(id).filter(|r| r.object == object),
-            None => self.unlisted.get_mut(&object),
-        }?;
-        refresh(r);
-        Some(r)
-    }
-
     /// TEST ONLY: the object index against the records: the records it does not name, plus its entries that name
     /// no record of their object. 0: consistent.
     pub fn check_index(&self) -> u32 {
@@ -650,13 +602,6 @@ impl Store {
         true
     }
 
-    /// The record under `id`, its mirrored values read again from the object ([`refresh`]).
-    pub fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
-        let r = self.records.get_mut(&id)?;
-        refresh(r);
-        Some(r)
-    }
-
     /// The object of the record under `id` (no read of the object: the world views' lookup, `UnitView::by_id`).
     pub fn object_of(&self, id: u32) -> Option<u64> {
         self.records.get(&id).map(|r| r.object)
@@ -673,32 +618,6 @@ impl Store {
 
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
-    }
-
-    /// The out-of-sync checksum's flag 1 (`EEComplexUnit::GetChecksum`: hit points + tile y + tile x; 0 for a unit
-    /// that is not complex) summed over the units on the map, wrapping (the C++ `long`s and `unsigned long` sum:
-    /// the low 32 bits equal on every data model, all 64 where `long` has 64). The sum commutes, so the records' id
-    /// order gives the chain walk's value.
-    pub fn checksum_flag1(&self) -> u64 {
-        self.records
-            .values()
-            .chain(self.unlisted.values())
-            .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(fresh)
-            .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64))
-    }
-
-    /// The out-of-sync checksum's flag 2 (`EEComplexUnit::GetChecksum`: the times updated, whether the unit has an
-    /// active group, its command's type, the location's x, y, z and the height as `int32` bits, each sign-extended
-    /// into the `long` sum) over the complex units on the map, wrapping like `checksum_flag1`. The C++ reads these on
-    /// `mComplexUnit`, which is the unit itself for every unit on the map (USCK checks the sum against the chain's).
-    pub fn checksum_flag2(&self) -> u64 {
-        self.records
-            .values()
-            .chain(self.unlisted.values())
-            .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(fresh)
-            .fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64))
     }
 
     /// TEST ONLY: the world's unit chain (its units' ids and objects, in the chain's order) against the records'
@@ -718,116 +637,20 @@ impl Store {
         let on_map = self.records.values().chain(self.unlisted.values()).filter(|r| r.on_map != 0).count();
         mismatches + on_map.saturating_sub(found) as u32
     }
-
-    /// TEST ONLY: `check` with the unlisted records' objects too.
-    pub fn check_with_unlisted(&self, objects: &[EeUnitRecord], unlisted: &[EeUnitRecord]) -> EeUnitStoreCheck {
-        let mut out = self.check(objects);
-        let unlisted_bad = self.check_unlisted(unlisted, &mut out);
-        out.mismatches += unlisted_bad;
-        out
-    }
-
-    /// TEST ONLY: the unlisted records against `unlisted` (filled from the objects the table names): the missing,
-    /// differing and unnamed ones. They do not count in `compared` (the USCK record's count stays the listed units').
-    pub fn check_unlisted(&self, unlisted: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
-        let mut bad = 0u32;
-        for o in unlisted {
-            let differs = match self.unlisted.get(&o.object) {
-                Some(r) => fresh(r).first_difference(&fresh(o)),
-                None => Some(0xfd),
-            };
-            if let Some(f) = differs {
-                if out.mismatches == 0 && bad == 0 {
-                    out.first_id = o.id;
-                    out.first_field = f;
-                }
-                bad += 1;
-            }
-        }
-        let named = unlisted.iter().filter(|o| self.unlisted.contains_key(&o.object)).count();
-        bad + (self.unlisted.len().saturating_sub(named)) as u32
-    }
-
-    /// TEST ONLY: compares every object's fields (filled by C++ from every player's list) with the records (an object
-    /// of id 0xffffffff with its record by object); the records no object named count as mismatches too.
-    pub fn check(&self, objects: &[EeUnitRecord]) -> EeUnitStoreCheck {
-        let mut out = EeUnitStoreCheck {
-            compared: objects.len() as u32,
-            records: self.records.len() as u32,
-            first_id: u32::MAX,
-            first_field: 0,
-            ..Default::default()
-        };
-        let mut named = 0usize;
-        for o in objects {
-            let field = if o.id == EE_UNIT_ID_UNLISTED {
-                // (by object, in the unlisted table: not one of `records`)
-                match self.unlisted.get(&o.object) {
-                    Some(r) => fresh(r).first_difference(&fresh(o)),
-                    None => Some(0xff),
-                }
-            } else {
-                match self.records.get(&o.id) {
-                    Some(r) => {
-                        named += 1;
-                        fresh(r).first_difference(&fresh(o))
-                    }
-                    None => Some(0xff),
-                }
-            };
-            if let Some(f) = field {
-                if out.mismatches == 0 {
-                    out.first_id = o.id;
-                    out.first_field = f;
-                }
-                out.mismatches += 1;
-            }
-        }
-        // a unit listed twice names its record twice: then the counts do not tell, the duplicate is a mismatch of
-        // its own only if its fields differ (the C++ check also compares the list counts)
-        if named < self.records.len() {
-            if out.mismatches == 0 {
-                out.first_id = u32::MAX;
-                out.first_field = 0xff;
-            }
-            out.mismatches += (self.records.len() - named) as u32;
-        }
-        // the object index names every record and nothing else (field 0xfe)
-        let index = self.check_index();
-        if index != 0 {
-            if out.mismatches == 0 {
-                out.first_id = u32::MAX;
-                out.first_field = 0xfe;
-            }
-            out.mismatches += index;
-        }
-        out
-    }
 }
 
-/// Lookup interface shared by standalone [`Store`] and world-borrowed [`StoreCtx`].
+/// Lookup interface for live unit records.
 pub trait StoreLookup {
     fn get(&mut self, id: u32) -> Option<&EeUnitRecord>;
     fn by_object(&mut self, object: u64) -> Option<&EeUnitRecord>;
-}
-
-impl StoreLookup for Store {
-    fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
-        Store::get(self, id)
-    }
-    fn by_object(&mut self, object: u64) -> Option<&EeUnitRecord> {
-        Store::by_object(self, object)
-    }
 }
 
 /// Borrowed view of `World::unit_store` alongside `World`'s `goals`, `units`, and `unit_classes` so
 /// store refreshes and saved-id syncs never re-enter `with_world`.
 pub struct StoreCtx<'a> {
     store: &'a mut Store,
-    goals: &'a crate::world::goal::Goals,
     units: &'a mut crate::world::unit::Units,
-    classes: &'a crate::world::unit_class::UnitClassTable,
-    scripts: &'a crate::units::script::Scripts,
+    tables: RecordTables<'a>,
 }
 
 impl<'a> StoreCtx<'a> {
@@ -838,7 +661,7 @@ impl<'a> StoreCtx<'a> {
         classes: &'a crate::world::unit_class::UnitClassTable,
         scripts: &'a crate::units::script::Scripts,
     ) -> Self {
-        Self { store, goals, units, classes, scripts }
+        Self { store, units, tables: RecordTables { goals, classes, scripts } }
     }
 
     /// A removed or replaced saved ID must not clear its replacement.
@@ -902,13 +725,13 @@ impl<'a> StoreCtx<'a> {
             Some(id) => self.store.records.get_mut(id).filter(|r| r.object == object),
             None => self.store.unlisted.get_mut(&object),
         }?;
-        refresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts));
+        refresh(r, self.tables);
         Some(r)
     }
 
     pub fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
         let r = self.store.records.get_mut(&id)?;
-        refresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts));
+        refresh(r, self.tables);
         Some(r)
     }
 
@@ -935,7 +758,7 @@ impl<'a> StoreCtx<'a> {
             .values()
             .chain(self.store.unlisted.values())
             .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)))
+            .map(|r| fresh(r, self.tables))
             .fold((0u64, 0u64), |(first, second), r| {
                 let position = r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x);
                 (first.wrapping_add(position as u64), second.wrapping_add(r.flag2() as u64))
@@ -946,12 +769,19 @@ impl<'a> StoreCtx<'a> {
         self.store.check_on_map(chain)
     }
 
+    /// TEST ONLY: `check` with the unlisted records' objects too.
+    pub fn check_with_unlisted(&self, objects: &[EeUnitRecord], unlisted: &[EeUnitRecord]) -> EeUnitStoreCheck {
+        let mut out = self.check(objects);
+        let unlisted_bad = self.check_unlisted(unlisted, &mut out);
+        out.mismatches += unlisted_bad;
+        out
+    }
+
     pub fn check_unlisted(&self, unlisted: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
         let mut bad = 0u32;
         for o in unlisted {
             let differs = match self.store.unlisted.get(&o.object) {
-                Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts))
-                    .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts))),
+                Some(r) => fresh(r, self.tables).first_difference(&fresh(o, self.tables)),
                 None => Some(0xfd),
             };
             if let Some(f) = differs {
@@ -978,17 +808,14 @@ impl<'a> StoreCtx<'a> {
         for o in objects {
             let field = if o.id == EE_UNIT_ID_UNLISTED {
                 match self.store.unlisted.get(&o.object) {
-                    Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts))
-                        .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts))),
+                    Some(r) => fresh(r, self.tables).first_difference(&fresh(o, self.tables)),
                     None => Some(0xff),
                 }
             } else {
                 match self.store.records.get(&o.id) {
                     Some(r) => {
                         named += 1;
-                        fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)).first_difference(
-                            &fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts)),
-                        )
+                        fresh(r, self.tables).first_difference(&fresh(o, self.tables))
                     }
                     None => Some(0xff),
                 }
@@ -1090,13 +917,14 @@ mod tests {
 
     #[test]
     fn insert_set_remove() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         s.insert(rec(0x0100_0001, 1));
         let object = 0x1000 + 0x0100_0001;
-        s.record_mut(0x0100_0001, object).unwrap().hit_points = -3;
-        assert!(s.set_on_map(0x0100_0001, object, false));
-        assert!(!s.set_on_map(0x0100_0001, 0x9999, true));
-        assert!(!s.set_on_map(0x0100_0002, 0, true));
+        s.store.record_mut(0x0100_0001, object).unwrap().hit_points = -3;
+        assert!(s.store.set_on_map(0x0100_0001, object, false));
+        assert!(!s.store.set_on_map(0x0100_0001, 0x9999, true));
+        assert!(!s.store.set_on_map(0x0100_0002, 0, true));
         let record = s.get(0x0100_0001).unwrap();
         assert_eq!((record.hit_points, record.on_map), (-3, 0));
         assert!(!s.remove(0x0100_0001, 0x9999));
@@ -1176,7 +1004,8 @@ mod tests {
 
     #[test]
     fn unlisted_units_on_the_map_count_in_the_checksum_and_the_chain() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         let listed = EeUnitRecord { on_map: 1, hit_points: 5, tile_x: 2, tile_y: 3, ..rec(0x0100_0001, 1) };
         let point = EeUnitRecord {
             id: u32::MAX,
@@ -1190,56 +1019,58 @@ mod tests {
         };
         s.insert(listed);
         assert_eq!(s.check_on_map(&[(listed.id, listed.object)]), 0);
-        let before = s.checksum_flag1();
+        let before = s.checksums().0;
         s.insert_unlisted(point);
         // the chain holds the path point: found by object; without it in the chain, a record on the map unmatched
         assert_eq!(s.check_on_map(&[(listed.id, listed.object), (u32::MAX, 0x9000)]), 0);
         assert_eq!(s.check_on_map(&[(listed.id, listed.object)]), 1);
-        assert_eq!(s.checksum_flag1(), before.wrapping_add(31));
+        assert_eq!(s.checksums().0, before.wrapping_add(31));
         // off the map (an unlink's report): out of both
-        assert!(s.set_on_map(u32::MAX, 0x9000, false));
-        assert_eq!(s.checksum_flag1(), before);
+        assert!(s.store.set_on_map(u32::MAX, 0x9000, false));
+        assert_eq!(s.checksums().0, before);
         assert_eq!(s.check_on_map(&[(listed.id, listed.object)]), 0);
     }
 
     #[test]
     fn listed_units_of_no_id_live_by_object() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         // three path points of one player's list, all of id 0xffffffff
         let point = |object: u64| EeUnitRecord { id: EE_UNIT_ID_UNLISTED, object, on_map: 1, ..rec(0, 1) };
         for o in [0xa000, 0xb000, 0xc000] {
             s.insert(point(o));
         }
         s.insert(rec(7, 1));
-        assert_eq!((s.len(), s.unlisted_len()), (1, 3));
+        assert_eq!((s.len(), s.store.unlisted_len()), (1, 3));
         let objects = [point(0xa000), point(0xb000), point(0xc000), rec(7, 1)];
         assert_eq!(s.check(&objects).mismatches, 0);
         assert_eq!(s.check_on_map(&[(u32::MAX, 0xa000), (u32::MAX, 0xb000), (u32::MAX, 0xc000), (7, 0x1007)]), 0);
         // one moved: its record by object follows, the others stay
-        s.record_mut(u32::MAX, 0xb000).unwrap().tile_x = 44;
+        s.store.record_mut(u32::MAX, 0xb000).unwrap().tile_x = 44;
         let moved = EeUnitRecord { tile_x: 44, ..point(0xb000) };
         assert_eq!(s.check(&[point(0xa000), moved, point(0xc000), rec(7, 1)]).mismatches, 0);
         assert_eq!(s.check(&objects).mismatches, 1);
         // the list's removal of one
         assert!(s.remove(u32::MAX, 0xa000));
-        assert_eq!(s.unlisted_len(), 2);
+        assert_eq!(s.store.unlisted_len(), 2);
     }
 
     #[test]
     fn unlisted_units_live_by_object() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         // two shots, both of id 0xffffffff
         let shot = |object: u64| EeUnitRecord { id: u32::MAX, object, player: 0x77, hit_points: 1, ..rec(0, 1) };
         s.insert_unlisted(shot(0x5000));
         s.insert_unlisted(shot(0x6000));
         assert_eq!(s.len(), 0);
-        assert_eq!(s.unlisted_len(), 2);
+        assert_eq!(s.store.unlisted_len(), 2);
         assert_eq!(s.by_object(0x6000).map(|r| r.hit_points), Some(1));
         // a holder's write reaches the object's record, not the other shot's
-        s.record_mut(u32::MAX, 0x6000).unwrap().hit_points = 0;
+        s.store.record_mut(u32::MAX, 0x6000).unwrap().hit_points = 0;
         assert_eq!(s.by_object(0x6000).map(|r| r.hit_points), Some(0));
         assert_eq!(s.by_object(0x5000).map(|r| r.hit_points), Some(1));
-        assert!(!s.set_on_map(u32::MAX, 0x7000, false));
+        assert!(!s.store.set_on_map(u32::MAX, 0x7000, false));
         // the check: equal, then a stale field, a missing record and an unnamed one
         let mut out = EeUnitStoreCheck::default();
         let objects = [*s.by_object(0x5000).unwrap(), *s.by_object(0x6000).unwrap()];
@@ -1253,12 +1084,12 @@ mod tests {
         assert!(s.remove(u32::MAX, 0x5000));
         assert!(s.by_object(0x5000).is_none());
         s.insert(EeUnitRecord { id: 42, ..shot(0x6000) });
-        assert_eq!(s.unlisted_len(), 0);
+        assert_eq!(s.store.unlisted_len(), 0);
         assert_eq!(s.by_object(0x6000).map(|r| r.id), Some(42));
         // a player's teardown takes its unlisted records too
         s.insert_unlisted(shot(0x8000));
         s.clear_player(0x77);
-        assert_eq!(s.unlisted_len(), 0);
+        assert_eq!(s.store.unlisted_len(), 0);
     }
 
     #[test]
@@ -1297,7 +1128,18 @@ mod tests {
             store.insert_unlisted(EeUnitRecord { id: u32::MAX, height: (-0.0f32).to_bits(), ..rec(4, 1) });
             store.checksums()
         });
-        assert_eq!(sums, (world.unit_store.checksum_flag1(), world.unit_store.checksum_flag2()));
+        let store = &world.unit_store;
+        let live = || {
+            store
+                .records
+                .values()
+                .chain(store.unlisted.values())
+                .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        };
+        let first = live()
+            .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64));
+        let second = live().fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64));
+        assert_eq!(sums, (first, second));
     }
 
     #[test]
@@ -1331,7 +1173,8 @@ mod tests {
 
     #[test]
     fn the_object_index_follows_the_records() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         for i in 0..4 {
             s.insert(rec(i, i % 2));
         }
@@ -1345,21 +1188,22 @@ mod tests {
         s.insert(EeUnitRecord { object: 0x1001, ..rec(7, 1) });
         assert_eq!(s.by_object(0x1001).map(|r| r.id), Some(7));
         // the stale record of id 1 keeps object 0x1001 but the index names id 7: one unnamed record
-        assert_eq!(s.check_index(), 1);
+        assert_eq!(s.store.check_index(), 1);
         assert!(s.remove(1, 0x1001));
         assert_eq!(s.by_object(0x1001).map(|r| r.id), Some(7));
-        assert_eq!(s.check_index(), 0);
+        assert_eq!(s.store.check_index(), 0);
         assert_eq!(s.clear_player(0x5001), 2);
         assert!(s.by_object(0x1003).is_none() && s.by_object(0x1001).is_none());
-        assert_eq!(s.check_index(), 0);
+        assert_eq!(s.store.check_index(), 0);
         s.clear();
         assert!(s.by_object(0x8000).is_none());
-        assert_eq!(s.check_index(), 0);
+        assert_eq!(s.store.check_index(), 0);
     }
 
     #[test]
     fn clear_player_keeps_the_others() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         for i in 0..10 {
             s.insert(rec(i, i % 3));
         }
@@ -1377,7 +1221,8 @@ mod tests {
 
     #[test]
     fn check_counts_differences_missing_and_stale_records() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         let objects: Vec<_> = (0..5).map(|i| rec(i, 1)).collect();
         for o in &objects {
             s.insert(*o);
@@ -1401,24 +1246,26 @@ mod tests {
 
     #[test]
     fn the_checksum_flag1_sums_the_complex_units_on_the_map() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         s.insert(EeUnitRecord { hit_points: 100, tile_x: 5, tile_y: 6, ..rec(1, 1) });
         s.insert(EeUnitRecord { hit_points: -3, tile_x: -10000, tile_y: -10000, ..rec(2, 1) });
         // not on the map, not complex: not summed
         s.insert(EeUnitRecord { on_map: 0, hit_points: 7, ..rec(3, 1) });
         s.insert(EeUnitRecord { object_kind: crate::units::kinds::EE_OBJECT_UNIT, hit_points: 9, ..rec(4, 0) });
-        let sum = s.checksum_flag1();
+        let sum = s.checksums().0;
         assert_eq!(sum, (111i64 + (-20003i64)) as u64);
         assert_eq!(sum as u32, (111i32).wrapping_add(-20003) as u32);
         // a wrap in 32 bits gives the same low word
         s.insert(EeUnitRecord { hit_points: i64::from(i32::MAX), tile_x: 1, tile_y: 0, ..rec(5, 1) });
-        let low = s.checksum_flag1() as u32;
+        let low = s.checksums().0 as u32;
         assert_eq!(low, (111i32).wrapping_add(-20003).wrapping_add(i32::MAX).wrapping_add(1) as u32);
     }
 
     #[test]
     fn the_checksum_flag2_sums_the_complex_units_on_the_map() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         let neg = (-2.0f32).to_bits();
         s.insert(EeUnitRecord {
             times_updated: 3,
@@ -1435,13 +1282,14 @@ mod tests {
         // the 32-bit sum (Windows' long) is the low word; the 64-bit one sign-extends each int32
         let low = words.iter().fold(0i32, |a, &w| a.wrapping_add(w));
         let wide = words.iter().fold(0i64, |a, &w| a.wrapping_add(i64::from(w)));
-        assert_eq!(s.checksum_flag2() as u32, low as u32);
-        assert_eq!(s.checksum_flag2(), wide as u64);
+        assert_eq!(s.checksums().1 as u32, low as u32);
+        assert_eq!(s.checksums().1, wide as u64);
     }
 
     #[test]
     fn check_on_map_names_both_differences() {
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         for i in 0..4 {
             s.insert(rec(i, 1));
         }
@@ -1481,7 +1329,8 @@ mod tests {
             mReloadTimer: -3,
             ..Default::default()
         });
-        let mut s = Store::new();
+        let mut world = crate::World::new();
+        let (mut s, _) = world.unit_store_parts();
         let mut r = EeUnitRecord { on_map: 1, ..rec(0x0300_0001, 3) };
         r.rts_fields = std::ptr::addr_of!(*rts) as usize as u64;
         r.unit_fields = std::ptr::addr_of!(*unit) as usize as u64;
@@ -1494,7 +1343,7 @@ mod tests {
             (g.built, g.formation_slot, g.height, g.cloak_timer, g.reload_timer),
             (1, 0xffff_fff0, 1.5f32.to_bits(), 12, -3)
         );
-        assert_eq!(s.checksum_flag1(), (7i64 - 4 + 3) as u64);
+        assert_eq!(s.checksums().0, (7i64 - 4 + 3) as u64);
         // the objects change: the next read has the new values, with no report
         rts.mTileX = 10;
         rts.mIsValid = false;
@@ -1507,9 +1356,9 @@ mod tests {
             (g.tile_x, g.valid, g.hit_points, g.cloaked, g.roll, g.built),
             (10, 0, 0, 1, (-0.0f32).to_bits(), 0)
         );
-        assert_eq!(s.checksum_flag1(), (10i64 - 4) as u64);
+        assert_eq!(s.checksums().0, (10i64 - 4) as u64);
         // a fill of the same object compares equal (USCK)
-        assert_eq!(s.check(&[fresh(&r)]).mismatches, 0);
+        assert_eq!(s.check(&[fresh(&r, s.tables)]).mismatches, 0);
         // a record with no object records keeps its values
         s.insert(rec(0x0300_0002, 3));
         assert_eq!(s.get(0x0300_0002).unwrap().hit_points, 100);
@@ -1571,7 +1420,7 @@ mod tests {
             complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        refresh_pointers(&mut r, true, None, None, None);
+        with_store(|store| refresh_pointers(&mut r, true, store.tables));
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1585,7 +1434,7 @@ mod tests {
         unit.mComplexUnit = None;
         cx.mCommand = None;
         cx.mGoalState = None;
-        refresh_pointers(&mut r, true, None, None, None);
+        with_store(|store| refresh_pointers(&mut r, true, store.tables));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

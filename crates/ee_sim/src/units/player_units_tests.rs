@@ -700,12 +700,16 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
     let player = w.register_unplaced_player(player);
+    use super::super::player::PlayerQuery;
+    let snapshot = |w: &crate::World| UnitList { source: Roster::Player(player), complex: false }.read(w, 0);
+    assert_eq!(snapshot(&w), [head, tail]);
     assert_eq!(next_unit_in(&w, player, 0), Some(head));
     assert_eq!(next_unit_in(&w, player, head), Some(tail));
     assert_eq!(next_unit_in(&w, player, tail), Some(0));
     w.units_mut().remove(last);
     assert_eq!(next_unit_in(&w, player, head), Some(0));
     assert_eq!(next_unit_in(&w, player, tail), None);
+    assert_eq!(snapshot(&w), [head]);
 }
 
 #[test]
@@ -834,5 +838,7 @@ fn player_unit_uses_the_staged_owners_bucket_and_never_crosses_its_boundary() {
     assert_eq!(lookup(0x0200_00ff), Some(second.1));
     assert_eq!(lookup(0x0200_0080), Some(last.1));
     assert_eq!(lookup(0x0200_0001), Some(0));
+    assert_eq!(player_unit_in(&w, player, 0x0200_00ff).unwrap().as_handle(), second.1);
+    assert!(player_unit_in(&w, player, 0x0200_0001).is_none());
     assert_eq!(UnitQuery::Previous(last.1).resolve(&w), Some(second.1));
 }

@@ -148,11 +148,11 @@ pub(crate) mod game {
     }
 
     pub(crate) fn load(dop: u64, mut file: CppFile, major: i64, minor: i64) -> i64 {
-        let result = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
+        let (result, linked) = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
         if result != 0 {
             return result;
         }
-        let mut fields = with_doppelganger(dop, |d| d.complex).unwrap_or_default();
+        let mut fields = linked.complex.unwrap_or_default();
         ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
         let status = read_tail(&mut file, &mut fields, major, minor);
         with_doppelganger_mut(dop, |d| d.complex = fields);

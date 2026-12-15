@@ -71,11 +71,3 @@ pub(crate) fn group_start_epoch() -> i32 {
 pub(crate) fn group_end_epoch() -> i32 {
     with_tree(player_tree(current_player()), |t| t.mEndEpoch as i32)
 }
-
-/// `gWorld.GetCurrentPlayer()->mUnitClassUpgrades[kind]->mButton != NULL` (player_upgrades.rs, the stats view).
-pub(crate) fn player_class_has_button(kind: u32) -> bool {
-    let upgrade = ee_sim::units::player_upgrades::at(current_player() as u64, kind as usize);
-    // SAFETY: as above; the player's live upgrade (the C++ statement dereferenced it)
-    let t = crate::gamecpp::records::world_read();
-    { ee_sim::world::StatsView::of(&t, upgrade) }.is_some_and(|s| s.button_handle() != 0)
-}

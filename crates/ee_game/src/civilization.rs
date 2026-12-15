@@ -14,10 +14,8 @@ use std::ffi::c_void;
 
 use ee_sim::app::teams_ffi;
 use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX};
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::P;
 
 /// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
 const CIV_LEVEL_MASK: u32 = 0xffff;
@@ -196,17 +194,6 @@ pub fn ee_gamecpp_civ_apply_deferred(player: u64) -> i32 {
 // ---- the wonder victory of the world's team `team` (were EEVCWonder's and EEVictoryCondition's, each team's
 // condition object: its state was the team; the teams are ee_sim app teams_ffi.rs's)
 
-/// The team's players' ids.
-#[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
-fn team_players(team: usize) -> Vec<u32> {
-    teams_ffi::players(team).into_iter().map(|p| p as u32).collect()
-}
-
-/// The player's `GetNumWonderUnits()` (its wonders' list: ee_sim player_lists.rs).
-fn wonder_count(pl: P) -> u32 {
-    player_op(pl as u64, PlayerList::Wonders, ListOp::Len) as u32
-}
-
 /// The countdown's winning entry: the standing wonders (time, player) sorted, the one completing the count.
 pub fn winning_entry(mut entries: Vec<(u32, u32)>, needed: u32) -> (u32, u32) {
     entries.sort();
@@ -228,24 +215,14 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 /// the team lacks the wonders).
 pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
-    let (winner, value) = if teams_ffi::has_enough_wonders(team) {
-        let mut entries = Vec::new();
-        for id in team_players(team) {
-            let pl = crate::gamecpp::records::g_player(id as usize);
-            let mut j: u32 = 0;
-            while j < wonder_count(pl) && j < needed {
-                // SAFETY: a live player
-                let time = {
-                    ee_sim::units::player_rest::wonder_time(
-                        &mut ee_sim::units::player_rest::game::Game,
-                        pl as u64,
-                        j as usize,
-                    ) as i64
-                };
-                entries.push((time as i32 as u32, id));
-                j += 1;
-            }
-        }
+    let entries = teams_ffi::standings(Some(team), needed).pop().map(|t| t.wonders).unwrap_or_default();
+    let (winner, value) = countdown(entries, needed);
+    *out = value;
+    winner as *mut c_void
+}
+
+fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
+    if needed != 0 && entries.len() >= needed as usize {
         let (time, player) = winning_entry(entries, needed);
         let left = seconds_left(
             ee_data::tables::ee_data_world_entry(
@@ -258,18 +235,20 @@ pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
         (crate::gamecpp::records::g_player(player as usize), left)
     } else {
         (0, 0)
-    };
-    *out = value;
-    winner as *mut c_void
+    }
 }
 
 /// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
-pub fn ee_gamecpp_wonder_state(team: usize) -> i32 {
-    if crate::gamecpp::records::g_fields().mInCinematic {
-        return 0;
-    }
-    let mut value: u32 = 0;
-    (!ee_gamecpp_wonder_countdown(team, &mut value).is_null() && value == 0) as i32
+pub(crate) fn wonder_standings() -> Vec<(i64, Vec<u64>)> {
+    let fields = crate::gamecpp::records::g_fields();
+    let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
+    teams_ffi::standings(None, needed)
+        .into_iter()
+        .filter_map(|snapshot| {
+            let (player, remaining) = countdown(snapshot.wonders, needed);
+            (player != 0 && remaining == 0).then(|| (1, snapshot.players.into_iter().map(u64::from).collect()))
+        })
+        .collect()
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
