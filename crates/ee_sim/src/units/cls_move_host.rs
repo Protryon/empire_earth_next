@@ -42,18 +42,21 @@ impl MoveHost for ClsGame {
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
-    fn cx(&mut self, obj: u64) -> crate::world::unit_fields::EeUnitsComplexUnitFields {
-        crate::units::rec::with_unit(obj, |u| u.complex.clone()).unwrap_or_default()
+    fn melee_sphere(&mut self, obj: u64) -> Option<f32> {
+        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+            let fields = &cls?.fields;
+            (fields.mIsMelee && u.complex.mVelocity > 0.0).then_some(fields.mInnerCollisionSphere)
+        })
+        .flatten()
     }
-    fn edit_motion(
-        &mut self,
-        obj: u64,
-        f: impl FnOnce(
-            &crate::world::unit_fields::EeUnitsUnitFields,
-            &mut crate::world::unit_fields::EeUnitsComplexUnitFields,
-        ),
-    ) {
-        crate::units::rec::with_unit_mut(obj, |u| f(&u.unit, &mut u.complex));
+    fn motion<R>(&mut self, obj: u64, f: impl FnOnce(mv::Motion<'_>) -> R) -> Option<R> {
+        if obj == 0 {
+            return None;
+        }
+        crate::units::step::UnitStep::live(obj, |step| {
+            let u = step.world.units_mut().get_mut(step.key?)?;
+            Some(f(mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }))
+        })
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
         crate::units::host_fwd::with_unit_and_class(obj, |_, _, cls| cls.map(|c| c.fields))
@@ -286,17 +289,21 @@ impl MoveHost for ClsGame {
     }
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
-        let (player, mv::PathOptions { revs, graph, arg8 }) =
-            crate::units::step::UnitStep::live(unit, |step| step.begin_path_request(goal, location));
-        let avoids = crate::units::player_kind::avoids_enemies(player, unit);
-        let modifier = avoids.then(|| new_enemy_avoidance(player_of(unit) as u32));
-        let from = crate::world::game_hooks::with_world_mut(|world| {
-            goal_obj::goal_add_path_attempts_in(world, goal, 1);
-            rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
-        });
+        use crate::units::step::UnitStep;
+        let (origin, mv::PathOptions { revs, graph, arg8 }) =
+            UnitStep::live(unit, |step| step.begin_path_request(goal, location));
+        let (from, modifier) = match origin {
+            mv::PathOrigin::Ready(tile) => (tile, None),
+            mv::PathOrigin::CheckAvoidance(player) => {
+                let modifier = crate::cp::player_game::ee_cp_pl_avoids_enemies(player, unit)
+                    .then(|| new_enemy_avoidance(player_of(unit) as u32));
+                let tile = UnitStep::live(unit, |step| step.finish_path_request(goal));
+                (tile, modifier)
+            }
+        };
         crate::astar::pm::call(crate::astar::pm::PathCall::RequestUnitPath {
             unit,
-            from: (from.0 as i32, from.1 as i32),
+            from,
             to: (to[0], to[1]),
             unlimited: false,
             revs: i64::from(revs),
