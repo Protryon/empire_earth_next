@@ -108,7 +108,7 @@ impl ClassMedia {
             &research,
             commands,
             |technology| {
-                crate::tech::store::with(|store| {
+                crate::tech::store::with(|store, _| {
                     let node = store.tree_get(tree?, technology)?;
                     let button = store.fields(node).mButton;
                     let calamity =

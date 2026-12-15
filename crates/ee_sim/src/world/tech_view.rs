@@ -144,15 +144,15 @@ impl<'t> NodeView<'t> {
     }
     /// `GetNumUnitClasses()`: `mData->mUnitClasses.size()` (0 without data)
     pub fn unit_classes_len(&self) -> usize {
-        store::with(|s| s.node_data(self.id).map_or(0, |d| d.unit_classes().len()))
+        store::with(|s, _| s.node_data(self.id).map_or(0, |d| d.unit_classes().len()))
     }
     /// `mData->Contains(class)` (false without data)
     pub fn contains_class(&self, class: i32) -> bool {
-        store::with(|s| s.node_data(self.id).is_some_and(|d| d.contains_class(class)))
+        store::with(|s, _| s.node_data(self.id).is_some_and(|d| d.contains_class(class)))
     }
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end (0 without data)
     pub fn unit_class(&self, i: usize) -> i64 {
-        store::with(|s| s.node_data(self.id).map_or(0, |d| d.unit_class(i) as i64))
+        store::with(|s, _| s.node_data(self.id).map_or(0, |d| d.unit_class(i) as i64))
     }
 }
 

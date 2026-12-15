@@ -143,10 +143,7 @@ pub struct PreparedCost {
 }
 
 impl PreparedCost {
-    pub fn for_node(node: TechNodeId, unit_class: i32) -> Self {
-        crate::world::game_hooks::with_world(|world| Self::in_world(world, node, unit_class))
-    }
-    pub(crate) fn in_world(world: &crate::World, node: TechNodeId, unit_class: i32) -> Self {
+    pub fn in_world(world: &crate::World, node: TechNodeId, unit_class: i32) -> Self {
         CostSource::read(world.tech(), node, unit_class).prepare(world)
     }
 

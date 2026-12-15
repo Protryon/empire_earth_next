@@ -374,8 +374,8 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     );
     let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
     let index = (power - crate::tech::civ::POWER_FIRST) as usize;
-    world.civ_tables.powers.resize(index + 1, Default::default());
-    world.civ_tables.powers[index] =
+    world.tech_mut().civ_mut().powers.resize(index + 1, Default::default());
+    world.tech_mut().civ_mut().powers[index] =
         crate::tech::civ::EeTechCivPower { mID: power, mUnitType: 5, ..Default::default() };
     assert_eq!(
         UnitStep::new(&mut world, handle, false).special_shot(true),

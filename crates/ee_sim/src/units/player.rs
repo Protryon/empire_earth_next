@@ -108,7 +108,7 @@ pub trait PlayerHost {
     fn node_info(&mut self, node: u64) -> Node {
         crate::ids::TechNodeId::from_raw(node)
             .and_then(|id| {
-                crate::tech::store::with(|store| {
+                crate::tech::store::with(|store, _| {
                     let data = store.node_data(id)?;
                     let d = &data.fields;
                     Some(Node {

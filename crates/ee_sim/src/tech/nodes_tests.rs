@@ -611,7 +611,7 @@ fn the_media_table_files_effects_by_unit_type() {
             })
             .to_vec(),
     );
-    let effects = |t| store::with(|s| class_effects(s, t, world.unit_classes(), &events));
+    let effects = |t| store::with(|s, _| class_effects(s, t, world.unit_classes(), &events));
     let mut table = UnitClassTable::new();
     apply_class_effects(&mut table, effects(w.tree));
     assert_eq!(table[&50].techs[0], vec![1000, 1001]);
@@ -620,7 +620,7 @@ fn the_media_table_files_effects_by_unit_type() {
     assert_eq!(table[&50].technology, tree::TECH_NONE);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        store::with(|s| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
+        store::with(|s, _| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
