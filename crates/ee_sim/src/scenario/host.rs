@@ -114,6 +114,12 @@ impl<G: super::entry::ScenarioGame> EffectHost for EeScenarioHost<'_, G> {}
 impl<T: Host> EffectHost for T {}
 
 pub trait Host {
+    fn eligible_classes(&mut self, family: u32) -> Vec<i32>
+    where
+        Self: Sized,
+    {
+        super::object::eligible_classes(self, family)
+    }
     fn trigger_state(&mut self, _index: u32) -> Option<TriggerState> {
         panic!("unexpected trigger query")
     }
@@ -317,6 +323,13 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32)
         })
         .unwrap_or_default()
+    }
+
+    fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
+        // Object-parent recursion and RNG both run outside this borrow.
+        super::world_views::read_world(|world| {
+            super::object::eligible_classes(&mut super::world_views::Catalog(world), family)
+        })
     }
 
     fn rebuild_player_units(&mut self, players: &[i32], filter: &super::object::EeScenarioObjectFilter) {

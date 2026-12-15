@@ -372,6 +372,13 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
+pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
+impl super::host::Host for Catalog<'_> {
+    fn read(&mut self, op: ScenarioRead) -> i64 {
+        super::unit_views::class_read(self.0, op).expect("scenario class filter query")
+    }
+}
+
 /// Walk the owners in scenario choice order and preserve each linked list's order.
 /// The filter reads class slots by type number, which can differ from the unit's own slot.
 pub(super) fn matching_player_units(
@@ -380,12 +387,6 @@ pub(super) fn matching_player_units(
     players: &[i32],
     filter: &super::object::EeScenarioObjectFilter,
 ) -> Vec<u32> {
-    struct Catalog<'a>(&'a crate::World);
-    impl super::host::Host for Catalog<'_> {
-        fn read(&mut self, op: ScenarioRead) -> i64 {
-            super::unit_views::class_read(self.0, op).expect("scenario class filter query")
-        }
-    }
     let mut catalog = Catalog(world);
     let mut matches = Vec::new();
     for &player in players {
@@ -428,9 +429,6 @@ pub(super) fn read_from(
     op: ScenarioRead,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    if matches!(op, ScenarioRead::CategoryInSet(..) | ScenarioRead::UnitSetCount | ScenarioRead::UnitSetHas(..)) {
-        return read_world(|world| super::unit_views::class_read(world, op));
-    }
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {

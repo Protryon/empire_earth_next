@@ -35,7 +35,9 @@ pub(super) fn read(cpp: &mut dyn FnMut(ScenarioRead) -> i64, op: ScenarioRead) -
     use ScenarioRead::*;
     match op {
         ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
-        | ClassAiKind(_) | ClassType(_) => world_views::read_world(|world| class_read(world, op)),
+        | ClassAiKind(_) | ClassType(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
+            world_views::read_world(|world| class_read(world, op))
+        }
         _ => None,
     }
 }
@@ -93,7 +95,11 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        crate::scenario::world_views::read_world(|_| assert_eq!(query(ContextUnit), None));
+        crate::scenario::world_views::read_world(|world| {
+            assert_eq!(query(ContextUnit), None);
+            let mut catalog = crate::scenario::world_views::Catalog(world);
+            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);
+        });
     }
 
     #[test]

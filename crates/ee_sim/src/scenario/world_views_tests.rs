@@ -232,15 +232,16 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
+    let class = |op| crate::scenario::unit_views::read(&mut |_| panic!("unexpected host query"), op);
+    assert_eq!(class(ScenarioRead::UnitSetCount), Some(3));
+    assert_eq!(class(ScenarioRead::CategoryInSet(9, 2)), Some(1));
+    assert_eq!(class(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
     assert_eq!(rd(ScenarioRead::Statistic(0, 5)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
+    assert_eq!(class(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
+    assert_eq!(class(ScenarioRead::UnitSetHas(2, 9)), Some(1));
+    assert_eq!(class(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
