@@ -372,7 +372,10 @@ pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> 
 }
 
 pub(super) fn available_in(s: &store::TechStore, t: Tree, n: TechNodeId, count: i32) -> bool {
-    let node = view(s, n);
+    available_view(s, t, view(s, n), count)
+}
+
+fn available_view(s: &store::TechStore, t: Tree, node: EeTechNode, count: i32) -> bool {
     if tree::is_epoch_id(node.id, count) {
         tree::epoch_is_available(&node)
     } else {
@@ -1512,6 +1515,25 @@ impl crate::units::player::PlayerQuery for PlayerTechnology {
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         world.tech().tree_get(active_tree(world, player)?, self.0)
+    }
+}
+
+/// Scenario prerequisites require research unless the node produces a unit.
+/// Only the availability calculation sees the research flag cleared.
+pub(crate) struct ScenarioPrerequisite(pub i32);
+
+impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let Some(n) = PlayerTechnology(self.0).read(world, player) else { return false };
+        let store = world.tech();
+        let Some(tree) = store.fields(n).mTree else { return false };
+        let mut node = view(store, n);
+        if !node.makes_unit && !node.researched {
+            return false;
+        }
+        node.researched = false;
+        available_view(store, Tree(tree), node, store.epochs.count)
     }
 }
 
