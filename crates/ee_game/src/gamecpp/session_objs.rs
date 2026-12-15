@@ -811,6 +811,27 @@ mod tests {
     }
 
     #[test]
+    fn an_in_flight_message_keeps_its_world_across_transport_replacement() {
+        let first = Arc::new(SharedWorld::default());
+        let weak = Arc::downgrade(&first);
+        let id = sessions().insert(42, Role::Client(client_record()), &first);
+        let frame = Frame::new(id, false);
+        let live = frame.message_world().unwrap();
+        assert!(Arc::ptr_eq(&first, &live));
+        sessions().live.remove(&id);
+        drop(first);
+
+        let second = Arc::new(SharedWorld::default());
+        let replacement = sessions().insert(42, Role::Client(client_record()), &second);
+        assert!(frame.message_world().is_none());
+        assert!(Arc::ptr_eq(&second, &Frame::new(replacement, false).message_world().unwrap()));
+        assert!(Arc::ptr_eq(&live, &weak.upgrade().unwrap()));
+        drop(live);
+        assert!(weak.upgrade().is_none());
+        sessions().live.remove(&replacement);
+    }
+
+    #[test]
     fn closing_sessions_stay_visible_during_callbacks_and_cannot_close_twice() {
         let first = create_session(42, Role::Client(client_record()));
         assert_eq!(begin_close(first).map(|(net, _)| net.comms), Some(42));
