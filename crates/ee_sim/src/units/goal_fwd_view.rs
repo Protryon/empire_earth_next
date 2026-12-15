@@ -109,11 +109,11 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 crate::units::cu_fwd_view::unit_dereference(a);
                 0
             }
-            GoalOp::PlayerGroup => crate::units::player_body::patrol_group(
-                &mut crate::units::group_host::GameGroups,
-                crate::units::cu_fwd_view::owner(a),
-                b as u32 as u64,
-            ) as i64,
+            GoalOp::PlayerGroup => {
+                use crate::units::player::PlayerQuery;
+                crate::units::player_body::PatrolById(b as u32).query(crate::units::player_units::Roster::OwnerOf(a))
+                    as i64
+            }
             GoalOp::FacesTarget => {
                 i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class_of(a), a, b, false))
             }

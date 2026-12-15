@@ -614,3 +614,35 @@ fn route_edits_stay_with_their_own_arena_even_when_handles_match() {
     assert_eq!(ReleaseRoute(id).apply_in(&mut second), Some(Vec::new()));
     assert!(second.patrol_groups().get(id).is_none());
 }
+
+#[test]
+fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
+    use crate::units::dop_records::{RecordUpdate, RestorePatrol};
+    use crate::units::player_lists::PlayerList;
+    use crate::units::rec;
+    use crate::world::Unit;
+    use crate::World;
+    let mut world = World::new();
+    let id = crate::ids::PlayerId::new(3).unwrap();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.lists = Some(Box::default());
+    let first = new_group_in(world.patrol_groups_mut());
+    let second = new_group_in(world.patrol_groups_mut());
+    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([0, first, second]);
+    world.set_player(id, owner);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(id);
+    unit.pending_load_refs_mut().patrol_group = 1;
+    let (_, target) = world.units_mut().insert(unit, false);
+    assert_eq!(RestorePatrol(7).apply(&mut world, target), 7);
+    assert_eq!(rec::unit_in(&world, target).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(second));
+
+    for (saved, expected) in [(0, 3), (7, 3), (u32::MAX, 7)] {
+        rec::unit_mut_in(&mut world, target).unwrap().pending_load_refs_mut().patrol_group = saved;
+        assert_eq!(RestorePatrol(7).apply(&mut world, target), expected);
+        assert!(rec::unit_in(&world, target).unwrap().complex.mPatrolGroup.is_none());
+    }
+
+    assert_eq!(world.patrol_groups().get_raw(first).unwrap().refs, 1);
+    assert_eq!(world.patrol_groups().get_raw(second).unwrap().refs, 2);
+}
