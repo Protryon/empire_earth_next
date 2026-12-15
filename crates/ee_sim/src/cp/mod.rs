@@ -75,7 +75,7 @@ pub(crate) fn cp_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
 
 /// One uninterrupted change to computer-player records. Return any pending
 /// releases or random inputs before the game can re-enter the simulation.
-trait Change: Sized {
+pub(crate) trait Change: Sized {
     type Output;
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
 
