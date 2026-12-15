@@ -102,14 +102,13 @@ fn renewing_forests(areas: &AreaTable, handles: &[u64]) -> Vec<crate::units::wor
 }
 
 #[cfg(not(test))]
-pub fn saved_timers() -> crate::units::world_save::SavedTimers {
-    super::world_view::with_manager(|world, manager| {
-        let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
-        crate::units::world_save::SavedTimers {
-            forests: renewing_forests(world.areas(), handles),
-            schedule: crate::ai::next_game::schedule::snapshot(world),
-        }
-    })
+pub fn saved_timers(world: &crate::World) -> crate::units::world_save::SavedTimers {
+    let manager = super::world_view::RegisteredManager::in_world(world);
+    let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
+    crate::units::world_save::SavedTimers {
+        forests: renewing_forests(world.areas(), handles),
+        schedule: crate::ai::next_game::schedule::snapshot(world),
+    }
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
@@ -406,7 +405,7 @@ pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
 
 /// All grids, area records, links and serials belong to one read. File I/O
 /// happens after the complete block has been returned to the caller.
-fn write_regions_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
+pub(super) fn write_regions_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     let store = world.areas();
     let mut o = Out { bytes: Vec::new(), capture: false };
     let t = r.tables();

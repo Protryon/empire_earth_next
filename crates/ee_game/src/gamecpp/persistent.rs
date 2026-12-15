@@ -163,8 +163,8 @@ struct WorldChunk {
     tag: i32,
     scenario: P,
     fields: super::persist_world::EePWorldHelperFields,
-    // Runtime owner, after the complete legacy payload. Never serialized.
-    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
+    // Runtime owners, after the complete legacy payload. Never serialized.
+    source: Option<super::persist_world::SaveWorld>,
 }
 
 /// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
@@ -177,14 +177,14 @@ pub fn new_camera(value: Ge3DPoint) -> P {
     Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as i32, value })) as P
 }
 pub fn new_world(
-    source: Option<(&crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
+    source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::world::camera_targets::CameraTargets)>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
 ) -> P {
     let p = Box::into_raw(Box::new(WorldChunk {
         tag: PS_TAG_WORLD as i32,
         scenario: 0,
         fields: Default::default(),
-        areas,
+        source: source.zip(areas).map(|((owner, _), areas)| super::persist_world::SaveWorld { owner, areas }),
     }));
     if let Some((owner, camera)) = source {
         super::persist_world::ee_gamecpp_pwh_from_world(
@@ -403,8 +403,8 @@ fn persistent_io(
         PS_TAG_PLAYERS if save => ee_gamecpp_pph_save(p, major, minor, file),
         PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
         PS_TAG_WORLD if save => {
-            let areas = super::records::ref_of(p.cast::<WorldChunk>()).areas.clone();
-            ee_gamecpp_pwh_save(p, major, minor, file, areas)
+            let source = super::records::ref_of(p.cast::<WorldChunk>()).source.clone();
+            ee_gamecpp_pwh_save(p, major, minor, file, source)
         }
         PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file, destination.expect("load destination")),
         PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file as P)),

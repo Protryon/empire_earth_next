@@ -3,11 +3,7 @@
 //! EERestoreContinentRegions): a 32-bit size, then the bytes of `cm_io::write_regions`. A load keeps the block until
 //! the regions are put back at the game's start (`cm_restore.rs`); a failed read keeps none.
 
-use std::ffi::c_void;
-
-use ee_base::fs::{CppFile, FsFile, FsWrite};
-
-use crate::astar::cm::EeAStarCmRecord;
+use ee_base::fs::{FsFile, FsWrite};
 
 /// `kErrorOK`, `kErrorBeyondEnd` (lle/LowLevelEngineCore.h)
 const ERROR_OK: i32 = 0;
@@ -42,14 +38,11 @@ pub fn load(file: &mut impl FsFile) -> (i32, Vec<u8>) {
     (result, bytes)
 }
 
-impl EeAStarCmRecord {
-    /// `EESaveContinentRegions`: the manager's regions into the save.
-    ///
-    /// # Safety
-    /// `file` is the save's `FSFile*`, open for writing.
-    pub fn save_regions(&self, file: *mut c_void) -> i32 {
-        save(&mut CppFile(file), &crate::astar::cm_io::write_regions(self))
-    }
+/// Capture the manager registered by this save's world and the areas it owns.
+/// The caller writes these bytes only after releasing the world borrow.
+pub fn encode_regions(world: &crate::World) -> Vec<u8> {
+    let manager = super::world_view::RegisteredManager::in_world(world).record().expect("registered continent manager");
+    super::cm_io::write_regions_in(world, manager)
 }
 
 /// Install a block read by [`load`] into this save's destination world.

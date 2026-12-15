@@ -52,10 +52,18 @@ pub struct EePWorldHelperFields {
     pub mUsingCarbon: bool,
 }
 
+/// The save chunk retains its source through serialization of every live block.
+#[derive(Clone)]
+pub(super) struct SaveWorld {
+    pub owner: &'static crate::sim_world::WorldCell,
+    pub areas: std::sync::Arc<ee_sim::tech::area_records::AreaRecords>,
+}
+
 /// The host's context: the file and its version (null at the first tick's restore).
 #[derive(Default)]
 struct PwCtx<'a> {
-    destination: Option<super::persistent::LoadDestination<'a>>,
+    owner: Option<&'a crate::sim_world::WorldCell>,
+    fixups: Option<&'a LoadQueue>,
     areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
     file: P,
     major: u32,
@@ -64,11 +72,26 @@ struct PwCtx<'a> {
 
 impl<'a> PwCtx<'a> {
     fn loading(file: P, major: u32, minor: u32, destination: super::persistent::LoadDestination<'a>) -> Self {
-        Self { file, major, minor, areas: Some(destination.session.areas.clone()), destination: Some(destination) }
+        Self {
+            file,
+            major,
+            minor,
+            areas: Some(destination.session.areas.clone()),
+            owner: Some(destination.owner),
+            fixups: Some(&destination.session.fixups),
+        }
+    }
+
+    fn saving(file: P, major: u32, minor: u32, source: SaveWorld) -> Self {
+        Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
+    }
+
+    fn owner(&self) -> &crate::sim_world::WorldCell {
+        self.owner.expect("a live world block needs its source or destination")
     }
 
     fn fixups(&self) -> &LoadQueue {
-        &self.destination.expect("only a load may defer world restoration").session.fixups
+        self.fixups.expect("only a load may defer world restoration")
     }
 }
 
@@ -233,12 +256,12 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
 
 /// `EEPWorldHelper::Save`: as Load's order (the Carbon flag always), the running state, the chat log and the main game
 /// form; only the form's error.
-pub fn ee_gamecpp_pwh_save(
+pub(super) fn ee_gamecpp_pwh_save(
     helper: *mut c_void,
     major: u32,
     minor: u32,
     file: *mut c_void,
-    areas: Option<std::sync::Arc<ee_sim::tech::area_records::AreaRecords>>,
+    source: Option<SaveWorld>,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_save(helper, file);
@@ -257,10 +280,10 @@ pub fn ee_gamecpp_pwh_save(
     file.write_u16(f.mHerdIDCounter);
     file.write_bool(f.mUsingCarbon);
     if EESaveHasLiveState(major, minor) {
-        if areas.is_none() {
+        let Some(source) = source else {
             return super::persistent::PF_FAILED as i32;
-        }
-        let mut ctx = PwCtx { file: file.0, major, minor, areas, destination: None };
+        };
+        let mut ctx = PwCtx::saving(file.0, major, minor, source);
         save_live(&mut ctx);
     }
     chat_log_io(file, true);
@@ -352,7 +375,7 @@ enum WorldBlock {
 }
 impl WorldBlock {
     fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
-        let (status, loaded) = crate::sim_world::with_world_mut(|world| {
+        let (status, loaded) = ctx.owner().update(std::panic::Location::caller(), |world| {
             match self {
                 Self::Ghosts(records) => install_ghost_records(world, records),
                 Self::Regions(bytes) => cm_file::stage_regions(world, bytes),
@@ -393,7 +416,8 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
         WorldPart::PathSearches => path(SavedPart::Searches),
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
         WorldPart::ContinentRegions if !load => {
-            ee_sim::astar::world_view::registered().save_regions(file);
+            let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
+            cm_file::save(&mut CppFile(file), &bytes);
             0
         }
         WorldPart::ContinentRegions => {
@@ -448,8 +472,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if let Some(towns) = pending {
-                let destination = ctx.destination.expect("towns require a load destination");
-                destination.owner.update(std::panic::Location::caller(), |world| towns.install(world));
+                ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
             }
             r as i64
         }
@@ -558,7 +581,7 @@ impl WorldHost for PwCtx<'_> {
         }
     }
     fn timers(&self) -> SavedTimers {
-        cm_io::saved_timers()
+        self.owner().inspect(std::panic::Location::caller(), cm_io::saved_timers)
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
         ee_sim::astar::world_view::registered().area_at(ee_sim::astar::cm_queries::CmArea::Forest, x, y)
@@ -834,7 +857,7 @@ mod tests {
                 283,
                 super::super::persistent::LoadDestination { owner: crate::sim_world::cell(), session: &destination },
             );
-            assert!(std::ptr::eq(ctx.destination.unwrap().owner, crate::sim_world::cell()));
+            assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
@@ -843,6 +866,16 @@ mod tests {
         destination.fixups.run(|_| tasks += 1);
         assert_eq!(tasks, 1);
         destination.fixups.run(|_| panic!("repeated restoration"));
+    }
+
+    #[test]
+    fn saving_keeps_the_source_without_scheduling_load_callbacks() {
+        let session = SharedWorld::default();
+        let source = SaveWorld { owner: crate::sim_world::cell(), areas: session.areas.clone() };
+        let ctx = PwCtx::saving(0, 0, 283, source);
+        assert!(std::ptr::eq(ctx.owner(), crate::sim_world::cell()));
+        assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &session.areas));
+        assert!(ctx.fixups.is_none());
     }
 
     #[test]
