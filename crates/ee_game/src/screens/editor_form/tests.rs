@@ -214,7 +214,7 @@ impl SeplHost for Rec {
 /// The six logical brush rows precede the remaining controls. The fake tab groups take three indices each.
 #[test]
 fn build_makes_the_controls_in_order() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     let mut h = Rec::default();
     form.build(&mut h);
     let log = h.log.join("\n");
@@ -270,7 +270,7 @@ fn build_makes_the_controls_in_order() {
 /// group enabled, entered and loaded; the brush highlight for the terrain tab.
 #[test]
 fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     let mut host = Rec::default();
     form.model().ui_hidden = true;
     form.set(EE_SCREENS_SEFM_GROUP, 0x300);
@@ -290,7 +290,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
 
 #[test]
 fn unknown_tab_leaves_the_active_page_and_host_untouched() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     let mut host = Rec::default();
     form.select_tab(&mut host, 4, 5);
     let before = form.snapshot();
@@ -302,7 +302,7 @@ fn unknown_tab_leaves_the_active_page_and_host_untouched() {
 
 #[test]
 fn select_tab_switches_groups() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     for g in 0..7 {
         form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
     }
@@ -344,7 +344,7 @@ fn select_tab_switches_groups() {
 /// first unit, duplicates kept, a removal of the first showing the next one's status.
 #[test]
 fn selection_counts_cargo() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     form.set(EE_SCREENS_SEFM_GROUP + 3, 0x303);
     let mut h = Rec::default();
     let (carrier, citizen) = (0x1000 + 150, 0x1000 + 7);
@@ -375,7 +375,7 @@ fn selection_counts_cargo() {
 
 #[test]
 fn editor_pointers_reach_the_active_tab_and_stop_when_suspended() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     form.set(EE_SCREENS_SEFM_GROUP, 0x300);
     let mut h = Rec::default();
     assert!(form.update_mouse(&mut h));
@@ -390,7 +390,7 @@ fn editor_pointers_reach_the_active_tab_and_stop_when_suspended() {
 /// when nothing was handled; nothing while suspended.
 #[test]
 fn update_keyboard_keys() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     form.model().player_selector.reset(11);
     form.model().player_selector.visible = true;
     let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
@@ -421,7 +421,7 @@ fn update_keyboard_keys() {
 /// dropped, the form suspended.
 #[test]
 fn exit_editor_posts_and_suspends() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     form.set(EE_SCREENS_SEFM_CURRENT_TAB, 2);
     form.set(EE_SCREENS_SEFM_LOAD_THREAD, 0x701);
     let mut h = Rec::default();
@@ -434,7 +434,7 @@ fn exit_editor_posts_and_suspends() {
 
 #[test]
 fn the_trigger_toolbar_changes_the_viewport_only_on_a_toggle() {
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     let mut h = Rec::default();
     assert_eq!(form.model().viewport.request(true), Some([0.0; 4]));
     form.select_tab(&mut h, EDITOR_TABS[4].flag, 4);
@@ -450,7 +450,7 @@ fn the_trigger_toolbar_changes_the_viewport_only_on_a_toggle() {
 
 #[test]
 fn loading_status_retains_the_last_text_when_hidden() {
-    let form = EditorForm::new(0);
+    let form = EditorForm::new(0, Default::default());
     assert!(!form.snapshot().status.visible);
     form.model().status.set("Loading terrain".as_bytes());
     let loaded = form.snapshot();
@@ -480,7 +480,7 @@ fn editor_model_matches_sim_form_states() {
     let golden =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sim_editor/expected.txt")).unwrap();
     let mut rows = golden.lines().filter(|line| line.starts_with("  form tab="));
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     let mut host = Rec::default();
     let mut check = || {
         let row = rows.next().unwrap();
@@ -541,7 +541,7 @@ fn editor_model_matches_sim_form_states() {
 
 #[test]
 fn editor_model_legacy_slots_round_trip() {
-    let form = EditorForm::new(0);
+    let form = EditorForm::new(0, Default::default());
     let values = [6, 7, usize::MAX, 1, 0, 1, 0, 1, 1, 0, 1, 0x80000000, 1, 0x7fc01234, 3, 4, 5, 6, 7];
     for (k, &value) in values.iter().enumerate() {
         form.set(EE_SCREENS_SEFM_CURRENT_TAB + k as u32, value);
@@ -563,7 +563,7 @@ fn editor_model_legacy_slots_round_trip() {
 fn editing_instructions_keeps_the_previous_frame_unchanged() {
     use crate::screens::editor_instructions::HISTORY;
 
-    let form = EditorForm::new(0x50);
+    let form = EditorForm::new(0x50, Default::default());
     form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
     let frame = form.snapshot();
     form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
