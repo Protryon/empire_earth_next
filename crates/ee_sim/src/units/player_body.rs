@@ -28,6 +28,7 @@ const OFF_MAP: i32 = -10000;
 
 /// Player lifecycle and gameplay operations beyond groups and selection.
 pub trait PlayerBodyHost: SelectionHost {
+    type MediaOwner;
     fn delete_town(&mut self, town: u64);
     fn delete_herd(&mut self, herd: u64);
     fn retain_view(&mut self, unit: u64);
@@ -54,9 +55,9 @@ pub trait PlayerBodyHost: SelectionHost {
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
     fn world_long(&mut self, row: u32) -> i32;
-    fn graphic_effect(&mut self, id: i64) -> u64;
-    fn media_load(&mut self, media: u64);
-    fn media_unload(&mut self, media: u64);
+    fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
+    fn media_load(&mut self, assets: &Self::MediaOwner, media: u64);
+    fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn rts_repair(&mut self, player: u64, version: (u32, u32));
     fn make_saved_towns(&mut self, player: u64) -> bool;
     fn apply_saved_towns(&mut self, player: u64);
@@ -74,7 +75,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn tech_obsolete(&mut self, player: u64, tech: i64) -> bool;
     fn allow_tech(&mut self, player: u64, tech: i64, allowed: bool);
     fn town_refresh(&mut self, town: u64);
-    fn release_player_media(&mut self, player: u64);
+    fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
     fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64>;
     fn nearest_town(&mut self, unit: u64) -> u64;
     fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)>;
@@ -113,7 +114,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     fn reset_record(&mut self, player: u64);
-    fn reset_trade_and_buildings(&mut self, player: u64);
+    fn reset_trade_and_buildings(&mut self, player: u64) -> Self::MediaOwner;
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
@@ -265,39 +266,42 @@ pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
 }
 
 /// `LoadPlayerEffects()`: the three effects loaded and recorded as the player's media.
-pub fn load_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64) {
+fn load_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::MediaOwner) {
     for id in PLAYER_EFFECTS {
-        let media = h.graphic_effect(id);
+        let media = h.graphic_effect(assets, id);
         if media == 0 {
             continue;
         }
-        h.media_load(media);
+        h.media_load(assets, media);
         h.list_op(p, PlayerList::Media, ListOp::Add(media));
     }
 }
 
 /// `UnloadPlayerEffects()`: the effects the player's media holds, unloaded.
-pub fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64) {
+#[cfg(not(test))]
+fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::MediaOwner) {
     for id in PLAYER_EFFECTS {
-        let media = h.graphic_effect(id);
+        let media = h.graphic_effect(assets, id);
         if media == 0 {
             continue;
         }
         if h.list_op(p, PlayerList::Media, ListOp::Remove(media)) != 0 {
-            h.media_unload(media);
+            h.media_unload(assets, media);
         }
     }
 }
 
 /// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
-pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, PlayerList::Media)).rev() {
+pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
+    let (assets, count) = h.media_batch(p);
+    for i in (0..count).rev() {
         let media = h.list_at(p, PlayerList::Media, i);
         if media != 0 {
-            h.media_unload(media);
+            h.media_unload(&assets, media);
         }
     }
     h.list_clear(p, PlayerList::Media, false);
+    assets
 }
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
@@ -373,8 +377,8 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.tech_copy(p);
     h.reset_controls(p);
     h.clear_events(p, true);
-    h.reset_trade_and_buildings(p);
-    load_player_effects(h, p);
+    let assets = h.reset_trade_and_buildings(p);
+    load_player_effects(h, p, &assets);
 }
 
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
@@ -421,7 +425,7 @@ fn release_resources<H: PlayerBodyHost>(h: &mut H, p: u64) {
         h.set_selected_viewed(p, 0);
     }
     h.unregister_doppelgangers(p);
-    h.release_player_media(p);
+    let assets = unload_all_media(h, p);
     h.tech_delete(p);
     h.tech_null(p);
     for a in 0..4 {
@@ -434,7 +438,7 @@ fn release_resources<H: PlayerBodyHost>(h: &mut H, p: u64) {
     drop_areas(h, p, true);
     h.list_clear(p, PlayerList::Wonders, true);
     h.list_clear(p, PlayerList::Sites, true);
-    unload_player_effects(h, p);
+    unload_player_effects(h, p, &assets);
 }
 
 /// `Clear()`: the doppelgangers, the running groups, the selection and hot-key groups, the viewed unit, the events,
@@ -1239,7 +1243,20 @@ pub mod game {
         }
     }
 
+    struct ResetTrade(u64);
+
+    impl PlayerMutation for ResetTrade {
+        type Output = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            if let Some(p) = world.player_by_handle_mut(self.0) {
+                crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
+            }
+            world.shared.clone()
+        }
+    }
+
     impl PlayerBodyHost for GameGroups {
+        type MediaOwner = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
         fn delete_town(&mut self, town: u64) {
             crate::cp::town_game::delete_town(town);
         }
@@ -1330,14 +1347,14 @@ pub mod game {
         fn world_long(&mut self, row: u32) -> i32 {
             ee_data::tables::ee_data_world_entry(row).mLongValue
         }
-        fn graphic_effect(&mut self, id: i64) -> u64 {
-            crate::units::host_fwd::graphic_effect(id as u32) as u64
+        fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
+            assets.graphic_effects.get(id as u32) as u64
         }
-        fn media_load(&mut self, media: u64) {
-            upgrade_media::object_media(media as usize, true);
+        fn media_load(&mut self, assets: &Self::MediaOwner, media: u64) {
+            assets.object_media(media as usize, true);
         }
-        fn media_unload(&mut self, media: u64) {
-            upgrade_media::object_media(media as usize, false);
+        fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64) {
+            assets.object_media(media as usize, false);
         }
         fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
             player_units::repair_pointers(player, version);
@@ -1403,8 +1420,12 @@ pub mod game {
         fn town_refresh(&mut self, town: u64) {
             native::refresh_town(town);
         }
-        fn release_player_media(&mut self, player: u64) {
-            unload_all_media(self, player);
+        fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
+            self.inspect(|world, _| {
+                let lists =
+                    world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
+                (world.shared.clone(), lists[PlayerList::Media].len())
+            })
         }
         fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
             self.inspect(|world, _| repatrol_unit(world, player, index))
@@ -1534,8 +1555,8 @@ pub mod game {
         fn reset_record(&mut self, player: u64) {
             native::PlayerEdit::ResetRecord { player }.apply();
         }
-        fn reset_trade_and_buildings(&mut self, player: u64) {
-            with_player_mut(player, |p| crate::units::player_tick::reset_trade_and_buildings(&mut p.saved));
+        fn reset_trade_and_buildings(&mut self, player: u64) -> Self::MediaOwner {
+            ResetTrade(player).apply()
         }
         fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, list, op)

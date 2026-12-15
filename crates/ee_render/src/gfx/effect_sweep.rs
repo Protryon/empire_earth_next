@@ -15,9 +15,10 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::EffectScope;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::UnitView;
 
 use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
@@ -165,18 +166,20 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(token: &WorldRead) {
+pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
     let m = (w.current)();
     if m.is_null() {
         return;
     }
+    let session = mgr::session(m);
+    let token = EffectScope { world, session: &session };
     let tags = [EFSW, EFST, EFMU];
     (w.capture)(EeGfxCaptureOp::Only(&tags));
     (w.capture)(EeGfxCaptureOp::Exclusive(true));
     let graphic = obj::world().unit_graphic;
     let mut scan = SweepUnits::default();
-    assert!(token.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
+    assert!(token.world.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
@@ -225,7 +228,7 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
 
 /// One case's creation, steps, save, copy, destruction and record.
 fn sweep_case(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     m: *mut EeGfxEffectManager,
     kind: i32,
     entry: Entry,
@@ -279,7 +282,7 @@ fn sweep_case(
     let result = mgr::create_with(token, m, &args, &mut handle);
     GraphicEffect(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     let made = mgr::ee_gfx_manager_find(m, handle);
     let (mut load, mut repair) = (-1, -1);
@@ -314,12 +317,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token, m);
+        mgr::ee_gfx_manager_update(token.world, m);
     }
     if handle != 0 {
         mgr::ee_gfx_manager_destroy(m, handle);
     }
-    mgr::ee_gfx_manager_update(token, m);
+    mgr::ee_gfx_manager_update(token.world, m);
     let mut words = vec![
         kind as u32,
         row,

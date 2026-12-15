@@ -274,8 +274,8 @@ mod live {
 
     fn leave_airport(id: u32) {
         airport(id, false);
-        if units::player_units::UnitQuery::ComplexById(id).locally_selected() {
-            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+        if let Some(owner) = units::player_units::UnitQuery::ComplexById(id).selected_panel_owner() {
+            if let Some(ui) = owner.ui.current() {
                 ui.icon_bar_once();
             }
         }
@@ -495,24 +495,34 @@ mod live {
             object.and_then(|id| store::with_object(id, |o| o.mFields)).filter(|o| o.mHasAttributeCheck != 0)
         {
             entry::ee_scenario_en_change_unit::<G>(
-                o.mAttribute,
-                o.mIsAttributePercent,
-                core::ptr::with_exposed_provenance_mut(unit as usize),
-                o.mAttributeMin as i32,
+                host.scene,
+                unit,
+                crate::scenario::effect_types::AttributeChange {
+                    attribute: o.mAttribute,
+                    percent: o.mIsAttributePercent,
+                    amount: o.mAttributeMin as i32,
+                    mode: crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32,
+                },
                 o.mAttributeMax,
                 o.mHasAttributeCheck == 2,
-                crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32,
             );
         }
+        // Attribute changes can remove a unit. Resolve its id, owner and
+        // creation sound together only after those callbacks have finished.
+        let (id, sound, owner) = views::read_world(|world| {
+            let Some(u) = world.units().get_by_handle(unit) else { return (0, 0, None) };
+            let sound =
+                u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
+            let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID as u32);
+            (u.rts.mUnitID, sound, owner)
+        });
         if copy_from.is_none() {
-            let id = views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or_default();
             run.state.lists().created.push(id);
         }
-        let sound = rec::with_unit_upgrade(unit, |u| u.links.mCreationSound.raw()).unwrap_or(0);
         if sound != 0
-            && views::with_read(|t| crate::world::UnitView::of(t, unit)?.player().map(|p| p.id())).is_some_and(
-                |owner| owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32,
-            )
+            && owner.is_some_and(|owner| {
+                owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
+            })
         {
             G::play_creation_sound(sound as u64);
         }

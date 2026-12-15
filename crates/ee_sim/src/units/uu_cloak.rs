@@ -470,7 +470,8 @@ pub mod game {
             host_fwd::create_unit_effect(unit, effect, false)
         }
         fn set_cloak(&mut self, unit: u64, handle: u32) {
-            rec::with_unit_mut(unit, |u| u.complex.mCloaked = handle);
+            use crate::units::uc_body::{EditTarget, UnitEdit};
+            EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::Cloaked(handle));
         }
         fn cloak(&mut self, unit: u64) -> u32 {
             rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or(0)

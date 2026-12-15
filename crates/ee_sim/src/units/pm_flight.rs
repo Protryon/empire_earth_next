@@ -230,15 +230,10 @@ impl MotionRates {
 }
 
 /// Group membership can change between decisions. Resolve it once per decision.
-pub(super) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
+pub(crate) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
     let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return MotionRates::default() };
     let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
     MotionRates::from_stats(group, &stats.fields)
-}
-
-#[cfg(not(test))]
-pub(crate) fn unit_rates(unit: u64) -> MotionRates {
-    crate::units::host_fwd::with_world_unit(unit, |w, _, u| rates_in(w, u)).unwrap_or_default()
 }
 
 pub(super) fn turn_input_in(

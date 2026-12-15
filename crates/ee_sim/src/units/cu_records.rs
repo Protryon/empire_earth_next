@@ -10,21 +10,35 @@ use crate::World;
 #[derive(Debug, PartialEq)]
 pub(super) enum Release<R> {
     Retained(R),
-    Last { complex: bool },
+    Complex(super::cu_life::PendingModelRelease),
+    Simple,
 }
 
-pub(super) fn release<R>(
-    units: &mut crate::world::unit::Units,
-    id: crate::ids::UnitId,
-    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
-) -> Option<Release<R>> {
-    let holders = units.release_holder(id)?;
-    let unit = units.get(id)?;
-    Some(if holders == 0 {
-        Release::Last { complex: unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT }
-    } else {
-        Release::Retained(inspect(units, unit))
-    })
+impl super::step::UnitStep<'_> {
+    pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
+        let id = self.key?;
+        self.world.units_mut().add_holder(id)?;
+        Some(id)
+    }
+
+    /// Prepare the first FreeNode immediately on the final complex release.
+    /// The model and its callbacks are handled after leaving this step.
+    pub(super) fn release<R>(
+        self,
+        inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
+    ) -> Option<Release<R>> {
+        let id = self.key?;
+        let units = self.world.units_mut();
+        let holders = units.release_holder(id)?;
+        let unit = units.get(id)?;
+        Some(if holders != 0 {
+            Release::Retained(inspect(units, unit))
+        } else if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
+        } else {
+            Release::Simple
+        })
+    }
 }
 
 pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
@@ -607,6 +621,10 @@ pub enum Link {
 
 pub enum Change {
     InitializeClass(u64),
+    ReloadTimer {
+        owner: Option<crate::ids::UnitId>,
+        timer: i32,
+    },
     /// Mark the new coordinates and decide whether the hidden-unit update
     /// must run before resolving the map tile.
     MoveCoordinates((i64, i64)),
@@ -672,7 +690,6 @@ pub enum Field {
     U32C(u32),
     Growth(f32),
     CollisionRadius(f32),
-    ReloadTimer(i32),
     Tinted(bool),
     Built(bool),
     Paid,
@@ -727,6 +744,11 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::ReloadTimer { owner, timer } => {
+                if owner == Some(id) {
+                    world.units_mut().get_mut(id).expect("resolved unit").complex.mReloadTimer = timer;
+                }
+            }
             Self::MoveCoordinates(to) => {
                 const AIR: u8 = 1;
                 let Some(unit) = world.units_mut().get_mut(id) else {
@@ -920,7 +942,6 @@ impl Field {
             Self::U32C(value) => cx.mU32C = value,
             Self::Growth(value) => cx.mGrowth = value,
             Self::CollisionRadius(value) => cx.mCollisionRadius = value,
-            Self::ReloadTimer(value) => cx.mReloadTimer = value,
             Self::Tinted(value) => cx.mIsTinted = value,
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
@@ -1542,6 +1563,7 @@ mod recording {
                 Self::ResetLinks { has_class } => (Trace::ResetLinks, 0, i64::from(has_class), 0),
                 Self::ReleaseExiting(plane) => (Trace::ReleaseExiting, plane, 0, 0),
                 Self::RestartSearch => (Trace::RestartSearch, 0, 0, 0),
+                Self::ReloadTimer { timer, .. } => (Trace::SetReloadTimer, 0, i64::from(timer), 0),
                 Self::MoveCoordinates((x, y)) => (Trace::MoveCoordinates, 0, x, y),
                 Self::InitializeClass(class) => (Trace::InitializeClass, class, 0, 0),
                 Self::HeroesInProduction(x) => (Trace::HeroesInProduction, 0, i64::from(x), 0),
@@ -1592,7 +1614,6 @@ mod recording {
                     Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
                     Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
                     Field::CollisionRadius(x) => (Trace::SetCollisionRadius, 0, i64::from(x.to_bits()), 0),
-                    Field::ReloadTimer(x) => (Trace::SetReloadTimer, 0, i64::from(x), 0),
                     Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
                     Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
                     Field::Paid => (Trace::SetPaid, 0, 0, 0),
@@ -1947,16 +1968,20 @@ mod tests {
 
     #[test]
     fn final_or_stale_release_never_projects_a_unit() {
-        use crate::world::unit::Units;
-        let mut units = Units::new();
-        let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
-        units.add_holder(id);
+        use crate::units::step::UnitStep;
+        let mut world = World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut step = UnitStep::new(&mut world, handle, false);
+        assert_eq!(step.retain(), Some(id));
         assert_eq!(
-            release(&mut units, id, |u, item| (u.holders(id), item.as_handle())),
+            step.release(|u, item| (u.holders(id), item.as_handle())),
             Some(Release::Retained((Some(1), handle)))
         );
-        assert_eq!(release(&mut units, id, |_, _| panic!("final")), Some(Release::<()>::Last { complex: false }));
-        units.remove(id);
-        assert_eq!(release::<()>(&mut units, id, |_, _| panic!("stale")), None);
+        assert_eq!(
+            UnitStep::new(&mut world, handle, false).release(|_, _| panic!("final")),
+            Some(Release::<()>::Simple)
+        );
+        world.units_mut().remove(id);
+        assert_eq!(UnitStep::new(&mut world, handle, false).release::<()>(|_, _| panic!("stale")), None);
     }
 }

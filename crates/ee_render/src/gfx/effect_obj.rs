@@ -14,6 +14,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::EffectScope;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -532,7 +533,7 @@ pub fn ee_gfx_effect_graphic_object(e: EffectPtr) -> u64 {
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
 /// (`EEE3DFarm::IsTileVisible`: any tile of its field seen, else the current player's doppelganger of it there) and
 /// the energy wall's (`EEE3DEnergyWall::IsTileVisible`: else a doppelganger, which marks the wall seen).
-fn tile_visible(token: &ee_sim::world::WorldRead, e: EffectPtr, x: i64, y: i64) -> bool {
+fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
     let w = world();
     let k = rec(e).kind;
     if k == kind::FARM {
@@ -571,7 +572,7 @@ fn tile_visible(token: &ee_sim::world::WorldRead, e: EffectPtr, x: i64, y: i64) 
 /// The base queues: 10 (skip) for an effect shown only to another player; with `in_view` also off the map, on a tile
 /// the current player does not see (the 3D kinds' tile test) unless the camera is free, or with its bounding sphere
 /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
-pub fn ee_gfx_effect_base_queue(token: &ee_sim::world::WorldRead, e: EffectPtr, in_view: bool) -> i32 {
+pub fn ee_gfx_effect_base_queue(token: EffectScope<'_>, e: EffectPtr, in_view: bool) -> i32 {
     let w = world();
     let r = rec(e);
     if r.local_only && r.player != (w.tick)().viewer {
@@ -808,7 +809,7 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
 
 /// The farm's `ElevationChanged`: rebuilt on its unit when the changed rectangle overlaps its field.
 pub fn ee_gfx_effect_elevation_changed(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     left: i64,
     bottom: i64,
@@ -884,7 +885,7 @@ fn copy(e: EffectPtr) -> EeGfxEffectRecord {
 /// # Safety
 /// `e` is a live effect; `file` is valid.
 pub unsafe fn ee_gfx_effect_load(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     file: *const EeGfxEffectFile,
     major: u32,
@@ -935,7 +936,7 @@ pub unsafe fn ee_gfx_effect_load(
 /// # Safety
 /// `e` is a live effect; `file` is valid.
 pub unsafe fn ee_gfx_effect_save(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     file: *const EeGfxEffectFile,
     major: u32,
@@ -973,7 +974,7 @@ pub unsafe fn ee_gfx_effect_save(
 /// `RepairPointers`: the saved unit id back to the unit (7 when it is gone) and the map region joined (not the
 /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
 /// glow's set-up again.
-pub fn ee_gfx_effect_repair(token: &ee_sim::world::WorldRead, e: EffectPtr) -> i32 {
+pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     let w = world();
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
@@ -1045,7 +1046,7 @@ pub fn ee_gfx_effect_repair(token: &ee_sim::world::WorldRead, e: EffectPtr) -> i
 
 /// `CreateParts`: one sprite part per tag point of the effect's kind on the unit's model (else one at the unit, tag
 /// 10000), a buried position lifted by `lift`; the position and the height (the farthest part plus the effect's size).
-fn create_parts(token: &ee_sim::world::WorldRead, e: EffectPtr, lift: f32) -> EeGfx2DPlace {
+fn create_parts(token: EffectScope<'_>, e: EffectPtr, lift: f32) -> EeGfx2DPlace {
     let w = world();
     let mut position = Ge3DPoint::default();
     let mut height = 1.0f32;
@@ -1117,7 +1118,7 @@ fn create_parts(token: &ee_sim::world::WorldRead, e: EffectPtr, lift: f32) -> Ee
 
 /// Part `index` on the unit's current frame: its model's tag point (the unit itself for tag 10000) under the unit's
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
-fn part_follow(token: &ee_sim::world::WorldRead, e: EffectPtr, index: u32) -> EeGfx2DPoint {
+fn part_follow(token: EffectScope<'_>, e: EffectPtr, index: u32) -> EeGfx2DPoint {
     let unit = attached_unit(token, e);
     let physical = unit.read(|w, u| u.complex_unit_in(w).map(|c| (c.handle(), effect_reads::physical(&c))));
     let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
@@ -1160,7 +1161,7 @@ fn e_of(context: *mut c_void) -> EffectPtr {
 }
 
 /// The effects' facts: their graphic effect's (the record and its object), the unit's hit points, the tick's.
-fn facts(token: &ee_sim::world::WorldRead, e: EffectPtr, op: EeGfxEffect3DOp) -> EeGfxGraphicFacts {
+fn facts(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp) -> EeGfxGraphicFacts {
     let w = world();
     let tick = (w.tick)();
     let g = head(e).graphic_effect;
@@ -1232,14 +1233,14 @@ fn a_move_to(context: *mut c_void, at: Ge3DPoint) {
 fn a_move_to_point(context: *mut c_void, at: Ge3DPoint) {
     move_to_region(e_of(context), at.x, at.y);
 }
-pub(super) fn a_base_queue_3d(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk) -> i32 {
+pub(super) fn a_base_queue_3d(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     ee_gfx_effect_base_queue(token, ask.effect, true)
 }
-pub(super) fn a_effect_queue(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk) -> i32 {
+pub(super) fn a_effect_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     ee_gfx_effect_base_queue(token, ask.effect, false)
 }
 /// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
-pub(super) fn a_queue(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, index: u32) {
+pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
     let e = ask.effect;
     let object = GraphicEffect(head(e).graphic_effect as usize).object();
     let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
@@ -1250,7 +1251,7 @@ pub(super) fn a_queue(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, in
     }
 }
 /// likewise under `GetGraphicObject()`'s texture for the preferences' screen
-pub(super) fn a_queue_screen(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, index: u32) {
+pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
     let e = ask.effect;
     let object = Gobj::of(ee_gfx_effect_graphic_object(e) as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
@@ -1308,7 +1309,7 @@ fn a_march_set_unit(context: *mut c_void, which: u32, id: u32) {
         h.to_unit = u64::from(id);
     }
 }
-pub(super) fn a_create_parts(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, lift: f32) -> EeGfx2DPlace {
+pub(super) fn a_create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGfx2DPlace {
     create_parts(token, ask.effect, lift)
 }
 fn a_part_count(context: *mut c_void) -> u32 {
@@ -1347,7 +1348,7 @@ fn a_parts_snapshot(context: *mut c_void) {
         p.draw_frame = p.frame;
     }
 }
-pub(super) fn a_part_follow(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, index: u32) -> EeGfx2DPoint {
+pub(super) fn a_part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfx2DPoint {
     part_follow(token, ask.effect, index)
 }
 
@@ -1356,7 +1357,7 @@ fn linked(e: EffectPtr, i: usize) -> u64 {
     GraphicEffect(head(e).graphic_effect as usize).linked(i)
 }
 
-pub(super) fn place(token: &ee_sim::world::WorldRead, graphic_effect: u64, at: Ge3DPoint) -> i32 {
+pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) -> i32 {
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: crate::gfx::effect_manager::EeGfxEffectEntry::Placed,
@@ -1367,7 +1368,7 @@ pub(super) fn place(token: &ee_sim::world::WorldRead, graphic_effect: u64, at: G
     create_current(token, &args)
 }
 
-fn line_effect(token: &ee_sim::world::WorldRead, graphic_effect: u64, start: Ge3DPoint, direction: GeVector) -> i32 {
+fn line_effect(token: EffectScope<'_>, graphic_effect: u64, start: Ge3DPoint, direction: GeVector) -> i32 {
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: crate::gfx::effect_manager::EeGfxEffectEntry::Line,
@@ -1380,7 +1381,7 @@ fn line_effect(token: &ee_sim::world::WorldRead, graphic_effect: u64, start: Ge3
 
 /// `CreateLineEffect` from `start` along `direction` with linked effect 1 or 2
 pub(super) fn a_line(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     start: &Ge3DPoint,
     direction: &GeVector,
@@ -1391,19 +1392,19 @@ pub(super) fn a_line(
     line_effect(token, linked(e, if which == 1 { 0 } else { 1 }), start, direction);
 }
 /// the linked effect 1 placed at `point`, when there is one
-pub(super) fn a_place_linked(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, point: &Ge3DPoint) {
+pub(super) fn a_place_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, point: &Ge3DPoint) {
     let g = linked(ask.effect, 0);
     if g != 0 {
         place(token, g, *point);
     }
 }
 /// the linked effect 1 placed at `point`: the placement's result
-pub(super) fn a_spawn(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, point: &Ge3DPoint) -> i32 {
+pub(super) fn a_spawn(token: EffectScope<'_>, ask: &EeGfxEffectAsk, point: &Ge3DPoint) -> i32 {
     place(token, linked(ask.effect, 0), *point)
 }
 /// a line effect of the linked effect 1 from `start` along `direction`: its result
 pub(super) fn a_emitter_line(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     start: &Ge3DPoint,
     direction: &Ge3DPoint,
@@ -1413,7 +1414,7 @@ pub(super) fn a_emitter_line(
 }
 /// the multi-effect's linked effect `index` (1..3) through its constructor's entry point (on its unit, at its
 /// point, along its line: the ask's argument)
-pub(super) fn a_create_linked(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, index: u32) -> i32 {
+pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> i32 {
     use crate::gfx::effect_manager::EeGfxEffectEntry;
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
     let g = linked(ask.effect, index as usize - 1);
@@ -1439,7 +1440,7 @@ pub(super) fn a_create_linked(token: &ee_sim::world::WorldRead, ask: &EeGfxEffec
 }
 /// the tracer beam's impact: the linked effect 1 placed at the target point on the target unit (or at the fixed
 /// point)
-pub(super) fn a_tracer_impact(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, point: Ge3DPoint) -> i32 {
+pub(super) fn a_tracer_impact(token: EffectScope<'_>, ask: &EeGfxEffectAsk, point: Ge3DPoint) -> i32 {
     let e = ask.effect;
     let target = EffectUnit { token, handle: head(e).target, id: head(e).target_id };
     let at = if target.handle != 0 {
@@ -1453,7 +1454,7 @@ pub(super) fn a_tracer_impact(token: &ee_sim::world::WorldRead, ask: &EeGfxEffec
     place(token, linked(e, 0), at)
 }
 
-pub(crate) fn decal_host(token: &ee_sim::world::WorldRead) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
+pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
     use crate::gfx::effect_placement::{EeGfxDecalEffect, EeGfxDecalHost};
     fn effect(_: *mut c_void, g: *mut c_void) -> EeGfxDecalEffect {
         let ge = GraphicEffect(g as usize);
@@ -1494,7 +1495,7 @@ fn a_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
 }
 
 /// a tracer's end: its linked effect 1 placed at its position, then its unit's hit (`EEE3DTracers::Step`)
-pub(super) fn a_shot_hit(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk, at: Ge3DPoint) {
+pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DPoint) {
     let e = ask.effect;
     let g = linked(e, 0);
     if g != 0 {
@@ -1576,7 +1577,7 @@ fn a_particle_ground(_: *mut c_void) -> crate::gfx::ffi_effect::EeGfxParticleGro
 
 /// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
 /// the tag point (the identity then); a unit without a complex unit at its tile's centre on the map (0 off it)
-pub(super) fn a_emitter_place(token: &ee_sim::world::WorldRead, ask: &EeGfxEffectAsk) {
+pub(super) fn a_emitter_place(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
     let e = ask.effect;
     let flag1 = GraphicEffect(head(e).graphic_effect as usize).fields().mFlag1;
     let (location, size, (tx, ty)) = attached_unit(token, e).read(|w, u| {
@@ -1696,7 +1697,7 @@ pub fn ee_gfx_effect_part_object(e: EffectPtr, index: u32) -> u64 {
     obj(e).parts[index as usize].object
 }
 
-fn attached_unit(token: &ee_sim::world::WorldRead, e: EffectPtr) -> EffectUnit<'_> {
+fn attached_unit(token: EffectScope<'_>, e: EffectPtr) -> EffectUnit<'_> {
     let h = head(e);
     if h.unit_is_saved_id {
         EffectUnit { token, handle: 0, id: None }
@@ -1706,12 +1707,7 @@ fn attached_unit(token: &ee_sim::world::WorldRead, e: EffectPtr) -> EffectUnit<'
 }
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
-pub fn ee_gfx_effect_call_arg(
-    token: &ee_sim::world::WorldRead,
-    e: EffectPtr,
-    op: EeGfxEffect3DOp,
-    arg: *mut c_void,
-) -> i32 {
+pub fn ee_gfx_effect_call_arg(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
     let w = world();
     let ask = EeGfxEffectAsk {
         effect: e,
@@ -1750,7 +1746,7 @@ pub fn ee_gfx_effect_call_arg(
 
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(
-    token: &ee_sim::world::WorldRead,
+    token: EffectScope<'_>,
     e: EffectPtr,
     op: EeGfxEffect3DOp,
     f: &EeGfxEffectFile,
@@ -1771,7 +1767,7 @@ fn file_op(
 }
 
 /// `SetUp`.
-pub fn ee_gfx_effect_set_up(token: &ee_sim::world::WorldRead, e: EffectPtr) -> i32 {
+pub fn ee_gfx_effect_set_up(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     crate::gfx::effect_obj::ee_gfx_effect_call_arg(token, e, EeGfxEffect3DOp::SetUp, std::ptr::null_mut())
 }
 
@@ -1898,7 +1894,7 @@ impl RenderQueue {
 /// The effects' render queues, one per pass (the original's `gEffectQueues[5]`), each effect referenced while queued.
 static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
-fn queue_push(token: &ee_sim::world::WorldRead, index: u32, texture: u64, e: EffectPtr) {
+fn queue_push(token: EffectScope<'_>, index: u32, texture: u64, e: EffectPtr) {
     let g = facts(token, e, EeGfxEffect3DOp::Queue);
     let snapshot = Box::new(QueuedEffect::snapshot(e, g));
     QUEUES.lock()[index as usize].push(texture, Box::into_raw(snapshot) as usize);
@@ -1933,20 +1929,16 @@ pub unsafe fn ee_gfx_effect_queues_clear(release: bool) {
 /// left out, one its queue accepts (0) is referenced.
 ///
 /// # Safety
-/// `rows` holds `count` triples; the regions' effects are live.
-pub unsafe fn ee_gfx_effect_queues_fill(token: &ee_sim::world::WorldRead, rows: *const i64, count: usize) {
-    // SAFETY: the function's contract
-    let rows = unsafe {
+/// The regions' effects must be live.
+pub unsafe fn ee_gfx_effect_queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
+    // SAFETY: the previous queues hold references until this pass clears them.
+    unsafe {
         ee_gfx_effect_queues_clear(true);
-        if count == 0 {
-            &[][..]
-        } else {
-            std::slice::from_raw_parts(rows, count * 3)
-        }
-    };
+    }
     let Some(size) = with_regions(|t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
-    for r in rows.chunks(3) {
+    for &row in rows {
+        let r = row.map(i64::from);
         let (y, first, last) = (r[0], r[1] / size, r[2] / size);
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));

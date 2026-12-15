@@ -18,6 +18,25 @@ use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::lrintf;
 
+/// Reload timings are sampled at the instant of each draw. A high shot uses
+/// the timer just installed by an ordinary shot, including its random factor.
+#[derive(Clone, Copy, Debug)]
+pub enum ReloadSource {
+    Expired,
+    HighShot,
+    Goal(i32),
+}
+
+impl ReloadSource {
+    pub(crate) fn duration(self, timer: i32, base: impl FnOnce() -> i32) -> Option<i32> {
+        match self {
+            Self::Expired => (timer == 0).then(base),
+            Self::HighShot => Some(lrintf(timer as f32 * 1.5)),
+            Self::Goal(time) => Some(time),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug)]
 pub struct ShotClass {
     pub projectile: bool,
@@ -99,20 +118,11 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected launch_stored")
         }
     }
-    fn reload(&mut self, unit: u64, time: i32) {
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
         #[cfg(not(test))]
-        {
-            crate::units::cu_world::refresh_reload_timer(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                i64::from(time),
-            );
-        }
+        crate::units::cu_world::refresh_reload_timer(unit, source);
         #[cfg(test)]
-        {
-            let _ = (unit, time);
-            panic!("unexpected reload")
-        }
+        panic!("unexpected reload of {unit} from {source:?}");
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         #[cfg(not(test))]
@@ -1030,14 +1040,9 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         h.launch_stored(unit);
         return;
     }
-    if h.reload_timer(unit) == 0 {
-        let time = h.reload_time(unit);
-        h.reload(unit, time);
-    }
+    h.reload(unit, ReloadSource::Expired);
     if h.fire_over_walls(unit) && h.firing_high(unit) {
-        // `UMFloatToLong(mReloadTimer * 1.5f)`
-        let time = lrintf(h.reload_timer(unit) as f32 * 1.5);
-        h.reload(unit, time);
+        h.reload(unit, ReloadSource::HighShot);
     }
     let (mut target, point) = h.drop_location(unit);
     let class = h.shot_class();

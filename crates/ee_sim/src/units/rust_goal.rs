@@ -595,7 +595,7 @@ pub(super) enum GoalUpdate {
     Active(bool),
     Attempts {
         value: i32,
-        has_host: bool,
+        explicit_host: bool,
     },
     Explore {
         state: crate::units::explore::Explore,
@@ -606,7 +606,15 @@ pub(super) enum GoalUpdate {
 
 impl GoalUpdate {
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world.goals_mut(), goal))
+        self.apply_with_service(goal).1
+    }
+    pub(super) fn apply_with_service(self, goal: u64) -> (Option<goal_obj::GoalServiceFn>, GoalEffect) {
+        crate::world::game_hooks::with_world_mut(|world| {
+            let goals = world.goals_mut();
+            let service = goals.service;
+            let edit = if service.is_none() && matches!(self, Self::Delete) { Self::FreeSlot } else { self };
+            (service, edit.apply_in(goals, goal))
+        })
     }
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
@@ -623,7 +631,10 @@ impl GoalUpdate {
             Self::Build(state) => goals.set_kind_state(goal, GoalKind::Build(state)),
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
-            Self::Attempts { value, has_host } => goal_obj::update_attempts(goals, goal, value, None, has_host),
+            Self::Attempts { value, explicit_host } => {
+                let bound = explicit_host || goals.service.is_some();
+                goal_obj::update_attempts(goals, goal, value, None, bound);
+            }
             Self::Explore { state, reset_attempts } => {
                 goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
                 if reset_attempts {
@@ -984,7 +995,7 @@ impl GoalHost for OpHost<'_> {
         read_unit(unit, |_, u| i64::from(u.command_type()))
     }
     fn reset_path_attempts(&mut self, goal: u64) {
-        GoalUpdate::Attempts { value: 0, has_host: true }.apply(goal);
+        GoalUpdate::Attempts { value: 0, explicit_host: true }.apply(goal);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action]);

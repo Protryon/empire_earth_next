@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct SharedWorld {
     pub farms: super::farm_orders::FarmInput,
     pub restorables: super::restore::Restorables,
@@ -20,7 +20,7 @@ pub struct SharedWorld {
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
-    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub models: crate::geom::model_library::ModelReader,
     pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
@@ -31,6 +31,32 @@ pub struct SharedWorld {
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
+}
+
+impl Default for SharedWorld {
+    fn default() -> Self {
+        // Templates may release their media while the world's unit arena is
+        // already in use. Keep only the three catalogs alive with them.
+        let areas = Arc::new(AreaRecords::default());
+        Self {
+            graphic_effects: areas.graphic_effects.clone(),
+            graphics: areas.graphics.clone(),
+            sounds: areas.sounds.clone(),
+            areas,
+            farms: Default::default(),
+            restorables: Default::default(),
+            ui: Default::default(),
+            preload: Default::default(),
+            editor: Default::default(),
+            log: Default::default(),
+            models: Default::default(),
+            collision: Default::default(),
+            environment: Default::default(),
+            camera: Default::default(),
+            minimap: Default::default(),
+            ghost_units: Default::default(),
+        }
+    }
 }
 
 /// The game binds its owning cell once. Reads of shared resources and

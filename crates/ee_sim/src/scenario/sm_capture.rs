@@ -127,7 +127,7 @@ pub trait CaptureWorld {
     /// A complex unit's 4x4 location transform in row-major order.
     fn location(&mut self, complex: u64) -> [f32; 16];
     /// A unit class upgrade's plain fields.
-    fn upgrade_fields(&mut self, upgrade: u64) -> EeUnitsUnitClassUpgradeFields;
+    fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -813,89 +813,89 @@ pub fn placement<W: CaptureWorld>(
     r.commit();
 }
 
-/// SMCU: kind 0 EEChangeUnit (`unit` its `EEUnit*` or 0), kind 1 EEModifyUnitAttribute (`player`, `upgrade` or 0).
-#[allow(clippy::too_many_arguments)]
+/// SMCU stores either the surviving unit or the affected player's class.
+/// The class record stores the already resolved player id, including -1 for none.
+pub enum ChangeTarget {
+    Unit(u64),
+    Class { player_id: i32, upgrade: Option<crate::ids::StatsHandle> },
+}
 pub fn unit_change<W: CaptureWorld>(
     w: &mut W,
-    kind: i32,
+    target: ChangeTarget,
     args: &[i32; 7],
-    unit: u64,
-    player: u64,
-    upgrade: u64,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
     let mut r = R::new(w, b"SMCU");
-    r.i32(kind as i32);
+    r.i32(match target {
+        ChangeTarget::Unit(_) => 0,
+        ChangeTarget::Class { .. } => 1,
+    });
     for a in args {
         r.i32(*a as i32);
     }
     r.u32(seed);
     let now = r.seed();
     r.u32(now);
-    if kind == 0 {
-        r.u32((unit != 0) as u32);
-        if unit != 0 {
-            let id = super::world_views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or_default();
-            r.u32(id);
-            let sum = r.w.unit_checksum(unit);
-            r.i32(sum as i32);
-            let state = capture_unit(unit);
-            r.i32(state.hp);
-            r.i32(state.amount);
-            r.i32(state.resource);
-            r.u32(b(state.tile));
-            r.u32(b(state.complex.is_some()));
-            if let Some(c) = state.complex {
-                r.u32(c.flight);
-                r.u32(c.garrison);
-                r.u32(c.ammunition);
-                r.f32(c.scale);
-                r.i32(c.reload);
-                r.i32(c.power);
-                r.i32(c.rotting);
-                r.u32(b(c.built) | (b(c.paused) << 1));
-                for v in c.variables {
-                    r.i32(v as i32);
-                }
-                r.u32(c.command);
-                r.u32(c.queues.len() as u32);
-                for queue in c.queues {
-                    r.u32(queue.len() as u32);
+    match target {
+        ChangeTarget::Unit(unit) => {
+            r.u32((unit != 0) as u32);
+            if unit != 0 {
+                let id = super::world_views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or_default();
+                r.u32(id);
+                let sum = r.w.unit_checksum(unit);
+                r.i32(sum as i32);
+                let state = capture_unit(unit);
+                r.i32(state.hp);
+                r.i32(state.amount);
+                r.i32(state.resource);
+                r.u32(b(state.tile));
+                r.u32(b(state.complex.is_some()));
+                if let Some(c) = state.complex {
+                    r.u32(c.flight);
+                    r.u32(c.garrison);
+                    r.u32(c.ammunition);
+                    r.f32(c.scale);
+                    r.i32(c.reload);
+                    r.i32(c.power);
+                    r.i32(c.rotting);
+                    r.u32(b(c.built) | (b(c.paused) << 1));
+                    for v in c.variables {
+                        r.i32(v as i32);
+                    }
+                    r.u32(c.command);
+                    r.u32(c.queues.len() as u32);
+                    for queue in c.queues {
+                        r.u32(queue.len() as u32);
+                    }
                 }
             }
         }
-    } else {
-        let pid = if player == 0 {
-            -1
-        } else {
-            super::world_views::with_read(|t| {
-                crate::world::view::PlayerView::of(t, player).map_or(0, |p| p.id() as i32)
-            })
-        };
-        r.i32(pid);
-        r.u32((upgrade != 0) as u32);
-        if upgrade != 0 {
-            let u = r.w.upgrade_fields(upgrade);
-            for a in u.mArmor {
-                r.f32(a);
+        ChangeTarget::Class { player_id, upgrade } => {
+            r.i32(player_id);
+            r.u32(u32::from(upgrade.is_some()));
+            if let Some(upgrade) = upgrade {
+                let u = r.w.upgrade_fields(upgrade);
+                for a in u.mArmor {
+                    r.f32(a);
+                }
+                r.i32(u.mReloadTime as i32);
+                r.f32(u.mAttack);
+                r.i32(u.mWorkRate as i32);
+                r.i32(u.mFlightTime as i32);
+                r.f32(u.mLeadership);
+                r.i32(u.mMaxObjectCarry as i32);
+                r.i32(u.mRepairRate as i32);
+                r.i32(u.mMaxHitPoints as i32);
+                r.i32(u.mCarryAmount as i32);
+                r.i32(u.mHealingPoints as i32);
+                r.f32(u.mRange);
+                r.f32(u.mLineOfSight);
+                r.f32(u.mMaxVelocity);
+                r.i32(u.mPower as i32);
+                r.u32(b(u.mIsInitialized));
+                r.f32(u.mCameraFocus);
             }
-            r.i32(u.mReloadTime as i32);
-            r.f32(u.mAttack);
-            r.i32(u.mWorkRate as i32);
-            r.i32(u.mFlightTime as i32);
-            r.f32(u.mLeadership);
-            r.i32(u.mMaxObjectCarry as i32);
-            r.i32(u.mRepairRate as i32);
-            r.i32(u.mMaxHitPoints as i32);
-            r.i32(u.mCarryAmount as i32);
-            r.i32(u.mHealingPoints as i32);
-            r.f32(u.mRange);
-            r.f32(u.mLineOfSight);
-            r.f32(u.mMaxVelocity);
-            r.i32(u.mPower as i32);
-            r.u32(b(u.mIsInitialized));
-            r.f32(u.mCameraFocus);
         }
     }
     let m = r.manager();

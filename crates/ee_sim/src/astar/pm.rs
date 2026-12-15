@@ -1722,11 +1722,12 @@ impl PathHost for PathServices {
     }
 
     fn clock(&self) -> PathClock {
-        let token = crate::astar::world_view::token();
-        token.view().map_or_else(PathClock::default, |w| PathClock {
-            time: w.game_time() as u32,
-            speed: w.game_speed(),
-            loading: w.loading_saved_game(),
+        read_world(|world| {
+            crate::world::WorldView::from_world(world).map_or_else(PathClock::default, |w| PathClock {
+                time: w.game_time() as u32,
+                speed: w.game_speed(),
+                loading: w.loading_saved_game(),
+            })
         })
     }
 

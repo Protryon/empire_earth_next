@@ -295,26 +295,8 @@ impl PmHost for Game {
             }
         });
     }
-    fn max_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.max
-    }
-    fn acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.accel
-    }
-    fn inverse_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).linear.inverse_accel
-    }
-    fn angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.accel
-    }
-    fn max_angular_velocity(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.max
-    }
-    fn inverse_angular_acceleration(&mut self, obj: u64) -> f32 {
-        pm_flight::unit_rates(obj).angular.inverse_accel
-    }
-    fn turn_rates(&mut self, obj: u64) -> crate::units::pm::Rates {
-        pm_flight::unit_rates(obj).angular
+    fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
+        with_unit_and_class(obj, crate::units::pm::MotionSample::read).unwrap_or_default()
     }
     fn steady_turn_inputs(&mut self, obj: u64) -> crate::units::pm::SteadyTurnInputs {
         with_unit(obj, |u| {

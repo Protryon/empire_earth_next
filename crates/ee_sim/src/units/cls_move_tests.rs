@@ -237,11 +237,8 @@ impl MoveHost for Mock {
     fn line_of_sight(&mut self, _unit: u64) -> f32 {
         3.0
     }
-    fn max_velocity(&mut self, unit: u64) -> f32 {
-        self.u(unit).max_velocity
-    }
-    fn max_angular_velocity(&mut self, _unit: u64) -> f32 {
-        1.0
+    fn path_stride(&mut self, unit: u64) -> PathStride {
+        PathStride::new(self.u(unit).max_velocity, 1.0, self.unit_class_fields(unit).mCruiseAltitude)
     }
     fn random_1_2(&mut self) -> i32 {
         self.say("random".into());

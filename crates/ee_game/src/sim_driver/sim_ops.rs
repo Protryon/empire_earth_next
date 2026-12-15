@@ -30,9 +30,8 @@ pub enum EeSimDriverSim {
     SearchAlongList,
     NewAttackUnit,
     NewAttackGround,
-    CanHeal,
     // the unit classes
-    ClassCreateUnit = Self::CanHeal as u32 + 3,
+    ClassCreateUnit = Self::NewAttackGround as u32 + 4,
     ClassLaunchProjectile,
     ClassStep,
     ClassWaterImpact,
@@ -90,7 +89,6 @@ use EeSimDriverSim as O;
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_along_list;
 }
 
@@ -119,7 +117,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::ShowDialogMessage => {
-            crate::physics::show_dialog();
+            crate::sim_world::WorldScope::with_current(|scope| {
+                crate::physics::show_dialog(scope.view().expect("live scenario world"))
+            });
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)
@@ -142,10 +142,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
         O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
-        O::CanHeal => {
-            sys::ee_units_lf_can_heal(p as u64, a[0] as u64);
-            0
-        }
         O::ClassCreateUnit => ee_sim::units::uck_dispatch::game::create_unit(
             p as u64,
             a[3] as u64,

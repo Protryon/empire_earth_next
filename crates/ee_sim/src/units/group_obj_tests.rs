@@ -917,6 +917,7 @@ impl World {
     }
 }
 impl crate::units::player_body::PlayerBodyHost for World {
+    type MediaOwner = ();
     fn delete_town(&mut self, town: u64) {
         self.log.push(format!("delete town {town:#x}"));
     }
@@ -1034,14 +1035,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body world_long 0x0 {} 0", row));
         self.answer("world_long") as i32
     }
-    fn graphic_effect(&mut self, id: i64) -> u64 {
+    fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
         self.answer("effect") as u64
     }
-    fn media_load(&mut self, media: u64) {
+    fn media_load(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_load {:#x} 0 0", media));
     }
-    fn media_unload(&mut self, media: u64) {
+    fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
     }
     fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
@@ -1102,8 +1103,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn town_refresh(&mut self, town: u64) {
         self.log.push(format!("body town_refresh {:#x} 0 0", town));
     }
-    fn release_player_media(&mut self, _player: u64) {
-        self.log.push("body unload_all_media 0x0 0 0".to_owned());
+    fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
+        ((), self.list_len(player, PlayerList::Media))
     }
     fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
         let unit = self.list_at(player, PlayerList::Repatrol, index);

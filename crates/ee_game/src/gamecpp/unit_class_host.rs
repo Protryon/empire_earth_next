@@ -49,14 +49,13 @@ mod upgrade_level_tests {
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
         use ee_sim::units::upgrade_media::{game::destroy_upgrade, MediaSlot};
-        use ee_sim::world::unit_class_upgrade::with_upgrade;
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
         upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
         let handle = crate::sim_world::with_world_mut(|w| w.register_upgrade(upgrade));
         let read = || crate::sim_world::with_world_mut(|w| w.upgrade_sound(handle, true, 0));
         assert_eq!(read(), 123);
         destroy_upgrade(handle);
-        assert!(with_upgrade(handle, |_, _| ()).is_none());
+        assert!(!crate::sim_world::with_world(|w| w.is_live_upgrade(handle)));
         assert_eq!(read(), 0);
         destroy_upgrade(handle);
         assert_eq!(crate::sim_world::with_world_mut(|w| w.upgrade_sound(0, true, 0)), 0);
@@ -84,16 +83,15 @@ mod upgrade_level_tests {
             let upgrade = w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(Some(id)));
             (cls, proj, upgrade)
         });
-        let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
         let seen = crate::sim_world::with_world_mut(|w| {
             let (u, table) = w.upgrade_and_class_table_mut(upgrade).unwrap();
+            let before = u.levels[9];
             let (c, p) = u.linked_classes(table);
             change_level_with_classes(u, c, p, 9, 1);
+            assert_eq!(u.levels[9], before + 1);
             (c.unwrap().as_handle(), p.unwrap().as_handle())
         });
         assert_eq!(seen, (cls, proj));
-        let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u, _| u.levels).unwrap();
-        assert_eq!(after[9], before[9] + 1);
         drop(crate::sim_world::with_world_mut(|w| {
             let owner = w.remove_upgrade(upgrade);
             w.unit_classes_mut().clear();

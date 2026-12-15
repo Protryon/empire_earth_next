@@ -95,6 +95,7 @@ pub trait UnitProperties {
     fn command_type(&mut self, unit: u64) -> u32;
     fn unit_tile(&mut self, unit: u64) -> u64;
     fn goal_queue_count(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
     fn hold_peer(&mut self, unit: u64, other: u64);
     fn create_death_unit(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
@@ -204,8 +205,10 @@ pub trait UnitServices {
     fn fanaticism_param(&mut self, index: i64) -> f32;
 
     fn reference_other(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn clear_references(&mut self, unit: u64);
     fn reset_complex(&mut self, unit: u64);
+    #[cfg(test)]
     fn free_node(&mut self, unit: u64);
     fn reset_rts(&mut self, unit: u64);
     fn generated_count(&mut self, unit: u64) -> usize;

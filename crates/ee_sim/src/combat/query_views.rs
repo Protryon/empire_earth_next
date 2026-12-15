@@ -11,11 +11,15 @@ macro_rules! query_reads {
     (stored { $($key:ident $method:ident ($($arg:ident:$arg_ty:ident),*) -> $ret:ident |$world:ident| $select:expr;)* }
      direct { $($direct_key:ident $direct:ident ($($d:ident:$dt:ident),*) -> $out:ident;)* }) => {
         pub trait QueryReads {
+            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32);
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret;)*
             $(fn $direct(&mut self,$($d:$dt),*)->$out;)*
         }
 
         impl<H:QueryHost> QueryReads for Stored<'_,H> {
+            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
+                self.host.lead_speeds(attacker, target)
+            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.read_records(|$world| $select).unwrap_or_else(||self.host.$method($($arg),*))
             })*
@@ -25,6 +29,9 @@ macro_rules! query_reads {
         }
 
         impl QueryReads for EeCombatWorldHost<'_> {
+            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
+                self.query.lead_speeds(attacker, target)
+            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 self.query.$method($($arg),*)
             })*
@@ -35,6 +42,9 @@ macro_rules! query_reads {
 
         #[cfg(not(test))]
         impl QueryReads for EeCombatQueryHost<'_> {
+            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
+                live::lead_speeds(attacker, target)
+            }
             // The live host has no record of its own for a missing store object.
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 let _=($($arg,)*);
@@ -45,10 +55,16 @@ macro_rules! query_reads {
 
         #[cfg(test)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub(crate) enum Field { $($key,)* $($direct_key,)* }
+        pub(crate) enum Field { MaxVelocity, $($key,)* $($direct_key,)* }
 
         #[cfg(test)]
         impl<T:FixtureReads> QueryReads for T {
+            fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
+                (
+                    f32::from_bits(self.sample(Field::MaxVelocity, attacker, 0)),
+                    f32::from_bits(self.sample(Field::MaxVelocity, target, 0)),
+                )
+            }
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
                 fixture_value!($ret,self.sample(Field::$key, fixture_object!($($arg),*), fixture_arg!($($arg:$arg_ty),*)))
             })*
@@ -189,7 +205,6 @@ query_reads! {
         ShootsHigh shoots_high(object:u64) -> bool;
         Tower is_tower(object:u64) -> bool;
         Waypoints waypoint_count(object:u64) -> u32;
-        MaxVelocity max_velocity(object:u64) -> f32;
         ActiveGoalKind active_goal_kind(object:u64) -> u32;
     }
 }
@@ -494,8 +509,16 @@ mod live {
         read_unit(object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
     }
 
-    pub(super) fn max_velocity(_: &Host<'_>, object: u64) -> f32 {
-        crate::units::pm_flight::unit_rates(object).linear.max
+    pub(super) fn lead_speeds(attacker: u64, target: u64) -> (f32, f32) {
+        read_world(|world| {
+            let speed = |handle| {
+                world
+                    .units()
+                    .get_by_handle(handle)
+                    .map_or(0., |unit| crate::units::pm_flight::rates_in(world, unit).linear.max)
+            };
+            (speed(attacker), speed(target))
+        })
     }
 
     pub(super) fn active_goal_kind(_: &Host<'_>, object: u64) -> u32 {

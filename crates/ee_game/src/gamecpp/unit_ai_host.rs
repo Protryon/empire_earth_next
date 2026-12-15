@@ -6,7 +6,7 @@ use core::ffi::CStr;
 
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
-use ee_sim::units::goal_obj::ee_units_goal_register_host;
+
 use ee_sim::units::rust_goal::{run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalService};
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
@@ -148,11 +148,6 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
             0
         }
     }
-}
-
-/// Registers [`goal_host_op`] with `ee_sim` (was `EEUnitAI.cpp`'s static `sGoalHostRegistered`).
-pub(crate) fn register_goal_host() {
-    ee_units_goal_register_host(goal_host_op);
 }
 
 fn run_goal_cmd(cmd: ee_sim::units::rust_goal::GoalAction, goal: u64, ctx: EeUnitsGoalContext) -> String {

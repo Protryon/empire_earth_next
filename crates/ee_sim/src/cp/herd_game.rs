@@ -10,10 +10,13 @@ use crate::astar::objects::AreaEdit;
 use crate::units::player_save::SaveCtx;
 
 fn edit_herd<R>(edit: AreaEdit<EeHerdFields>, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> (u64, R) {
-    edit.run(|herd, fields, runtime| {
-        let mut game = Game { herd, runtime };
-        (herd, body(&mut Herd::new(&mut game, fields)))
-    })
+    edit.run_with(
+        |world| world.shared.clone(),
+        |herd, fields, runtime, assets| {
+            let mut game = Game { herd, runtime, assets };
+            (herd, body(&mut Herd::new(&mut game, fields)))
+        },
+    )
 }
 
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {

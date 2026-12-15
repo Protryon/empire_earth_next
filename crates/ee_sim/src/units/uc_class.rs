@@ -122,13 +122,12 @@ impl ClassMedia {
 
 /// Read all nine memberships before mutating the class. Membership can itself
 /// consult the unit-class table to test a family's inclusion.
-fn apply_unit_sets(world: &mut crate::World, class: u64) -> Option<()> {
-    let id = world.unit_classes().id_of_handle(class)?;
-    let ty = world.class(id)?.fields.mUnitType;
+fn apply_unit_sets(classes: &mut UnitClassTable, class: u64) -> Option<()> {
+    let id = classes.id_of_handle(class)?;
+    let ty = classes.get(id)?.fields.mUnitType;
     let [wall, cyber, horse, human, medic, flare, trap, bomber, skips] =
-        [9, 0x38, 0x6e, 0x71, 0x81, 0x8a, 0x97, 0x96, 0x86]
-            .map(|set| crate::app::unit_sets::contains_in(world, set, ty));
-    let k = &mut world.unit_classes_mut().get_mut(id)?.fields;
+        [9, 0x38, 0x6e, 0x71, 0x81, 0x8a, 0x97, 0x96, 0x86].map(classes.set_membership(ty));
+    let k = &mut classes.get_mut(id)?.fields;
     k.mIsWall = wall;
     k.mIsCyber = cyber;
     k.mIsHorse = horse;
@@ -294,7 +293,7 @@ impl Pending<'_> {
 pub mod game {
     use super::*;
     use crate::units::script::{prepare_script, ScriptSource};
-    use crate::world::game_hooks::with_world_mut;
+    use crate::world::unit_class::CatalogUpdate;
     use crate::world::unit_class_fields::{
         ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
         UpgradeDataHandle,
@@ -335,6 +334,46 @@ pub mod game {
         }
     }
 
+    /// A script cache miss suspends publication at its exact class. The
+    /// resumed transaction installs the script before advancing the row.
+    struct LoadClasses<'a> {
+        specs: &'a [ClassSpec],
+        remaining: std::slice::Iter<'a, ClassSpec>,
+        slots: Option<usize>,
+        resume: Option<(Pending<'a>, Box<crate::units::script::Script>)>,
+        sort: bool,
+    }
+
+    impl<'a> CatalogUpdate for &mut LoadClasses<'a> {
+        type Output = Option<Pending<'a>>;
+
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            if let Some(count) = self.slots.take() {
+                world.unit_classes_mut().assign_slots(count);
+            }
+            if let Some((pending, script)) = self.resume.take() {
+                assert!(pending.publish(world, Some(script)).is_none(), "linked script satisfies a cache miss");
+            }
+            for spec in self.remaining.by_ref() {
+                let Some(model) = spec.model() else { continue };
+                if let Some(pending) = Pending::prepare(world, spec, model).publish(world, None) {
+                    return Some(pending);
+                }
+            }
+            let classes = world.unit_classes_mut();
+            for spec in self.specs {
+                if let Some(handle) = spec.link(classes) {
+                    apply_unit_sets(classes, handle);
+                }
+            }
+            if self.sort {
+                classes.sort_types_by_resource_name();
+            }
+            crate::tech::nodes::build_class_info(world);
+            None
+        }
+    }
+
     pub fn load_classes(objects: Result<(), u32>, scripts: &mut impl ScriptSource) {
         // If verification is ignored, keep the previous classes and still
         // build the global tree's media index, as the startup caller did.
@@ -348,37 +387,16 @@ pub mod game {
         let specs: Vec<_> = (0..count)
             .filter_map(|i| ClassRow::get(ee_data::tables::ee_data_objects_get(i) as u64)?.enabled())
             .collect();
-        let mut slots = objects.ok().map(|()| slot_count(count, &specs));
-        let mut remaining = specs.iter();
-        let mut resume: Option<(Pending<'_>, Box<crate::units::script::Script>)> = None;
-        loop {
-            let missing = with_world_mut(|world| {
-                if let Some(count) = slots.take() {
-                    world.unit_classes_mut().assign_slots(count);
-                }
-                if let Some((pending, script)) = resume.take() {
-                    assert!(pending.publish(world, Some(script)).is_none(), "linked script satisfies a cache miss");
-                }
-                for spec in remaining.by_ref() {
-                    let Some(model) = spec.model() else { continue };
-                    if let Some(pending) = Pending::prepare(world, spec, model).publish(world, None) {
-                        return Some(pending);
-                    }
-                }
-                for spec in &specs {
-                    if let Some(handle) = spec.link(world.unit_classes_mut()) {
-                        apply_unit_sets(world, handle);
-                    }
-                }
-                if objects.is_ok() {
-                    world.unit_classes_mut().sort_types_by_resource_name();
-                }
-                crate::tech::nodes::build_class_info(world);
-                None
-            });
-            let Some(pending) = missing else { break };
+        let mut load = LoadClasses {
+            specs: &specs,
+            remaining: specs.iter(),
+            slots: objects.ok().map(|()| slot_count(count, &specs)),
+            resume: None,
+            sort: objects.is_ok(),
+        };
+        while let Some(pending) = load.apply() {
             let script = prepare_script(pending.name.as_bytes(), scripts);
-            resume = Some((pending, script));
+            load.resume = Some((pending, script));
         }
         if objects.is_ok() {
             ee_data::tables::ee_data_objects_clear();

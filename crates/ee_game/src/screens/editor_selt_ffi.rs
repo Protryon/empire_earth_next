@@ -112,7 +112,7 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
         EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
-            use ee_sim::scenario::entry::current_manager;
+            use crate::screens::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager(mid, |mgr| {
@@ -130,7 +130,7 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
-            use ee_sim::scenario::entry::current_manager;
+            use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let file = spec.file_name_bytes();
@@ -242,13 +242,16 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
             let _world = WorldWriteIfUnlocked::acquire();
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
-            return Some(ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                None,
-                spec,
-                export,
-                if export { 0 } else { a[0] as u32 },
-                !export && a[1] != 0,
-            ) as i64);
+            return Some(crate::sim_world::WorldScope::with_current(|scope| {
+                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    scope.view(),
+                    None,
+                    spec,
+                    export,
+                    if export { 0 } else { a[0] as u32 },
+                    !export && a[1] != 0,
+                )
+            }) as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {
             use crate::screens::editor_form::{EE_SCREENS_SEFM_RESUME_GROUP, EE_SCREENS_SEFM_STORE_GROUP};
