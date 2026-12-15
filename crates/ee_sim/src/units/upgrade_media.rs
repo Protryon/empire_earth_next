@@ -266,10 +266,41 @@ pub fn unload_media<H: MediaHost + ?Sized>(h: &mut H) {
     h.leave(Lock::Database);
 }
 
-/// `~EEUnitClassUpgrade`'s: the sounds and model unloaded while media is loaded.
-pub fn destroy<H: MediaHost + ?Sized>(h: &mut H) {
-    if h.counts().0 > 0 {
-        unload_members(h);
+/// An unloaded upgrade can leave the registry immediately. Loaded members
+/// must remain reachable through the original handle during unload callbacks,
+/// even if the player's slot changes during that work.
+enum ReleaseUpgrade {
+    PlayerSlot { player: u64, index: usize },
+    Handle(crate::ids::StatsHandle),
+    AfterUnload(crate::ids::StatsHandle),
+}
+
+enum ReleaseStep {
+    Removed(Option<Box<crate::world::UnitClassUpgrade>>),
+    Unload(crate::ids::StatsHandle),
+}
+
+impl ReleaseUpgrade {
+    fn take(self, world: &mut crate::World) -> ReleaseStep {
+        let handle = match self {
+            Self::AfterUnload(handle) => return ReleaseStep::Removed(world.remove_upgrade(handle.raw_u64())),
+            Self::Handle(handle) => handle,
+            Self::PlayerSlot { player, index } => {
+                let Some(handle) = world
+                    .player_by_handle(player)
+                    .and_then(|p| p.objects.upgrades.get(index))
+                    .and_then(|&h| crate::ids::StatsHandle::from_u64(h))
+                else {
+                    return ReleaseStep::Removed(None);
+                };
+                handle
+            }
+        };
+        if world.upgrade(handle.raw_u64()).is_some_and(|u| u.fields.mMediaCount > 0) {
+            ReleaseStep::Unload(handle)
+        } else {
+            ReleaseStep::Removed(world.remove_upgrade(handle.raw_u64()))
+        }
     }
 }
 
@@ -567,12 +598,35 @@ pub mod game {
         crate::world::game_hooks::with_world_mut(|world| cue.resolve(world))
     }
 
-    pub fn destroy_upgrade(upgrade: u64) {
-        let Some(handle) = StatsHandle::from_u64(upgrade) else { return };
-        if let Some(mut h) = Game::live(handle, 0) {
-            destroy(&mut h);
+    impl crate::units::player_native::PlayerMutation for ReleaseUpgrade {
+        type Output = ReleaseStep;
+        fn apply_in(self, world: &mut crate::World) -> Self::Output {
+            self.take(world)
         }
-        drop(crate::world::unit_class_upgrade::remove_upgrade(upgrade));
+    }
+
+    fn release_upgrade(request: ReleaseUpgrade) {
+        use crate::units::player_native::PlayerMutation;
+        match request.apply() {
+            ReleaseStep::Removed(owner) => drop(owner),
+            ReleaseStep::Unload(handle) => {
+                if let Some(mut h) = Game::live(handle, 0) {
+                    unload_members(&mut h);
+                }
+                // Drop the owner only after the registry borrow has ended.
+                drop(ReleaseUpgrade::AfterUnload(handle).apply());
+            }
+        }
+    }
+
+    pub(crate) fn destroy_player_upgrade(player: u64, index: usize) {
+        release_upgrade(ReleaseUpgrade::PlayerSlot { player, index });
+    }
+
+    pub fn destroy_upgrade(upgrade: u64) {
+        if let Some(handle) = StatsHandle::from_u64(upgrade) {
+            release_upgrade(ReleaseUpgrade::Handle(handle));
+        }
     }
 
     pub(crate) fn set_slot(upgrade: StatsHandle, slot: MediaSlot, value: u64) {
@@ -595,6 +649,30 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn releasing_a_loaded_slot_keeps_the_owner_through_callbacks_and_follows_the_original_handle() {
+        let mut w = crate::World::new();
+        let old = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        w.upgrade_mut(old).unwrap().fields.mMediaCount = 2;
+        let new = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.upgrades = vec![old];
+        let player = w.register_unplaced_player(p);
+        let slot = || ReleaseUpgrade::PlayerSlot { player, index: 0 };
+        let ReleaseStep::Unload(handle) = slot().take(&mut w) else { panic!("expected an unload") };
+        assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
+        let ReleaseStep::Removed(Some(owner)) = ReleaseUpgrade::AfterUnload(handle).take(&mut w) else {
+            panic!("expected original upgrade")
+        };
+        assert_eq!(owner.fields.mMediaCount, 2);
+        assert!(!w.is_live_upgrade(old));
+        assert!(w.is_live_upgrade(new));
+        assert!(matches!(ReleaseUpgrade::Handle(handle).take(&mut w), ReleaseStep::Removed(None)));
+        assert!(matches!(slot().take(&mut w), ReleaseStep::Removed(Some(_))));
+        assert!(!w.is_live_upgrade(new));
+    }
 
     #[test]
     fn upgrade_sections_are_recursive_and_survive_world_reset() {

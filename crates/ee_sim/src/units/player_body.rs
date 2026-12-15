@@ -1247,10 +1247,7 @@ pub mod game {
             CreateUpgrade { player, index }.apply();
         }
         fn destroy_upgrade(&mut self, player: u64, index: usize) {
-            let upgrade = player_upgrades::at(player, index);
-            if upgrade != 0 {
-                upgrade_media::game::destroy_upgrade(upgrade);
-            }
+            upgrade_media::game::destroy_player_upgrade(player, index);
         }
         fn upgrades_clear(&mut self, player: u64) {
             player_upgrades::clear(player);
