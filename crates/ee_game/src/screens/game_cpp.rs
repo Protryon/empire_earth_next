@@ -1082,9 +1082,9 @@ shims! {
     fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
     fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
     fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
-    fn sbt_class(index: i64) -> usize = ui14a_direct::sbt_class;
+    fn sbt_class(rec: &FormCallHead, index: i64) -> usize = ui14a_direct::sbt_class;
     fn sbt_class_is_land_building(class: usize) -> bool = ui14a_direct::sbt_class_is_land_building;
-    fn sbt_class_naval_building(class: usize) -> bool = uit_direct::sbt_class_naval_building;
+    fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool = uit_direct::sbt_class_naval_building;
     fn sbt_class_upgrade_named(class: usize) -> bool = ui15a_direct::sbt_class_upgrade_named;
     fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
     fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
@@ -1950,7 +1950,6 @@ shims! {
     fn ug_path_reset() = ui15a_direct::ug_path_reset;
     fn ug_sight_on() = uit_globals::ug_sight_on;
     fn ug_restart_units() = cpp_direct::ug_restart_units;
-    fn ug_land_continents() = crate::screens::ui_manager_ffi::ee_screens_update_land_continents;
     fn ug_resize_game(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_game;
     fn ug_resize_menu(ui: usize, a: bool, b: bool) = ui14a_direct::ug_resize_menu;
     fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;

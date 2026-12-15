@@ -48,15 +48,9 @@ pub(super) fn class_at(world: &ee_sim::World, index: i32) -> Option<&ee_sim::wor
     world.class(ee_sim::ids::ClassId::new(u16::try_from(index).ok()?))
 }
 
-/// Report class facts under the Units tab's world borrow. Keep missing slots
-/// untouched in the recorded output.
-pub(super) fn class_answer(world: &ee_sim::World, op: u32, i: &mut [i32; 4]) -> i32 {
-    if op == EE_SCREENS_SEUN_OP_CLASS_COUNT {
-        return world.class_count() as i32;
-    }
-    let Some(class) = class_at(world, i[0]) else { return 0 };
-    let c = &class.fields;
-    i[1] = c.mUnitType as i32;
+/// Resolve the unit type and its editor filters from the same catalog slot.
+pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<(i32, i32)> {
+    let c = &class_at(world, index)?.fields;
     let mut flags = 0;
     let mut set = |on: bool, flag: i32| {
         if on {
@@ -72,7 +66,7 @@ pub(super) fn class_answer(world: &ee_sim::World, op: u32, i: &mut [i32; 4]) -> 
     set(c.mDomains & MOVEMENT_LAND != 0, EE_SCREENS_SEUN_CLASS_LAND);
     set(c.mDomains & MOVEMENT_SEA != 0, EE_SCREENS_SEUN_CLASS_SEA);
     set(c.mDomains & MOVEMENT_SPACE != 0, EE_SCREENS_SEUN_CLASS_SPACE);
-    flags
+    Some((c.mUnitType as i32, flags))
 }
 
 /// An op's answer from the world (`None`: the C++ host's op). `i` and `f` as the host's (in and out).
@@ -200,14 +194,9 @@ mod tests {
         ship.fields.mIsLandBuildingClass = true;
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(0), hero);
         world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(2), ship);
-        let ask = |op, mut i| (class_answer(&world, op, &mut i), i);
-        assert_eq!(ask(EE_SCREENS_SEUN_OP_CLASS_COUNT, [0; 4]).0, 3);
-        assert_eq!(
-            ask(EE_SCREENS_SEUN_OP_CLASS, [0, 0, 0, 0]),
-            (EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND, [0, 77, 0, 0])
-        );
-        // an empty slot: 0, i[1] untouched
-        assert_eq!(ask(EE_SCREENS_SEUN_OP_CLASS, [1, 9, 0, 0]), (0, [1, 9, 0, 0]));
+        assert_eq!(world.class_count(), 3);
+        assert_eq!(class_filters(&world, 0), Some((77, EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND)));
+        assert_eq!(class_filters(&world, 1), None);
         let all = EE_SCREENS_SEUN_CLASS_SELECTABLE
             | EE_SCREENS_SEUN_CLASS_GAIA
             | EE_SCREENS_SEUN_CLASS_PLAYER
@@ -216,9 +205,9 @@ mod tests {
             | EE_SCREENS_SEUN_CLASS_BUILDING
             | EE_SCREENS_SEUN_CLASS_SEA
             | EE_SCREENS_SEUN_CLASS_SPACE;
-        assert_eq!(ask(EE_SCREENS_SEUN_OP_CLASS, [2, 0, 0, 0]), (all, [2, 5, 0, 0]));
-        assert_eq!(ask(EE_SCREENS_SEUN_OP_CLASS, [3, 0, 0, 0]).0, 0);
-        assert_eq!(ask(EE_SCREENS_SEUN_OP_CLASS, [65536, 0, 0, 0]).0, 0);
+        assert_eq!(class_filters(&world, 2), Some((5, all)));
+        assert_eq!(class_filters(&world, 3), None);
+        assert_eq!(class_filters(&world, 65536), None);
         assert_eq!(answer(&fake(), EE_SCREENS_SEUN_OP_LIST_ADD, &mut [0; 4], &mut [0.; 4]), None);
     }
 }

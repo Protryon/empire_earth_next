@@ -311,10 +311,17 @@ pub fn volcano(player: u32) -> EeSimDriverSpot {
     if spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as i32 + 6;
-    let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as i32 + 6;
+    use crate::gamecpp::records::{read_unit, UnitKey};
     use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
-    let cast = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) }.execute();
+    let Some((x, y, pending)) = read_unit(UnitKey::Handle(spot), |world, unit| {
+        let x = unit.rts.mTileX + 6;
+        let y = unit.rts.mTileY + 6;
+        let order = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) };
+        Some((x, y, order.prepare(world)))
+    }) else {
+        return EeSimDriverSpot::default();
+    };
+    let cast = pending.is_some_and(|order| order.execute());
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }
 }
 
@@ -744,14 +751,14 @@ pub(super) fn capture_five_minutes(token: &ee_sim::world::WorldRead, shared: &ee
     sys::capture_unit_sweeps(&rates);
 }
 
-pub(super) fn capture_minute(shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn capture_minute(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let recording = shared.recording.as_ref();
     if recording.active() {
         shared.minimap.visit(|map| {
             crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, &map.layers);
         });
     }
-    ee_sim::app::sight_capture::whole(Some(recording), SIGHT_SNAPSHOT, 0, || {});
+    ee_sim::app::sight_capture::whole(token, Some(recording), SIGHT_SNAPSHOT, 0, || {});
 }
 
 pub(super) fn close_scenario_dialog() {

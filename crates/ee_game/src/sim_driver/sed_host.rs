@@ -226,13 +226,17 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_rotate(&a, yaw);
         })
     }
-    pub fn ee_screens_sew_pick_up(action: usize, id: u32, session: crate::gamecpp::ghost_preview::PlacementOwner) {
+    pub(crate) fn ee_screens_sew_pick_up(
+        action: usize,
+        id: u32,
+        session: crate::gamecpp::ghost_preview::PlacementOwner,
+    ) {
         let _ = (action, id, &session);
         fwd!(if let Some(a) = sew_ref(action) {
             crate::screens::editor_whole_ffi::ee_screens_sew_pick_up(&a, id, session);
         })
     }
-    pub fn ee_screens_sew_put_down(action: usize, session: crate::gamecpp::ghost_preview::PlacementOwner) {
+    pub(crate) fn ee_screens_sew_put_down(action: usize, session: crate::gamecpp::ghost_preview::PlacementOwner) {
         let _ = session;
         let _ = action;
         fwd!(if let Some(a) = sew_ref(action) {
@@ -245,7 +249,7 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_wall(&a, x0, y0, x1, y1, player, technology);
         })
     }
-    pub fn ee_screens_sew_gate(
+    pub(crate) fn ee_screens_sew_gate(
         action: usize,
         x: i32,
         y: i32,
@@ -260,7 +264,7 @@ mod screens_sys {
             crate::screens::editor_whole_ffi::ee_screens_sew_gate(&a, x, y, player, technology, direction, session)
         }))
     }
-    pub fn ee_screens_sew_place_unit(
+    pub(crate) fn ee_screens_sew_place_unit(
         action: usize,
         player: i32,
         session: crate::gamecpp::ghost_preview::PlacementOwner,

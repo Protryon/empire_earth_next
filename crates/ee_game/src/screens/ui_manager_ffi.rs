@@ -56,9 +56,3 @@ pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool) {
         crate::gamecpp::startup::ee_gamecpp_startup_change_screen(&manager.session.camera, width, height, flag);
     }
 }
-
-/// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).
-#[cfg(not(test))]
-pub fn ee_screens_update_land_continents() {
-    ee_sim::units::uu_cloak::game::update_land_continents();
-}

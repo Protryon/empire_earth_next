@@ -70,16 +70,19 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                     _ => (CastTarget::Global, io.i[3]),
                 };
                 let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                i64::from(order.execute())
+                let pending = crate::scenario::world_views::read_world(|world| order.prepare(world));
+                i64::from(pending.is_some_and(|cast| cast.execute()))
             }
             GoalOp::ResetSavedGroup => {
                 crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6).raise(1);
                 0
             }
-            GoalOp::CanCastAt => i64::from(
-                crate::tech::calamity_cast_world::check([a, b, 0], &[0.0; 3], [io.i[0] as u32, io.i[1] as u32], true)
-                    == 0,
-            ),
+            GoalOp::CanCastAt => {
+                use crate::tech::calamity_cast_world::Cast;
+                let cast = UnitQuery::Unit(b).read(|world, caster| Cast::prepare(world, [a, caster, 0])).flatten();
+                let tile = [io.i[0] as u32, io.i[1] as u32];
+                i64::from(cast.is_some_and(|cast| cast.check(&[0.; 3], tile, true) == 0))
+            }
             GoalOp::SpaceWall => {
                 crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
                 0

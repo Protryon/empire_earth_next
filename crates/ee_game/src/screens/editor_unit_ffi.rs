@@ -67,8 +67,15 @@ struct Host<'a>(&'a ee_sim::world::game_hooks::SharedWorld, &'static crate::sim_
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
 /// p1's placeable flags, the tech node p1's data's kind and id, the unit p1's id, the tab p1's gate's and wall's
 /// members. Other statements dispatch through the tab host.
-fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
-    use crate::gamecpp::records::{try_with_class, try_with_unit, try_with_unit_class, with_class_at};
+fn record(
+    owner: &crate::sim_world::WorldCell,
+    op: u32,
+    p: [usize; 3],
+    i: &[i32; 4],
+    f: &mut [f32; 4],
+    out: &mut usize,
+) -> Option<i32> {
+    use crate::gamecpp::records::{try_with_unit, try_with_unit_class};
     use crate::screens::editor_seunx::*;
     // the node p1's data (a copy)
     let node = || crate::tech_tree::objects::nd(crate::tech_tree::objects::live(p[1]));
@@ -77,11 +84,18 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
     let wall = || crate::screens::editor_more_direct::unit_wall(p[1]);
     Some(match op {
         // the unit class table, a class's and a unit's class's gate category and technology, a player's id
-        EE_SCREENS_SEUNX_CLASS_EXISTS => i32::from(with_class_at(i[0] as usize, |_| ()).is_some()),
-        EE_SCREENS_SEUNX_CLASS_TECH => with_class_at(i[0] as usize, |c| c.technology() as i32).unwrap_or(0),
-        EE_SCREENS_SEUNX_CLASS => {
-            *out = crate::gamecpp::records::uc_at(i[0] as usize);
-            0
+        EE_SCREENS_SEUNX_CLASS_EXISTS | EE_SCREENS_SEUNX_CLASS_TECH | EE_SCREENS_SEUNX_CLASS => {
+            owner.inspect(std::panic::Location::caller(), |world| {
+                let class = super::editor_world::class_at(world, i[0]);
+                match op {
+                    EE_SCREENS_SEUNX_CLASS_EXISTS => i32::from(class.is_some()),
+                    EE_SCREENS_SEUNX_CLASS_TECH => class.map_or(0, |c| c.fields.mTechnology),
+                    _ => {
+                        *out = class.map_or(0, |c| c.as_handle() as usize);
+                        0
+                    }
+                }
+            })
         }
         EE_SCREENS_SEUNX_PLAYER_ID => {
             if p[1] == 0 {
@@ -94,9 +108,10 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
         EE_SCREENS_SEUNX_NODE_UNIT_CLASS => {
             crate::tech_tree::objects::unit_class(crate::tech_tree::objects::live(p[1]), 0)
         }
-        EE_SCREENS_SEUNX_GAIA_PLACEABLE | EE_SCREENS_SEUNX_PLAYER_PLACEABLE | EE_SCREENS_SEUNX_CLASS_IS_GATE => {
-            i32::from(try_with_class(p[1], |c| placement_flag(op, c)).unwrap_or(false))
-        }
+        EE_SCREENS_SEUNX_GAIA_PLACEABLE | EE_SCREENS_SEUNX_PLAYER_PLACEABLE | EE_SCREENS_SEUNX_CLASS_IS_GATE => owner
+            .inspect(std::panic::Location::caller(), |world| {
+                i32::from(world.unit_classes().by_handle(p[1] as u64).is_some_and(|class| placement_flag(op, class)))
+            }),
         EE_SCREENS_SEUNX_UNIT_IS_GATE => {
             i32::from(try_with_unit_class(p[1], |c| placement_flag(op, c)).unwrap_or(false))
         }
@@ -346,16 +361,13 @@ impl SeplHost for Host<'_> {
         use super::editor_unit::{UnitHandle, EE_SCREENS_SEUN_OP_GATE_PLAYER, EE_SCREENS_SEUN_OP_WALL_PLAYER};
         let (op, object) = match request {
             UnitHandle::Action(kind) => {
-                return super::editor_seunx::action(
-                    &mut |op, p, i, f, out| statement(self.1, self.0, op, p, i, f, out),
-                    kind,
-                )
+                return super::editor_seunx::action(&mut |op, p, i, f, out| statement(self, op, p, i, f, out), kind)
             }
             UnitHandle::GatePlayer(gate) => (EE_SCREENS_SEUN_OP_GATE_PLAYER, gate),
             UnitHandle::WallPlayer(wall) => (EE_SCREENS_SEUN_OP_WALL_PLAYER, wall),
         };
         let mut result = 0;
-        statement(self.1, self.0, op, [0, object, 0], &mut [0; 4], &mut [0.0; 4], &mut result);
+        statement(self, op, [0, object, 0], &mut [0; 4], &mut [0.0; 4], &mut result);
         result
     }
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -366,16 +378,22 @@ impl SeplHost for Host<'_> {
         }
         super::editor_world::host(op, i, f, |i, f| {
             use super::editor_unit::{EE_SCREENS_SEUN_OP_CLASS, EE_SCREENS_SEUN_OP_CLASS_COUNT};
-            if matches!(op, EE_SCREENS_SEUN_OP_CLASS_COUNT | EE_SCREENS_SEUN_OP_CLASS) {
-                return self
+            if op == EE_SCREENS_SEUN_OP_CLASS_COUNT {
+                return self.1.inspect(std::panic::Location::caller(), |world| world.class_count() as i32);
+            }
+            if op == EE_SCREENS_SEUN_OP_CLASS {
+                let facts = self
                     .1
-                    .inspect(std::panic::Location::caller(), |world| super::editor_world::class_answer(world, op, i));
+                    .inspect(std::panic::Location::caller(), |world| super::editor_world::class_filters(world, i[0]));
+                let Some((unit_type, flags)) = facts else { return 0 };
+                i[1] = unit_type;
+                return flags;
             }
             if op < 300 {
                 return super::editor_direct::sepl(op, p, i, f);
             }
             super::editor_seunx::compose(
-                &mut |op, p, i, f, out| statement(self.1, self.0, op, p, i, f, out),
+                &mut |op, p, i, f, out| statement(self, op, p, i, f, out),
                 &mut |call| sew(self.1, self.0, call),
                 op,
                 p,
@@ -387,19 +405,11 @@ impl SeplHost for Host<'_> {
     }
 }
 
-fn statement(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    out: &mut usize,
-) -> i32 {
-    if let Some(r) = record(op, p, i, f, out) {
+fn statement(host: &Host<'_>, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> i32 {
+    if let Some(r) = record(host.1, op, p, i, f, out) {
         return r;
     }
-    if let Some(r) = super::editor_sefmx_direct::seunx(owner, session, op, p, i, f, out) {
+    if let Some(r) = super::editor_sefmx_direct::seunx(host.1, host.0, op, p, i, f, out) {
         return r;
     }
     if op == super::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {

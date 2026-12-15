@@ -5,7 +5,7 @@
 //! "TEST UI cast <enum> <result> at <x> <y>", then every second while a calamity of that class lives "TEST UI
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
-use crate::gamecpp::records::{cal_fields, ref_of, visit_player_units};
+use crate::gamecpp::records::{cal_fields, read_unit, ref_of, visit_player_units, UnitKey};
 use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
@@ -13,12 +13,12 @@ use ee_sim::world::WorldView;
 use super::host::{self, Call, EeFixtureOp as Op};
 
 /// The local player's first living unit, the caster.
-fn caster(world: &WorldView) -> Option<u32> {
+fn caster(world: &WorldView) -> Option<usize> {
     let p = world.current_player()?;
     let mut first = None;
     visit_player_units(&p, |_, u| {
         if first.is_none() && u.complex_unit_handle() != 0 && u.hit_points() > 0 {
-            first = Some(u.id());
+            first = Some(u.handle() as usize);
         }
     });
     first
@@ -73,7 +73,12 @@ pub fn run(class_enum: i64, offset: i64) {
                 EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
                 _ => Some(CastTarget::Global),
             };
-            let cast = destination.is_some_and(|target| CastOrder { class: row, caster, player, target }.execute());
+            let pending = destination.and_then(|target| {
+                read_unit(UnitKey::Handle(caster), |world, unit| {
+                    CastOrder { class: row, caster: unit.rts.mUnitID, player, target }.prepare(world)
+                })
+            });
+            let cast = pending.is_some_and(|cast| cast.execute());
             result = if cast { "cast" } else { "refused" };
             break;
         }

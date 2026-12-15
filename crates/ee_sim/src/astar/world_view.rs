@@ -93,6 +93,10 @@ pub fn install_manager(place: impl FnOnce(EeAStarCmRecord) -> *mut EeAStarCmReco
 pub(crate) struct RegisteredManager(*mut EeAStarCmRecord);
 
 impl RegisteredManager {
+    pub(crate) fn in_world(world: &crate::World) -> Self {
+        Self(world.continent_record.load(Ordering::Relaxed))
+    }
+
     pub(crate) fn record(self) -> Option<&'static EeAStarCmRecord> {
         // SAFETY: the host registers a live record for the program lifetime
         // (host contract, unverified: census-laundering.md).
@@ -101,7 +105,7 @@ impl RegisteredManager {
 }
 
 pub(crate) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
-    read_world(|world| read(world, RegisteredManager(world.continent_record.load(Ordering::Relaxed))))
+    read_world(|world| read(world, RegisteredManager::in_world(world)))
 }
 
 /// The registered record to change (null before it is registered).
