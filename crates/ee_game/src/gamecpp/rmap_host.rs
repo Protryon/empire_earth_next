@@ -14,29 +14,6 @@ use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
 
-/// `ee_sim`'s exports that are absent from its test build
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-
-    pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_create_at;
-}
-#[cfg(not(test))]
-use sys::ee_units_uc_create_at;
-#[cfg(test)]
-fn ee_units_uc_create_at(
-    _: *mut c_void,
-    _: *mut c_void,
-    _: f32,
-    _: f32,
-    _: u32,
-    _: u32,
-    _: *mut c_void,
-    _: f32,
-) -> *mut c_void {
-    unreachable!("ee_units_uc_create_at: no game in the tests")
-}
-
 /// The world a random map is made in (`EERMWorld`, `rmap_host`'s `p`): `map` is first.
 #[repr(C)]
 struct RmapWorld {
@@ -66,15 +43,6 @@ fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
             push_bytes(sink, r.text_bytes());
         }
     }
-}
-
-/// `UMFloorUnsigned(v)`: floor under round-to-nearest (`floorf` for non-negative values).
-fn floor_unsigned(v: f32) -> u32 {
-    let mut r = v.round_ties_even() as u32;
-    if (r as f32) > v {
-        r = r.wrapping_sub(1);
-    }
-    r
 }
 
 /// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
@@ -188,29 +156,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         // the float answers (`ee_rmap_cpp_f`'s), as their bits
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => terrain().z(x, y).to_bits() as i64,
-        O::ClassCreateAtPoint => ee_units_uc_create_at(
-            p as *mut c_void,
-            a[0] as *mut c_void,
-            f[0],
-            f[1],
-            floor_unsigned(f[0]),
-            floor_unsigned(f[1]),
-            a[1] as *mut c_void,
-            f[2],
-        ) as i64,
-        O::ClassCreateAtTile => {
-            let (tx, ty) = (a[1] as i32 as u32, a[2] as i32 as u32);
-            ee_units_uc_create_at(
-                p as *mut c_void,
-                a[0] as *mut c_void,
-                (tx as f32) + 0.5,
-                (ty as f32) + 0.5,
-                tx as u32,
-                ty as u32,
-                a[3] as *mut c_void,
-                f[0],
-            ) as i64
-        }
         O::TerrainCount => db_media::terrains_len() as i64,
         O::Terrain => db_media::terrain_get(a[0] as u32 as i32) as i64,
         O::TerrainName => {

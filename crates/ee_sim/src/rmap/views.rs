@@ -72,36 +72,35 @@ pub(super) fn start_location(map: usize, position: Option<[f32; 2]>, characteris
 
 /// The generator uses the table size, including empty slots. Keep script
 /// names separate so no class or name handle survives a game callback.
-pub(super) fn class_names(table: &crate::world::UnitClassTable, names: &mut Vec<(Vec<u8>, i32, u32)>) -> u32 {
-    for i in 0..table.len() {
-        let Some(class) = table.at(i).filter(|c| c.fields.mIsEnabled) else { continue };
-        let Some(name) = super::rmv::script_name(class.name_ustring().text_bytes()) else { continue };
-        names.push((name, i as i32, (class.fields.mTileSize as i32).max(1) as u32));
-    }
-    table.len() as u32
+pub(super) fn classes(
+    table: &crate::world::UnitClassTable,
+    names: &mut Vec<(Vec<u8>, i32, u32)>,
+) -> Vec<Option<Class>> {
+    (0..table.len())
+        .map(|i| {
+            let c = table.at(i)?;
+            if c.fields.mIsEnabled {
+                if let Some(name) = super::rmv::script_name(c.name_ustring().text_bytes()) {
+                    names.push((name, i as i32, c.fields.mTileSize.max(1) as u32));
+                }
+            }
+            let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory as u32);
+            Some(Class {
+                placement: super::game::EeRmapGameClass {
+                    tile_size: c.fields.mTileSize,
+                    is_wall: c.fields.mIsWall as u8,
+                    is_land_citizen: u8::from(kinds & crate::units::kinds::EE_CLASS_KIND_LAND_CITIZEN != 0),
+                },
+                terrain_types: c.fields.mTerrainTypes,
+            })
+        })
+        .collect()
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Class {
-    pub handle: usize,
     pub placement: super::game::EeRmapGameClass,
     pub terrain_types: [bool; 17],
-}
-
-/// Resolve a live slot and copy the placement facts before any host call.
-pub(super) fn class(index: u32) -> Option<Class> {
-    rec::with_class_ref(rec::ClassRef::at(index as usize)?, |c, _| {
-        let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory as u32);
-        Class {
-            handle: c.as_handle() as usize,
-            placement: super::game::EeRmapGameClass {
-                tile_size: c.fields.mTileSize as i32,
-                is_wall: c.fields.mIsWall as u8,
-                is_land_citizen: u8::from(kinds & crate::units::kinds::EE_CLASS_KIND_LAND_CITIZEN != 0),
-            },
-            terrain_types: c.fields.mTerrainTypes,
-        }
-    })
 }
 
 /// A unit's members the random map reads.
@@ -146,18 +145,21 @@ mod tests {
         assert_eq!(start_location(map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
         assert_eq!(tile(usize::MAX, 0, 0), None);
         assert_eq!(dimensions(usize::MAX), (0, 0, 0));
-        let k = f.class_addr;
-        let c = class(0).unwrap();
-        assert_eq!((c.handle, c.placement.is_wall, c.placement.tile_size), (k, 1, 0));
+        let mut names = Vec::new();
+        let slots = crate::world::unit_class::with_class_table(|table| classes(table, &mut names));
+        let c = slots[0].unwrap();
+        assert_eq!((c.placement.is_wall, c.placement.tile_size), (1, 0));
+        assert_eq!(
+            crate::units::uc_create::ClassProfile::read(rec::ClassRef::at(0).unwrap()).unwrap().handle,
+            f.class_addr as u64
+        );
         let soldier = unit(f.soldier_addr);
         assert_eq!((soldier.complex, soldier.player), (f.soldier_addr, f.player_addr));
         let tree = unit(f.tree_addr);
         assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
-        let mut names = Vec::new();
-        assert_eq!(crate::world::unit_class::with_class_table(|table| class_names(table, &mut names)), 1);
         assert!(names.is_empty()); // disabled class
-        assert!(class(1).is_none());
-        assert!(class(u32::MAX).is_none());
+        assert!(slots.get(1).is_none());
+        assert!(slots.get(u32::MAX as usize).is_none());
     }
 
     #[test]
@@ -169,7 +171,10 @@ mod tests {
         unit_class.set_name_bytes(b"Animal Herd");
         w.unit_classes_mut().insert(crate::ids::ClassId::new(4), unit_class);
         let mut names = Vec::new();
-        assert_eq!(class_names(w.unit_classes(), &mut names), 5);
+        let slots = classes(w.unit_classes(), &mut names);
+        assert_eq!(slots.len(), 5);
+        assert!(slots[3].is_none());
+        assert_eq!(slots[4].unwrap().placement.tile_size, 0);
         assert_eq!(names, [(b"AnimalHerd".to_vec(), 4, 1)]);
     }
 }
