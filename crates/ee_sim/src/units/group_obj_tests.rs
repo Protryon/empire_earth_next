@@ -33,7 +33,7 @@ struct World {
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
-    slot_reads: usize,
+    slot_reads: std::cell::Cell<usize>,
     lists: BTreeMap<(u64, GroupList), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
@@ -88,6 +88,17 @@ impl GroupRecords for World {
     }
     fn player_upgrades(&self, _player: u64) -> &[u64] {
         &[0, 0x900]
+    }
+    fn player_group_slots(&self, _player: u64) -> PlayerGroupSlots {
+        self.slot_reads.set(self.slot_reads.get() + 1);
+        PlayerGroupSlots {
+            active: self.selections[0],
+            selected: self.selections[1],
+            hot_keys: std::array::from_fn(|i| self.hot_keys.get(i).copied().unwrap_or(0xdead)),
+        }
+    }
+    fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
+        self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
     }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
@@ -195,22 +206,11 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
-        self.slot_reads += 1;
-        PlayerGroupSlots {
-            active: self.selections[0],
-            selected: self.selections[1],
-            hot_keys: std::array::from_fn(|i| self.player_group(player, i as i64)),
-        }
-    }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
     }
     fn player_id(&mut self, player: u64) -> u32 {
         (player >> 8) as u32
-    }
-    fn player_groups(&mut self, player: u64, list: GroupList) -> Vec<u64> {
-        self.lists.get(&(player, list)).cloned().unwrap_or_default()
     }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
@@ -480,6 +480,9 @@ fn an_active_group_fills_moves_members_and_finishes() {
         assert_eq!(w.u(a).active_group, g2 as u64);
         assert_eq!(references(g), 2);
         assert_eq!(active_group_of(&mut w, PLAYER, c), g as u64);
+        w.lists.insert((PLAYER, GroupList::Pending), vec![g2 as u64, 0]);
+        assert_eq!(active_group_of(&mut w, PLAYER, a), g2 as u64);
+        w.lists.remove(&(PLAYER, GroupList::Pending));
         // the goal, the destinations, the finish
         set_goal(&mut w, g, 0xaa, true);
         assert!(
@@ -667,14 +670,14 @@ fn the_players_groups_finish_release_and_validate() {
         w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 1);
+        assert_eq!(w.slot_reads.get(), 1);
         assert_eq!(len(busy), 0);
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
         assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
         release_others(&mut w, PLAYER);
-        assert_eq!(w.slot_reads, 2);
+        assert_eq!(w.slot_reads.get(), 2);
     }
     assert_eq!(w.refs(a), 0);
     assert!(w.inspect(|world, _| world.formations.is_empty()), "every group released its formation");

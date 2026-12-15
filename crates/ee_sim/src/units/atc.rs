@@ -436,22 +436,28 @@ pub fn tile_distance_squared<H: AtcHost + ?Sized>(h: &mut H, unit: Unit, other: 
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32
 }
 
-/// `GetChecksum` (0x54f47d): the totals, the airports' ids and each queued plane's id plus its request.
-pub fn checksum<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
-    let mut sum = p.with(|a| a.used_cargo.wrapping_add(a.max_cargo));
-    let mut s = 0;
-    while s < p.slot_count() {
-        sum = sum.wrapping_add(h.unit_id(p.airport(s)) as i32);
-        for takeoff in [false, true] {
-            let mut i = 0;
-            while let Some(item) = p.item(s, takeoff, i) {
-                sum = sum.wrapping_add(h.unit_id(item.unit_ptr()).wrapping_add(item.kind) as i32);
-                i += 1;
+impl EeUnitsAtc {
+    /// Sum the cargo totals, airport IDs and each queued plane's ID plus request.
+    fn checksum_with(&self, id: impl Fn(UnitPtrHandle) -> u32) -> u32 {
+        let mut sum = (self.used_cargo as u32).wrapping_add(self.max_cargo as u32);
+        for slot in &self.slots {
+            sum = sum.wrapping_add(id(slot.airport));
+            for item in slot.landing.iter().chain(&slot.takeoff) {
+                sum = sum.wrapping_add(id(item.unit)).wrapping_add(item.kind);
             }
         }
-        s += 1;
+        sum
     }
-    sum
+
+    pub(super) fn checksum(&self, world: &crate::World) -> u32 {
+        self.checksum_with(|handle| {
+            world
+                .units()
+                .get_by_handle(handle.raw() as u64)
+                .filter(|unit| unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                .map_or(0, |unit| unit.rts.mUnitID)
+        })
+    }
 }
 
 /// `GetQueueLength` (0x54f5fa): the airport's takeoff queue's length.
@@ -819,10 +825,6 @@ pub fn host_update(p: AtcId) {
 /// `RemoveAirport(airport)` (the airport is gone)
 pub fn ee_units_atc_remove_airport(p: AtcId, airport: Unit) {
     remove_airport(AtcRef(p), &mut Live, airport);
-}
-/// `GetChecksum()` (the out-of-sync checksum)
-pub fn ee_units_atc_checksum(p: AtcId) -> i32 {
-    checksum(AtcRef(p), &mut Live) as i32
 }
 /// Stream each line to the caller's out-of-sync log.
 pub fn ee_units_atc_dump(p: AtcId, line: impl FnMut(String)) {
