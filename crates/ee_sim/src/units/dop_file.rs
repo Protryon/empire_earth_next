@@ -123,8 +123,8 @@ enum Observed {
 }
 
 impl RecordUpdate for ObserveUnit {
-    type Output = Observed;
-    fn apply(self, world: &mut crate::World, dop: u64) -> Observed {
+    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Observed);
+    fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         RecordEdit::PackAmount(unit).apply(world, dop);
         let source = rec::unit_in(world, unit);
@@ -141,11 +141,14 @@ impl RecordUpdate for ObserveUnit {
         };
         if complex != 0 {
             let appearance = Appearance::Complex(complex);
-            return Observed::Complex(Observation { unit, model, appearance }.apply(world, dop));
+            return (
+                world.shared.clone(),
+                Observed::Complex(Observation { unit, model, appearance }.apply(world, dop)),
+            );
         }
         let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
         let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-        Observed::Simple { model, tile, scale, half }
+        (world.shared.clone(), Observed::Simple { model, tile, scale, half })
     }
 }
 
@@ -216,7 +219,8 @@ pub(crate) mod game {
         if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
             return;
         }
-        let graphic = match (ObserveUnit { unit, complex }).commit(dop) {
+        let (assets, observation) = (ObserveUnit { unit, complex }).commit(dop);
+        let graphic = match observation {
             Observed::Complex(model) => model,
             Observed::Simple { model, tile, scale, half } => {
                 let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
@@ -225,7 +229,7 @@ pub(crate) mod game {
             }
         };
         if let Some(graphic) = graphic {
-            crate::units::upgrade_media::object_media(graphic.raw(), true);
+            assets.object_media(graphic.raw(), true);
         }
     }
 }
