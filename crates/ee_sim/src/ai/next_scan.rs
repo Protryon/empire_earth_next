@@ -62,12 +62,15 @@ impl<'t> Scan<'t> {
     /// the World before the caller can invoke a host callback.
     pub(super) fn next_matching<R>(
         &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         mut select: impl FnMut(&crate::World, UnitView<'t>) -> Option<R>,
     ) -> Option<R> {
         if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
             return None;
         }
-        self.read(|world, mut units| units.find_map(|unit| select(world, unit))).flatten()
+        owner
+            .inspect(|world| self.read_in(world, |world, mut units| units.find_map(|unit| select(world, unit))))
+            .flatten()
     }
 }
 
@@ -100,26 +103,30 @@ fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     tile.add_unit_raw(f.tree_addr as u64);
     tile.add_unit_raw(0);
     tile.add_unit_raw(f.soldier_addr as u64);
+    let owner = &crate::astar::world_view::RegisteredWorld;
     RecordRead::scope(|token| {
         let mut scan = Scan::on_tile(token, crate::world::TileView::from_tile(&tile));
-        assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.soldier_addr as u64));
-        assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.tree_addr as u64));
-        assert!(scan.next_matching(|_, u| Some(u.handle())).is_none());
+        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(f.soldier_addr as u64));
+        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(f.tree_addr as u64));
+        assert!(scan.next_matching(owner, |_, u| Some(u.handle())).is_none());
     });
 }
 
 #[test]
 fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let f = crate::world::view_tests::fixture();
+    let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
     RecordRead::scope(|token| {
         let player = PlayerView::of(token, f.player_addr as u64).unwrap();
         let mut first = Scan::new(token, &player);
         let mut second = Scan::new(token, &player);
-        let pair = (&mut first, &mut second).read(|_, (mut a, mut b)| {
-            let _ = a.next();
-            (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
+        let pair = owner.inspect(|world| {
+            (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
+                let _ = a.next();
+                (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
+            })
         });
         assert_eq!(pair, Some((Some(f.soldier_addr as u64), Some(f.tree_addr as u64))));
-        assert_eq!(second.next_matching(|_, u| Some(u.handle())), Some(f.soldier_addr as u64));
+        assert_eq!(second.next_matching(owner, |_, u| Some(u.handle())), Some(f.soldier_addr as u64));
     });
 }

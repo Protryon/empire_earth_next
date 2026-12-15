@@ -1080,7 +1080,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let mut tested: i64 = 0;
     if let Some(gaia) = g.world.player(0) {
         let mut scan = crate::ai::next_scan::Scan::new(g.t, &gaia);
-        while let Some((u, key)) = scan.next_matching(|world, u| {
+        while let Some((u, key)) = scan.next_matching(s.owner, |world, u| {
             tested += 1;
             if !g.is_resource(&u, u.player_in(world))
                 || u.tile_xy().0 == NO_TILE

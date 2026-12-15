@@ -355,7 +355,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
         let mut cursor = Scan::new(g.t, &g.me);
-        while let Some((c, k)) = cursor.next_matching(|world, u| {
+        while let Some((c, k)) = cursor.next_matching(g.world_owner(), |world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0 {
                 return None;
@@ -443,7 +443,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mut free = 0usize; // the citizens idle or gathering
-        visit_living(g.t, &g.me, |world, u, c| {
+        visit_living(&g, &g.me, |world, u, c| {
             if u.class_in(world).map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
                 && xy(&c).0 != NO_TILE
                 && c.active_goal_in(world).is_none_or(|(gk, _)| gk == GOAL_GATHER)
@@ -705,7 +705,7 @@ pub(super) fn tick_in(
 
 /// Per-player checksum inputs for EE-SIM's state dump.
 pub fn out_of_synch_dump(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
-    let mut text = next_host::areas_line();
+    let mut text = next_host::areas_line(owner);
     owner.read(std::panic::Location::caller(), &mut |world| {
         if let Some(view) = WorldView::from_world(world) {
             let players = view.published_players().map(|player| player.handle());

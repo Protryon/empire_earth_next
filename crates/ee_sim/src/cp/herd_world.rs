@@ -303,7 +303,7 @@ pub mod game {
             selection: S,
             read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
         ) -> Option<R> {
-            self.inspect(|world| selection.select_in(world).map(|matched| read(world, matched)))
+            self.inspect(|world| selection.read_in(world, read))
         }
         fn change<C: Change>(&self, edit: C) -> C::Output {
             self.update(|world| edit.apply_in(world))
@@ -428,7 +428,7 @@ pub mod game {
             if ok {
                 crate::units::goals::ee_units_unit_set_goal(handle, goal, keep, 0);
                 crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), handle, action);
-                let class = crate::units::rec::unit_class_handle(handle);
+                let class = self.tick.inspect_world(|w| crate::units::rec::unit_class_handle_in(w, handle));
                 crate::units::uck_kinds::game::action_changed(class, handle);
                 return true;
             }
@@ -634,7 +634,7 @@ pub mod game {
             ee_data::db_tables::animals().media(animal).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64) {
-            let class = crate::units::rec::unit_class_handle(u);
+            let class = self.tick.inspect_world(|w| crate::units::rec::unit_class_handle_in(w, u));
             crate::units::cls_move_host::ee_units_mv_flee(class, u);
         }
         fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {

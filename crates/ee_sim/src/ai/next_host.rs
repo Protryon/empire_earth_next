@@ -146,27 +146,27 @@ pub(super) fn danger_erase(me: CpHandle, i: usize) {
     ctx_of(me.0).edit_fields(|fields| fields.lists_mut().zones.remove(i));
 }
 
-fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {
+fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, set_goal: impl FnOnce()) {
     if reference {
         crate::units::unit_calls::shims::reference(unit as usize);
     }
     pw::clear_goals(unit);
     set_goal();
-    pw::start_action(unit, ACTION_PREPARE_TO_MOVE);
+    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE);
     if reference {
         crate::units::unit_calls::shims::dereference(unit as usize);
     }
 }
 
-pub(super) fn order_attack(unit: u64, target: u64, reference: bool) {
-    order_common(unit, reference, || {
+pub(super) fn order_attack(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64, reference: bool) {
+    order_common(owner, unit, reference, || {
         let goal = crate::units::goal_calls::attack(false, unit, target, false);
         crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     });
 }
 
-pub(super) fn order_move(unit: u64, tile: [i32; 2]) {
-    order_common(unit, true, || {
+pub(super) fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
+    order_common(owner, unit, true, || {
         let goal = crate::units::goal_calls::ee_units_goal_new_location(
             true,
             tile[0] as f32,
@@ -187,9 +187,11 @@ fn cm_table(t: crate::astar::cm::EeAStarCmTable) -> &'static [u64] {
 }
 
 /// EE-SIM's AREAS line: the continent manager's areas (serial/kind), its serial counter and its lists' sizes.
-pub(super) fn areas_line() -> Vec<u8> {
-    let Some(r) = crate::astar::world_view::cm() else { return b"\n".to_vec() };
-    let n = |t| cm_table(t).len();
+pub(super) fn areas_line(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
+    let Some(r) = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) else {
+        return b"\n".to_vec();
+    };
+    let n = |t: EeAStarCmTable| r.tables().tables[t as usize].len();
     let areas = &r.tables().areas;
     let mut l = format!(
         "AREAS digest={:08x} last={} continents={} hills={} pathareas={} sectors={} subsectors={} chokepoints={} forests={} areas={}:",
@@ -204,14 +206,16 @@ pub(super) fn areas_line() -> Vec<u8> {
         n(EeAStarCmTable::Forests),
         areas.len(),
     );
-    for a in areas.iter() {
-        let kind = if a.area != 0 {
-            crate::astar::objects::with_area(a.area, |r, _| r.area_type as i64).unwrap_or(-1)
-        } else {
-            -1
-        };
-        l.push_str(&format!(" {}/{}", a.serial as u32, kind));
-    }
+    owner.update(|w| {
+        for a in areas.iter() {
+            let kind = if a.area != 0 {
+                crate::astar::objects::with_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1)
+            } else {
+                -1
+            };
+            l.push_str(&format!(" {}/{}", a.serial as u32, kind));
+        }
+    });
     l.push('\n');
     l.into_bytes()
 }

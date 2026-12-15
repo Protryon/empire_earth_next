@@ -138,7 +138,7 @@ impl<'a> Game<'a> {
         sel: S,
         read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
     ) -> Option<R> {
-        self.owner.inspect(|world| sel.select_in(world).map(|matched| read(world, matched)))
+        self.owner.inspect(|world| sel.read_in(world, read))
     }
     fn read_unit<R>(
         &self,
@@ -190,10 +190,10 @@ impl PlaceHost for Game<'_> {
             as i32
     }
     fn range(&mut self, class: i32) -> f32 {
-        Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mRange)
+        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mRange)
     }
     fn tech_kind(&mut self, id: i32) -> Option<i32> {
-        super::player_world::tech_kind(self.ctx.player, id)
+        super::player_world::tech_kind(self.owner, self.ctx.player, id)
     }
     fn has_pathfinding(&mut self) -> bool {
         crate::units::player_civ::has_power(
@@ -211,13 +211,13 @@ impl PlaceHost for Game<'_> {
         self.select(Owner::Player(self.ctx.player), pw::owned_placements_in).unwrap_or_default()
     }
     fn own_units(&mut self) -> Vec<u64> {
-        Owner::Player(self.ctx.player).units().unwrap_or_default()
+        Owner::Player(self.ctx.player).units(self.owner).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type(unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
-        Owner::Slot(0).units()
+        Owner::Slot(0).units(self.owner)
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -443,7 +443,10 @@ impl PlaceHost for Game<'_> {
         .unwrap_or_default()
     }
     fn hull_center(&mut self, area: u64, _choke: bool) -> Tile {
-        let c = crate::astar::objects::with_area(area, |a, _| a.hull_center).unwrap_or_default();
+        let c = self
+            .owner
+            .update(|w| crate::astar::objects::with_area_in(w, area, |a, _| a.hull_center))
+            .unwrap_or_default();
         [c.x, c.y]
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
@@ -478,7 +481,10 @@ impl PlaceHost for Game<'_> {
         result
     }
     fn hull_bounds(&mut self, area: u64) -> Rect {
-        let b = crate::astar::objects::with_area(area, |a, _| a.hull_bounds).unwrap_or_default();
+        let b = self
+            .owner
+            .update(|w| crate::astar::objects::with_area_in(w, area, |a, _| a.hull_bounds))
+            .unwrap_or_default();
         Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom }
     }
     fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>) {
@@ -546,18 +552,18 @@ impl PlaceHost for Game<'_> {
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(unit, records)?;
+        let effect = pw::morale_effect(self.owner, unit, records)?;
         Some(records.radius(effect.raw()))
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(unit, records)?;
+        let effect = pw::morale_effect(self.owner, unit, records)?;
         records.mark_dirty(effect.raw());
         records.recount(effect);
         Some((records.level(effect.raw()), records.max_level(effect.raw()), records.radius(effect.raw())))
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
-        Owner::Player(self.ctx.player).upgrade(class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
+        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
     }
     fn template_radius(&mut self, template: u32) -> f32 {
         self.ctx.session.shared.areas.template_radius(template)
@@ -780,7 +786,7 @@ impl PlayerHost for Game<'_> {
         .unwrap_or_default()
     }
     fn unit_obsolete(&mut self, unit: u64) -> bool {
-        super::player_world::obsolete(unit)
+        super::player_world::obsolete(self.owner, unit)
     }
     fn seen_by(&mut self, unit: u64, player: u64) -> bool {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
